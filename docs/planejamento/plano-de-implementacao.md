@@ -12,7 +12,11 @@
 - Nenhuma implementação começa sem autorização explícita do autor (pedido direto, issue com
   a etiqueta `agente:implementar` ou manutenção previamente autorizada).
 - Trabalho em branches; entrega por Pull Request; nada direto na `main`.
-- Commits pequenos e objetivos, com autoria exclusiva de Bruno Correia.
+- **Poucas branches:** no máximo 2–3 branches de trabalho durante todo o projeto, cada uma
+  dedicada a um segmento distinto (ex.: documentação/governança, Java, Python) e sem arquivos
+  em comum, para que nenhuma gere conflito com as outras. Após o merge, a branch do segmento é
+  recriada a partir da `main` e reaproveitada, em vez de criar uma nova.
+- Commits pequenos e objetivos, em inglês (D-18), com autoria exclusiva de Bruno Correia.
 - Segurança é entregue **em cada fase** junto com a funcionalidade; a Fase 07 é de auditoria e
   correção (D-04, decidida em 2026-12-10).
 - Tarefas marcadas **[D-04]** foram acrescentadas pela decisão D-04 (spikes de empacotamento e
@@ -73,7 +77,7 @@ padrões, contrato v1 em rascunho.
 |---|---|---|---|---|
 | F01-T01 | Produzir os 13 artefatos iniciais (esta entrega) | — | `docs/` completo | Documentos coerentes entre si; pendências identificadas com recomendação; revisão de consistência apresentada. |
 | F01-T02 | Revisão e aprovação dos artefatos | T01 | Status dos documentos e ADRs atualizados para Aceito/Rejeitado | Cada ADR com status final; ajustes pedidos aplicados. |
-| F01-T03 | Resolver decisões bloqueantes da F02 ainda abertas: D-10, D-11 (Java/Spring/JavaFX), D-12, D-18, D-20 (D-01 e D-04 decididas em 2026-12-10) | T02 | `decisoes-pendentes.md` atualizado; ADRs atualizados | Nenhuma decisão marcada "Bloqueia F02" permanece aberta. |
+| F01-T03 | Resolver decisões bloqueantes da F02 — **concluída em 2026-12-10** (D-01, D-04, D-10, D-11, D-12, D-18, D-20 decididas) | T02 | `decisoes-pendentes.md` atualizado; ADRs atualizados | Nenhuma decisão marcada "Bloqueia F02" permanece aberta. |
 | F01-T04 | Escolher e adicionar a licença (D-02) | T02 | `LICENSE`, seção de licença no README | Arquivo de licença oficial e íntegro; README cita a licença. |
 | F01-T05 | Padrões de desenvolvimento | T03 | `CONTRIBUTING.md`, `docs/desenvolvimento/padroes.md`, `.editorconfig`, `.gitignore` (Java, Python, IDEs, pasta de dados) | Documenta: estratégia de branches, convenção de commits, fluxo de PR, DoD, padrões de código Java/Python, ferramentas de qualidade (D-20), política de dependências (justificativa + licença), regra de autoria. |
 | F01-T06 | Modelo de ameaças e política de segurança | T02 | `docs/arquitetura/modelo-de-ameacas.md`, `SECURITY.md` | Ativos, fronteiras de confiança, ameaças por componente, controle e teste correspondente para cada ameaça; canal de reporte de vulnerabilidade. |
@@ -81,6 +85,17 @@ padrões, contrato v1 em rascunho.
 | F01-T08 | Estrutura do repositório | T02 | Diretórios da [estrutura aprovada](../arquitetura/estrutura-repositorio.md) com `README.md` de propósito em cada módulo; remoção de `main.py` | Estrutura confere com o documento aprovado; nenhum código de produto ainda. |
 | F01-T09 | Templates e governança do GitHub | T05 | `.github/pull_request_template.md`, templates de issue, etiqueta `agente:implementar` | Template de PR com: objetivo, decisões/ADRs relacionados, como testar, checklist de DoD. Etiqueta criada. Proteção da `main` configurada pelo autor nas configurações do GitHub (exige PR). |
 | F01-T10 | README raiz em inglês (D-18) | T04 | `README.md` | Descreve o propósito, o status real ("em desenvolvimento, sem release"), licença e links para `docs/`. Nada planejado descrito como pronto. |
+
+### Situação das tarefas (2026-12-10)
+
+| Tarefa | Situação |
+|---|---|
+| F01-T01 | Concluída (PR #1 mesclado). |
+| F01-T02 | **Pendente:** os ADRs 0001–0005 continuam com status Proposto até a aprovação do autor. |
+| F01-T03 | Concluída. |
+| F01-T04 a F01-T10 | Entregues para revisão, com autorização do autor para seguir com a Fase 01 antes da F01-T02. |
+| F01-T07 | Entregue como **rascunho**: depende de D-06 e D-07, ainda abertas. |
+| F01-T09 | Etiqueta criada. **Ação do autor:** ativar a proteção da `main` (exigir PR) e o relato privado de vulnerabilidades nas configurações do GitHub. |
 
 ### Critérios de aceitação da Fase 01
 

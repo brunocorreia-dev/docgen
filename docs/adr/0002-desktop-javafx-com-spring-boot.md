@@ -5,7 +5,7 @@
 | Status | **Proposto** |
 | Data | 2026-12-10 |
 | Autor | Bruno Correia |
-| Decisões relacionadas | D-01 (decidida em 2026-12-10); pendentes: D-10, D-12, D-13, D-18, D-21 |
+| Decisões relacionadas | D-01, D-10, D-12, D-18 (decididas em 2026-12-10); pendentes: D-13, D-21 |
 
 ## Contexto
 

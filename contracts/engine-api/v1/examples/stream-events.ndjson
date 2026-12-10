@@ -1,0 +1,4 @@
+{"type": "progress", "operation_id": "0b7e2a52-6c1d-4f7e-9a3b-2d5c8e1f4a60", "seq": 0, "stage": "generating"}
+{"type": "token", "operation_id": "0b7e2a52-6c1d-4f7e-9a3b-2d5c8e1f4a60", "seq": 1, "text": "# Project"}
+{"type": "token", "operation_id": "0b7e2a52-6c1d-4f7e-9a3b-2d5c8e1f4a60", "seq": 2, "text": " overview"}
+{"type": "result", "operation_id": "0b7e2a52-6c1d-4f7e-9a3b-2d5c8e1f4a60", "seq": 3, "payload": {"markdown": "# Project overview"}, "provenance": {"provider": "fake", "model": "fake-model", "parameters": {"temperature": 0.2}, "prompt_version": "readme-v1", "result_schema_version": "1"}}

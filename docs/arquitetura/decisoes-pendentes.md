@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Status | **Em andamento** — D-01 e D-04 decididas em 2026-12-10; demais aguardam decisão do autor |
+| Status | **Em andamento** — D-01, D-02, D-04, D-10, D-11, D-12, D-18 e D-20 decididas em 2026-12-10; demais aguardam decisão do autor |
 | Relacionados | [Arquitetura geral](arquitetura-geral.md), [ADRs](../adr/README.md), [Plano de implementação](../planejamento/plano-de-implementacao.md) |
 
 Este é o registro único de decisões ainda não tomadas. Os demais documentos citam estes
@@ -20,7 +20,7 @@ Legenda de **Status**: *Aberta* (aguarda decisão) ou *Decidida* (data e resulta
 | ID | Tema | Recomendação | Bloqueia | Altera o documento mestre? | Status |
 |---|---|---|---|---|---|
 | [D-01](#d-01) | Servidor HTTP no Java | Sem servidor web; JDK HttpClient; sem Spring Security por ora | F02 | **Sim** (remove Spring Web/Security do início) | **Decidida (2026-12-10)** |
-| [D-02](#d-02) | Licença | Apache-2.0 | Publicação / F01-T04 | Não | Aberta |
+| [D-02](#d-02) | Licença | Apache-2.0 | Publicação / F01-T04 | Não | **Decidida (2026-12-10)** |
 | [D-03](#d-03) | Escopo do MVP | M1, M2 (parcial), M5 (README/ARCHITECTURE), M6 sem ferramentas, M7 básico | Priorização do backlog | Não | Aberta |
 | [D-04](#d-04) | Ajustes na ordem das fases | Esqueleto ponta a ponta + spike de empacotamento antecipados | F02 | **Sim** (reordena tarefas) | **Decidida (2026-12-10)** |
 | [D-05](#d-05) | Quem lê os arquivos do repositório | Somente o Java; engine recebe conteúdo filtrado | F04 (contrato) | Não (interpreta 4.1/4.2) | Aberta |
@@ -28,17 +28,17 @@ Legenda de **Status**: *Aberta* (aguarda decisão) ou *Decidida* (data e resulta
 | [D-07](#d-07) | Formato de streaming | NDJSON | F01-T07 | Não | Aberta |
 | [D-08](#d-08) | Gerenciador de ambiente Python | uv | F04 | Não | Aberta |
 | [D-09](#d-09) | Empacotamento da engine | PyInstaller (validar em spike) | Spike F02/F04 | Não | Aberta |
-| [D-10](#d-10) | JavaFX no runtime distribuído | OpenJFX via Maven + jlink/jpackage | F02 | Não | Aberta |
-| [D-11](#d-11) | Versões fixadas | Fixar no início da fase correspondente | F02 / F04 | Não | Aberta |
-| [D-12](#d-12) | Coordenadas Maven e pacote base | `io.github.brunocorreiadev` / `io.github.brunocorreiadev.docgen` | F02 | Não | Aberta |
+| [D-10](#d-10) | JavaFX no runtime distribuído | OpenJFX via Maven + jlink/jpackage | F02 | Não | **Decidida (2026-12-10)** |
+| [D-11](#d-11) | Versões fixadas | Fixar no início da fase correspondente | F02 / F04 | Não | **Decidida (2026-12-10)** |
+| [D-12](#d-12) | Coordenadas Maven e pacote base | `io.github.brunocorreiadev` / `io.github.brunocorreiadev.docgen` | F02 | Não | **Decidida (2026-12-10)** |
 | [D-13](#d-13) | Renderização de Markdown e diagramas | Markdown seguro sem recursos remotos; diagramas em Mermaid | F06 | Não | Aberta |
 | [D-14](#d-14) | Interpretação de `.gitignore` | JGit (apenas regras de ignore) | F05 (inventário) | Não | Aberta |
 | [D-15](#d-15) | Detecção de hardware | OSHI no Java; VRAM como melhor esforço | F05/M7 | Não | Aberta |
 | [D-16](#d-16) | Catálogo de modelos | Catálogo curado e versionado no repositório | M7 recomendações | Não | Aberta |
 | [D-17](#d-17) | Instalação do Ollama | Detectar e orientar; não embutir | F05 | Não | Aberta |
-| [D-18](#d-18) | Idiomas | Código em inglês; docs pt-BR + README em inglês; UI com i18n | F01-T05 | Não | Aberta |
+| [D-18](#d-18) | Idiomas | Código em inglês; docs pt-BR + README em inglês; UI com i18n | F01-T05 | Não | **Decidida (2026-12-10)** |
 | [D-19](#d-19) | Fonte da verdade de artefatos editáveis | Banco + pasta de dados; repositório só via exportação autorizada | F03 (modelo) | Não | Aberta |
-| [D-20](#d-20) | Ferramentas de qualidade | Definir em F01-T05 | F02 | Não | Aberta |
+| [D-20](#d-20) | Ferramentas de qualidade | Definir em F01-T05 | F02 | Não | **Decidida (2026-12-10)** |
 | [D-21](#d-21) | Testes de interface | E2E pela camada de serviço; UI com TestFX após spike | F06 | Não | Aberta |
 | [D-22](#d-22) | Assinatura de instaladores | Adiar; distribuir sem assinatura com instruções | F08 | Não | Aberta |
 | [D-23](#d-23) | Ollama fora de loopback | Não permitir na v1 | F05 | Não | Aberta |
@@ -72,6 +72,8 @@ Legenda de **Status**: *Aberta* (aguarda decisão) ou *Decidida* (data e resulta
 
 ### D-02
 **Licença**
+
+- **Status:** **Decidida em 2026-12-10** pelo autor — Apache-2.0. Texto oficial em [`LICENSE`](../../LICENSE).
 
 - **Opções:** Apache-2.0 (permissiva, com concessão explícita de patentes); MIT (permissiva,
   mínima); GPL-3.0 (copyleft: derivados precisam permanecer abertos).
@@ -166,6 +168,8 @@ Legenda de **Status**: *Aberta* (aguarda decisão) ou *Decidida* (data e resulta
 ### D-10
 **JavaFX no runtime distribuído**
 
+- **Status:** **Decidida em 2026-12-10** pelo autor — recomendação aprovada: OpenJFX via Maven + runtime com `jlink`/`jpackage`, validado no spike da F02 (EP01-T08).
+
 - **Opções:** OpenJFX via dependências Maven + runtime com `jlink`; JDK que já inclui JavaFX
   (distribuições "Full/FX" de terceiros).
 - **Recomendação:** OpenJFX via Maven, para manter as dependências explícitas e
@@ -176,6 +180,8 @@ Legenda de **Status**: *Aberta* (aguarda decisão) ou *Decidida* (data e resulta
 ### D-11
 **Versões fixadas**
 
+- **Status:** **Decidida em 2026-12-10** pelo autor — estratégia aprovada: fixar a versão estável mais recente compatível no início de cada fase e registrá-la no ADR correspondente. As versões concretas são escolhidas e registradas na F02 (Java/Spring/JavaFX) e na F04 (Python).
+
 - **Recomendação:** no início de cada fase, fixar a versão estável mais recente compatível:
   Spring Boot (compatível com Java 21), OpenJFX, Python (uma única versão menor ≥ 3.12,
   validada com o empacotador de D-09), FastAPI/Pydantic. Registrar no ADR correspondente.
@@ -184,6 +190,8 @@ Legenda de **Status**: *Aberta* (aguarda decisão) ou *Decidida* (data e resulta
 
 ### D-12
 **Coordenadas Maven e pacote base**
+
+- **Status:** **Decidida em 2026-12-10** pelo autor — recomendação aprovada: `groupId` `io.github.brunocorreiadev`, pacote base `io.github.brunocorreiadev.docgen`.
 
 - **Recomendação:** `groupId` `io.github.brunocorreiadev`, pacote `io.github.brunocorreiadev.docgen`
   (hífens não são válidos em pacotes Java). Alternativa: um domínio próprio, se existir.
@@ -235,6 +243,8 @@ Legenda de **Status**: *Aberta* (aguarda decisão) ou *Decidida* (data e resulta
 ### D-18
 **Idiomas**
 
+- **Status:** **Decidida em 2026-12-10** pelo autor — recomendação aprovada: código, identificadores, mensagens de commit e contrato em inglês; documentação do projeto em pt-BR; README raiz em inglês antes da primeira publicação; interface com i18n desde a F02 (pt-BR padrão, en).
+
 - **Recomendação:** código, identificadores, commits e contrato em inglês (padrão do ecossistema
   e de contribuições open source); documentação de projeto em pt-BR, com README em inglês antes
   da primeira publicação; interface com i18n desde a Fase 02 (pt-BR padrão, en).
@@ -248,6 +258,8 @@ Legenda de **Status**: *Aberta* (aguarda decisão) ou *Decidida* (data e resulta
 
 ### D-20
 **Ferramentas de qualidade**
+
+- **Status:** **Decidida em 2026-12-10** pelo autor — abordagem aprovada: as ferramentas concretas (formatação, lint, cobertura, tipos, varredura de dependências) são escolhidas e justificadas em F01-T05, sem metas arbitrárias de cobertura no início.
 
 - **A decidir em F01-T05:** formatação e lint Java (ex.: Spotless), cobertura (ex.: JaCoCo),
   lint/format Python (ex.: Ruff), checagem de tipos Python (ex.: mypy), varredura de

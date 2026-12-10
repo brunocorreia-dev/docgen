@@ -6,8 +6,8 @@
 | Relacionados | [Arquitetura geral](arquitetura-geral.md), [Plano de implementação](../planejamento/plano-de-implementacao.md) |
 
 A estrutura parte da proposta do documento mestre (seção 8). Cada acréscimo tem
-justificativa na seção 2. Diretórios só são criados quando a fase correspondente começa —
-nesta entrega, apenas `docs/` existe.
+justificativa na seção 2. Os diretórios de primeiro nível foram criados na F01-T08, cada um com
+um `README.md` de propósito; subdiretórios e código só são criados quando a fase correspondente começa.
 
 ## 1. Árvore proposta
 
@@ -123,7 +123,7 @@ docgen/
   geração de código adicionaria uma dependência de build pesada (D-06).
 - **Nenhum diretório `web/`.** Interface web está fora do escopo da v1.
 
-## 4. Arquivo existente
+## 4. Arquivo removido
 
-O `main.py` atual é o template padrão do PyCharm e não faz parte do produto. A proposta é
-removê-lo na tarefa F01-T03 (criação da estrutura), após aprovação.
+O `main.py` original era o template padrão do PyCharm e não fazia parte do produto. Foi
+removido na F01-T08.

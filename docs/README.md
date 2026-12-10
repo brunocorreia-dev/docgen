@@ -1,7 +1,8 @@
 # Documentação do DocGen
 
-> Status: **Fase 01 — planejamento.** Todos os documentos abaixo estão em estado **Proposto**
-> e aguardam aprovação do autor. Nenhum código do produto foi implementado.
+> Status: **Fase 01 — planejamento.** Os documentos e ADRs estão em estado **Proposto** até a
+> aprovação do autor; o andamento das decisões está no registro de decisões. Nenhum código do
+> produto foi implementado.
 
 ## Produto
 
@@ -17,6 +18,7 @@
 | [Diagrama de componentes](arquitetura/diagrama-componentes.md) | Contexto, componentes internos e dependências. |
 | [Comunicação Java–Python](arquitetura/diagrama-comunicacao-java-python.md) | Handshake, streaming, cancelamento, escrita autorizada, falha e encerramento. |
 | [Estrutura do repositório](arquitetura/estrutura-repositorio.md) | Árvore proposta e justificativas. |
+| [Modelo de ameaças](arquitetura/modelo-de-ameacas.md) | Ativos, fronteiras de confiança, ameaças STRIDE com controle e teste. |
 | [Decisões pendentes](arquitetura/decisoes-pendentes.md) | Registro único das decisões D-01 a D-24: abertas (com recomendação) e decididas. |
 
 ## Decisões arquiteturais (ADRs)
@@ -30,6 +32,13 @@
 | [0005](adr/0005-local-first-e-integracao-ollama.md) | Estratégia local-first e integração com Ollama |
 
 Índice e ciclo de vida: [adr/README.md](adr/README.md).
+
+## Desenvolvimento
+
+| Documento | Conteúdo |
+|---|---|
+| [Padrões de desenvolvimento](desenvolvimento/padroes.md) | Branches, commits, PRs, padrões Java/Python, ferramentas de qualidade, dependências, versionamento. |
+| [Contrato engine-api v1 (rascunho)](../contracts/engine-api/v1/) | OpenAPI, handshake e exemplos da comunicação Java–Python. |
 
 ## Planejamento
 

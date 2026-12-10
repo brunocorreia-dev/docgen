@@ -1,0 +1,45 @@
+name: Bug
+description: Algo não funciona como esperado.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Não inclua código privado, segredos ou dados pessoais. Vulnerabilidades devem ser
+        relatadas pelo relato privado de segurança, não por esta issue.
+  - type: textarea
+    id: descricao
+    attributes:
+      label: O que aconteceu
+      description: Comportamento observado.
+    validations:
+      required: true
+  - type: textarea
+    id: esperado
+    attributes:
+      label: O que era esperado
+    validations:
+      required: true
+  - type: textarea
+    id: passos
+    attributes:
+      label: Passos para reproduzir
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+  - type: input
+    id: versao
+    attributes:
+      label: Versão ou commit do DocGen
+  - type: input
+    id: ambiente
+    attributes:
+      label: Sistema operacional, versão do Ollama e modelo usado
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs relevantes
+      description: Remova qualquer dado sensível antes de colar.
+      render: text
