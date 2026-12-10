@@ -1,0 +1,275 @@
+# DocGen — Decisões Pendentes
+
+| Campo | Valor |
+|---|---|
+| Status | **Aberto** — cada item aguarda decisão do autor |
+| Relacionados | [Arquitetura geral](arquitetura-geral.md), [ADRs](../adr/README.md), [Plano de implementação](../planejamento/plano-de-implementacao.md) |
+
+Este é o registro único de decisões ainda não tomadas. Os demais documentos citam estes
+IDs em vez de assumir uma resposta. Quando uma decisão for aprovada:
+
+1. o status aqui muda para **Decidido** com a data;
+2. se for estrutural, vira um ADR (ou atualiza um existente);
+3. os documentos que citam o ID são revisados.
+
+Legenda de **Bloqueia**: a primeira fase/tarefa que não pode começar sem a decisão.
+
+## Resumo
+
+| ID | Tema | Recomendação | Bloqueia | Altera o documento mestre? |
+|---|---|---|---|---|
+| [D-01](#d-01) | Servidor HTTP no Java | Sem servidor web; JDK HttpClient; sem Spring Security por ora | F02 | **Sim** (remove Spring Web/Security do início) |
+| [D-02](#d-02) | Licença | Apache-2.0 | Publicação / F01-T04 | Não |
+| [D-03](#d-03) | Escopo do MVP | M1, M2 (parcial), M5 (README/ARCHITECTURE), M6 sem ferramentas, M7 básico | Priorização do backlog | Não |
+| [D-04](#d-04) | Ajustes na ordem das fases | Esqueleto ponta a ponta + spike de empacotamento antecipados | F02 | **Sim** (reordena tarefas) |
+| [D-05](#d-05) | Quem lê os arquivos do repositório | Somente o Java; engine recebe conteúdo filtrado | F04 (contrato) | Não (interpreta 4.1/4.2) |
+| [D-06](#d-06) | Fonte da verdade do contrato | OpenAPI 3.1 escrito à mão + exemplos; sem geração de código | F01-T07 | Não |
+| [D-07](#d-07) | Formato de streaming | NDJSON | F01-T07 | Não |
+| [D-08](#d-08) | Gerenciador de ambiente Python | uv | F04 | Não |
+| [D-09](#d-09) | Empacotamento da engine | PyInstaller (validar em spike) | Spike F02/F04 | Não |
+| [D-10](#d-10) | JavaFX no runtime distribuído | OpenJFX via Maven + jlink/jpackage | F02 | Não |
+| [D-11](#d-11) | Versões fixadas | Fixar no início da fase correspondente | F02 / F04 | Não |
+| [D-12](#d-12) | Coordenadas Maven e pacote base | `io.github.brunocorreiadev` / `io.github.brunocorreiadev.docgen` | F02 | Não |
+| [D-13](#d-13) | Renderização de Markdown e diagramas | Markdown seguro sem recursos remotos; diagramas em Mermaid | F06 | Não |
+| [D-14](#d-14) | Interpretação de `.gitignore` | JGit (apenas regras de ignore) | F05 (inventário) | Não |
+| [D-15](#d-15) | Detecção de hardware | OSHI no Java; VRAM como melhor esforço | F05/M7 | Não |
+| [D-16](#d-16) | Catálogo de modelos | Catálogo curado e versionado no repositório | M7 recomendações | Não |
+| [D-17](#d-17) | Instalação do Ollama | Detectar e orientar; não embutir | F05 | Não |
+| [D-18](#d-18) | Idiomas | Código em inglês; docs pt-BR + README em inglês; UI com i18n | F01-T05 | Não |
+| [D-19](#d-19) | Fonte da verdade de artefatos editáveis | Banco + pasta de dados; repositório só via exportação autorizada | F03 (modelo) | Não |
+| [D-20](#d-20) | Ferramentas de qualidade | Definir em F01-T05 | F02 | Não |
+| [D-21](#d-21) | Testes de interface | E2E pela camada de serviço; UI com TestFX após spike | F06 | Não |
+| [D-22](#d-22) | Assinatura de instaladores | Adiar; distribuir sem assinatura com instruções | F08 | Não |
+| [D-23](#d-23) | Ollama fora de loopback | Não permitir na v1 | F05 | Não |
+| [D-24](#d-24) | Concorrência de inferência | Uma inferência por vez (fila) | F05 | Não |
+
+---
+
+## Decisões
+
+### D-01
+**Servidor HTTP no Java (Spring Web e Spring Security)**
+
+- **Contexto:** o documento mestre lista Spring Web, Spring Security "quando aplicável" e uma
+  "API interna". Interface e backend estão na mesma JVM; a comunicação com a engine é sempre
+  iniciada pelo Java.
+- **Opções:**
+  1. Spring Web com servidor embutido (Tomcat) e API REST local protegida por Spring Security.
+  2. Spring Boot sem servidor web; serviços de aplicação como API interna em processo;
+     `java.net.http.HttpClient` (JDK) como cliente da engine.
+- **Recomendação:** opção 2.
+- **Justificativa:** nenhum fluxo previsto precisa que o Java aceite conexões. Uma porta a
+  menos é uma superfície de ataque a menos, e um componente de segurança inteiro (Spring
+  Security) deixa de ser necessário. O `HttpClient` do JDK suporta streaming linha a linha
+  sem dependência extra. A opção 1 pode ser adotada depois, com ADR, se surgir um consumidor
+  externo real.
+- **Impacto se aprovada:** remove Spring Web e Spring Security da Fase 02; ADR 0002 é
+  atualizado.
+
+### D-02
+**Licença**
+
+- **Opções:** Apache-2.0 (permissiva, com concessão explícita de patentes); MIT (permissiva,
+  mínima); GPL-3.0 (copyleft: derivados precisam permanecer abertos).
+- **Recomendação:** Apache-2.0.
+- **Justificativa:** permite adoção ampla, inclui concessão de patentes e é compatível com as
+  dependências previstas (OpenJFX GPLv2 + Classpath Exception, H2 MPL-2.0/EPL-1.0, Spring
+  Apache-2.0, FastAPI MIT, Ollama MIT — este não é distribuído). Escolha GPL-3.0 se a
+  prioridade for impedir forks fechados.
+- **Observação:** a decisão é sua; a compatibilidade de licenças de cada nova dependência deve
+  ser verificada no momento de adicioná-la.
+
+### D-03
+**Escopo do MVP (v0.1)**
+
+- **Recomendação:** M1 Workspace completo; M2 inventário + linguagens + tecnologias +
+  dependências + relatório narrativo; M5 README.md e ARCHITECTURE.md com versionamento e
+  escrita autorizada; M6 chat com contexto do projeto, streaming e cancelamento, **sem**
+  ferramentas e sem anexos; M7 status, modelos instalados, hardware, download com
+  consentimento, remoção, teste. Pós-MVP: M3 (v0.2), M4 e ADRs (v0.3), chat com ferramentas,
+  anexos, recomendações de modelo.
+- **Justificativa:** entregar um fluxo completo e útil (projeto → análise → documento revisado
+  → instalador) antes de ampliar. Requisitos e planejamento arquitetural reaproveitam toda a
+  fundação do MVP.
+
+### D-04
+**Ajustes na ordem das fases**
+
+- **Contexto:** na ordem do documento mestre, a primeira integração real Java ↔ Python ↔ UI
+  acontece na Fase 06 e o empacotamento só na Fase 08. Empacotar Python + JavaFX para três SOs
+  é a parte com maior chance de forçar mudanças de arquitetura — descobrir isso no fim é caro.
+- **Recomendação (mantém as oito fases e seus objetivos):**
+  1. **Spike de empacotamento** na Fase 02 (Java/JavaFX via jpackage) e na Fase 04 (engine
+     "hello" empacotada e iniciada pelo Java instalado) nos três SOs, via CI.
+  2. **Esqueleto ponta a ponta** ao fim da Fase 04: um botão na UI → backend → engine →
+     `FakeProvider` → resposta exibida.
+  3. **Segurança contínua:** cada fase entrega seus controles e testes de segurança; a Fase 07
+     vira auditoria e correção, não o momento em que a segurança é implementada.
+- **Impacto:** acrescenta tarefas às fases 02 e 04; não muda a sequência geral.
+
+### D-05
+**Quem lê os arquivos do repositório do usuário**
+
+- **Contexto:** o documento mestre dá ao Java o "gerenciamento de arquivos e diretórios" e ao
+  Python o "processamento de arquivos" e a "análise de código". Se os dois lerem o disco, as
+  regras de segurança (exclusões, limites, symlinks, segredos) ficam duplicadas e podem
+  divergir.
+- **Opções:**
+  1. Java lê, filtra e envia o conteúdo (pacote de contexto); a engine não acessa o disco.
+  2. Java envia caminhos autorizados; a engine lê e revalida.
+- **Recomendação:** opção 1.
+- **Justificativa:** um único ponto de controle; a engine fica sem capacidade de ler o que o
+  Java não autorizou; o usuário vê exatamente o que foi enviado. Custo: payload maior,
+  controlado por limites de tamanho. Anexos seguem a mesma regra (Java envia os bytes).
+
+### D-06
+**Fonte da verdade do contrato Java ↔ Python**
+
+- **Opções:** (1) OpenAPI escrito à mão em `contracts/` (contract-first); (2) OpenAPI gerado
+  pelo FastAPI e Java gerado a partir dele.
+- **Recomendação:** opção 1, sem geração de código. Exemplos JSON em `contracts/.../examples/`
+  são testados nos dois lados; um teste Python compara o OpenAPI gerado pelo FastAPI com o
+  contrato para detectar divergência.
+- **Justificativa:** o contrato pertence aos dois lados, não à implementação de um deles;
+  geradores adicionam dependência de build e código difícil de revisar.
+
+### D-07
+**Formato de streaming**
+
+- **Opções:** NDJSON (um JSON por linha em resposta HTTP chunked); Server-Sent Events.
+- **Recomendação:** NDJSON — mesmo formato usado pela API do Ollama, leitura trivial com
+  `HttpResponse.BodyHandlers.ofLines()` no Java, sem biblioteca extra.
+
+### D-08
+**Gerenciador de ambiente e dependências Python**
+
+- **Opções:** uv; pip + pip-tools; Poetry.
+- **Recomendação:** uv — lockfile multiplataforma, gerenciamento da versão do Python e
+  velocidade. Alternativa conservadora: pip-tools com hashes.
+
+### D-09
+**Empacotamento da engine Python**
+
+- **Opções:** PyInstaller; Nuitka; CPython autônomo (python-build-standalone) + ambiente
+  instalado ao lado.
+- **Recomendação:** iniciar o spike com PyInstaller (maduro, licença com exceção que permite
+  distribuição). Decidir só após o spike rodar nos três SOs no CI, medindo tamanho,
+  tempo de inicialização e falsos positivos de antivírus no Windows.
+
+### D-10
+**JavaFX no runtime distribuído**
+
+- **Opções:** OpenJFX via dependências Maven + runtime com `jlink`; JDK que já inclui JavaFX
+  (distribuições "Full/FX" de terceiros).
+- **Recomendação:** OpenJFX via Maven, para manter as dependências explícitas e
+  independentes de fornecedor de JDK. Validar no spike da Fase 02 (a aplicação roda no
+  classpath, não como módulo, por causa do Spring Boot; isso tem implicações conhecidas no
+  lançamento do JavaFX que o spike deve cobrir).
+
+### D-11
+**Versões fixadas**
+
+- **Recomendação:** no início de cada fase, fixar a versão estável mais recente compatível:
+  Spring Boot (compatível com Java 21), OpenJFX, Python (uma única versão menor ≥ 3.12,
+  validada com o empacotador de D-09), FastAPI/Pydantic. Registrar no ADR correspondente.
+- **Observação:** Java 21 é LTS e está definido no documento mestre; não há motivo técnico
+  identificado para trocá-lo agora.
+
+### D-12
+**Coordenadas Maven e pacote base**
+
+- **Recomendação:** `groupId` `io.github.brunocorreiadev`, pacote `io.github.brunocorreiadev.docgen`
+  (hífens não são válidos em pacotes Java). Alternativa: um domínio próprio, se existir.
+
+### D-13
+**Renderização de Markdown e diagramas na interface**
+
+- **Contexto:** conteúdo gerado por IA é não confiável. Um `WebView` renderizando HTML livre pode
+  executar scripts; uma imagem com URL remota exfiltra dados ao ser carregada.
+- **Recomendação:** formato de diagrama **Mermaid** (texto, renderizado nativamente pelo GitHub
+  nos documentos exportados). Para a visualização no app, avaliar em spike na Fase 06:
+  (a) Markdown convertido em nós JavaFX nativos, sem WebView; (b) WebView com HTML sanitizado,
+  scripts desabilitados para Markdown e carregamento remoto bloqueado; diagramas renderizados
+  com biblioteca local embarcada em visualização isolada. Requisito fixo: nenhum recurso remoto
+  carregado.
+
+### D-14
+**Interpretação de `.gitignore`**
+
+- **Opções:** JGit (somente as classes de regras de ignore); implementação própria.
+- **Recomendação:** JGit — a semântica de `.gitignore` tem muitos casos de borda; licença EDL
+  (BSD-3). A dependência só é adicionada na fase do inventário e com essa justificativa.
+
+### D-15
+**Detecção de hardware**
+
+- **Recomendação:** biblioteca OSHI (MIT) no Java para CPU, RAM, disco e GPU. VRAM é exibida
+  como "informada pelo sistema" e tratada como melhor esforço; quando indisponível, a interface
+  diz que não foi possível detectar em vez de estimar.
+
+### D-16
+**Catálogo de modelos**
+
+- **Contexto:** até onde foi verificado, o Ollama não oferece API documentada para listar a
+  biblioteca pública de modelos. "Listar modelos compatíveis" exige outra fonte.
+- **Recomendação:** catálogo curado em `infrastructure/catalog/` (JSON versionado) com nome,
+  tags, tamanho de download, memória estimada, licença do modelo, fonte e data de verificação.
+  Recomendações exibem a fonte e a data. A verificação de que não existe API será refeita no
+  spike da Fase 05.
+
+### D-17
+**Instalação do Ollama**
+
+- **Recomendação:** não embutir nem instalar automaticamente. O DocGen detecta se o Ollama está
+  acessível, mostra a versão e, se ausente, exibe instruções oficiais por SO e um botão
+  "verificar novamente". Embutir aumentaria instalador, responsabilidade de atualização e
+  superfície de suporte.
+
+### D-18
+**Idiomas**
+
+- **Recomendação:** código, identificadores, commits e contrato em inglês (padrão do ecossistema
+  e de contribuições open source); documentação de projeto em pt-BR, com README em inglês antes
+  da primeira publicação; interface com i18n desde a Fase 02 (pt-BR padrão, en).
+
+### D-19
+**Fonte da verdade de artefatos editáveis**
+
+- **Recomendação:** rascunhos e versões ficam no banco (metadados) e na pasta de dados
+  (conteúdo). O repositório do usuário só recebe arquivos por exportação/aplicação autorizada.
+  Arquivos alterados manualmente no repositório podem ser reimportados como nova versão.
+
+### D-20
+**Ferramentas de qualidade**
+
+- **A decidir em F01-T05:** formatação e lint Java (ex.: Spotless), cobertura (ex.: JaCoCo),
+  lint/format Python (ex.: Ruff), checagem de tipos Python (ex.: mypy), varredura de
+  dependências vulneráveis. Cada ferramenta entra com justificativa e sem bloquear o build por
+  métricas arbitrárias de cobertura no início.
+
+### D-21
+**Testes de interface**
+
+- **Recomendação:** fluxos ponta a ponta executados pela camada de serviços de aplicação (sem UI)
+  com engine real e `FakeProvider`. Para a UI, avaliar TestFX em modo headless em spike; se
+  instável no CI, manter testes de ViewModel + roteiro de verificação manual documentado.
+
+### D-22
+**Assinatura de instaladores**
+
+- **Contexto:** sem assinatura, o Windows (SmartScreen) e o macOS (Gatekeeper) exibem alertas ou
+  bloqueiam a execução. Certificados têm custo para o autor.
+- **Recomendação:** decidir na Fase 08; até lá, documentar o processo de abrir aplicativos não
+  assinados e publicar checksums SHA-256.
+
+### D-23
+**Ollama fora de loopback**
+
+- **Recomendação:** na v1, aceitar apenas endereços de loopback para o Ollama. Ollama em outra
+  máquina da rede tira dados da máquina do usuário e contraria P1/P2.
+
+### D-24
+**Concorrência de inferência**
+
+- **Recomendação:** uma inferência por vez, com fila visível; demais operações (inventário,
+  edição) continuam concorrentes.
