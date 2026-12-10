@@ -92,6 +92,11 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         run: |
+          # The runner is a server image without a desktop menu. The deb's postinst registers
+          # the menu entry with xdg-desktop-menu, which fails there with "No writable system
+          # menu directory found". Desktop distributions ship these directories; create them so
+          # the runner matches the target environment (see the packaging spike report).
+          sudo mkdir -p /etc/xdg/menus /usr/share/desktop-directories
           sudo apt-get install -y ./docgen-desktop/target/package/installer/*.deb
           xvfb-run -a infrastructure/packaging/desktop/smoke-test.sh /opt/docgen/bin/DocGen
           sudo apt-get remove -y docgen
