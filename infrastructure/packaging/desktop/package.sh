@@ -3,16 +3,24 @@
 #
 # Builds, from the current checkout:
 #   1. a jlink runtime that contains the JDK modules DocGen needs plus JavaFX;
-#   2. a jpackage app-image (DocGen launcher + runtime + application jars);
-#   3. optionally a native installer (deb/rpm, msi/exe, dmg/pkg).
+#   2. the engine (docgen-ai) as a PyInstaller folder, through infrastructure/packaging/engine;
+#   3. a jpackage app-image (DocGen launcher + runtime + application jars + engine);
+#   4. optionally a native installer (deb/rpm, msi/exe, dmg/pkg).
+#
+# The engine goes into the application directory as engine/; the launcher passes its location
+# with -Ddocgen.engine.directory=$APPDIR/engine, so the installed app starts it (EP03-T11).
+# It is copied in after jpackage has built the app-image, and the installer is then built from
+# that app-image: on macOS, jpackage re-signs every binary it is given, and codesign rejects the
+# Python.framework layout that PyInstaller produces (see the packaging spike report).
 #
 # Usage: infrastructure/packaging/desktop/package.sh [--installer TYPE] [--skip-build]
 #   --installer TYPE  also build an installer of this jpackage type
-#   --skip-build      reuse docgen-desktop/target from an earlier ./mvnw install
+#   --skip-build      reuse docgen-desktop/target from an earlier ./mvnw install and
+#                     docgen-ai/target/engine from an earlier engine build
 #
 # Output: docgen-desktop/target/package/{runtime,app-image,installer}
-# Requires: JDK 21 with jlink and jpackage on PATH or in JAVA_HOME. Runs under bash on Linux,
-# macOS and Windows (Git Bash).
+# Requires: JDK 21 with jlink and jpackage on PATH or in JAVA_HOME, and uv for the engine build.
+# Runs under bash 3.2+ on Linux, macOS and Windows (Git Bash).
 set -euo pipefail
 
 installer_type=""
@@ -53,6 +61,12 @@ mvnw="./mvnw"
 
 if [[ "$skip_build" == false ]]; then
   "$mvnw" -B -ntp -DskipTests install
+  "$repo_root/infrastructure/packaging/engine/build.sh"
+fi
+engine_build="docgen-ai/target/engine/docgen-engine"
+if [[ ! -d "$engine_build" ]]; then
+  echo "engine build not found: $engine_build (run without --skip-build)" >&2
+  exit 1
 fi
 
 project_version="$("$mvnw" -B -ntp -q -pl docgen-desktop help:evaluate \
@@ -101,18 +115,27 @@ echo "runtime modules: $modules"
   --strip-debug --no-header-files --no-man-pages \
   --output "$out/runtime"
 
-common=(
+identity=(
   --name DocGen
   --app-version "$app_version"
   --vendor "Bruno Correia"
   --description "Local-first software engineering assistant"
-  --runtime-image "$out/runtime"
-  --input "$out/lib"
-  --main-jar docgen-desktop.jar
-  --main-class io.github.brunocorreiadev.docgen.desktop.app.DocGenLauncher
 )
+"$JPACKAGE" --type app-image --dest "$out/app-image" "${identity[@]}" \
+  --runtime-image "$out/runtime" \
+  --input "$out/lib" \
+  --main-jar docgen-desktop.jar \
+  --main-class io.github.brunocorreiadev.docgen.desktop.app.DocGenLauncher \
+  --java-options '-Ddocgen.engine.directory=$APPDIR/engine'
+# Literal $APPDIR above: the launcher replaces it with the application directory at start.
 
-"$JPACKAGE" --type app-image --dest "$out/app-image" "${common[@]}"
+case "$os" in
+  linux) image="$out/app-image/DocGen"; app_dir="$image/lib/app" ;;
+  windows) image="$out/app-image/DocGen"; app_dir="$image/app" ;;
+  mac) image="$out/app-image/DocGen.app"; app_dir="$image/Contents/app" ;;
+esac
+[[ -d "$app_dir" ]] || { echo "application directory not found: $app_dir" >&2; exit 1; }
+cp -R "$engine_build" "$app_dir/engine"
 
 if [[ -n "$installer_type" ]]; then
   extra=()
@@ -120,7 +143,8 @@ if [[ -n "$installer_type" ]]; then
     linux) extra=(--linux-shortcut --linux-menu-group Development) ;;
     windows) extra=(--win-menu --win-shortcut --win-dir-chooser --win-per-user-install) ;;
   esac
-  "$JPACKAGE" --type "$installer_type" --dest "$out/installer" "${common[@]}" ${extra[@]+"${extra[@]}"}
+  "$JPACKAGE" --type "$installer_type" --dest "$out/installer" "${identity[@]}" \
+    --app-image "$image" ${extra[@]+"${extra[@]}"}
 fi
 
 du -sh "$out/runtime" "$out/app-image" ${installer_type:+"$out/installer"} || true

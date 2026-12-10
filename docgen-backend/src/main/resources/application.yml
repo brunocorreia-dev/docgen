@@ -23,3 +23,16 @@ logging:
       max-file-size: 10MB
       max-history: 7
       total-size-cap: 100MB
+
+# Engine process (ADR 0004). The packaged application sets docgen.engine.directory to the folder
+# with the PyInstaller build; development and tests set docgen.engine.command instead.
+docgen:
+  engine:
+    autostart: true
+    handshake-timeout: 30s
+    connect-timeout: 2s
+    request-timeout: 10s
+    stream-inactivity-timeout: 60s
+    shutdown-grace: 5s
+    max-restarts: 3
+    restart-backoff: 1s

@@ -13,9 +13,9 @@ public final class BackendContext implements AutoCloseable {
     this.lifecycle = lifecycle;
   }
 
-  public static BackendContext start(Path dataDirectory) throws IOException {
+  public static BackendContext start(Path dataDirectory, String... args) throws IOException {
     return new BackendContext(
-        ApplicationLifecycle.start(TestBackendApplication.class, dataDirectory)
+        ApplicationLifecycle.start(TestBackendApplication.class, dataDirectory, args)
             .orElseThrow(() -> new IllegalStateException("data directory already in use")));
   }
 

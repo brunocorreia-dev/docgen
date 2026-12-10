@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
-# Starts the packaged DocGen app-image in smoke-test mode and checks that the window opened.
+# Starts the packaged DocGen app-image in smoke-test mode and checks that:
+#   - the main window opened;
+#   - the bundled engine started, and one echo went through it (EP03-T11);
+#   - the engine process is gone once the application has exited (no orphan).
 #
 # Usage: infrastructure/packaging/desktop/smoke-test.sh [APP_IMAGE_DIR | LAUNCHER]
 #   default: docgen-desktop/target/package/app-image
@@ -41,16 +44,36 @@ elif command -v gtimeout >/dev/null 2>&1; then
 fi
 
 set +e
-JAVA_TOOL_OPTIONS="-Ddocgen.smoke-test=true -Ddocgen.data-dir=$data_dir_arg" \
+JAVA_TOOL_OPTIONS="-Ddocgen.smoke-test=true -Ddocgen.smoke-test.engine=true -Ddocgen.data-dir=$data_dir_arg" \
   ${limit[@]+"${limit[@]}"} "$launcher"
 status=$?
 set -e
 
 log="$data_dir/logs/docgen.log"
-if [[ "$status" -eq 0 ]] && grep -q "DOCGEN_SMOKE_OK" "$log" 2>/dev/null; then
-  echo "smoke test passed: window shown and application exited cleanly"
-  exit 0
-fi
-echo "smoke test failed (exit status $status)" >&2
-[[ -f "$log" ]] && tail -n 50 "$log" >&2
-exit 1
+fail() {
+  echo "smoke test failed: $1 (exit status $status)" >&2
+  [[ -f "$log" ]] && tail -n 50 "$log" >&2
+  exit 1
+}
+[[ "$status" -eq 0 ]] || fail "application exited with an error"
+grep -q "DOCGEN_SMOKE_OK" "$log" 2>/dev/null || fail "main window not shown"
+engine_line="$(grep "DOCGEN_SMOKE_ENGINE_OK" "$log" 2>/dev/null | tail -n 1 || true)"
+[[ -n "$engine_line" ]] || fail "engine did not answer"
+pid="$(echo "$engine_line" | sed -n 's/.*pid=\([0-9][0-9]*\).*/\1/p')"
+[[ -n "$pid" ]] || fail "engine pid not logged"
+
+engine_alive() {
+  if command -v tasklist >/dev/null 2>&1; then
+    tasklist //FI "PID eq $pid" //NH 2>/dev/null | grep -q " $pid "
+  else
+    kill -0 "$pid" 2>/dev/null
+  fi
+}
+# The application stops the engine before exiting; allow a few seconds for the OS to reap it.
+i=0
+while engine_alive; do
+  i=$((i + 1))
+  [[ "$i" -le 20 ]] || fail "engine process $pid still running after the application exited"
+  sleep 0.5
+done
+echo "smoke test passed: window shown, engine $pid answered and stopped, application exited cleanly"

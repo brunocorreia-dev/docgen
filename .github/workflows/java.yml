@@ -13,6 +13,10 @@ on:
       - "docgen-desktop/**"
       - "infrastructure/packaging/desktop/**"
       - ".github/workflows/java.yml"
+      # The Java tests run the real engine and read the contract examples.
+      - "docgen-ai/**"
+      - "infrastructure/packaging/engine/**"
+      - "contracts/**"
   push:
     branches: [main]
     paths:
@@ -24,6 +28,10 @@ on:
       - "docgen-desktop/**"
       - "infrastructure/packaging/desktop/**"
       - ".github/workflows/java.yml"
+      # The Java tests run the real engine and read the contract examples.
+      - "docgen-ai/**"
+      - "infrastructure/packaging/engine/**"
+      - "contracts/**"
   workflow_dispatch:
 
 permissions:
@@ -49,8 +57,20 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: maven
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.11.32"
+          enable-cache: true
+          cache-dependency-glob: docgen-ai/uv.lock
+      - name: Engine environment for the lifecycle tests
+        shell: bash
+        working-directory: docgen-ai
+        run: uv sync --locked --no-dev
       - name: Build and test
         shell: bash
+        env:
+          # A missing engine environment fails the engine tests instead of skipping them.
+          DOCGEN_REQUIRE_ENGINE: "true"
         # Windows uses the native mvnw.cmd, like package.sh: Git Bash has no unzip, so the shell
         # wrapper falls back to the .tar.gz and then fails the check against the .zip checksum.
         run: |
@@ -82,6 +102,12 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: maven
+      # The package includes the engine, built with PyInstaller through uv (D-08, D-09).
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.11.32"
+          enable-cache: true
+          cache-dependency-glob: docgen-ai/uv.lock
       - name: Build app-image and installer
         shell: bash
         run: infrastructure/packaging/desktop/package.sh --installer ${{ matrix.installer }}
