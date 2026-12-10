@@ -184,7 +184,9 @@ jobs:
   publish:
     name: publish daily report
     needs: scan
-    if: always() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
+    # Also after a failed scan (a broken scanner must show up in the report), but not after a
+    # cancelled one, which produced no report.
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
