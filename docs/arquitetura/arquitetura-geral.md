@@ -94,14 +94,15 @@ e não grava arquivos**. Ela recebe dados, processa e devolve resultados.
 - O desktop chama o backend por **interfaces Java de serviços de aplicação**, em processo.
   Não há HTTP entre interface e backend.
 
-### 4.2. Servidor HTTP no Java — decisão pendente [D-01]
+### 4.2. Sem servidor HTTP no Java (D-01, decidida em 2026-12-10)
 
 O documento mestre lista Spring Web e "API interna". Como interface e backend estão na mesma
 JVM e a comunicação com a engine é sempre **iniciada pelo Java**, nenhum fluxo do MVP exige
 que o Java aceite conexões.
 
-**Recomendação:** iniciar o Spring Boot sem servidor web (`spring.main.web-application-type=none`)
-e usar `java.net.http.HttpClient` (JDK) como cliente da engine. Efeitos:
+**Decisão (aprovada pelo autor em 2026-12-10):** o Spring Boot inicia sem servidor web
+(`spring.main.web-application-type=none`) e usa `java.net.http.HttpClient` (JDK) como cliente da
+engine. Efeitos:
 
 - nenhuma porta aberta pelo Java → menor superfície de ataque;
 - Spring Security deixa de ser necessário enquanto não houver superfície HTTP no Java
@@ -109,8 +110,8 @@ e usar `java.net.http.HttpClient` (JDK) como cliente da engine. Efeitos:
 - a "API interna" do backend passa a ser o conjunto de interfaces Java de serviços de aplicação.
 
 Se no futuro surgir necessidade real (ex.: integração de editor externo), Spring Web e Spring
-Security entram com ADR próprio. Isso **altera a lista de tecnologias definida** e por isso
-exige sua aprovação.
+Security entram com ADR próprio. Esta decisão **altera a lista de tecnologias do documento
+mestre**: Spring Web e Spring Security saem da fundação inicial.
 
 ### 4.3. Organização interna do backend
 

@@ -14,6 +14,7 @@
 - Épicos das fases iniciais estão detalhados; épicos posteriores estão em nível de tarefa macro e
   serão refinados no início da sua fase — detalhá-los agora seria inventar requisitos.
 - Toda tarefa segue a Definição de Pronto do plano (testes, segurança, documentação, PR).
+- Tarefas marcadas **[D-04]** foram incluídas pela decisão D-04 (2026-12-10) e são obrigatórias.
 - As tarefas da Fase 01 estão no [plano detalhado](plano-de-implementacao.md#3-fase-01--arquitetura-e-documentação-plano-detalhado) (F01-T01 a F01-T10) e não são repetidas aqui.
 
 ## Visão dos épicos
@@ -43,7 +44,7 @@
 | ID | Tarefa | Critérios de aceitação |
 |---|---|---|
 | EP01-T01 | POM pai, módulos `docgen-backend` e `docgen-desktop`, Maven Wrapper, versões fixadas (D-11, D-12) | `./mvnw verify` passa; backend sem dependência JavaFX (verificado por `dependency:tree` em teste ou revisão); versões registradas em ADR. |
-| EP01-T02 | Inicialização do Spring Boot (sem servidor web se D-01 aprovada) | Teste de contexto Spring sobe; se D-01, teste confirma ausência de porta aberta. |
+| EP01-T02 | Inicialização do Spring Boot sem servidor web (D-01) | Teste de contexto Spring sobe; teste confirma ausência de porta aberta; sem dependências de Spring Web/Security no `dependency:tree`. |
 | EP01-T03 | Launcher JavaFX integrado ao ciclo de vida Spring (ADR 0002) | App abre janela; `stop()` fecha o contexto; teste de ciclo de vida sem UI dos componentes de integração. |
 | EP01-T04 | Pasta de dados por SO + bloqueio de instância única | Testes para resolução de caminho por SO (parametrizados); segunda instância recusada com mensagem. |
 | EP01-T05 | Logging com rotação e filtro de dados sensíveis | Teste: padrão de token (`Bearer ...`) não aparece no arquivo de log. |

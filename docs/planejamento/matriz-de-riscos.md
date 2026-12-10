@@ -52,5 +52,5 @@
 R-10 (9), R-01, R-02, R-03, R-04, R-11, R-12, R-13, R-17, R-19, R-25 (6).
 
 Os de segurança (R-10 a R-13, R-25) têm controles definidos desde a arquitetura e não dependem de
-instruções ao modelo. Os técnicos de maior peso (R-01, R-02, R-17) são o motivo das recomendações
-D-04 (spikes e esqueleto antecipados) e D-03 (corte do MVP).
+instruções ao modelo. Os técnicos de maior peso (R-01, R-02, R-17) motivaram a decisão D-04
+(spikes e esqueleto antecipados, decidida em 2026-12-10) e a recomendação D-03 (corte do MVP).

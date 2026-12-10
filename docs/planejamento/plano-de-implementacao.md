@@ -13,9 +13,10 @@
   a etiqueta `agente:implementar` ou manutenção previamente autorizada).
 - Trabalho em branches; entrega por Pull Request; nada direto na `main`.
 - Commits pequenos e objetivos, com autoria exclusiva de Bruno Correia.
-- Segurança é entregue **em cada fase** junto com a funcionalidade (recomendação D-04); a Fase 07
-  é de auditoria e correção.
-- Tarefas marcadas **[D-04]** só entram se a decisão D-04 for aprovada.
+- Segurança é entregue **em cada fase** junto com a funcionalidade; a Fase 07 é de auditoria e
+  correção (D-04, decidida em 2026-12-10).
+- Tarefas marcadas **[D-04]** foram acrescentadas pela decisão D-04 (spikes de empacotamento e
+  esqueleto ponta a ponta antecipados) e fazem parte obrigatória das fases em que aparecem.
 
 ### Definição de Pronto (DoD) — vale para toda tarefa de implementação
 
@@ -47,7 +48,7 @@ antes de F05 terminar.
 | Fase | Objetivo | Marco de saída |
 |---|---|---|
 | F01 | Fundação documental e de governança | Documentos aprovados, decisões bloqueantes da F02 tomadas, estrutura e padrões no repositório, contrato v1 rascunhado |
-| F02 | Esqueleto Java executável | App JavaFX abre e fecha com contexto Spring; CI verde; [D-04] spike de jpackage nos 3 SOs |
+| F02 | Esqueleto Java executável | App JavaFX abre e fecha com contexto Spring (sem servidor web — D-01); CI verde; [D-04] spike de jpackage nos 3 SOs |
 | F03 | Persistência e projetos | CRUD de projetos persistido com H2 + Flyway, testado |
 | F04 | Engine Python e comunicação | Java inicia, autentica, usa e encerra a engine; [D-04] esqueleto ponta a ponta e spike de empacotamento da engine |
 | F05 | IA e pipelines | Análise de código e geração de README/ARCHITECTURE com Ollama, validadas com `FakeProvider` |
@@ -72,7 +73,7 @@ padrões, contrato v1 em rascunho.
 |---|---|---|---|---|
 | F01-T01 | Produzir os 13 artefatos iniciais (esta entrega) | — | `docs/` completo | Documentos coerentes entre si; pendências identificadas com recomendação; revisão de consistência apresentada. |
 | F01-T02 | Revisão e aprovação dos artefatos | T01 | Status dos documentos e ADRs atualizados para Aceito/Rejeitado | Cada ADR com status final; ajustes pedidos aplicados. |
-| F01-T03 | Resolver decisões bloqueantes da F02: D-01, D-04, D-10, D-11 (Java/Spring/JavaFX), D-12, D-18, D-20 | T02 | `decisoes-pendentes.md` atualizado; ADRs atualizados | Nenhuma decisão marcada "Bloqueia F02" permanece aberta. |
+| F01-T03 | Resolver decisões bloqueantes da F02 ainda abertas: D-10, D-11 (Java/Spring/JavaFX), D-12, D-18, D-20 (D-01 e D-04 decididas em 2026-12-10) | T02 | `decisoes-pendentes.md` atualizado; ADRs atualizados | Nenhuma decisão marcada "Bloqueia F02" permanece aberta. |
 | F01-T04 | Escolher e adicionar a licença (D-02) | T02 | `LICENSE`, seção de licença no README | Arquivo de licença oficial e íntegro; README cita a licença. |
 | F01-T05 | Padrões de desenvolvimento | T03 | `CONTRIBUTING.md`, `docs/desenvolvimento/padroes.md`, `.editorconfig`, `.gitignore` (Java, Python, IDEs, pasta de dados) | Documenta: estratégia de branches, convenção de commits, fluxo de PR, DoD, padrões de código Java/Python, ferramentas de qualidade (D-20), política de dependências (justificativa + licença), regra de autoria. |
 | F01-T06 | Modelo de ameaças e política de segurança | T02 | `docs/arquitetura/modelo-de-ameacas.md`, `SECURITY.md` | Ativos, fronteiras de confiança, ameaças por componente, controle e teste correspondente para cada ameaça; canal de reporte de vulnerabilidade. |
@@ -106,8 +107,8 @@ padrões, contrato v1 em rascunho.
 
 **Entregas:**
 - POM pai e módulos `docgen-backend` e `docgen-desktop`; Maven Wrapper; versões fixadas (D-11).
-- Contexto Spring Boot iniciado a partir do JavaFX (ADR 0002); janela principal vazia com
-  navegação esqueleto e i18n.
+- Contexto Spring Boot iniciado a partir do JavaFX (ADR 0002), sem servidor web (D-01); janela
+  principal vazia com navegação esqueleto e i18n.
 - Resolução da pasta de dados por SO; bloqueio de instância única.
 - Configuração de logs (arquivo rotativo na pasta de dados; filtro de dados sensíveis).
 - CI (GitHub Actions) com `mvn verify` em Linux, Windows e macOS.
@@ -118,7 +119,7 @@ padrões, contrato v1 em rascunho.
 2. Teste: backend sobe e desce sem JavaFX no classpath.
 3. Teste: fechar a janela encerra o contexto Spring e libera o bloqueio de instância.
 4. Teste: segunda instância é recusada com mensagem clara.
-5. Se D-01 aprovada: teste confirma que nenhuma porta é aberta pelo Java.
+5. Teste confirma que nenhuma porta é aberta pelo Java (D-01).
 6. **[D-04]** Instalador do esqueleto abre a janela em cada SO (verificação documentada com
    capturas ou log do CI).
 

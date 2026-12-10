@@ -17,7 +17,7 @@
 | [Diagrama de componentes](arquitetura/diagrama-componentes.md) | Contexto, componentes internos e dependências. |
 | [Comunicação Java–Python](arquitetura/diagrama-comunicacao-java-python.md) | Handshake, streaming, cancelamento, escrita autorizada, falha e encerramento. |
 | [Estrutura do repositório](arquitetura/estrutura-repositorio.md) | Árvore proposta e justificativas. |
-| [Decisões pendentes](arquitetura/decisoes-pendentes.md) | Registro único das decisões ainda abertas (D-01 a D-24), com recomendação. |
+| [Decisões pendentes](arquitetura/decisoes-pendentes.md) | Registro único das decisões D-01 a D-24: abertas (com recomendação) e decididas. |
 
 ## Decisões arquiteturais (ADRs)
 
