@@ -1,0 +1,77 @@
+/* DocGen base theme. Colors are defined once here and reused through looked-up colors. */
+.root {
+  -docgen-surface: #f6f7f9;
+  -docgen-panel: #ffffff;
+  -docgen-sidebar: #1f2430;
+  -docgen-sidebar-text: #c9cfdb;
+  -docgen-accent: #3d6fd6;
+  -docgen-text: #1f2430;
+  -docgen-muted: #5c6475;
+  -docgen-border: #dde1e8;
+  -fx-font-size: 13px;
+  -fx-background-color: -docgen-surface;
+}
+
+.navigation {
+  -fx-background-color: -docgen-sidebar;
+  -fx-padding: 16 10 16 10;
+  -fx-spacing: 4;
+  -fx-pref-width: 220;
+}
+
+.brand {
+  -fx-text-fill: #ffffff;
+  -fx-font-size: 18px;
+  -fx-font-weight: bold;
+  -fx-padding: 0 8 16 8;
+}
+
+.nav-item {
+  -fx-background-color: transparent;
+  -fx-background-radius: 6;
+  -fx-text-fill: -docgen-sidebar-text;
+  -fx-alignment: center-left;
+  -fx-padding: 8 12 8 12;
+  -fx-cursor: hand;
+}
+
+.nav-item:hover {
+  -fx-background-color: derive(-docgen-sidebar, 15%);
+}
+
+.nav-item:selected {
+  -fx-background-color: -docgen-accent;
+  -fx-text-fill: #ffffff;
+}
+
+.nav-item:focused {
+  -fx-border-color: -docgen-accent;
+  -fx-border-radius: 6;
+}
+
+.content {
+  -fx-padding: 32;
+  -fx-spacing: 12;
+  -fx-background-color: -docgen-panel;
+}
+
+.content-title {
+  -fx-font-size: 22px;
+  -fx-font-weight: bold;
+  -fx-text-fill: -docgen-text;
+}
+
+.content-body {
+  -fx-text-fill: -docgen-muted;
+}
+
+.status-bar {
+  -fx-padding: 6 12 6 12;
+  -fx-background-color: -docgen-surface;
+  -fx-border-color: -docgen-border transparent transparent transparent;
+}
+
+.status-bar .label {
+  -fx-text-fill: -docgen-muted;
+  -fx-font-size: 11px;
+}

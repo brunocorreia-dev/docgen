@@ -1,0 +1,14 @@
+spring:
+  application:
+    name: docgen
+  main:
+    # No web server in the Java application (D-01, ADR 0002).
+    web-application-type: none
+    banner-mode: off
+
+logging:
+  logback:
+    rollingpolicy:
+      max-file-size: 10MB
+      max-history: 7
+      total-size-cap: 100MB
