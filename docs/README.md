@@ -37,6 +37,7 @@
 | Documento | Conteúdo |
 |---|---|
 | [Padrões de desenvolvimento](desenvolvimento/padroes.md) | Branches, commits, PRs, padrões Java/Python, ferramentas de qualidade, dependências, versionamento. |
+| [Spike de empacotamento desktop](desenvolvimento/spike-empacotamento-desktop.md) | Resultado do `jlink`/`jpackage` nos três SOs (EP01-T08), problemas encontrados e pendências. |
 | [Contrato engine-api v1](../contracts/engine-api/v1/) | OpenAPI, handshake e exemplos da comunicação Java–Python. |
 
 ## Planejamento
