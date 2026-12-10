@@ -2,12 +2,14 @@ package io.github.brunocorreiadev.docgen.backend.platform;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.nio.file.attribute.UserPrincipal;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.DisabledOnOs;
 import org.junit.jupiter.api.condition.OS;
@@ -42,14 +44,28 @@ class DataDirectoryTest {
 
   @Test
   @DisabledOnOs(OS.WINDOWS)
-  void existingDirectoryKeepsItsPermissions() throws IOException {
+  void existingDirectoryOpenToOthersIsRestrictedToOwner() throws IOException {
     Path root = Files.createDirectory(temp.resolve("existing"));
-    Files.setPosixFilePermissions(root, PosixFilePermissions.fromString("rwxr-x---"));
+    Files.setPosixFilePermissions(root, PosixFilePermissions.fromString("rwxr-xr-x"));
 
     DataDirectory.ensureCreated(root);
 
     assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(root)))
-        .isEqualTo("rwxr-x---");
+        .isEqualTo("rwx------");
+  }
+
+  @Test
+  @DisabledOnOs(OS.WINDOWS)
+  void rejectsDirectoryOwnedByAnotherUser() throws IOException {
+    assumeTrue("root".equals(System.getProperty("user.name")), "changing owners needs root");
+    Path root = Files.createDirectory(temp.resolve("foreign"));
+    UserPrincipal nobody =
+        root.getFileSystem().getUserPrincipalLookupService().lookupPrincipalByName("nobody");
+    Files.setOwner(root, nobody);
+
+    assertThatThrownBy(() -> DataDirectory.ensureCreated(root))
+        .isInstanceOf(IOException.class)
+        .hasMessageContaining("belongs to");
   }
 
   @Test

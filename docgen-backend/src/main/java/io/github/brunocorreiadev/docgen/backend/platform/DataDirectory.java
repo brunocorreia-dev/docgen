@@ -8,6 +8,7 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.nio.file.attribute.UserPrincipal;
 import java.util.Objects;
 import java.util.Set;
 
@@ -26,9 +27,11 @@ public final class DataDirectory {
   /**
    * Creates the directory if needed and returns it.
    *
-   * <p>A directory created here is readable only by its owner on POSIX systems (threat T-21). An
-   * existing directory keeps its permissions. A path that exists but is not a directory, or is a
-   * symbolic link, is rejected.
+   * <p>On POSIX systems the directory must belong to the current user and is made readable only by
+   * its owner (threat T-21): a new directory is created that way, and an existing one that grants
+   * access to group or others is restricted, since the database, logs and documents live in it. A
+   * directory owned by another user, a path that is not a directory and a symbolic link are
+   * rejected.
    */
   public static DataDirectory ensureCreated(Path root) throws IOException {
     ThreadGuard.requireNotUiThread("create data directory");
@@ -42,8 +45,8 @@ public final class DataDirectory {
       }
     } else {
       Files.createDirectories(normalized);
-      restrictToOwner(normalized);
     }
+    restrictToOwner(normalized);
     return new DataDirectory(normalized);
   }
 
@@ -64,7 +67,22 @@ public final class DataDirectory {
   }
 
   private static void restrictToOwner(Path directory) throws IOException {
-    if (Files.getFileStore(directory).supportsFileAttributeView("posix")) {
+    if (!Files.getFileStore(directory).supportsFileAttributeView("posix")) {
+      return; // Windows: %LOCALAPPDATA% is already private to the user through its ACL.
+    }
+    UserPrincipal currentUser =
+        directory
+            .getFileSystem()
+            .getUserPrincipalLookupService()
+            .lookupPrincipalByName(System.getProperty("user.name"));
+    UserPrincipal owner = Files.getOwner(directory, LinkOption.NOFOLLOW_LINKS);
+    if (!owner.equals(currentUser)) {
+      throw new IOException(
+          "Data directory " + directory + " belongs to " + owner.getName() + ", not to the user");
+    }
+    Set<PosixFilePermission> current =
+        Files.getPosixFilePermissions(directory, LinkOption.NOFOLLOW_LINKS);
+    if (!current.equals(OWNER_ONLY)) {
       Files.setPosixFilePermissions(directory, OWNER_ONLY);
     }
   }

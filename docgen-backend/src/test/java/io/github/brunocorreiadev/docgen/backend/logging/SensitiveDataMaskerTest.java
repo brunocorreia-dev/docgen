@@ -19,6 +19,16 @@ class SensitiveDataMaskerTest {
   }
 
   @Test
+  void masksPasswordInUrl() {
+    assertThat(SensitiveDataMasker.mask("pull https://bruno:s3cr3t!x@registry.example/v2"))
+        .isEqualTo("pull https://bruno:****@registry.example/v2")
+        .doesNotContain("s3cr3t");
+    assertThat(SensitiveDataMasker.mask("see https://example.org/a:b@c"))
+        .as("a colon in the path is not a password")
+        .isEqualTo("see https://example.org/a:b@c");
+  }
+
+  @Test
   void masksBasicCredentials() {
     assertThat(SensitiveDataMasker.mask("Authorization: Basic dXNlcjpwYXNz"))
         .isEqualTo("Authorization: Basic ****");

@@ -28,7 +28,11 @@ public final class SensitiveDataMasker {
                       + "\\s*[:=]\\s*\"?)[^\"\\s,;}]+"),
               "$1" + MASK),
           // Bare 64-hex-character tokens (internal engine token format)
-          new Rule(Pattern.compile("\\b[0-9a-fA-F]{64}\\b"), MASK));
+          new Rule(Pattern.compile("\\b[0-9a-fA-F]{64}\\b"), MASK),
+          // password in a URL: scheme://user:password@host
+          new Rule(
+              Pattern.compile("(?i)\\b([a-z][a-z0-9+.-]*://[^/\\s:@]+:)[^@\\s/]+@"),
+              "$1" + MASK + "@"));
 
   private SensitiveDataMasker() {}
 
