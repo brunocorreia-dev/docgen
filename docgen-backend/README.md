@@ -3,7 +3,21 @@
 Infraestrutura Java do DocGen: regras de negócio, persistência, operações, guardião de arquivos
 e gerenciamento da engine Python. Roda na mesma JVM da interface, sem servidor web (D-01).
 
-**Status:** vazio. A implementação começa na Fase 02 (EP-01) e na Fase 03 (EP-02).
+**Status:** Fase 02 em andamento. Existem a pasta de dados por SO, o bloqueio de instância única,
+a inicialização do Spring sem servidor web, o log com rotação e mascaramento de segredos e o
+executor de tarefas de fundo. Persistência vem na Fase 03 (EP-02).
+
+## Organização
+
+| Pacote | Conteúdo |
+|---|---|
+| `bootstrap` | `ApplicationLifecycle` (pasta de dados + bloqueio + contexto Spring), `DocGenBootstrap`. |
+| `platform` | Resolução da pasta de dados por SO, criação segura da pasta, `SingleInstanceLock`. |
+| `tasks` | `BackgroundTaskExecutor` (threads virtuais), `ThreadGuard` (proíbe I/O na thread da UI). |
+| `logging` | `SensitiveDataMasker` e conversores do Logback que aplicam a máscara a mensagens e exceções. |
+
+Testes: `./mvnw -pl docgen-backend verify`. Incluem a verificação de que nenhuma porta TCP é
+aberta (Linux) e de que um token `Bearer` não chega ao arquivo de log.
 
 ## Responsabilidades
 
