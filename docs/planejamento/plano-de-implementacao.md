@@ -86,6 +86,17 @@ padrões, contrato v1 em rascunho.
 | F01-T09 | Templates e governança do GitHub | T05 | `.github/pull_request_template.md`, templates de issue, etiqueta `agente:implementar` | Template de PR com: objetivo, decisões/ADRs relacionados, como testar, checklist de DoD. Etiqueta criada. Proteção da `main` configurada pelo autor nas configurações do GitHub (exige PR). |
 | F01-T10 | README raiz em inglês (D-18) | T04 | `README.md` | Descreve o propósito, o status real ("em desenvolvimento, sem release"), licença e links para `docs/`. Nada planejado descrito como pronto. |
 
+### Situação das tarefas (2026-12-10)
+
+| Tarefa | Situação |
+|---|---|
+| F01-T01 | Concluída (PR #1 mesclado). |
+| F01-T02 | **Pendente:** os ADRs 0001–0005 continuam com status Proposto até a aprovação do autor. |
+| F01-T03 | Concluída. |
+| F01-T04 a F01-T10 | Entregues para revisão, com autorização do autor para seguir com a Fase 01 antes da F01-T02. |
+| F01-T07 | Entregue como **rascunho**: depende de D-06 e D-07, ainda abertas. |
+| F01-T09 | Etiqueta criada. **Ação do autor:** ativar a proteção da `main` (exigir PR) e o relato privado de vulnerabilidades nas configurações do GitHub. |
+
 ### Critérios de aceitação da Fase 01
 
 1. Todos os ADRs 0001–0005 com status final atribuído pelo autor.
