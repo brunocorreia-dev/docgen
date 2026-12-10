@@ -15,10 +15,6 @@ from docgen_ai.contract import ErrorBody, ErrorCode, ErrorResponse, to_json
 MAX_BODY_BYTES = 1024 * 1024
 
 
-class _BodyTooLargeError(Exception):
-    pass
-
-
 class SecurityGuard:
     def __init__(self, app: ASGIApp, *, token: str, allowed_host: str) -> None:
         self._app = app
@@ -48,29 +44,35 @@ class SecurityGuard:
             await _reject(send, 413, ErrorCode.VALIDATION_ERROR, "request body too large")
             return
 
+        # Bodies without Content-Length (chunked) are counted as they arrive. Past the limit the
+        # app is told the client disconnected, its reply is dropped and the guard answers 413.
         received = 0
+        too_large = False
         started = False
 
         async def limited_receive() -> Message:
-            nonlocal received
+            nonlocal received, too_large
+            if too_large:
+                return {"type": "http.disconnect"}
             message = await receive()
             if message["type"] == "http.request":
                 received += len(message.get("body", b""))
                 if received > MAX_BODY_BYTES:
-                    raise _BodyTooLargeError
+                    too_large = True
+                    return {"type": "http.disconnect"}
             return message
 
-        async def tracking_send(message: Message) -> None:
+        async def guarded_send(message: Message) -> None:
             nonlocal started
+            if too_large and not started:
+                return
             if message["type"] == "http.response.start":
                 started = True
             await send(message)
 
-        try:
-            await self._app(scope, limited_receive, tracking_send)
-        except _BodyTooLargeError:
-            if not started:
-                await _reject(send, 413, ErrorCode.VALIDATION_ERROR, "request body too large")
+        await self._app(scope, limited_receive, guarded_send)
+        if too_large and not started:
+            await _reject(send, 413, ErrorCode.VALIDATION_ERROR, "request body too large")
 
 
 def _headers(scope: Scope) -> dict[bytes, bytes]:
