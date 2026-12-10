@@ -75,3 +75,22 @@
   -fx-text-fill: -docgen-muted;
   -fx-font-size: 11px;
 }
+
+.engine-check {
+  -fx-spacing: 10;
+  -fx-padding: 16 0 0 0;
+}
+
+.section-title {
+  -fx-font-size: 15px;
+  -fx-font-weight: bold;
+  -fx-text-fill: -docgen-text;
+}
+
+.result-success {
+  -fx-text-fill: #1e7d3a;
+}
+
+.result-failure {
+  -fx-text-fill: #b3261e;
+}

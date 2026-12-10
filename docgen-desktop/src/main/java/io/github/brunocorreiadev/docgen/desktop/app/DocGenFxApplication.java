@@ -1,11 +1,17 @@
 package io.github.brunocorreiadev.docgen.desktop.app;
 
+import io.github.brunocorreiadev.docgen.backend.engine.EngineDiagnostics;
+import io.github.brunocorreiadev.docgen.backend.engine.EngineProcessManager;
 import io.github.brunocorreiadev.docgen.backend.platform.DataDirectoryResolver;
+import io.github.brunocorreiadev.docgen.backend.tasks.BackgroundTaskExecutor;
 import io.github.brunocorreiadev.docgen.backend.tasks.ThreadGuard;
+import io.github.brunocorreiadev.docgen.desktop.ai.EngineCheckViewModel;
 import io.github.brunocorreiadev.docgen.desktop.i18n.Messages;
 import io.github.brunocorreiadev.docgen.desktop.shell.MainWindow;
 import io.github.brunocorreiadev.docgen.desktop.shell.ShellViewModel;
+import io.github.brunocorreiadev.docgen.desktop.ui.UiTaskRunner;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Objects;
 import javafx.application.Application;
 import javafx.application.Platform;
@@ -13,6 +19,7 @@ import javafx.scene.control.Alert;
 import javafx.stage.Stage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationContext;
 
 /**
  * JavaFX application. Integrates the JavaFX lifecycle with the backend (ADR 0002):
@@ -37,6 +44,17 @@ public final class DocGenFxApplication extends Application {
 
   /** Process exit status when startup failed. */
   public static final int EXIT_STARTUP_FAILED = 1;
+
+  /**
+   * With {@code -Ddocgen.smoke-test.engine=true} as well, the smoke test also waits for the engine
+   * and sends one echo through it before exiting (see {@link EngineSmokeCheck}).
+   */
+  public static final String SMOKE_TEST_ENGINE_PROPERTY = "docgen.smoke-test.engine";
+
+  /** Process exit status when the engine part of the smoke test failed. */
+  public static final int EXIT_SMOKE_ENGINE_FAILED = 3;
+
+  private static final Duration SMOKE_ENGINE_TIMEOUT = Duration.ofSeconds(90);
 
   private static final Logger log = LoggerFactory.getLogger(DocGenFxApplication.class);
 
@@ -89,14 +107,53 @@ public final class DocGenFxApplication extends Application {
   private void showMainWindow(Stage stage, StartupOutcome.Started started) {
     ShellViewModel viewModel =
         new ShellViewModel(applicationVersion(), started.lifecycle().dataDirectory().root());
-    new MainWindow(viewModel, messages).show(stage);
+    new MainWindow(viewModel, messages, engineCheck(started)).show(stage);
     if (Boolean.getBoolean(SMOKE_TEST_PROPERTY)) {
       Platform.runLater(() -> {
         log.info("{}: main window shown", SMOKE_MARKER);
         System.out.println(SMOKE_MARKER);
-        Platform.exit();
+        if (Boolean.getBoolean(SMOKE_TEST_ENGINE_PROPERTY)) {
+          smokeTestEngineThenExit(started);
+        } else {
+          Platform.exit();
+        }
       });
     }
+  }
+
+  private void smokeTestEngineThenExit(StartupOutcome.Started started) {
+    ApplicationContext context = started.lifecycle().application().context();
+    EngineSmokeCheck check =
+        new EngineSmokeCheck(
+            context.getBean(EngineProcessManager.class),
+            context.getBean(EngineDiagnostics.class),
+            SMOKE_ENGINE_TIMEOUT);
+    Thread.ofPlatform()
+        .daemon()
+        .name("smoke-engine")
+        .start(() -> {
+          if (!check.run()) {
+            exitStatus = EXIT_SMOKE_ENGINE_FAILED;
+          }
+          Platform.runLater(Platform::exit);
+        });
+  }
+
+  private EngineCheckViewModel engineCheck(StartupOutcome.Started started) {
+    ApplicationContext context = started.lifecycle().application().context();
+    EngineProcessManager engine = context.getBean(EngineProcessManager.class);
+    EngineDiagnostics diagnostics = context.getBean(EngineDiagnostics.class);
+    UiTaskRunner runner =
+        new UiTaskRunner(context.getBean(BackgroundTaskExecutor.class), Platform::runLater);
+    EngineCheckViewModel check =
+        new EngineCheckViewModel(
+            engine.status(), text -> diagnostics.echo(text, token -> {}), runner, messages);
+    // Status changes arrive on backend threads; read the current status again on the UI thread
+    // so a change between status() above and this registration is not lost.
+    engine.addStatusListener(
+        changed -> Platform.runLater(() -> check.updateStatus(engine.status())));
+    check.updateStatus(engine.status());
+    return check;
   }
 
   private void showErrorAndExit(int status, String title, String body) {
