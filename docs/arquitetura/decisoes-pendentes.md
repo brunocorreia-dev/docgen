@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Status | **Em andamento** — D-01, D-04, D-10, D-11, D-12, D-18 e D-20 decididas em 2026-12-10; demais aguardam decisão do autor |
+| Status | **Em andamento** — D-01, D-02, D-04, D-10, D-11, D-12, D-18 e D-20 decididas em 2026-12-10; demais aguardam decisão do autor |
 | Relacionados | [Arquitetura geral](arquitetura-geral.md), [ADRs](../adr/README.md), [Plano de implementação](../planejamento/plano-de-implementacao.md) |
 
 Este é o registro único de decisões ainda não tomadas. Os demais documentos citam estes
@@ -20,7 +20,7 @@ Legenda de **Status**: *Aberta* (aguarda decisão) ou *Decidida* (data e resulta
 | ID | Tema | Recomendação | Bloqueia | Altera o documento mestre? | Status |
 |---|---|---|---|---|---|
 | [D-01](#d-01) | Servidor HTTP no Java | Sem servidor web; JDK HttpClient; sem Spring Security por ora | F02 | **Sim** (remove Spring Web/Security do início) | **Decidida (2026-12-10)** |
-| [D-02](#d-02) | Licença | Apache-2.0 | Publicação / F01-T04 | Não | Aberta |
+| [D-02](#d-02) | Licença | Apache-2.0 | Publicação / F01-T04 | Não | **Decidida (2026-12-10)** |
 | [D-03](#d-03) | Escopo do MVP | M1, M2 (parcial), M5 (README/ARCHITECTURE), M6 sem ferramentas, M7 básico | Priorização do backlog | Não | Aberta |
 | [D-04](#d-04) | Ajustes na ordem das fases | Esqueleto ponta a ponta + spike de empacotamento antecipados | F02 | **Sim** (reordena tarefas) | **Decidida (2026-12-10)** |
 | [D-05](#d-05) | Quem lê os arquivos do repositório | Somente o Java; engine recebe conteúdo filtrado | F04 (contrato) | Não (interpreta 4.1/4.2) | Aberta |
@@ -72,6 +72,8 @@ Legenda de **Status**: *Aberta* (aguarda decisão) ou *Decidida* (data e resulta
 
 ### D-02
 **Licença**
+
+- **Status:** **Decidida em 2026-12-10** pelo autor — Apache-2.0. Texto oficial em [`LICENSE`](../../LICENSE).
 
 - **Opções:** Apache-2.0 (permissiva, com concessão explícita de patentes); MIT (permissiva,
   mínima); GPL-3.0 (copyleft: derivados precisam permanecer abertos).
