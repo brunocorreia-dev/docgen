@@ -87,6 +87,54 @@ jobs:
         shell: bash
         timeout-minutes: 5
         run: infrastructure/packaging/desktop/smoke-test.sh
+      # Criterion 6 of Phase 02: the installer itself must install an app that opens.
+      - name: Install and smoke test (Linux deb)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          # The runner is a server image without a desktop menu. The deb's postinst registers
+          # the menu entry with xdg-desktop-menu, which fails there with "No writable system
+          # menu directory found". Desktop distributions ship these directories; create them so
+          # the runner matches the target environment (see the packaging spike report).
+          sudo mkdir -p /etc/xdg/menus /usr/share/desktop-directories
+          sudo apt-get install -y ./docgen-desktop/target/package/installer/*.deb
+          xvfb-run -a infrastructure/packaging/desktop/smoke-test.sh /opt/docgen/bin/DocGen
+          sudo apt-get remove -y docgen
+      - name: Install (Windows msi)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          $msi = Get-ChildItem docgen-desktop/target/package/installer/*.msi | Select-Object -First 1
+          $p = Start-Process msiexec.exe -Wait -PassThru -ArgumentList "/i `"$($msi.FullName)`" /qn /norestart /l*v install.log"
+          if ($p.ExitCode -ne 0) { Get-Content install.log -Tail 50; exit $p.ExitCode }
+      - name: Smoke test installed app (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        timeout-minutes: 5
+        run: |
+          # Read the install location from the verbose MSI log instead of guessing it.
+          # Removing NUL bytes makes the log greppable whether it is UTF-16 or ANSI.
+          dir="$(tr -d '\000\r' < install.log \
+            | sed -n 's/^Property(S): INSTALLDIR = //p' | tail -n 1)"
+          echo "INSTALLDIR: $dir"
+          if [[ -z "$dir" ]]; then
+            tr -d '\000\r' < install.log | grep -i "installdir" | tail -n 20
+            exit 1
+          fi
+          launcher="$(cygpath -u "$dir")/DocGen.exe"
+          infrastructure/packaging/desktop/smoke-test.sh "$launcher"
+      - name: Install and smoke test (macOS dmg)
+        if: runner.os == 'macOS'
+        shell: bash
+        timeout-minutes: 10
+        run: |
+          mount="$RUNNER_TEMP/docgen-dmg"
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount" docgen-desktop/target/package/installer/*.dmg
+          mkdir -p "$HOME/Applications"
+          cp -R "$mount/DocGen.app" "$HOME/Applications/"
+          hdiutil detach "$mount"
+          infrastructure/packaging/desktop/smoke-test.sh "$HOME/Applications/DocGen.app/Contents/MacOS/DocGen"
       - name: Upload installer
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
