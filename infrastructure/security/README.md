@@ -5,7 +5,7 @@ Workflow [`security`](../../.github/workflows/security.yml): roda a cada 8 horas
 
 | Verificação | Ferramenta (licença) | O que encontra |
 |---|---|---|
-| Dependências | OSV-Scanner (Apache-2.0) | Vulnerabilidades conhecidas nas dependências Maven (e, a partir da Fase 04, Python), incluindo as transitivas |
+| Dependências | OSV-Scanner (Apache-2.0) + plugin CycloneDX do Maven (Apache-2.0) | Vulnerabilidades conhecidas nas dependências que vão para o instalador, incluindo as transitivas. O Maven resolve a árvore real num SBOM CycloneDX e o OSV-Scanner verifica esse SBOM: sozinho, ele não resolve o `docgen-backend` local e só via 4 pacotes. Dependências de teste ficam de fora. O Python entra na Fase 04 |
 | Código | CodeQL, consultas `security-extended` (gratuito para repositórios públicos) | Falhas no código Java e nos workflows do GitHub Actions (injeção, uso inseguro de tokens) |
 | Segredos | Gitleaks (MIT) | Credenciais em todo o histórico do git |
 
