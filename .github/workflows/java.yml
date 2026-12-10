@@ -102,6 +102,12 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: maven
+      # The package includes the engine, built with PyInstaller through uv (D-08, D-09).
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.11.32"
+          enable-cache: true
+          cache-dependency-glob: docgen-ai/uv.lock
       - name: Build app-image and installer
         shell: bash
         run: infrastructure/packaging/desktop/package.sh --installer ${{ matrix.installer }}
