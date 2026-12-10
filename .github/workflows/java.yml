@@ -113,8 +113,16 @@ jobs:
         shell: bash
         timeout-minutes: 5
         run: |
-          launcher="$(find "$LOCALAPPDATA/DocGen" "$PROGRAMFILES/DocGen" -name DocGen.exe 2>/dev/null | head -n 1)"
-          echo "installed launcher: $launcher"
+          # Read the install location from the verbose MSI log instead of guessing it.
+          # Removing NUL bytes makes the log greppable whether it is UTF-16 or ANSI.
+          dir="$(tr -d '\000\r' < install.log \
+            | sed -n 's/^Property(S): INSTALLDIR = //p' | tail -n 1)"
+          echo "INSTALLDIR: $dir"
+          if [[ -z "$dir" ]]; then
+            tr -d '\000\r' < install.log | grep -i "installdir" | tail -n 20
+            exit 1
+          fi
+          launcher="$(cygpath -u "$dir")/DocGen.exe"
           infrastructure/packaging/desktop/smoke-test.sh "$launcher"
       - name: Install and smoke test (macOS dmg)
         if: runner.os == 'macOS'
