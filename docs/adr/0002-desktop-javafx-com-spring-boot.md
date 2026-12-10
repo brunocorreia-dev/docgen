@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Status | **Proposto** |
+| Status | **Aceito** (2026-12-10) |
 | Data | 2026-12-10 |
 | Autor | Bruno Correia |
 | Decisões relacionadas | D-01, D-10, D-12, D-18 (decididas em 2026-12-10); pendentes: D-13, D-21 |

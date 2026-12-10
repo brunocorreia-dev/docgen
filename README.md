@@ -34,7 +34,7 @@ Project documentation is written in Brazilian Portuguese (pt-BR):
 - [Architecture](docs/arquitetura/arquitetura-geral.md)
 - [Architecture decision records](docs/adr/README.md)
 - [Implementation plan](docs/planejamento/plano-de-implementacao.md)
-- [Engine API contract (draft)](contracts/engine-api/v1/openapi.yaml)
+- [Engine API contract v1](contracts/engine-api/v1/openapi.yaml)
 
 ## Contributing and security
 

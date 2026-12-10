@@ -5,10 +5,9 @@
 | Status | **Proposto** — aguardando aprovação do autor |
 | Relacionados | [Arquitetura geral §7](arquitetura-geral.md#7-comunicação-java--python), [ADR 0004](../adr/0004-python-como-servico-fastapi.md) |
 
-As rotas abaixo são **ilustrativas**: o contrato formal (OpenAPI 3.1 em
-`contracts/engine-api/v1/`) é entregável da Fase 01 (F01-T07). Formato de streaming e
-fonte da verdade do contrato dependem de [D-06](decisoes-pendentes.md#d-06) e
-[D-07](decisoes-pendentes.md#d-07).
+O contrato formal é o OpenAPI 3.1 em [`contracts/engine-api/v1/`](../../contracts/engine-api/v1/)
+(D-06 e D-07, decididas em 2026-12-10). Rotas de pipeline que aparecem nos diagramas, como
+`/v1/pipelines/documentation`, são **ilustrativas** e entram no contrato nas Fases 04 e 05.
 
 ## 1. Inicialização e handshake
 

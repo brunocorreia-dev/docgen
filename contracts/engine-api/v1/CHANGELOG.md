@@ -1,9 +1,9 @@
 # Changelog — engine-api v1
 
-## 1.0 — rascunho (2026-12-10)
+## 1.0 (2026-12-10)
 
-Primeira versão em rascunho (F01-T07). Depende das decisões D-06 (contrato escrito à mão) e
-D-07 (streaming em NDJSON), ainda abertas.
+Primeira versão (F01-T07). Contrato escrito à mão como fonte da verdade (D-06) e streaming em
+NDJSON (D-07), ambas decididas em 2026-12-10.
 
 - Handshake por stdin/stdout (`handshake.md`).
 - `GET /v1/health`.

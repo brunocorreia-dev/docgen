@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Status | **Em andamento** — D-01, D-02, D-04, D-10, D-11, D-12, D-18 e D-20 decididas em 2026-12-10; demais aguardam decisão do autor |
+| Status | **Em andamento** — D-01, D-02, D-04, D-06, D-07, D-10, D-11, D-12, D-18 e D-20 decididas em 2026-12-10; demais aguardam decisão do autor |
 | Relacionados | [Arquitetura geral](arquitetura-geral.md), [ADRs](../adr/README.md), [Plano de implementação](../planejamento/plano-de-implementacao.md) |
 
 Este é o registro único de decisões ainda não tomadas. Os demais documentos citam estes
@@ -24,8 +24,8 @@ Legenda de **Status**: *Aberta* (aguarda decisão) ou *Decidida* (data e resulta
 | [D-03](#d-03) | Escopo do MVP | M1, M2 (parcial), M5 (README/ARCHITECTURE), M6 sem ferramentas, M7 básico | Priorização do backlog | Não | Aberta |
 | [D-04](#d-04) | Ajustes na ordem das fases | Esqueleto ponta a ponta + spike de empacotamento antecipados | F02 | **Sim** (reordena tarefas) | **Decidida (2026-12-10)** |
 | [D-05](#d-05) | Quem lê os arquivos do repositório | Somente o Java; engine recebe conteúdo filtrado | F04 (contrato) | Não (interpreta 4.1/4.2) | Aberta |
-| [D-06](#d-06) | Fonte da verdade do contrato | OpenAPI 3.1 escrito à mão + exemplos; sem geração de código | F01-T07 | Não | Aberta |
-| [D-07](#d-07) | Formato de streaming | NDJSON | F01-T07 | Não | Aberta |
+| [D-06](#d-06) | Fonte da verdade do contrato | OpenAPI 3.1 escrito à mão + exemplos; sem geração de código | F01-T07 | Não | **Decidida (2026-12-10)** |
+| [D-07](#d-07) | Formato de streaming | NDJSON | F01-T07 | Não | **Decidida (2026-12-10)** |
 | [D-08](#d-08) | Gerenciador de ambiente Python | uv | F04 | Não | Aberta |
 | [D-09](#d-09) | Empacotamento da engine | PyInstaller (validar em spike) | Spike F02/F04 | Não | Aberta |
 | [D-10](#d-10) | JavaFX no runtime distribuído | OpenJFX via Maven + jlink/jpackage | F02 | Não | **Decidida (2026-12-10)** |
@@ -134,6 +134,8 @@ Legenda de **Status**: *Aberta* (aguarda decisão) ou *Decidida* (data e resulta
 ### D-06
 **Fonte da verdade do contrato Java ↔ Python**
 
+- **Status:** **Decidida em 2026-12-10** pelo autor — recomendação aprovada: OpenAPI 3.1 escrito à mão em `contracts/` como fonte da verdade, exemplos testados nos dois lados, sem geração de código.
+
 - **Opções:** (1) OpenAPI escrito à mão em `contracts/` (contract-first); (2) OpenAPI gerado
   pelo FastAPI e Java gerado a partir dele.
 - **Recomendação:** opção 1, sem geração de código. Exemplos JSON em `contracts/.../examples/`
@@ -144,6 +146,8 @@ Legenda de **Status**: *Aberta* (aguarda decisão) ou *Decidida* (data e resulta
 
 ### D-07
 **Formato de streaming**
+
+- **Status:** **Decidida em 2026-12-10** pelo autor — recomendação aprovada: streaming em NDJSON.
 
 - **Opções:** NDJSON (um JSON por linha em resposta HTTP chunked); Server-Sent Events.
 - **Recomendação:** NDJSON — mesmo formato usado pela API do Ollama, leitura trivial com
