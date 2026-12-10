@@ -12,7 +12,11 @@
 - Nenhuma implementação começa sem autorização explícita do autor (pedido direto, issue com
   a etiqueta `agente:implementar` ou manutenção previamente autorizada).
 - Trabalho em branches; entrega por Pull Request; nada direto na `main`.
-- Commits pequenos e objetivos, com autoria exclusiva de Bruno Correia.
+- **Poucas branches:** no máximo 2–3 branches de trabalho durante todo o projeto, cada uma
+  dedicada a um segmento distinto (ex.: documentação/governança, Java, Python) e sem arquivos
+  em comum, para que nenhuma gere conflito com as outras. Após o merge, a branch do segmento é
+  recriada a partir da `main` e reaproveitada, em vez de criar uma nova.
+- Commits pequenos e objetivos, em inglês (D-18), com autoria exclusiva de Bruno Correia.
 - Segurança é entregue **em cada fase** junto com a funcionalidade; a Fase 07 é de auditoria e
   correção (D-04, decidida em 2026-12-10).
 - Tarefas marcadas **[D-04]** foram acrescentadas pela decisão D-04 (spikes de empacotamento e
@@ -73,7 +77,7 @@ padrões, contrato v1 em rascunho.
 |---|---|---|---|---|
 | F01-T01 | Produzir os 13 artefatos iniciais (esta entrega) | — | `docs/` completo | Documentos coerentes entre si; pendências identificadas com recomendação; revisão de consistência apresentada. |
 | F01-T02 | Revisão e aprovação dos artefatos | T01 | Status dos documentos e ADRs atualizados para Aceito/Rejeitado | Cada ADR com status final; ajustes pedidos aplicados. |
-| F01-T03 | Resolver decisões bloqueantes da F02 ainda abertas: D-10, D-11 (Java/Spring/JavaFX), D-12, D-18, D-20 (D-01 e D-04 decididas em 2026-12-10) | T02 | `decisoes-pendentes.md` atualizado; ADRs atualizados | Nenhuma decisão marcada "Bloqueia F02" permanece aberta. |
+| F01-T03 | Resolver decisões bloqueantes da F02 — **concluída em 2026-12-10** (D-01, D-04, D-10, D-11, D-12, D-18, D-20 decididas) | T02 | `decisoes-pendentes.md` atualizado; ADRs atualizados | Nenhuma decisão marcada "Bloqueia F02" permanece aberta. |
 | F01-T04 | Escolher e adicionar a licença (D-02) | T02 | `LICENSE`, seção de licença no README | Arquivo de licença oficial e íntegro; README cita a licença. |
 | F01-T05 | Padrões de desenvolvimento | T03 | `CONTRIBUTING.md`, `docs/desenvolvimento/padroes.md`, `.editorconfig`, `.gitignore` (Java, Python, IDEs, pasta de dados) | Documenta: estratégia de branches, convenção de commits, fluxo de PR, DoD, padrões de código Java/Python, ferramentas de qualidade (D-20), política de dependências (justificativa + licença), regra de autoria. |
 | F01-T06 | Modelo de ameaças e política de segurança | T02 | `docs/arquitetura/modelo-de-ameacas.md`, `SECURITY.md` | Ativos, fronteiras de confiança, ameaças por componente, controle e teste correspondente para cada ameaça; canal de reporte de vulnerabilidade. |
