@@ -51,7 +51,14 @@ jobs:
           cache: maven
       - name: Build and test
         shell: bash
-        run: ./mvnw -B -ntp verify
+        # Windows uses the native mvnw.cmd, like package.sh: Git Bash has no unzip, so the shell
+        # wrapper falls back to the .tar.gz and then fails the check against the .zip checksum.
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            ./mvnw.cmd -B -ntp verify
+          else
+            ./mvnw -B -ntp verify
+          fi
 
   package:
     name: package (${{ matrix.os }})
