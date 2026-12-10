@@ -120,7 +120,7 @@ if [[ -n "$installer_type" ]]; then
     linux) extra=(--linux-shortcut --linux-menu-group Development) ;;
     windows) extra=(--win-menu --win-shortcut --win-dir-chooser --win-per-user-install) ;;
   esac
-  "$JPACKAGE" --type "$installer_type" --dest "$out/installer" "${common[@]}" "${extra[@]}"
+  "$JPACKAGE" --type "$installer_type" --dest "$out/installer" "${common[@]}" ${extra[@]+"${extra[@]}"}
 fi
 
 du -sh "$out/runtime" "$out/app-image" ${installer_type:+"$out/installer"} || true

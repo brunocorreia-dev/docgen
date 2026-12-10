@@ -42,7 +42,7 @@ fi
 
 set +e
 JAVA_TOOL_OPTIONS="-Ddocgen.smoke-test=true -Ddocgen.data-dir=$data_dir_arg" \
-  "${limit[@]}" "$launcher"
+  ${limit[@]+"${limit[@]}"} "$launcher"
 status=$?
 set -e
 
