@@ -66,6 +66,16 @@ public final class DataDirectory {
     return root.resolve("docgen.lock");
   }
 
+  /** H2 database files (ADR 0003). */
+  public Path databaseDirectory() {
+    return root.resolve("database");
+  }
+
+  /** Database copies taken before a pending migration runs (ADR 0003). */
+  public Path backupsDirectory() {
+    return root.resolve("backups");
+  }
+
   private static void restrictToOwner(Path directory) throws IOException {
     if (!Files.getFileStore(directory).supportsFileAttributeView("posix")) {
       return; // Windows: %LOCALAPPDATA% is already private to the user through its ACL.

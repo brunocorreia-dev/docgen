@@ -5,6 +5,17 @@ spring:
     # No web server in the Java application (D-01, ADR 0002).
     web-application-type: none
     banner-mode: off
+  # Persistence (ADR 0003). The database URL comes from the data directory (DatabaseSettings).
+  jpa:
+    open-in-view: false
+    hibernate:
+      # Flyway is the only way to change the schema; JPA only checks that it matches.
+      ddl-auto: validate
+  flyway:
+    locations: classpath:db/migration
+  datasource:
+    hikari:
+      maximum-pool-size: 4
 
 logging:
   logback:

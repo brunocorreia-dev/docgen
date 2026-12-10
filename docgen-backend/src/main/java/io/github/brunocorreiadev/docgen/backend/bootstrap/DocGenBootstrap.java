@@ -1,7 +1,9 @@
 package io.github.brunocorreiadev.docgen.backend.bootstrap;
 
+import io.github.brunocorreiadev.docgen.backend.persistence.DatabaseSettings;
 import io.github.brunocorreiadev.docgen.backend.platform.DataDirectory;
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 import org.slf4j.Logger;
@@ -42,6 +44,9 @@ public final class DocGenBootstrap {
             .web(WebApplicationType.NONE)
             .headless(false)
             .properties(defaultProperties(dataDirectory))
+            // Services get the data directory as a bean instead of re-resolving it.
+            .initializers(starting ->
+                starting.getBeanFactory().registerSingleton("dataDirectory", dataDirectory))
             .run(args);
 
     Duration startupTime = Duration.ofNanos(System.nanoTime() - startNanos);
@@ -53,10 +58,10 @@ public final class DocGenBootstrap {
   }
 
   static Map<String, Object> defaultProperties(DataDirectory dataDirectory) {
-    return Map.of(
-        DATA_DIR_PROPERTY,
-        dataDirectory.root().toString(),
-        "logging.file.name",
-        dataDirectory.logFile().toString());
+    Map<String, Object> properties = new HashMap<>();
+    properties.put(DATA_DIR_PROPERTY, dataDirectory.root().toString());
+    properties.put("logging.file.name", dataDirectory.logFile().toString());
+    properties.putAll(DatabaseSettings.springProperties(dataDirectory));
+    return Map.copyOf(properties);
   }
 }
