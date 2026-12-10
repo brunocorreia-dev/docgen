@@ -23,11 +23,11 @@ Legenda de **Status**: *Aberta* (aguarda decisão) ou *Decidida* (data e resulta
 | [D-02](#d-02) | Licença | Apache-2.0 | Publicação / F01-T04 | Não | **Decidida (2026-12-10)** |
 | [D-03](#d-03) | Escopo do MVP | M1, M2 (parcial), M5 (README/ARCHITECTURE), M6 sem ferramentas, M7 básico | Priorização do backlog | Não | Aberta |
 | [D-04](#d-04) | Ajustes na ordem das fases | Esqueleto ponta a ponta + spike de empacotamento antecipados | F02 | **Sim** (reordena tarefas) | **Decidida (2026-12-10)** |
-| [D-05](#d-05) | Quem lê os arquivos do repositório | Somente o Java; engine recebe conteúdo filtrado | F04 (contrato) | Não (interpreta 4.1/4.2) | Aberta |
+| [D-05](#d-05) | Quem lê os arquivos do repositório | Somente o Java; engine recebe conteúdo filtrado | F04 (contrato) | Não (interpreta 4.1/4.2) | **Decidida (2026-12-10)** |
 | [D-06](#d-06) | Fonte da verdade do contrato | OpenAPI 3.1 escrito à mão + exemplos; sem geração de código | F01-T07 | Não | **Decidida (2026-12-10)** |
 | [D-07](#d-07) | Formato de streaming | NDJSON | F01-T07 | Não | **Decidida (2026-12-10)** |
-| [D-08](#d-08) | Gerenciador de ambiente Python | uv | F04 | Não | Aberta |
-| [D-09](#d-09) | Empacotamento da engine | PyInstaller (validar em spike) | Spike F02/F04 | Não | Aberta |
+| [D-08](#d-08) | Gerenciador de ambiente Python | uv | F04 | Não | **Decidida (2026-12-10)** |
+| [D-09](#d-09) | Empacotamento da engine | PyInstaller (validar em spike) | Spike F02/F04 | Não | **Decidida (2026-12-10)** |
 | [D-10](#d-10) | JavaFX no runtime distribuído | OpenJFX via Maven + jlink/jpackage | F02 | Não | **Decidida (2026-12-10)** |
 | [D-11](#d-11) | Versões fixadas | Fixar no início da fase correspondente | F02 / F04 | Não | **Decidida (2026-12-10)** |
 | [D-12](#d-12) | Coordenadas Maven e pacote base | `io.github.brunocorreiadev` / `io.github.brunocorreiadev.docgen` | F02 | Não | **Decidida (2026-12-10)** |
@@ -119,6 +119,9 @@ Legenda de **Status**: *Aberta* (aguarda decisão) ou *Decidida* (data e resulta
 ### D-05
 **Quem lê os arquivos do repositório do usuário**
 
+- **Status:** **Decidida em 2026-12-10** pelo autor — opção 1: só o Java lê o disco; a engine
+  recebe conteúdo já filtrado e não tem acesso ao sistema de arquivos do usuário.
+
 - **Contexto:** o documento mestre dá ao Java o "gerenciamento de arquivos e diretórios" e ao
   Python o "processamento de arquivos" e a "análise de código". Se os dois lerem o disco, as
   regras de segurança (exclusões, limites, symlinks, segredos) ficam duplicadas e podem
@@ -156,12 +159,17 @@ Legenda de **Status**: *Aberta* (aguarda decisão) ou *Decidida* (data e resulta
 ### D-08
 **Gerenciador de ambiente e dependências Python**
 
+- **Status:** **Decidida em 2026-12-10** pelo autor — uv, com `uv.lock` versionado.
+
 - **Opções:** uv; pip + pip-tools; Poetry.
 - **Recomendação:** uv — lockfile multiplataforma, gerenciamento da versão do Python e
   velocidade. Alternativa conservadora: pip-tools com hashes.
 
 ### D-09
 **Empacotamento da engine Python**
+
+- **Status:** **Decidida em 2026-12-10** pelo autor — PyInstaller. O spike da F04 (EP03-T11)
+  confirma nos três SOs; se falhar, a decisão volta a ser aberta com o resultado medido.
 
 - **Opções:** PyInstaller; Nuitka; CPython autônomo (python-build-standalone) + ambiente
   instalado ao lado.
