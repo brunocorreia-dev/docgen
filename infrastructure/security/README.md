@@ -1,0 +1,41 @@
+# Análise contínua de segurança
+
+Workflow [`security`](../../.github/workflows/security.yml): roda a cada 8 horas (00:17, 08:17 e
+16:17 UTC), em todo pull request, a cada push na `main` e sob demanda.
+
+| Verificação | Ferramenta (licença) | O que encontra |
+|---|---|---|
+| Dependências | OSV-Scanner (Apache-2.0) | Vulnerabilidades conhecidas nas dependências Maven (e, a partir da Fase 04, Python), incluindo as transitivas |
+| Código | CodeQL, consultas `security-extended` (gratuito para repositórios públicos) | Falhas no código Java e nos workflows do GitHub Actions (injeção, uso inseguro de tokens) |
+| Segredos | Gitleaks (MIT) | Credenciais em todo o histórico do git |
+
+## Relatório diário
+
+- A primeira execução do dia (UTC) abre a issue **"Relatório de segurança — AAAA-MM-DD"** com a
+  etiqueta `relatorio-seguranca` e fecha os relatórios dos dias anteriores.
+- As execuções seguintes do mesmo dia só comentam na issue se os achados mudarem.
+- O mesmo relatório aparece no resumo de cada execução do workflow.
+
+Arquivos:
+
+- `security_report.py`: junta as saídas dos scanners num relatório Markdown e num resumo JSON.
+  Tudo o que vem dos scanners é tratado como texto não confiável e escapado.
+- `publish-report.sh`: abre ou atualiza a issue do dia.
+- `tests/`: testes do gerador (`python3 -m unittest discover -s infrastructure/security/tests`).
+
+## Regras
+
+- **Pull requests** falham com qualquer segredo, achado crítico ou alto, ou scanner quebrado.
+- **Execuções agendadas** não falham por achados (o relatório é o aviso); falham se um scanner
+  quebrar, para que a análise não pare em silêncio.
+- **Triagem:** todo achado é corrigido ou registrado como falso positivo com justificativa no
+  relatório do dia. Nenhum achado é ignorado em silêncio.
+- **Exposição:** o repositório é público, então o relatório também é. Enquanto não houver
+  release, isso não expõe usuários. Antes da primeira release (Fase 08), os detalhes de achados
+  no próprio código passam a ficar só na aba *Security* do GitHub, e a issue mostra apenas
+  as contagens.
+
+## Limitações
+
+- O GitHub desativa workflows agendados de repositórios públicos após 60 dias sem atividade.
+- Nenhuma ferramenta substitui revisão: a ausência de achados não prova ausência de falhas.
