@@ -22,8 +22,8 @@ Regras:
 
 | ADR | Título | Status |
 |---|---|---|
-| [0001](0001-arquitetura-java-e-python.md) | Arquitetura tecnológica Java e Python | Proposto |
-| [0002](0002-desktop-javafx-com-spring-boot.md) | Aplicação desktop JavaFX com Spring Boot | Proposto |
-| [0003](0003-persistencia-local-h2-flyway.md) | Persistência local com H2 e Flyway | Proposto |
-| [0004](0004-python-como-servico-fastapi.md) | Python como serviço FastAPI independente | Proposto |
-| [0005](0005-local-first-e-integracao-ollama.md) | Estratégia local-first e integração com Ollama | Proposto |
+| [0001](0001-arquitetura-java-e-python.md) | Arquitetura tecnológica Java e Python | Aceito (2026-12-10) |
+| [0002](0002-desktop-javafx-com-spring-boot.md) | Aplicação desktop JavaFX com Spring Boot | Aceito (2026-12-10) |
+| [0003](0003-persistencia-local-h2-flyway.md) | Persistência local com H2 e Flyway | Aceito (2026-12-10) |
+| [0004](0004-python-como-servico-fastapi.md) | Python como serviço FastAPI independente | Aceito (2026-12-10) |
+| [0005](0005-local-first-e-integracao-ollama.md) | Estratégia local-first e integração com Ollama | Aceito (2026-12-10) |

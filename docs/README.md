@@ -1,8 +1,7 @@
 # Documentação do DocGen
 
-> Status: **Fase 01 — planejamento.** Os documentos e ADRs estão em estado **Proposto** até a
-> aprovação do autor; o andamento das decisões está no registro de decisões. Nenhum código do
-> produto foi implementado.
+> Status: **Fase 01 — planejamento.** ADRs 0001–0005 aceitos em 2026-12-10; o andamento das
+> demais decisões está no registro de decisões. Nenhum código do produto foi implementado.
 
 ## Produto
 
