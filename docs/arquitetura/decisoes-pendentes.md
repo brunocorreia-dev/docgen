@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Status | **Em andamento** — D-01, D-02, D-04, D-06, D-07, D-10, D-11, D-12, D-18 e D-20 decididas em 2026-12-10; demais aguardam decisão do autor |
+| Status | **Em andamento** — D-01, D-02, D-04 a D-12, D-18 e D-20 decididas em 2026-12-10; demais aguardam decisão do autor |
 | Relacionados | [Arquitetura geral](arquitetura-geral.md), [ADRs](../adr/README.md), [Plano de implementação](../planejamento/plano-de-implementacao.md) |
 
 Este é o registro único de decisões ainda não tomadas. Os demais documentos citam estes
@@ -43,6 +43,7 @@ Legenda de **Status**: *Aberta* (aguarda decisão) ou *Decidida* (data e resulta
 | [D-22](#d-22) | Assinatura de instaladores | Adiar; distribuir sem assinatura com instruções | F08 | Não | Aberta |
 | [D-23](#d-23) | Ollama fora de loopback | Não permitir na v1 | F05 | Não | Aberta |
 | [D-24](#d-24) | Concorrência de inferência | Uma inferência por vez (fila) | F05 | Não | Aberta |
+| [D-25](#d-25) | Versão do Python da engine | Migrar de 3.13 para 3.14 | Nada (pode ser feita a qualquer momento) | Não | Aberta |
 
 ---
 
@@ -304,3 +305,16 @@ Legenda de **Status**: *Aberta* (aguarda decisão) ou *Decidida* (data e resulta
 
 - **Recomendação:** uma inferência por vez, com fila visível; demais operações (inventário,
   edição) continuam concorrentes.
+
+### D-25
+**Versão do Python da engine**
+
+- **Contexto:** a engine foi implementada com o Python 3.13 (ADR 0007). Em 2026-12-10, o 3.14.6
+  é a versão estável mais recente oferecida pelo uv, e as dependências declaram suporte a ela.
+  Pelo D-11, a fase fixaria a estável mais recente compatível.
+- **Evidência:** num teste em cópia separada, no Linux, com o 3.14: ruff, mypy, 105 testes,
+  build com PyInstaller (52 MB) e testes de integração contra o binário passaram. Windows e
+  macOS não foram testados com o 3.14.
+- **Recomendação:** migrar para o 3.14 num PR do segmento Python, com o CI nos três sistemas como
+  validação. Se algum SO falhar, manter o 3.13 e registrar o motivo aqui.
+

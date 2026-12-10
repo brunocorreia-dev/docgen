@@ -28,3 +28,4 @@ Regras:
 | [0004](0004-python-como-servico-fastapi.md) | Python como serviço FastAPI independente | Aceito (2026-12-10) |
 | [0005](0005-local-first-e-integracao-ollama.md) | Estratégia local-first e integração com Ollama | Aceito (2026-12-10) |
 | [0006](0006-versoes-da-fundacao-java.md) | Versões fixadas da fundação Java (Fase 02) | Aceito |
+| [0007](0007-versoes-da-engine-python.md) | Versões fixadas da engine Python (Fase 04) | Proposto |

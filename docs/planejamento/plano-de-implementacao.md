@@ -212,6 +212,22 @@ A tela de projetos fica para a Fase 06 e o uso das configurações de arquivos, 
 4. **[D-04]** Esqueleto ponta a ponta demonstrado; spike de empacotamento com resultado documentado
    e D-09 decidida.
 
+### Situação da Fase 04 (2026-12-10)
+
+| Critério | Situação | Evidência |
+|---|---|---|
+| 1. Segurança da engine (token, `Host`, bind) | Atendido | `tests/unit/test_security.py` e `tests/integration/test_engine_process.py` (sem token, token errado, `Host` errado, só loopback, token fora da saída), nos três SOs e contra o binário empacotado (PR #17) |
+| 2. Ciclo de vida no Java com engine real | Atendido | `EngineLifecycleTest` e `EngineStartFailureTest`: handshake, contrato 2.x recusado, handshake inválido ou mudo, queda e reinício, desistência após reinícios demais, encerramento sem órfão, morte do Java simulada. No CI, a falta da engine reprova o build (`DOCGEN_REQUIRE_ENGINE`) (PR #18) |
+| 3. F03 funciona com a engine indisponível | Atendido | `EngineDiagnosticsTest`: com a engine fora, projetos continuam funcionando e as chamadas de IA falham de forma controlada; sem engine configurada, a aplicação sobe (PR #18) |
+| 4. Esqueleto ponta a ponta e spike de empacotamento | Atendido | Área "Modelos de IA": botão → operação `ENGINE_ECHO` persistida → engine → resultado na tela. O app instalado inicia a engine embutida, faz o eco e a encerra nos três SOs ([relatório](../desenvolvimento/spike-empacotamento-desktop.md#fase-04--engine-python-embutida-ep03-t11-d-09)); D-09 decidida (PRs #16, #17, #18) |
+
+Implementada nos PRs #16 (contrato 1.1), #17 (engine), #18 (Java, interface e instaladores) e
+#19 (telemetria do FastAPI desligada). A fase fica concluída com o merge do #18.
+No caminho: o FastAPI 0.167 trouxe `opentelemetry-api` e telemetria embutida, desligada na engine
+e bloqueada no ambiente do processo (#18, #19); a assinatura do `jpackage` no macOS exigiu montar o
+app antes de incluir a engine (#18). Versões Python no [ADR 0007](../adr/0007-versoes-da-engine-python.md),
+com a troca para o 3.14 em aberto na D-25.
+
 ## 7. FASE 05 — Inteligência artificial
 
 **Objetivo:** primeiros pipelines úteis com Ollama, com controles de contexto.
