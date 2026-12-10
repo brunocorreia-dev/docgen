@@ -5,7 +5,7 @@
 | Status | **Proposto** |
 | Data | 2026-12-10 |
 | Autor | Bruno Correia |
-| Decisões pendentes relacionadas | D-01, D-10, D-12, D-13, D-18, D-21 |
+| Decisões relacionadas | D-01 (decidida em 2026-12-10); pendentes: D-10, D-12, D-13, D-18, D-21 |
 
 ## Contexto
 
@@ -35,9 +35,11 @@ Pontos técnicos que a decisão precisa resolver:
 3. **Aplicação no classpath** (não modular), por compatibilidade com Spring Boot.
 4. **API interna = serviços de aplicação Java** chamados em processo pelo desktop. Não há
    HTTP entre interface e backend.
-5. **Servidor web no Java: recomendação de não iniciar** (`web-application-type=none`) e de não
-   incluir Spring Security enquanto não houver superfície HTTP — **pendente de aprovação (D-01)**,
-   pois altera a lista de tecnologias do documento mestre.
+5. **Sem servidor web no Java** (`web-application-type=none`): Spring Web e Spring Security não
+   são incluídos enquanto não houver superfície HTTP no Java. O cliente da engine usa
+   `java.net.http.HttpClient` (JDK). Esta alteração da lista de tecnologias do documento mestre
+   foi **aprovada pelo autor em 2026-12-10 (D-01)**. A reintrodução de Spring Web/Security exige
+   novo ADR com o consumidor externo que a justifique.
 6. **Padrão de UI:** MVVM leve (View ↔ ViewModel ↔ serviço de aplicação). ViewModels não contêm
    regra de negócio.
 7. **Threads:** nenhuma chamada a serviço que faça I/O ocorre na thread JavaFX; resultados voltam
@@ -54,6 +56,7 @@ Pontos técnicos que a decisão precisa resolver:
 | JavaFX sem Spring (injeção manual) | Perde Spring Data, Flyway integrado, configuração e testes de integração do Spring definidos no documento mestre. |
 | Aplicação modular (JPMS) | Suporte do Spring Boot a módulos nomeados é limitado; custo alto de configuração sem ganho para o produto. |
 | Electron / UI web | Excluídos pelo documento mestre. |
+| Spring Web com servidor embutido e Spring Security | Nenhum fluxo exige que o Java aceite conexões; abriria uma porta e exigiria autenticação sem benefício. Rejeitado em D-01 (2026-12-10). |
 
 ## Consequências
 
@@ -75,6 +78,5 @@ Pontos técnicos que a decisão precisa resolver:
 - `docgen-backend` compila e passa nos testes sem nenhum artefato JavaFX no classpath.
 - Teste de ciclo de vida: abrir e fechar a aplicação encerra o contexto Spring, libera o
   bloqueio de instância e não deixa processo Python órfão.
-- Nenhuma porta TCP aberta pelo processo Java em execução normal (se D-01 for aprovada) —
-  verificável em teste.
+- Nenhuma porta TCP aberta pelo processo Java em execução normal (D-01) — verificável em teste.
 - A thread JavaFX não executa I/O (verificação por revisão e por asserção em modo de desenvolvimento).

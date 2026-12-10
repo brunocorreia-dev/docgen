@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Status | **Aberto** — cada item aguarda decisão do autor |
+| Status | **Em andamento** — D-01 e D-04 decididas em 2026-12-10; demais aguardam decisão do autor |
 | Relacionados | [Arquitetura geral](arquitetura-geral.md), [ADRs](../adr/README.md), [Plano de implementação](../planejamento/plano-de-implementacao.md) |
 
 Este é o registro único de decisões ainda não tomadas. Os demais documentos citam estes
@@ -13,35 +13,36 @@ IDs em vez de assumir uma resposta. Quando uma decisão for aprovada:
 3. os documentos que citam o ID são revisados.
 
 Legenda de **Bloqueia**: a primeira fase/tarefa que não pode começar sem a decisão.
+Legenda de **Status**: *Aberta* (aguarda decisão) ou *Decidida* (data e resultado na seção do item).
 
 ## Resumo
 
-| ID | Tema | Recomendação | Bloqueia | Altera o documento mestre? |
-|---|---|---|---|---|
-| [D-01](#d-01) | Servidor HTTP no Java | Sem servidor web; JDK HttpClient; sem Spring Security por ora | F02 | **Sim** (remove Spring Web/Security do início) |
-| [D-02](#d-02) | Licença | Apache-2.0 | Publicação / F01-T04 | Não |
-| [D-03](#d-03) | Escopo do MVP | M1, M2 (parcial), M5 (README/ARCHITECTURE), M6 sem ferramentas, M7 básico | Priorização do backlog | Não |
-| [D-04](#d-04) | Ajustes na ordem das fases | Esqueleto ponta a ponta + spike de empacotamento antecipados | F02 | **Sim** (reordena tarefas) |
-| [D-05](#d-05) | Quem lê os arquivos do repositório | Somente o Java; engine recebe conteúdo filtrado | F04 (contrato) | Não (interpreta 4.1/4.2) |
-| [D-06](#d-06) | Fonte da verdade do contrato | OpenAPI 3.1 escrito à mão + exemplos; sem geração de código | F01-T07 | Não |
-| [D-07](#d-07) | Formato de streaming | NDJSON | F01-T07 | Não |
-| [D-08](#d-08) | Gerenciador de ambiente Python | uv | F04 | Não |
-| [D-09](#d-09) | Empacotamento da engine | PyInstaller (validar em spike) | Spike F02/F04 | Não |
-| [D-10](#d-10) | JavaFX no runtime distribuído | OpenJFX via Maven + jlink/jpackage | F02 | Não |
-| [D-11](#d-11) | Versões fixadas | Fixar no início da fase correspondente | F02 / F04 | Não |
-| [D-12](#d-12) | Coordenadas Maven e pacote base | `io.github.brunocorreiadev` / `io.github.brunocorreiadev.docgen` | F02 | Não |
-| [D-13](#d-13) | Renderização de Markdown e diagramas | Markdown seguro sem recursos remotos; diagramas em Mermaid | F06 | Não |
-| [D-14](#d-14) | Interpretação de `.gitignore` | JGit (apenas regras de ignore) | F05 (inventário) | Não |
-| [D-15](#d-15) | Detecção de hardware | OSHI no Java; VRAM como melhor esforço | F05/M7 | Não |
-| [D-16](#d-16) | Catálogo de modelos | Catálogo curado e versionado no repositório | M7 recomendações | Não |
-| [D-17](#d-17) | Instalação do Ollama | Detectar e orientar; não embutir | F05 | Não |
-| [D-18](#d-18) | Idiomas | Código em inglês; docs pt-BR + README em inglês; UI com i18n | F01-T05 | Não |
-| [D-19](#d-19) | Fonte da verdade de artefatos editáveis | Banco + pasta de dados; repositório só via exportação autorizada | F03 (modelo) | Não |
-| [D-20](#d-20) | Ferramentas de qualidade | Definir em F01-T05 | F02 | Não |
-| [D-21](#d-21) | Testes de interface | E2E pela camada de serviço; UI com TestFX após spike | F06 | Não |
-| [D-22](#d-22) | Assinatura de instaladores | Adiar; distribuir sem assinatura com instruções | F08 | Não |
-| [D-23](#d-23) | Ollama fora de loopback | Não permitir na v1 | F05 | Não |
-| [D-24](#d-24) | Concorrência de inferência | Uma inferência por vez (fila) | F05 | Não |
+| ID | Tema | Recomendação | Bloqueia | Altera o documento mestre? | Status |
+|---|---|---|---|---|---|
+| [D-01](#d-01) | Servidor HTTP no Java | Sem servidor web; JDK HttpClient; sem Spring Security por ora | F02 | **Sim** (remove Spring Web/Security do início) | **Decidida (2026-12-10)** |
+| [D-02](#d-02) | Licença | Apache-2.0 | Publicação / F01-T04 | Não | Aberta |
+| [D-03](#d-03) | Escopo do MVP | M1, M2 (parcial), M5 (README/ARCHITECTURE), M6 sem ferramentas, M7 básico | Priorização do backlog | Não | Aberta |
+| [D-04](#d-04) | Ajustes na ordem das fases | Esqueleto ponta a ponta + spike de empacotamento antecipados | F02 | **Sim** (reordena tarefas) | **Decidida (2026-12-10)** |
+| [D-05](#d-05) | Quem lê os arquivos do repositório | Somente o Java; engine recebe conteúdo filtrado | F04 (contrato) | Não (interpreta 4.1/4.2) | Aberta |
+| [D-06](#d-06) | Fonte da verdade do contrato | OpenAPI 3.1 escrito à mão + exemplos; sem geração de código | F01-T07 | Não | Aberta |
+| [D-07](#d-07) | Formato de streaming | NDJSON | F01-T07 | Não | Aberta |
+| [D-08](#d-08) | Gerenciador de ambiente Python | uv | F04 | Não | Aberta |
+| [D-09](#d-09) | Empacotamento da engine | PyInstaller (validar em spike) | Spike F02/F04 | Não | Aberta |
+| [D-10](#d-10) | JavaFX no runtime distribuído | OpenJFX via Maven + jlink/jpackage | F02 | Não | Aberta |
+| [D-11](#d-11) | Versões fixadas | Fixar no início da fase correspondente | F02 / F04 | Não | Aberta |
+| [D-12](#d-12) | Coordenadas Maven e pacote base | `io.github.brunocorreiadev` / `io.github.brunocorreiadev.docgen` | F02 | Não | Aberta |
+| [D-13](#d-13) | Renderização de Markdown e diagramas | Markdown seguro sem recursos remotos; diagramas em Mermaid | F06 | Não | Aberta |
+| [D-14](#d-14) | Interpretação de `.gitignore` | JGit (apenas regras de ignore) | F05 (inventário) | Não | Aberta |
+| [D-15](#d-15) | Detecção de hardware | OSHI no Java; VRAM como melhor esforço | F05/M7 | Não | Aberta |
+| [D-16](#d-16) | Catálogo de modelos | Catálogo curado e versionado no repositório | M7 recomendações | Não | Aberta |
+| [D-17](#d-17) | Instalação do Ollama | Detectar e orientar; não embutir | F05 | Não | Aberta |
+| [D-18](#d-18) | Idiomas | Código em inglês; docs pt-BR + README em inglês; UI com i18n | F01-T05 | Não | Aberta |
+| [D-19](#d-19) | Fonte da verdade de artefatos editáveis | Banco + pasta de dados; repositório só via exportação autorizada | F03 (modelo) | Não | Aberta |
+| [D-20](#d-20) | Ferramentas de qualidade | Definir em F01-T05 | F02 | Não | Aberta |
+| [D-21](#d-21) | Testes de interface | E2E pela camada de serviço; UI com TestFX após spike | F06 | Não | Aberta |
+| [D-22](#d-22) | Assinatura de instaladores | Adiar; distribuir sem assinatura com instruções | F08 | Não | Aberta |
+| [D-23](#d-23) | Ollama fora de loopback | Não permitir na v1 | F05 | Não | Aberta |
+| [D-24](#d-24) | Concorrência de inferência | Uma inferência por vez (fila) | F05 | Não | Aberta |
 
 ---
 
@@ -49,6 +50,9 @@ Legenda de **Bloqueia**: a primeira fase/tarefa que não pode começar sem a dec
 
 ### D-01
 **Servidor HTTP no Java (Spring Web e Spring Security)**
+
+- **Status:** **Decidida em 2026-12-10** pelo autor — recomendação (opção 2) aprovada sem alterações.
+  Registrada no [ADR 0002](../adr/0002-desktop-javafx-com-spring-boot.md), decisão 5.
 
 - **Contexto:** o documento mestre lista Spring Web, Spring Security "quando aplicável" e uma
   "API interna". Interface e backend estão na mesma JVM; a comunicação com a engine é sempre
@@ -94,6 +98,9 @@ Legenda de **Bloqueia**: a primeira fase/tarefa que não pode começar sem a dec
 
 ### D-04
 **Ajustes na ordem das fases**
+
+- **Status:** **Decidida em 2026-12-10** pelo autor — recomendação aprovada sem alterações (itens 1, 2 e 3).
+  Incorporada ao [plano de implementação](../planejamento/plano-de-implementacao.md) e ao [backlog](../planejamento/backlog.md).
 
 - **Contexto:** na ordem do documento mestre, a primeira integração real Java ↔ Python ↔ UI
   acontece na Fase 06 e o empacotamento só na Fase 08. Empacotar Python + JavaFX para três SOs
