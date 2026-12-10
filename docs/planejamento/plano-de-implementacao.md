@@ -173,6 +173,21 @@ As pendências de distribuição do relatório do spike ficam para a Fase 08.
 3. Testes de caminho: relativo, `..`, symlink, inexistente, sem permissão.
 4. Remoção de projeto comprovadamente não toca o sistema de arquivos do repositório.
 
+### Situação da Fase 03 (2026-12-10)
+
+| Critério | Situação | Evidência |
+|---|---|---|
+| 1. Persistência com banco real em diretório temporário | Atendido | `DatabaseTest`, `ProjectServiceTest`, `SettingsServiceTest`, `OperationServiceTest`, `MigrationBackupTest` (PR #14) |
+| 2. Migração a partir de fixture da versão anterior | Adiado para a V2 (ainda não há versão anterior) | O backup pré-migração já é testado com uma migração só de teste (`MigrationBackupTest`) |
+| 3. Caminhos: relativo, `..`, symlink, inexistente, sem permissão | Atendido | `RepositoryPathPolicyTest`; o caso sem permissão roda no Linux e no macOS e fica desativado no Windows (sem permissões POSIX) |
+| 4. Remover projeto não toca o repositório | Atendido | `ProjectServiceTest` compara caminho, tamanho, data e SHA-256 de cada arquivo antes e depois |
+
+**Fase 03 concluída** em 2026-12-10 (PR #14), com o critério 2 adiado até existir a V2.
+No mesmo PR: o CI do Windows passou a usar o `mvnw.cmd` (estava quebrado desde o PR #10) e o
+CodeQL apontou o `BACKUP TO` montado por concatenação, corrigido com parâmetro.
+O app empacotado passou de 117 MB para 148 MB com JPA, Flyway e H2; o Spring sobe em cerca de 2,8 s.
+A tela de projetos fica para a Fase 06 e o uso das configurações de arquivos, para a Fase 05.
+
 ## 6. FASE 04 — Engine Python
 
 **Objetivo:** engine que o Java controla com segurança.
