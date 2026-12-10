@@ -12,6 +12,7 @@ Logs go to stderr. The token is never logged, never put in argv and never put in
 
 import asyncio
 import logging
+import os
 import socket
 import sys
 import threading
@@ -93,9 +94,13 @@ async def serve(token: str, sock: socket.socket, stdin: BinaryIO, stdout: TextIO
 
     loop = asyncio.get_running_loop()
 
+    stdin_fd = stdin.fileno()
+
     def watch_stdin() -> None:
-        # Anything after the handshake line is ignored; only EOF matters.
-        while stdin.read(4096):
+        # Anything after the handshake line is ignored; only EOF matters. The raw descriptor is
+        # read, not the buffered stream: a daemon thread blocked inside a BufferedReader holds its
+        # lock and makes the interpreter abort at exit when shutdown comes from the HTTP route.
+        while os.read(stdin_fd, 4096):
             pass
         log.info("stdin closed: the Java application is gone, shutting down")
         loop.call_soon_threadsafe(request_shutdown)
