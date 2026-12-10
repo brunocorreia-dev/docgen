@@ -1,16 +1,17 @@
 openapi: 3.1.0
 info:
   title: DocGen Engine API
-  version: "1.0"
+  version: "1.1"
   summary: Internal API between the DocGen Java application and the Python engine.
   description: |
-    Contract version 1.0. Hand-written, contract-first source of truth (D-06); long-running
+    Contract version 1.1. Hand-written, contract-first source of truth (D-06); long-running
     operations stream NDJSON events (D-07).
 
     The engine listens only on 127.0.0.1, on a port chosen by the operating system and reported
     through the process handshake (see handshake.md). Every route requires the per-session
     bearer token delivered through stdin. Requests whose Host header is not
-    `127.0.0.1:<port>` are rejected. CORS is not enabled.
+    `127.0.0.1:<port>` are rejected. CORS is not enabled. Request bodies larger than 1 MiB are
+    rejected with 413 before they are parsed.
 
     Communication is always initiated by the Java application; the engine never calls Java and
     never starts work on its own.
@@ -31,6 +32,8 @@ tags:
     description: Health and shutdown.
   - name: operations
     description: Control of long-running operations.
+  - name: pipelines
+    description: Routes that run an operation and stream its NDJSON events.
 paths:
   /v1/health:
     get:
@@ -108,6 +111,54 @@ paths:
               examples:
                 notFound:
                   externalValue: examples/error-operation-not-found.json
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+  /v1/pipelines/echo:
+    post:
+      tags: [pipelines]
+      operationId: runEcho
+      summary: Diagnostic pipeline that streams the input text back.
+      description: |
+        Calls no model: the fake provider returns the input text, split into `token` events, and
+        the stream ends with a `result` whose payload is the whole text. Used by the end-to-end
+        skeleton (D-04) and to test the Java-engine communication. `delay_ms` waits before each
+        token so that cancellation can be exercised; it is capped at 1000 ms.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EchoRequest"
+            examples:
+              hello:
+                externalValue: examples/echo-request.json
+      responses:
+        "200":
+          description: NDJSON stream of StreamEvent, ending with one `result` or `error`.
+          content:
+            application/x-ndjson:
+              schema:
+                $ref: "#/components/schemas/StreamEvent"
+              examples:
+                echoed:
+                  externalValue: examples/stream-events-echo.ndjson
+        "400":
+          $ref: "#/components/responses/InvalidHost"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          description: An operation with this id is already running.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                alreadyRunning:
+                  externalValue: examples/error-operation-already-running.json
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
 components:
   securitySchemes:
     bearerAuth:
@@ -142,6 +193,21 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
+    PayloadTooLarge:
+      description: Request body larger than 1 MiB; code `VALIDATION_ERROR`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    ValidationFailed:
+      description: Request body does not match its schema; code `VALIDATION_ERROR`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          examples:
+            invalid:
+              externalValue: examples/error-validation.json
   schemas:
     OperationId:
       type: string
@@ -150,7 +216,7 @@ components:
     ContractVersion:
       type: string
       pattern: "^[0-9]+\\.[0-9]+$"
-      examples: ["1.0"]
+      examples: ["1.1"]
 
     # ---------- Handshake (stdin/stdout, not HTTP) ----------
     HandshakeInput:
@@ -232,6 +298,30 @@ components:
       properties:
         status:
           const: shutting_down
+    EchoRequest:
+      type: object
+      additionalProperties: false
+      required: [operation_id, text]
+      properties:
+        operation_id:
+          $ref: "#/components/schemas/OperationId"
+        text:
+          type: string
+          minLength: 1
+          maxLength: 10000
+        delay_ms:
+          type: integer
+          minimum: 0
+          maximum: 1000
+          default: 0
+    EchoResult:
+      type: object
+      description: Payload of the `result` event of `/v1/pipelines/echo`.
+      additionalProperties: false
+      required: [text]
+      properties:
+        text:
+          type: string
     CancelResponse:
       type: object
       additionalProperties: false
@@ -252,6 +342,7 @@ components:
         - VALIDATION_ERROR
         - CONTRACT_MISMATCH
         - OPERATION_NOT_FOUND
+        - OPERATION_ALREADY_RUNNING
         - PROVIDER_UNAVAILABLE
         - MODEL_NOT_FOUND
         - OUTPUT_INVALID

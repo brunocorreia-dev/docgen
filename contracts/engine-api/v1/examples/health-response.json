@@ -1,7 +1,7 @@
 {
   "status": "degraded",
   "engine_version": "0.1.0",
-  "contract_version": "1.0",
+  "contract_version": "1.1",
   "providers": {
     "ollama": {"status": "unavailable", "detail": "connection refused at 127.0.0.1:11434"}
   }

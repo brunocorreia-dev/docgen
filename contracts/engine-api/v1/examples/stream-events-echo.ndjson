@@ -1,0 +1,4 @@
+{"type": "progress", "operation_id": "0b7e2a52-6c1d-4f7e-9a3b-2d5c8e1f4a60", "seq": 0, "stage": "echoing"}
+{"type": "token", "operation_id": "0b7e2a52-6c1d-4f7e-9a3b-2d5c8e1f4a60", "seq": 1, "text": "hello "}
+{"type": "token", "operation_id": "0b7e2a52-6c1d-4f7e-9a3b-2d5c8e1f4a60", "seq": 2, "text": "engine"}
+{"type": "result", "operation_id": "0b7e2a52-6c1d-4f7e-9a3b-2d5c8e1f4a60", "seq": 3, "payload": {"text": "hello engine"}, "provenance": {"provider": "fake", "model": "echo", "prompt_version": "echo-v1", "result_schema_version": "1"}}

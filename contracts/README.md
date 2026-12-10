@@ -5,7 +5,7 @@ da integração: nenhum lado depende de tipos internos do outro (ADR 0001, ADR 0
 
 | Contrato | Versão | Status |
 |---|---|---|
-| [`engine-api/v1`](engine-api/v1/) | 1.0 | Vigente (D-06 e D-07 decididas em 2026-12-10) |
+| [`engine-api/v1`](engine-api/v1/) | 1.1 | Vigente (D-06 e D-07 decididas em 2026-12-10; 1.1 acrescenta a rota de eco da F04) |
 
 ## Regras
 
