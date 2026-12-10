@@ -3,11 +3,13 @@
 Infraestrutura Java do DocGen: regras de negócio, persistência, operações, guardião de arquivos
 e gerenciamento da engine Python. Roda na mesma JVM da interface, sem servidor web (D-01).
 
-**Status:** Fase 03 implementada no PR da branch Java, aguardando revisão. Existem a pasta de
-dados por SO, o bloqueio de instância única, a inicialização do Spring sem servidor web, o log
-com rotação e mascaramento de segredos, o executor de tarefas de fundo e a persistência
-(EP-02): banco H2 com Flyway, projetos, configurações, operações e a política de caminhos do
-repositório. Engine Python, análise e UI dos projetos ainda não existem.
+**Status:** Fases 02 e 03 concluídas; a parte Java da Fase 04 está no PR da branch Java,
+aguardando revisão. Existem a pasta de dados por SO, o bloqueio de instância única, a
+inicialização do Spring sem servidor web, o log com rotação e mascaramento de segredos, o
+executor de tarefas de fundo, a persistência (EP-02: H2 com Flyway, projetos, configurações,
+operações e a política de caminhos do repositório) e o gerenciamento da engine Python (EP-03:
+processo, handshake, cliente HTTP do contrato 1.1, reinício e encerramento). A engine só tem o
+provedor de teste (eco): integração com o Ollama, análise e UI dos projetos ainda não existem.
 
 ## Organização
 
@@ -22,6 +24,7 @@ repositório. Engine Python, análise e UI dos projetos ainda não existem.
 | `files` | `RepositoryPathPolicy`: o que pode ser raiz de projeto (primeira regra do guardião de arquivos). |
 | `settings` | `SettingsService` e o catálogo `Settings` (configurações globais e por projeto). |
 | `operations` | `OperationService` e a máquina de estados `OperationState`. |
+| `engine` | `EngineProcessManager` (processo da engine), `EngineClient` (HTTP do contrato), `EngineContract` (modelos JSON), `EngineDiagnostics` (eco ponta a ponta registrado como operação). |
 | `shared` | Relógio da aplicação (em microssegundos, a precisão do banco). |
 
 ## Persistência (ADR 0003)
@@ -82,12 +85,50 @@ anterior; nenhuma é retomada sozinha.
 Testes: `./mvnw -pl docgen-backend verify`. Incluem a verificação de que nenhuma porta TCP é
 aberta (Linux) e de que um token `Bearer` não chega ao arquivo de log.
 
+## Engine (ADR 0004, contrato `engine-api` 1.1)
+
+O `EngineProcessManager` inicia a engine em segundo plano quando a aplicação sobe (se
+`docgen.engine.autostart` for `true`) e:
+
+1. gera um token novo (32 bytes de `SecureRandom`) a cada início e o envia pela entrada padrão,
+   nunca por argumento ou variável de ambiente; o token não aparece no log;
+2. remove do ambiente do processo as variáveis `PYTHON*`;
+3. lê a linha de handshake (até 4096 bytes, com prazo), confere a versão MAJOR do contrato e faz
+   um health check antes de marcar a engine como `AVAILABLE`;
+4. se a engine cai, reinicia com espera crescente até `max-restarts` vezes; depois fica `FAILED`
+   até o próximo início da aplicação;
+5. ao encerrar, pede `shutdown`, fecha a entrada padrão, espera `shutdown-grace` e só então mata o
+   processo e seus descendentes.
+
+O `EngineClient` usa o `HttpClient` do JDK só para `127.0.0.1`, sem proxy e sem redirecionamento,
+com o token no cabeçalho `Authorization`. No streaming NDJSON, confere a ordem (`seq`) e o id da
+operação, e encerra a leitura após `stream-inactivity-timeout` sem eventos.
+
+Com a engine indisponível, todo o resto (projetos, configurações, histórico) continua
+funcionando; quem chama a engine recebe `EngineUnavailableException`.
+
+| Propriedade (`docgen.engine.*`) | Padrão | Efeito |
+|---|---|---|
+| `command` | — | Comando da engine, separado por vírgulas (desenvolvimento). Tem precedência sobre `directory`. |
+| `directory` | — | Pasta com o executável `docgen-engine(.exe)`. O app empacotado a define como `$APPDIR/engine`. |
+| `autostart` | `true` | Inicia a engine junto com a aplicação. |
+| `handshake-timeout` | `30s` | Prazo para a linha de handshake. |
+| `connect-timeout` / `request-timeout` | `2s` / `10s` | Prazos do cliente HTTP. |
+| `stream-inactivity-timeout` | `60s` | Prazo máximo sem eventos num streaming. |
+| `shutdown-grace` | `5s` | Espera pelo encerramento voluntário antes de matar o processo. |
+| `max-restarts` / `restart-backoff` | `3` / `1s` | Reinícios após queda e a espera inicial (dobra a cada tentativa). |
+
+Sem `command` nem `directory`, o estado é `NOT_CONFIGURED`. Os testes de ciclo de vida usam a
+engine real de `docgen-ai/.venv`; com `DOCGEN_REQUIRE_ENGINE=true` (no CI), a falta dela reprova
+o build em vez de pular os testes.
+
 ## Responsabilidades
 
 - Projetos, configurações e histórico (H2 + Flyway — ADR 0003). Implementado na Fase 03.
 - Guardião de arquivos: caminhos, `.gitignore`, exclusões, limites, segredos, escrita autorizada.
 - Operações: fila, estados, cancelamento.
 - Engine: início, handshake, health check, reinício e encerramento do processo Python (ADR 0004).
+  Implementado na Fase 04.
 - Serviços de aplicação consumidos pelo `docgen-desktop`.
 
 ## Regras
