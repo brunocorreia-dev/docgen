@@ -141,6 +141,20 @@ configuração feita pelo autor no GitHub.
 6. **[D-04]** Instalador do esqueleto abre a janela em cada SO (verificação documentada com
    capturas ou log do CI).
 
+### Situação da Fase 02 (2026-12-10)
+
+| Critério | Situação | Evidência |
+|---|---|---|
+| 1. `./mvnw verify` nos três SOs | Atendido | CI `java`, job `verify` (PRs #5–#7) |
+| 2. Backend sobe e desce sem JavaFX | Atendido | `DocGenBootstrapTest`; Enforcer proíbe `org.openjfx` no backend |
+| 3. Fechar encerra o contexto e libera o bloqueio | Atendido | `ApplicationLifecycleTest`, `DesktopLifecycleTest`; modo de fumaça encerra pelo `stop()` |
+| 4. Segunda instância recusada com mensagem | Atendido | `DesktopLifecycleTest`; execução manual: mensagem e código de saída 2 |
+| 5. Nenhuma porta aberta pelo Java | Atendido (verificação só no Linux) | `DocGenBootstrapTest` lê `/proc/net/tcp*` |
+| 6. Instalador abre a janela em cada SO | Atendido após o merge do PR #7 | Job `package`: instala `.deb`/`.msi`/`.dmg` e roda o teste de fumaça; [relatório do spike](../desenvolvimento/spike-empacotamento-desktop.md) |
+
+Pendente para fechar a fase: aceite do [ADR 0006](../adr/0006-versoes-da-fundacao-java.md).
+As pendências de distribuição do relatório do spike ficam para a Fase 08.
+
 ## 5. FASE 03 — Persistência
 
 **Objetivo:** projetos persistidos com segurança de caminhos.

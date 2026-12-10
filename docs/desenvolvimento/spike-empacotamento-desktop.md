@@ -28,11 +28,15 @@ com Java e JavaFX embutidos (o usuário não instala nada), usando `jlink` e `jp
 
 ## Resultados (CI, 2026-12-10)
 
+"App-image abre": teste de fumaça na saída do `jpackage`. "Instalado abre": o CI instala o
+pacote nativo e roda o teste de fumaça no launcher instalado (PR #7). Todos verdes na mesma
+rodada.
+
 | SO (runner) | Runtime | App-image | Instalador | App-image abre | Instalado abre |
 |---|---|---|---|---|---|
-| Linux (ubuntu-latest, x64) | 107 MB | 117 MB | `.deb`, 33 MB | Sim | Sim (local); CI: ver PR #7 |
-| Windows (windows-latest, x64) | 97 MB | 106 MB | `.msi`, 40 MB | Sim | CI: ver PR #7 |
-| macOS (macos-26-arm64) | 106 MB | 107 MB | `.dmg`, 41 MB | Sim | CI: ver PR #7 |
+| Linux (ubuntu-latest, x64) | 107 MB | 117 MB | `.deb`, 33 MB | Sim | Sim (`apt-get install`, `/opt/docgen`) |
+| Windows (windows-latest, x64) | 97 MB | 106 MB | `.msi`, 40 MB | Sim | Sim (`msiexec /qn`, por usuário) |
+| macOS (macos-26-arm64) | 106 MB | 107 MB | `.dmg`, 41 MB | Sim | Sim (`.app` copiado para `~/Applications`) |
 
 Módulos do runtime (iguais nos três SOs): `java.base`, `java.compiler`, `java.desktop`,
 `java.instrument`, `java.management`, `java.naming`, `java.prefs`, `java.scripting`,
@@ -47,6 +51,7 @@ para a parte Java; a parte Python (D-09) continua aberta até o spike da Fase 04
 |---|---|---|
 | Testes falhavam só no Windows ao apagar a pasta temporária | O Logback continua ativo depois do fechamento do contexto Spring e mantinha `docgen.log` aberto; o Windows não apaga arquivo aberto | Fechar a aplicação (e uma inicialização que falha) libera o arquivo de log; teste cobre (PR #5) |
 | Empacotamento falhava só no macOS (`extra[@]: unbound variable`) | O macOS traz bash 3.2, que, com `set -u`, trata lista vazia como variável inexistente (corrigido no bash 4.4). Só no macOS a lista de opções extras ficava vazia | Expansão `${arr[@]+"${arr[@]}"}` nos dois scripts (PR #6) |
+| No Windows, o teste não achava o app instalado | O `.msi` por usuário instala numa pasta diferente da suposta | O CI lê `INSTALLDIR` do log do instalador (PR #7) |
 | `.deb` não terminava a instalação em sistemas sem ambiente gráfico (contêiner local e runner do CI) | O `postinst` gerado pelo `jpackage` registra o atalho no menu com `xdg-desktop-menu`, que falha com "No writable system menu directory found" quando faltam `/etc/xdg/menus` e `/usr/share/desktop-directories` | No CI, as pastas são criadas antes da instalação, como existem numa distribuição desktop (PR #7). No produto, ver pendência 7 |
 
 Regra derivada: scripts que rodam no macOS devem funcionar no bash 3.2.
