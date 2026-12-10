@@ -1,0 +1,33 @@
+name: Tarefa ou funcionalidade
+description: Proposta de funcionalidade, melhoria ou tarefa do backlog.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: objetivo
+    attributes:
+      label: Objetivo
+      description: Qual problema resolve e para quem.
+    validations:
+      required: true
+  - type: input
+    id: referencia
+    attributes:
+      label: Referência
+      description: "Épico/tarefa do backlog (ex.: EP05-T03), ADR ou decisão (D-xx), se houver."
+  - type: textarea
+    id: criterios
+    attributes:
+      label: Critérios de aceitação
+      description: Como verificar que está pronto. Inclua casos de erro e de segurança.
+    validations:
+      required: true
+  - type: textarea
+    id: seguranca
+    attributes:
+      label: Impacto em segurança e privacidade
+      description: Cruza alguma fronteira do modelo de ameaças? Acessa arquivos, rede ou a engine?
+  - type: markdown
+    attributes:
+      value: |
+        A implementação por agente só é autorizada quando o mantenedor aplica a etiqueta
+        `agente:implementar` a esta issue.

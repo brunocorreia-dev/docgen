@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Relatar vulnerabilidade
+    url: https://github.com/brunocorreia-dev/docgen/security/advisories/new
+    about: Vulnerabilidades devem ser relatadas de forma privada, nunca em issue pública.
