@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Logging for DocGen. Same layout as Spring Boot's defaults, but every message and stack trace
+  goes through SensitiveDataMasker (threat T-09). The log file is enabled when logging.file.name
+  is set, which DocGenBootstrap does using the application data directory.
+-->
+<configuration>
+    <conversionRule conversionWord="maskedMsg"
+                    class="io.github.brunocorreiadev.docgen.backend.logging.MaskingMessageConverter"/>
+    <conversionRule conversionWord="maskedEx"
+                    class="io.github.brunocorreiadev.docgen.backend.logging.MaskingThrowableConverter"/>
+
+    <property name="CONSOLE_LOG_PATTERN"
+              value="%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %5p [%15.15t] %-40.40logger{39} : %maskedMsg%n%maskedEx"/>
+    <property name="FILE_LOG_PATTERN"
+              value="%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %5p [%t] %-40.40logger{39} : %maskedMsg%n%maskedEx"/>
+
+    <include resource="org/springframework/boot/logging/logback/base.xml"/>
+</configuration>
