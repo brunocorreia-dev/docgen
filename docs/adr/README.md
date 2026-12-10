@@ -1,0 +1,29 @@
+# Architecture Decision Records (ADRs)
+
+Registro das decisões arquiteturais do DocGen, no formato de Michael Nygard adaptado.
+
+## Ciclo de vida
+
+| Status | Significado |
+|---|---|
+| **Proposto** | Redigido, aguardando aprovação do autor. Não deve ser tratado como decisão tomada. |
+| **Aceito** | Aprovado pelo autor; a implementação deve segui-lo. |
+| **Substituído por NNNN** | Mantido para histórico; a decisão vigente está no ADR indicado. |
+| **Rejeitado** | Avaliado e descartado; mantido para registrar o motivo. |
+
+Regras:
+
+- ADRs aceitos não são reescritos; mudanças de decisão geram um novo ADR que substitui o anterior.
+- Sub-decisões ainda abertas ficam em [decisoes-pendentes.md](../arquitetura/decisoes-pendentes.md)
+  e são citadas pelo ID (D-xx).
+- Novos ADRs usam o [modelo](template.md) e o próximo número livre.
+
+## Índice
+
+| ADR | Título | Status |
+|---|---|---|
+| [0001](0001-arquitetura-java-e-python.md) | Arquitetura tecnológica Java e Python | Proposto |
+| [0002](0002-desktop-javafx-com-spring-boot.md) | Aplicação desktop JavaFX com Spring Boot | Proposto |
+| [0003](0003-persistencia-local-h2-flyway.md) | Persistência local com H2 e Flyway | Proposto |
+| [0004](0004-python-como-servico-fastapi.md) | Python como serviço FastAPI independente | Proposto |
+| [0005](0005-local-first-e-integracao-ollama.md) | Estratégia local-first e integração com Ollama | Proposto |
