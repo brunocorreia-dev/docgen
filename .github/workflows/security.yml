@@ -77,7 +77,8 @@ jobs:
             exit 1
           fi
       # osv-scanner exits non-zero when it finds vulnerabilities; the report decides.
-      # docgen-ai adds its Python lock file here (--lockfile=...) when the engine exists.
+      # Java: the SBOM of what ships. Python: docgen-ai/uv.lock, which also lists the dev and
+      # package groups (pytest, PyInstaller); only the default group ships in the engine.
       - name: Scan dependencies (counts)
         if: steps.sbom.outcome == 'success'
         continue-on-error: true
@@ -88,6 +89,7 @@ jobs:
             --output-file=osv-results.json
             --all-packages
             --lockfile=target/bom.cdx.json
+            --lockfile=docgen-ai/uv.lock
       - name: Scan dependencies (Security tab)
         if: steps.sbom.outcome == 'success'
         continue-on-error: true
@@ -97,6 +99,7 @@ jobs:
             --format=sarif
             --output-file=osv-results.sarif
             --lockfile=target/bom.cdx.json
+            --lockfile=docgen-ai/uv.lock
       - name: Upload dependency findings to the Security tab
         if: env.UPLOAD_SARIF == 'true' && hashFiles('osv-results.sarif') != ''
         uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
