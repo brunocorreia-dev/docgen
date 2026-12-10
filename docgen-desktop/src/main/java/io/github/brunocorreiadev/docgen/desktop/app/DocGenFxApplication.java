@@ -24,8 +24,8 @@ import org.slf4j.LoggerFactory;
  *   <li>{@link #stop()} closes the Spring context and releases the lock.
  * </ul>
  *
- * <p>With {@code -Ddocgen.smoke-test=true} the application prints {@value #SMOKE_MARKER} once the
- * window is shown and exits; packaging checks use it to prove the installed app starts.
+ * <p>With {@code -Ddocgen.smoke-test=true} the application prints and logs {@value #SMOKE_MARKER}
+ * once the window is shown and exits; packaging checks use it to prove the installed app starts.
  */
 public final class DocGenFxApplication extends Application {
 
@@ -92,6 +92,7 @@ public final class DocGenFxApplication extends Application {
     new MainWindow(viewModel, messages).show(stage);
     if (Boolean.getBoolean(SMOKE_TEST_PROPERTY)) {
       Platform.runLater(() -> {
+        log.info("{}: main window shown", SMOKE_MARKER);
         System.out.println(SMOKE_MARKER);
         Platform.exit();
       });
