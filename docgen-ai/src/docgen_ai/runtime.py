@@ -131,6 +131,7 @@ async def _start(
     config = uvicorn.Config(
         app,
         http="h11",
+        ws="none",
         loop="asyncio",
         lifespan="off",
         log_config=None,

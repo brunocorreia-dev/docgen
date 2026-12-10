@@ -1,0 +1,115 @@
+# Python segment CI: lint, types and tests on the three desktop operating systems, dependency
+# audit, and the engine packaging spike (EP03-T11, D-09). Actions are pinned to commit SHAs;
+# the tag is in the comment.
+name: python
+
+on:
+  pull_request:
+    paths:
+      - "docgen-ai/**"
+      - "contracts/**"
+      - "infrastructure/packaging/engine/**"
+      - ".github/workflows/python.yml"
+  push:
+    branches: [main]
+    paths:
+      - "docgen-ai/**"
+      - "contracts/**"
+      - "infrastructure/packaging/engine/**"
+      - ".github/workflows/python.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: python-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+    working-directory: docgen-ai
+
+env:
+  UV_VERSION: "0.11.32"
+  # Python itself comes from docgen-ai/.python-version (3.13), installed by uv.
+  UV_PYTHON_DOWNLOADS: automatic
+
+jobs:
+  test:
+    name: test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: docgen-ai/uv.lock
+      - name: Install the locked environment
+        run: uv sync --locked
+      - name: Lint and format
+        run: |
+          uv run --locked ruff check
+          uv run --locked ruff format --check
+      - name: Types (mypy strict on src)
+        run: uv run --locked mypy
+      - name: Tests
+        run: uv run --locked pytest --cov=docgen_ai --cov-report=term
+
+  audit:
+    name: audit (pip-audit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+      - name: Known vulnerabilities in every locked dependency
+        # All groups: runtime packages ship to users, the package group builds the binary.
+        run: |
+          uv export --locked --all-groups --no-emit-project --format requirements-txt \
+            -o "$RUNNER_TEMP/requirements.txt"
+          uvx pip-audit==2.10.1 -r "$RUNNER_TEMP/requirements.txt" \
+            --require-hashes --disable-pip --progress-spinner off
+
+  package:
+    name: package (${{ matrix.os }})
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: docgen-ai/uv.lock
+      - name: Build the engine with PyInstaller
+        run: ../infrastructure/packaging/engine/build.sh
+      - name: Integration tests against the packaged engine
+        run: |
+          executable="$PWD/target/engine/docgen-engine/docgen-engine"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            executable="$(cygpath -w "$executable.exe")"
+          fi
+          DOCGEN_ENGINE_COMMAND="$executable" uv run --locked pytest tests/integration -s -q \
+            | tee "$RUNNER_TEMP/packaged.txt"
+      - name: Report size and start time
+        run: |
+          {
+            echo "### Packaged engine (${{ matrix.os }})"
+            echo "- size: $(du -sh target/engine/docgen-engine | cut -f1)"
+            echo "- $(grep -m1 'engine ready in' "$RUNNER_TEMP/packaged.txt")"
+          } >> "$GITHUB_STEP_SUMMARY"
