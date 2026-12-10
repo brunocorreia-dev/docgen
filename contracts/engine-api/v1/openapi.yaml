@@ -111,6 +111,8 @@ paths:
               examples:
                 notFound:
                   externalValue: examples/error-operation-not-found.json
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
   /v1/pipelines/echo:
     post:
       tags: [pipelines]
