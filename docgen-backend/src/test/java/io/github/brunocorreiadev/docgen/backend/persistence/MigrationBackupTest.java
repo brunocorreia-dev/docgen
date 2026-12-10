@@ -64,6 +64,20 @@ class MigrationBackupTest {
   }
 
   @Test
+  void treatsTheBackupPathAsDataNotSql() {
+    Path hostile = temp.resolve("it's'; DROP TABLE app_setting; --");
+
+    new MigrationBackup(hostile, CLOCK)
+        .migrate(flyway("classpath:db/migration", "classpath:db/test-migration"));
+
+    assertThat(hostile.resolve("docgen-20261210-120000000-v1.zip")).isRegularFile();
+    assertThat(
+            new JdbcTemplate(dataSource)
+                .queryForObject("SELECT setting_value FROM app_setting", String.class))
+        .isEqualTo("en");
+  }
+
+  @Test
   void keepsOnlyTheNewestBackups() throws IOException {
     Files.createDirectories(backups);
     for (int i = 0; i < 6; i++) {

@@ -6,8 +6,8 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.time.Clock;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
@@ -75,11 +75,12 @@ public final class MigrationBackup implements FlywayMigrationStrategy {
                   + "-v"
                   + current.getVersion().getVersion()
                   + SUFFIX);
+      // The file name is a bind parameter: H2 reads it as an expression, so no SQL is built from
+      // it.
       try (Connection connection = dataSource.getConnection();
-          Statement statement = connection.createStatement()) {
-        // BACKUP TO takes no bind parameter; the path is ours (data directory), quotes escaped.
-        statement.execute(
-            "BACKUP TO '" + target.toAbsolutePath().toString().replace("'", "''") + "'");
+          PreparedStatement statement = connection.prepareStatement("BACKUP TO ?")) {
+        statement.setString(1, target.toAbsolutePath().toString());
+        statement.execute();
       }
       deleteOldBackups();
       return target;
