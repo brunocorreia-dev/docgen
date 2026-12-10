@@ -9,6 +9,9 @@
 #
 # The engine goes into the application directory as engine/; the launcher passes its location
 # with -Ddocgen.engine.directory=$APPDIR/engine, so the installed app starts it (EP03-T11).
+# It is copied in after jpackage has built the app-image, and the installer is then built from
+# that app-image: on macOS, jpackage re-signs every binary it is given, and codesign rejects the
+# Python.framework layout that PyInstaller produces (see the packaging spike report).
 #
 # Usage: infrastructure/packaging/desktop/package.sh [--installer TYPE] [--skip-build]
 #   --installer TYPE  also build an installer of this jpackage type
@@ -93,8 +96,6 @@ for jar in "$out"/deps/*.jar; do
   esac
 done
 rm -rf "$out/deps"
-# The engine folder holds no jar, so it does not end up on the class path.
-cp -R "$engine_build" "$out/lib/engine"
 if ! ls "$out"/fx/javafx-controls-*.jar >/dev/null 2>&1; then
   echo "no platform JavaFX jars found for $os" >&2
   exit 1
@@ -114,20 +115,27 @@ echo "runtime modules: $modules"
   --strip-debug --no-header-files --no-man-pages \
   --output "$out/runtime"
 
-common=(
+identity=(
   --name DocGen
   --app-version "$app_version"
   --vendor "Bruno Correia"
   --description "Local-first software engineering assistant"
-  --runtime-image "$out/runtime"
-  --input "$out/lib"
-  --main-jar docgen-desktop.jar
-  --main-class io.github.brunocorreiadev.docgen.desktop.app.DocGenLauncher
-  # Literal $APPDIR: the launcher replaces it with the application directory at start.
-  --java-options '-Ddocgen.engine.directory=$APPDIR/engine'
 )
+"$JPACKAGE" --type app-image --dest "$out/app-image" "${identity[@]}" \
+  --runtime-image "$out/runtime" \
+  --input "$out/lib" \
+  --main-jar docgen-desktop.jar \
+  --main-class io.github.brunocorreiadev.docgen.desktop.app.DocGenLauncher \
+  --java-options '-Ddocgen.engine.directory=$APPDIR/engine'
+# Literal $APPDIR above: the launcher replaces it with the application directory at start.
 
-"$JPACKAGE" --type app-image --dest "$out/app-image" "${common[@]}"
+case "$os" in
+  linux) image="$out/app-image/DocGen"; app_dir="$image/lib/app" ;;
+  windows) image="$out/app-image/DocGen"; app_dir="$image/app" ;;
+  mac) image="$out/app-image/DocGen.app"; app_dir="$image/Contents/app" ;;
+esac
+[[ -d "$app_dir" ]] || { echo "application directory not found: $app_dir" >&2; exit 1; }
+cp -R "$engine_build" "$app_dir/engine"
 
 if [[ -n "$installer_type" ]]; then
   extra=()
@@ -135,7 +143,8 @@ if [[ -n "$installer_type" ]]; then
     linux) extra=(--linux-shortcut --linux-menu-group Development) ;;
     windows) extra=(--win-menu --win-shortcut --win-dir-chooser --win-per-user-install) ;;
   esac
-  "$JPACKAGE" --type "$installer_type" --dest "$out/installer" "${common[@]}" ${extra[@]+"${extra[@]}"}
+  "$JPACKAGE" --type "$installer_type" --dest "$out/installer" "${identity[@]}" \
+    --app-image "$image" ${extra[@]+"${extra[@]}"}
 fi
 
 du -sh "$out/runtime" "$out/app-image" ${installer_type:+"$out/installer"} || true
