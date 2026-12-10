@@ -23,7 +23,7 @@ Depois de abrir o socket em `127.0.0.1` na porta 0, a engine escreve **uma linha
 primeira linha do stdout:
 
 ```json
-{"event": "ready", "port": 53817, "engine_version": "0.1.0", "contract_version": "1.0"}
+{"event": "ready", "port": 53817, "engine_version": "0.1.0", "contract_version": "1.1"}
 ```
 
 - Esquema: `HandshakeReady`. Exemplo: [`examples/handshake-ready.json`](examples/handshake-ready.json).

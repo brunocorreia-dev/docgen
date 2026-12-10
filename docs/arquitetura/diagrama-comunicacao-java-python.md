@@ -23,7 +23,7 @@ sequenceDiagram
     PM->>PY: inicia processo (executável fixo da instalação,<br/>ambiente limpo, cwd = pasta temporária da engine)
     PM->>PY: stdin: {"token": "..."} + quebra de linha
     PY->>PY: bind 127.0.0.1:0 (porta escolhida pelo SO)
-    PY-->>PM: stdout (1ª linha): {"event":"ready","port":53817,<br/>"engine_version":"x.y.z","contract":"1.0"}
+    PY-->>PM: stdout (1ª linha): {"event":"ready","port":53817,<br/>"engine_version":"x.y.z","contract_version":"1.1"}
     PM->>PM: valida JSON e compatibilidade de contrato (mesmo major)
     PM->>PY: GET /v1/health  (Authorization: Bearer token)
     PY-->>PM: 200 {"status":"ok","providers":{"ollama":"unavailable"|"ok"}}
