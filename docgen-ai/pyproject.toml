@@ -17,7 +17,7 @@ dependencies = [
 
 [dependency-groups]
 dev = [
-    "httpx==0.29.0",          # FastAPI TestClient
+    "httpx2==2.18.1",         # FastAPI TestClient (Starlette prefers httpx2 over httpx)
     "jsonschema==4.26.0",     # validates contract examples against openapi.yaml
     "mypy==2.4.1",
     "pytest==9.2.0",
