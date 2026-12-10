@@ -21,9 +21,9 @@ Segmentos:
 
 | Segmento | Arquivos | Fases |
 |---|---|---|
-| Documentação, governança e contrato | `docs/`, `contracts/`, `.github/`, arquivos da raiz (README, LICENSE, CONTRIBUTING, SECURITY, `.gitignore`, `.editorconfig`) | F01 e atualizações de documentação |
-| Java | `pom.xml` raiz, `mvnw*`, `.mvn/`, `docgen-backend/`, `docgen-desktop/` | F02, F03, F06 |
-| Python | `docgen-ai/` | F04, F05 (parte Python) |
+| Documentação, governança e contrato | `docs/`, `contracts/`, `.github/` (exceto os workflows dos outros segmentos), arquivos da raiz (README, LICENSE, CONTRIBUTING, SECURITY, `.gitignore`, `.editorconfig`) | F01 e atualizações de documentação |
+| Java | `pom.xml` raiz, `mvnw*`, `.mvn/`, `docgen-backend/`, `docgen-desktop/`, `infrastructure/packaging/desktop/`, `.github/workflows/java.yml` | F02, F03, F06 |
+| Python | `docgen-ai/`, `infrastructure/packaging/engine/`, `.github/workflows/python.yml` | F04, F05 (parte Python) |
 
 Quando uma mudança de código exige atualizar documentação ou contrato, a atualização vai no
 mesmo PR **apenas** se for do próprio módulo (ex.: `docgen-ai/README.md`). Mudanças em `docs/`

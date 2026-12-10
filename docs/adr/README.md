@@ -27,3 +27,4 @@ Regras:
 | [0003](0003-persistencia-local-h2-flyway.md) | Persistência local com H2 e Flyway | Aceito (2026-12-10) |
 | [0004](0004-python-como-servico-fastapi.md) | Python como serviço FastAPI independente | Aceito (2026-12-10) |
 | [0005](0005-local-first-e-integracao-ollama.md) | Estratégia local-first e integração com Ollama | Aceito (2026-12-10) |
+| [0006](0006-versoes-da-fundacao-java.md) | Versões fixadas da fundação Java (Fase 02) | Proposto |
