@@ -1,25 +1,25 @@
-## Objetivo
+## Goal
 
-<!-- O que este PR entrega e por quê. Uma frase basta. -->
+<!-- What this PR delivers and why. One sentence is enough. -->
 
-## Referências
+## References
 
-<!-- Issue, tarefa do backlog (ex.: EP03-T04), ADR ou decisão (D-xx) relacionados. -->
+<!-- Related issue, backlog task (e.g. EP03-T04), ADR or decision (D-xx). -->
 
-## Mudanças
+## Changes
 
 -
 
-## Como testar
+## How to test
 
-<!-- Comandos e passos para verificar. Inclua casos de erro. -->
+<!-- Commands and steps to verify. Include error cases. -->
 
-## Checklist (Definição de Pronto)
+## Checklist (Definition of Done)
 
-- [ ] Critérios de aceitação da tarefa atendidos e demonstráveis
-- [ ] Testes cobrindo o comportamento novo e os casos de erro; build completo verde
-- [ ] Controles de segurança aplicáveis implementados e testados (modelo de ameaças atualizado se cruzar uma fronteira)
-- [ ] Documentação atualizada (README do módulo, ADR, decisões, contrato)
-- [ ] Dependências novas justificadas, com licença compatível com Apache-2.0
-- [ ] Nada planejado descrito como implementado
-- [ ] Commits em inglês, Conventional Commits, sem atribuição de autoria a ferramentas ou IA
+- [ ] Task acceptance criteria met and demonstrable
+- [ ] Tests cover the new behaviour and the error cases; full build green
+- [ ] Applicable security controls implemented and tested (threat model updated if a boundary is crossed)
+- [ ] Documentation updated (module README, ADR, decisions, contract)
+- [ ] New dependencies justified, with an Apache-2.0-compatible license
+- [ ] Nothing planned described as implemented
+- [ ] Commits in English, Conventional Commits, no authorship attribution to tools or AI

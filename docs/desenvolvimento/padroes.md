@@ -53,6 +53,7 @@ docs(contract): document NDJSON event envelope
 ## 3. Pull Requests
 
 - Pequenos e focados em um objetivo; o modelo de PR (`.github/pull_request_template.md`) é obrigatório.
+- Título e descrição em **inglês**, como os commits (D-18), sem misturar idiomas no mesmo PR.
 - Abertos como rascunho enquanto incompletos.
 - Não são mesclados com CI vermelho (quando existir) nem sem revisão do autor.
 - Implementação só com autorização explícita do autor: pedido direto, issue com a etiqueta
@@ -138,5 +139,5 @@ não são aceitas (P2, R-25).
 - Decisão ainda aberta → item em [`decisoes-pendentes.md`](../arquitetura/decisoes-pendentes.md).
 - Mudança de contrato → `contracts/engine-api/v1/CHANGELOG.md` + exemplos atualizados.
 - Funcionalidade planejada nunca é descrita como implementada.
-- Idiomas (D-18): código, identificadores, commits e contrato em inglês; documentação do projeto
+- Idiomas (D-18): código, identificadores, commits, PRs e contrato em inglês; documentação do projeto
   em pt-BR; README raiz em inglês.

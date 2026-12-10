@@ -1,13 +1,13 @@
-# Spike — Empacotamento do aplicativo desktop (EP01-T08)
+# Spike — Empacotamento do aplicativo desktop (EP01-T08) e da engine (EP03-T11)
 
 | Campo | Valor |
 |---|---|
 | Data | 2026-12-10 |
 | Autor | Bruno Correia |
-| Decisões relacionadas | D-04, D-10, [ADR 0006](../adr/0006-versoes-da-fundacao-java.md) |
+| Decisões relacionadas | D-04, D-09, D-10, [ADR 0006](../adr/0006-versoes-da-fundacao-java.md), [ADR 0007](../adr/0007-versoes-da-engine-python.md) |
 | Risco relacionado | R-01 |
-| Scripts | [`infrastructure/packaging/desktop/`](../../infrastructure/packaging/desktop/) |
-| CI | `.github/workflows/java.yml`, job `package` |
+| Scripts | [`infrastructure/packaging/desktop/`](../../infrastructure/packaging/desktop/), [`infrastructure/packaging/engine/`](../../infrastructure/packaging/engine/) |
+| CI | `.github/workflows/java.yml` e `.github/workflows/python.yml`, jobs `package` |
 
 ## Pergunta
 
@@ -43,7 +43,46 @@ Módulos do runtime (iguais nos três SOs): `java.base`, `java.compiler`, `java.
 `java.sql`, `jdk.jfr`, `jdk.unsupported`, `java.logging`, `jdk.localedata`, `javafx.controls`.
 
 **Conclusão:** viável. O mesmo script gera e testa os três instaladores no CI. O risco R-01 cai
-para a parte Java; a parte Python (D-09) continua aberta até o spike da Fase 04.
+para a parte Java; a parte Python foi validada na Fase 04 (seção seguinte).
+
+## Fase 04 — engine Python embutida (EP03-T11, D-09)
+
+**Pergunta:** a engine Python, empacotada com PyInstaller, pode ir dentro do instalador e ser
+iniciada pelo app instalado, sem o usuário instalar Python?
+
+**Como foi feito:**
+
+1. `infrastructure/packaging/engine/build.sh` gera a engine com PyInstaller em pasta única
+   (`--onedir`), a partir do `uv.lock`.
+2. O CI `python.yml` roda os testes de integração da engine contra o binário gerado, nos três SOs.
+3. `package.sh` copia a engine para `engine/` dentro da pasta do aplicativo, depois que o
+   `jpackage` monta o app-image. O launcher recebe `-Ddocgen.engine.directory=$APPDIR/engine`,
+   e o instalador é gerado a partir desse app-image (`--app-image`).
+4. O teste de fumaça (`-Ddocgen.smoke-test.engine=true`) espera a engine subir, envia um eco
+   por ela, registra `DOCGEN_SMOKE_ENGINE_OK pid=…` e encerra. O script confere que o processo
+   da engine não existe mais depois que o app fecha. Roda no app-image e no app instalado.
+
+**Engine sozinha (CI `python.yml`):**
+
+| SO | Tamanho | Tempo até o handshake |
+|---|---|---|
+| Linux | 50 MB | 0,26 s |
+| Windows | 35 MB | 0,39 s |
+| macOS arm64 | 40 MB | 0,50 s |
+
+**App com a engine (CI `java.yml`, PR #18):**
+
+| SO | App-image | Instalador | App-image: janela + eco + engine encerrada | Instalado: idem |
+|---|---|---|---|---|
+| Linux | 204 MB | `.deb`, 82 MB | Sim | Sim |
+| Windows | 178 MB | `.msi`, 89 MB | Sim | Sim |
+| macOS arm64 | 183 MB | `.dmg`, 96 MB | Sim | Sim |
+
+Caso negativo verificado localmente: sem a pasta `engine/`, o teste falha com
+`DOCGEN_SMOKE_ENGINE_FAILED state=NOT_CONFIGURED` e código de saída 3.
+
+**Conclusão:** viável nos três SOs; D-09 confirmada. O instalador dobrou de tamanho em relação
+à Fase 02.
 
 ## Problemas encontrados e corrigidos
 
@@ -53,6 +92,9 @@ para a parte Java; a parte Python (D-09) continua aberta até o spike da Fase 04
 | Empacotamento falhava só no macOS (`extra[@]: unbound variable`) | O macOS traz bash 3.2, que, com `set -u`, trata lista vazia como variável inexistente (corrigido no bash 4.4). Só no macOS a lista de opções extras ficava vazia | Expansão `${arr[@]+"${arr[@]}"}` nos dois scripts (PR #6) |
 | No Windows, o teste não achava o app instalado | O `.msi` por usuário instala numa pasta diferente da suposta | O CI lê `INSTALLDIR` do log do instalador (PR #7) |
 | `.deb` não terminava a instalação em sistemas sem ambiente gráfico (contêiner local e runner do CI) | O `postinst` gerado pelo `jpackage` registra o atalho no menu com `xdg-desktop-menu`, que falha com "No writable system menu directory found" quando faltam `/etc/xdg/menus` e `/usr/share/desktop-directories` | No CI, as pastas são criadas antes da instalação, como existem numa distribuição desktop (PR #7). No produto, ver pendência 7 |
+
+| `jpackage` falhava só no macOS ao montar o app com a engine (`codesign --remove-signature … Python.framework/Python` saiu com 1) | No macOS, o `jpackage` remove e refaz a assinatura ad hoc de todo binário que recebe; o `codesign` recusa o `Python.framework` gerado pelo PyInstaller | A engine entra no app depois do `jpackage`, e o instalador é gerado a partir do app-image (PR #18). Ver pendência 8 |
+| Na primeira rodada do PR #18, o `verify` do Linux não baixou o POM do Spring Boot | Maven Central respondeu HTTP 429 (limite de requisições) | Nenhuma no código; passou na reexecução |
 
 Regra derivada: scripts que rodam no macOS devem funcionar no bash 3.2.
 
@@ -69,10 +111,14 @@ Regra derivada: scripts que rodam no macOS devem funcionar no bash 3.2.
 4. **Versão do pacote no macOS.** O `jpackage` no macOS rejeita versão cujo primeiro número é 0;
    o script usa `1.1.0` no lugar de `0.1.0` só para o spike. Recomendação: definir o esquema de
    versões antes da primeira release.
-5. **Tamanho.** ~100 MB instalado e 33–41 MB de instalador, antes da engine Python. Aceitável para
-   um aplicativo desktop; reavaliar quando a engine entrar no pacote.
+5. **Tamanho.** Com a engine: 178–204 MB instalado e 82–96 MB de instalador. Aceitável para um
+   aplicativo desktop com Java e Python embutidos. Os modelos de IA continuam fora do instalador.
 6. **Avisos de terceiros.** O instalador ainda não inclui `NOTICE` nem as licenças das
    dependências (OpenJFX, Spring). Obrigatório antes da primeira release (Fase 08).
 7. **Instalação `.deb` frágil fora de um desktop completo.** Se o registro do atalho no menu falhar,
    o pacote inteiro fica sem configurar. Recomendação: na Fase 08, substituir o `postinst` padrão
    (opção `--resource-dir` do `jpackage`) por um que trate a falha do menu como aviso.
+8. **Assinatura do pacote no macOS não cobre a engine.** Como a engine entra depois do
+   `jpackage`, a assinatura ad hoc do `.app` não cobre a pasta `engine/`. O app roda (testado no
+   CI), mas a assinatura e notarização da Fase 08 (item 1) terão de assinar a engine também,
+   de dentro para fora.
