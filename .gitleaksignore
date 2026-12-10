@@ -1,0 +1,7 @@
+# Gitleaks findings reviewed and accepted as false positives.
+# One fingerprint per line: <commit>:<file>:<rule>:<line>. A new commit that touches the same
+# line produces a new fingerprint, so the finding comes back and must be reviewed again.
+# Every entry needs a reason in infrastructure/security/README.md ("Falsos positivos aceitos").
+
+# Fabricated example token in the engine-api v1 contract documentation (not a credential).
+5a5e79c0e437876d1a5197b1e1edc005960bcfc0:contracts/engine-api/v1/examples/handshake-input.json:generic-api-key:1

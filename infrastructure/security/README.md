@@ -30,6 +30,15 @@ Arquivos:
   quebrar, para que a análise não pare em silêncio.
 - **Triagem:** todo achado é corrigido ou registrado como falso positivo com justificativa no
   relatório do dia. Nenhum achado é ignorado em silêncio.
+- **Falsos positivos de segredo** entram no [`.gitleaksignore`](../../.gitleaksignore) pela
+  impressão digital exata (commit, arquivo, regra, linha), nunca por arquivo ou regra inteiros,
+  e com o motivo na tabela abaixo.
+
+### Falsos positivos aceitos
+
+| Achado | Motivo | Data |
+|---|---|---|
+| `generic-api-key` em `contracts/engine-api/v1/examples/handshake-input.json:1` | Token de exemplo inventado para a documentação do contrato. O token real é gerado a cada inicialização e nunca é gravado. | 2026-12-10 |
 - **Exposição:** o repositório é público, então o relatório também é. Enquanto não houver
   release, isso não expõe usuários. Antes da primeira release (Fase 08), os detalhes de achados
   no próprio código passam a ficar só na aba *Security* do GitHub, e a issue mostra apenas
