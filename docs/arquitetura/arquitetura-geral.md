@@ -221,8 +221,8 @@ Resumo; sequência completa em [diagrama-comunicacao-java-python.md](diagrama-co
 | Autenticação | Token aleatório de 256 bits gerado pelo Java a cada inicialização, entregue pelo **stdin** (não por argumento nem variável de ambiente, que ficam visíveis a outros processos com mais facilidade), enviado em `Authorization: Bearer`. Comparação em tempo constante. |
 | Proteção contra navegador | Validação do cabeçalho `Host` (anti DNS rebinding); sem CORS; o token impede chamadas de páginas web. |
 | Handshake | A engine imprime uma linha JSON no stdout com porta, versão da engine e versão do contrato; o Java valida compatibilidade antes de usar. |
-| Contrato | OpenAPI 3.1 em `contracts/engine-api/v1/`, fonte da verdade escrita à mão **[D-06]**. Prefixo `/v1` nas rotas. |
-| Operações longas | Resposta em streaming **NDJSON** **[D-07]** com eventos `progress`, `token`, `result`, `error`. |
+| Contrato | OpenAPI 3.1 em `contracts/engine-api/v1/`, fonte da verdade escrita à mão (D-06, decidida). Prefixo `/v1` nas rotas. |
+| Operações longas | Resposta em streaming **NDJSON** (D-07, decidida) com eventos `progress`, `token`, `result`, `error`. |
 | Cancelamento | O Java chama `POST /v1/operations/{id}/cancel` e fecha a conexão; a engine cancela a tarefa e interrompe a requisição ao Ollama. |
 | Timeouts | Conexão, primeiro byte e inatividade de stream configuráveis; nenhum timeout "infinito". |
 | Falha da engine | O Java marca operações em andamento como `FAILED(ENGINE_UNAVAILABLE)`, tenta reiniciar com backoff limitado e mostra o estado na UI. Não há reenvio automático de operações de IA. |

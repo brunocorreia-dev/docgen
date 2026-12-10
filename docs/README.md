@@ -37,7 +37,7 @@
 | Documento | Conteúdo |
 |---|---|
 | [Padrões de desenvolvimento](desenvolvimento/padroes.md) | Branches, commits, PRs, padrões Java/Python, ferramentas de qualidade, dependências, versionamento. |
-| [Contrato engine-api v1 (rascunho)](../contracts/engine-api/v1/) | OpenAPI, handshake e exemplos da comunicação Java–Python. |
+| [Contrato engine-api v1](../contracts/engine-api/v1/) | OpenAPI, handshake e exemplos da comunicação Java–Python. |
 
 ## Planejamento
 

@@ -1,11 +1,11 @@
 openapi: 3.1.0
 info:
   title: DocGen Engine API
-  version: "1.0-draft"
+  version: "1.0"
   summary: Internal API between the DocGen Java application and the Python engine.
   description: |
-    Draft contract (F01-T07). Depends on open decisions D-06 (hand-written contract-first
-    OpenAPI) and D-07 (NDJSON streaming).
+    Contract version 1.0. Hand-written, contract-first source of truth (D-06); long-running
+    operations stream NDJSON events (D-07).
 
     The engine listens only on 127.0.0.1, on a port chosen by the operating system and reported
     through the process handshake (see handshake.md). Every route requires the per-session
