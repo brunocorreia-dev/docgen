@@ -1,9 +1,11 @@
 import json
 import uuid
 
+import pytest
 from fastapi.testclient import TestClient
 
 from docgen_ai import CONTRACT_VERSION, ENGINE_VERSION
+from docgen_ai.api import build_api, create_app
 from docgen_ai.operations import OperationRegistry
 
 
@@ -136,3 +138,23 @@ def test_unknown_routes_answer_with_the_error_model(client: TestClient) -> None:
 
     assert response.status_code == 404
     assert response.json()["error"]["code"] == "VALIDATION_ERROR"
+
+
+def test_telemetry_is_off_even_when_the_environment_asks_for_export(
+    monkeypatch: pytest.MonkeyPatch, token: str, registry: OperationRegistry
+) -> None:
+    # With auto-configuration on, FastAPI would try to set up OTLP export at startup; without
+    # the SDK installed it fails instead. Either way the engine must ignore these variables.
+    monkeypatch.setenv("FASTAPI_OTEL_AUTO_CONFIGURE", "true")
+    monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://collector.invalid:4318")
+
+    api = build_api(registry, lambda: None)
+    app = create_app(token=token, allowed_host="testserver", registry=registry)
+    with TestClient(app) as client:
+        response = client.get("/v1/health", headers={"Authorization": f"Bearer {token}"})
+
+    assert response.status_code == 200
+    assert not any(
+        api._telemetry[key]  # type: ignore[literal-required]
+        for key in ("auto_configure", "tracing", "metrics", "logs", "operation_spans")
+    )

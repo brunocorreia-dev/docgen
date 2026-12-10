@@ -50,6 +50,17 @@ def build_api(registry: OperationRegistry, request_shutdown: Callable[[], None])
         docs_url=None,
         redoc_url=None,
         openapi_url=None,
+        # FastAPI's built-in OpenTelemetry would export to an OTLP endpoint taken from OTEL_*
+        # variables when FASTAPI_OTEL_AUTO_CONFIGURE=true and the SDK is installed. The engine
+        # sends nothing off the machine (local-first), so it is switched off here instead of
+        # relying on the SDK being absent.
+        telemetry={
+            "auto_configure": False,
+            "tracing": False,
+            "metrics": False,
+            "logs": False,
+            "operation_spans": False,
+        },
     )
 
     @api.exception_handler(RequestValidationError)
