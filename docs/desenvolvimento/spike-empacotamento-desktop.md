@@ -47,7 +47,7 @@ para a parte Java; a parte Python (D-09) continua aberta até o spike da Fase 04
 |---|---|---|
 | Testes falhavam só no Windows ao apagar a pasta temporária | O Logback continua ativo depois do fechamento do contexto Spring e mantinha `docgen.log` aberto; o Windows não apaga arquivo aberto | Fechar a aplicação (e uma inicialização que falha) libera o arquivo de log; teste cobre (PR #5) |
 | Empacotamento falhava só no macOS (`extra[@]: unbound variable`) | O macOS traz bash 3.2, que, com `set -u`, trata lista vazia como variável inexistente (corrigido no bash 4.4). Só no macOS a lista de opções extras ficava vazia | Expansão `${arr[@]+"${arr[@]}"}` nos dois scripts (PR #6) |
-| `.deb` não terminava a instalação num contêiner sem ambiente gráfico | `xdg-desktop-menu` exige `/usr/share/desktop-directories`, ausente no contêiner | Nenhuma: não ocorre em distribuições desktop. Registrado para a documentação de instalação |
+| `.deb` não terminava a instalação em sistemas sem ambiente gráfico (contêiner local e runner do CI) | O `postinst` gerado pelo `jpackage` registra o atalho no menu com `xdg-desktop-menu`, que falha com "No writable system menu directory found" quando faltam `/etc/xdg/menus` e `/usr/share/desktop-directories` | No CI, as pastas são criadas antes da instalação, como existem numa distribuição desktop (PR #7). No produto, ver pendência 7 |
 
 Regra derivada: scripts que rodam no macOS devem funcionar no bash 3.2.
 
@@ -68,3 +68,6 @@ Regra derivada: scripts que rodam no macOS devem funcionar no bash 3.2.
    um aplicativo desktop; reavaliar quando a engine entrar no pacote.
 6. **Avisos de terceiros.** O instalador ainda não inclui `NOTICE` nem as licenças das
    dependências (OpenJFX, Spring). Obrigatório antes da primeira release (Fase 08).
+7. **Instalação `.deb` frágil fora de um desktop completo.** Se o registro do atalho no menu falhar,
+   o pacote inteiro fica sem configurar. Recomendação: na Fase 08, substituir o `postinst` padrão
+   (opção `--resource-dir` do `jpackage`) por um que trate a falha do menu como aviso.
