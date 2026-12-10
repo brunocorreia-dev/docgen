@@ -1,0 +1,24 @@
+# Dependabot (D-20).
+# - GitHub Actions: weekly version updates, grouped in one PR, to keep the SHA pins current.
+# - Maven: no version updates (versions are pinned per phase, D-11 and ADR 0006);
+#   open-pull-requests-limit 0 disables them while keeping Dependabot *security* updates,
+#   which open a PR only when a dependency has a known vulnerability.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      github-actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: "ci(deps)"
+  - package-ecosystem: maven
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    commit-message:
+      prefix: "build(deps)"
