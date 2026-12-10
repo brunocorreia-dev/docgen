@@ -1,0 +1,57 @@
+[project]
+name = "docgen-ai"
+version = "0.1.0"
+description = "DocGen engine: local AI pipelines behind an internal API controlled by the Java application."
+readme = "README.md"
+license = "Apache-2.0"
+authors = [{ name = "Bruno Correia" }]
+requires-python = ">=3.13,<3.14"
+# Runtime dependencies (justified in the Phase 04 PR):
+# - fastapi: HTTP API of contract engine-api v1 (ADR 0004); brings pydantic and starlette.
+# - uvicorn: ASGI server; installed without the [standard] extras (no uvloop, httptools,
+#   watchfiles or websockets), the pure-Python h11 server is enough for loopback traffic.
+dependencies = [
+    "fastapi==0.167.0",
+    "uvicorn==0.56.0",
+]
+
+[dependency-groups]
+dev = [
+    "httpx==0.29.0",          # FastAPI TestClient
+    "jsonschema==4.26.0",     # validates contract examples against openapi.yaml
+    "mypy==2.4.1",
+    "pytest==9.2.0",
+    "pytest-cov==7.1.0",
+    "pyyaml==6.0.4",          # reads openapi.yaml in contract tests
+    "ruff==0.17.7",
+    "types-pyyaml==6.0.12.20261206",
+]
+package = [
+    "pyinstaller==6.22.3",    # engine packaging (D-09)
+]
+
+[build-system]
+requires = ["uv_build>=0.9,<1"]
+build-backend = "uv_build"
+
+[tool.uv]
+default-groups = ["dev"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC", "RUF", "PT", "SIM"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S104", "S310", "S603"]
+
+[tool.mypy]
+strict = true
+files = ["src"]
+plugins = ["pydantic.mypy"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
