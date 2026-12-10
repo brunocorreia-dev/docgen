@@ -1,16 +1,20 @@
 package io.github.brunocorreiadev.docgen.backend.platform;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
 class SingleInstanceLockTest {
@@ -29,6 +33,16 @@ class SingleInstanceLockTest {
     Optional<SingleInstanceLock> again = SingleInstanceLock.tryAcquire(lockFile);
     assertThat(again).isPresent();
     again.get().close();
+  }
+
+  @Test
+  @DisabledOnOs(OS.WINDOWS)
+  void refusesALockFileThatIsASymbolicLink() throws IOException {
+    Path victim = temp.resolve("elsewhere.txt");
+    Path link = Files.createSymbolicLink(temp.resolve("docgen.lock"), victim);
+
+    assertThatThrownBy(() -> SingleInstanceLock.tryAcquire(link)).isInstanceOf(IOException.class);
+    assertThat(victim).as("the link target must not be created").doesNotExist();
   }
 
   @Test
