@@ -1,0 +1,230 @@
+# DocGen — Plano de Implementação por Fases
+
+| Campo | Valor |
+|---|---|
+| Status | **Proposto** — aguardando aprovação do autor |
+| Relacionados | [Backlog](backlog.md), [Matriz de riscos](matriz-de-riscos.md), [Decisões pendentes](../arquitetura/decisoes-pendentes.md) |
+
+## 1. Regras gerais
+
+- Desenvolvimento incremental: cada fase termina com entregas verificáveis e critérios de
+  aceitação atendidos. **Compilar não é critério de conclusão.**
+- Nenhuma implementação começa sem autorização explícita do autor (pedido direto, issue com
+  a etiqueta `agente:implementar` ou manutenção previamente autorizada).
+- Trabalho em branches; entrega por Pull Request; nada direto na `main`.
+- Commits pequenos e objetivos, com autoria exclusiva de Bruno Correia.
+- Segurança é entregue **em cada fase** junto com a funcionalidade (recomendação D-04); a Fase 07
+  é de auditoria e correção.
+- Tarefas marcadas **[D-04]** só entram se a decisão D-04 for aprovada.
+
+### Definição de Pronto (DoD) — vale para toda tarefa de implementação
+
+1. Critérios de aceitação da tarefa atendidos e demonstráveis.
+2. Testes automatizados cobrindo o comportamento novo, incluindo casos de erro; build completo verde.
+3. Controles de segurança aplicáveis implementados e testados.
+4. Documentação atualizada (README do módulo, ADR ou decisão pendente, se algo mudou).
+5. PR revisado e aprovado pelo autor.
+6. Nenhuma funcionalidade planejada descrita como implementada.
+
+## 2. Visão das fases
+
+```mermaid
+flowchart LR
+    F01["F01<br/>Arquitetura e<br/>documentação"] --> F02["F02<br/>Fundação Java"]
+    F02 --> F03["F03<br/>Persistência"]
+    F02 --> F04["F04<br/>Engine Python"]
+    F03 --> F05["F05<br/>IA e pipelines"]
+    F04 --> F05
+    F03 --> F06["F06<br/>Workspace e UI"]
+    F05 --> F06
+    F06 --> F07["F07<br/>Auditoria de<br/>segurança e qualidade"]
+    F07 --> F08["F08<br/>Distribuição"]
+```
+
+F03 e F04 podem avançar em paralelo após F02. As telas de projeto (F06) podem começar após F03,
+antes de F05 terminar.
+
+| Fase | Objetivo | Marco de saída |
+|---|---|---|
+| F01 | Fundação documental e de governança | Documentos aprovados, decisões bloqueantes da F02 tomadas, estrutura e padrões no repositório, contrato v1 rascunhado |
+| F02 | Esqueleto Java executável | App JavaFX abre e fecha com contexto Spring; CI verde; [D-04] spike de jpackage nos 3 SOs |
+| F03 | Persistência e projetos | CRUD de projetos persistido com H2 + Flyway, testado |
+| F04 | Engine Python e comunicação | Java inicia, autentica, usa e encerra a engine; [D-04] esqueleto ponta a ponta e spike de empacotamento da engine |
+| F05 | IA e pipelines | Análise de código e geração de README/ARCHITECTURE com Ollama, validadas com `FakeProvider` |
+| F06 | Workspace e interface | Fluxos do MVP utilizáveis pela interface |
+| F07 | Auditoria de segurança e qualidade | Revisão de ameaças, testes ponta a ponta, correções |
+| F08 | Distribuição | Instaladores testados em ambientes limpos, documentação de instalação |
+
+---
+
+## 3. FASE 01 — Arquitetura e documentação (plano detalhado)
+
+**Objetivo:** deixar decidido, documentado e configurado tudo o que a Fase 02 precisa para
+começar sem improviso.
+
+**Entrada:** documento mestre.
+**Saída:** documentos aprovados, decisões bloqueantes resolvidas, repositório com estrutura e
+padrões, contrato v1 em rascunho.
+
+### Tarefas
+
+| ID | Tarefa | Depende de | Entregável | Critérios de aceitação |
+|---|---|---|---|---|
+| F01-T01 | Produzir os 13 artefatos iniciais (esta entrega) | — | `docs/` completo | Documentos coerentes entre si; pendências identificadas com recomendação; revisão de consistência apresentada. |
+| F01-T02 | Revisão e aprovação dos artefatos | T01 | Status dos documentos e ADRs atualizados para Aceito/Rejeitado | Cada ADR com status final; ajustes pedidos aplicados. |
+| F01-T03 | Resolver decisões bloqueantes da F02: D-01, D-04, D-10, D-11 (Java/Spring/JavaFX), D-12, D-18, D-20 | T02 | `decisoes-pendentes.md` atualizado; ADRs atualizados | Nenhuma decisão marcada "Bloqueia F02" permanece aberta. |
+| F01-T04 | Escolher e adicionar a licença (D-02) | T02 | `LICENSE`, seção de licença no README | Arquivo de licença oficial e íntegro; README cita a licença. |
+| F01-T05 | Padrões de desenvolvimento | T03 | `CONTRIBUTING.md`, `docs/desenvolvimento/padroes.md`, `.editorconfig`, `.gitignore` (Java, Python, IDEs, pasta de dados) | Documenta: estratégia de branches, convenção de commits, fluxo de PR, DoD, padrões de código Java/Python, ferramentas de qualidade (D-20), política de dependências (justificativa + licença), regra de autoria. |
+| F01-T06 | Modelo de ameaças e política de segurança | T02 | `docs/arquitetura/modelo-de-ameacas.md`, `SECURITY.md` | Ativos, fronteiras de confiança, ameaças por componente, controle e teste correspondente para cada ameaça; canal de reporte de vulnerabilidade. |
+| F01-T07 | Contrato v1 em rascunho (D-06, D-07) | T03 | `contracts/engine-api/v1/openapi.yaml`, `examples/`, `CHANGELOG.md` | Define handshake (formato da linha de stdout), `GET /v1/health`, `POST /v1/shutdown`, `POST /v1/operations/{id}/cancel`, modelo de erro com códigos estáveis, envelope de eventos NDJSON. Arquivo válido em um validador OpenAPI 3.1. |
+| F01-T08 | Estrutura do repositório | T02 | Diretórios da [estrutura aprovada](../arquitetura/estrutura-repositorio.md) com `README.md` de propósito em cada módulo; remoção de `main.py` | Estrutura confere com o documento aprovado; nenhum código de produto ainda. |
+| F01-T09 | Templates e governança do GitHub | T05 | `.github/pull_request_template.md`, templates de issue, etiqueta `agente:implementar` | Template de PR com: objetivo, decisões/ADRs relacionados, como testar, checklist de DoD. Etiqueta criada. Proteção da `main` configurada pelo autor nas configurações do GitHub (exige PR). |
+| F01-T10 | README raiz em inglês (D-18) | T04 | `README.md` | Descreve o propósito, o status real ("em desenvolvimento, sem release"), licença e links para `docs/`. Nada planejado descrito como pronto. |
+
+### Critérios de aceitação da Fase 01
+
+1. Todos os ADRs 0001–0005 com status final atribuído pelo autor.
+2. Nenhuma decisão que bloqueia a F02 em aberto.
+3. Licença presente.
+4. Padrões, modelo de ameaças e contrato v1 em rascunho aprovados via PR.
+5. Proteção de branch na `main` ativa.
+
+### Ordem sugerida de PRs
+
+1. PR desta entrega (T01) → revisão (T02).
+2. PR de decisões + licença (T03, T04).
+3. PR de padrões + governança (T05, T09).
+4. PR de modelo de ameaças (T06).
+5. PR de estrutura + README (T08, T10).
+6. PR de contrato v1 (T07).
+
+---
+
+## 4. FASE 02 — Fundação Java
+
+**Objetivo:** aplicação Java executável com ciclo de vida integrado e build confiável.
+
+**Entregas:**
+- POM pai e módulos `docgen-backend` e `docgen-desktop`; Maven Wrapper; versões fixadas (D-11).
+- Contexto Spring Boot iniciado a partir do JavaFX (ADR 0002); janela principal vazia com
+  navegação esqueleto e i18n.
+- Resolução da pasta de dados por SO; bloqueio de instância única.
+- Configuração de logs (arquivo rotativo na pasta de dados; filtro de dados sensíveis).
+- CI (GitHub Actions) com `mvn verify` em Linux, Windows e macOS.
+- **[D-04]** Spike: `jpackage` do esqueleto nos três SOs via CI; resultado documentado.
+
+**Critérios de aceitação:**
+1. `./mvnw verify` passa localmente e no CI nos três SOs.
+2. Teste: backend sobe e desce sem JavaFX no classpath.
+3. Teste: fechar a janela encerra o contexto Spring e libera o bloqueio de instância.
+4. Teste: segunda instância é recusada com mensagem clara.
+5. Se D-01 aprovada: teste confirma que nenhuma porta é aberta pelo Java.
+6. **[D-04]** Instalador do esqueleto abre a janela em cada SO (verificação documentada com
+   capturas ou log do CI).
+
+## 5. FASE 03 — Persistência
+
+**Objetivo:** projetos persistidos com segurança de caminhos.
+
+**Entregas:**
+- H2 em arquivo, Flyway, `ddl-auto` de validação, backup pré-migração (ADR 0003).
+- Entidades e migrações: `project`, `project_setting`, `app_setting`, `operation`.
+- Serviço de aplicação de projetos: criar, listar, abrir, configurar, remover (remover projeto
+  **não** apaga o repositório do usuário).
+- Política de caminhos do guardião de arquivos: normalização, verificação de existência,
+  permissão de leitura, rejeição de caminhos de sistema sensíveis como raiz de projeto.
+
+**Critérios de aceitação:**
+1. Testes de persistência com banco real em diretório temporário.
+2. Teste de migração a partir de fixture de versão anterior (a partir da V2).
+3. Testes de caminho: relativo, `..`, symlink, inexistente, sem permissão.
+4. Remoção de projeto comprovadamente não toca o sistema de arquivos do repositório.
+
+## 6. FASE 04 — Engine Python
+
+**Objetivo:** engine que o Java controla com segurança.
+
+**Entregas:**
+- Projeto `docgen-ai` (D-08), estrutura em `src/`, Pytest.
+- FastAPI com rotas do contrato v1: health, shutdown, cancelamento; autenticação; validação de `Host`;
+  handshake via stdout; leitura do token via stdin; vigia de EOF.
+- Java: gerenciador do processo (início, handshake, health, reinício com backoff, encerramento),
+  cliente HTTP com timeouts e leitura NDJSON, mapeamento de erros.
+- Testes de contrato nos dois lados com `contracts/engine-api/v1/examples`.
+- CI com Pytest nos três SOs.
+- **[D-04]** Esqueleto ponta a ponta: ação na UI → operação → engine (`FakeProvider`, rota "eco") →
+  resultado exibido.
+- **[D-04]** Spike de empacotamento da engine (D-09) iniciada pelo Java instalado, nos três SOs.
+
+**Critérios de aceitação:**
+1. Testes de segurança da engine (token, `Host`, bind).
+2. Testes de ciclo de vida no Java com engine real: handshake, contrato incompatível, queda e
+   reinício, encerramento sem órfãos, morte do Java simulada.
+3. Com a engine indisponível, funcionalidades da F03 continuam operando (teste).
+4. **[D-04]** Esqueleto ponta a ponta demonstrado; spike de empacotamento com resultado documentado
+   e D-09 decidida.
+
+## 7. FASE 05 — Inteligência artificial
+
+**Objetivo:** primeiros pipelines úteis com Ollama, com controles de contexto.
+
+**Entregas:**
+- `ModelProvider`, `OllamaProvider`, `FakeProvider` (ADR 0005); spike de versões do Ollama
+  (rotas, saída estruturada, cancelamento de download, ausência de API de catálogo — D-16).
+- Gerenciamento de modelos via engine: status, instalados, detalhes, download com progresso,
+  remoção, teste de inferência. Hardware no Java (D-15).
+- Guardião de arquivos completo: inventário, `.gitignore` (D-14), exclusões, limites, filtro de
+  segredos, relatório de incluídos/excluídos.
+- Analisadores determinísticos: linguagens, manifestos e dependências.
+- Pipelines: análise de código (relatório) e geração de README.md e ARCHITECTURE.md, com saída
+  estruturada validada e versão de prompt.
+- Operações: fila (D-24), estados persistidos, cancelamento.
+- Chat sem ferramentas: conversa com contexto do projeto, streaming, cancelamento, histórico no Java.
+
+**Critérios de aceitação:**
+1. Pipelines testados com `FakeProvider` (sucesso, saída inválida, timeout, cancelamento).
+2. Testes do guardião: arquivos sensíveis excluídos, segredos redigidos, limites respeitados,
+   symlinks não seguidos, `.gitignore` respeitado.
+3. Teste de "sem tráfego de saída" fora de loopback.
+4. Execução real com Ollama em um repositório de exemplo documentada (teste manual marcado,
+   fora do CI padrão).
+
+## 8. FASE 06 — Workspace e interface
+
+**Objetivo:** fluxos do MVP utilizáveis.
+
+**Entregas:**
+- Telas: painel, projetos, estrutura de diretórios, análise (com relatório de contexto), documentos
+  (visualização segura de Markdown — D-13, editor, versões, diferença, aplicação autorizada),
+  chat, IA (status, modelos, hardware, downloads), histórico, configurações.
+- Indicadores de processamento e cancelamento ligados às operações.
+- Estado "engine indisponível" claro, com funcionalidades sem IA ativas.
+
+**Critérios de aceitação:**
+1. Fluxos ponta a ponta pela camada de serviços passando (D-21).
+2. Nenhuma escrita no repositório sem confirmação com diferença (teste de serviço + verificação manual).
+3. Visualização de Markdown não carrega recurso remoto (teste com documento contendo imagem remota).
+4. Thread JavaFX livre de I/O (verificação).
+
+## 9. FASE 07 — Segurança e qualidade
+
+**Objetivo:** auditoria independente do que foi construído.
+
+**Entregas:** revisão do modelo de ameaças contra a implementação; testes adversariais (repositório
+com prompt injection, symlinks maliciosos, arquivos gigantes, nomes de arquivo patológicos, segredos
+plantados); varredura de dependências; revisão de logs; correções; testes ponta a ponta dos fluxos
+principais.
+
+**Critérios de aceitação:** toda ameaça do modelo tem controle e teste; nenhuma vulnerabilidade
+alta aberta; suíte completa verde nos três SOs.
+
+## 10. FASE 08 — Distribuição
+
+**Objetivo:** instaladores para Linux, Windows e macOS.
+
+**Entregas:** pipeline de build de instaladores no CI; engine empacotada incluída; fluxo de
+primeira execução (detecção do Ollama — D-17, escolha e download de modelo com consentimento);
+testes em máquinas/VMs limpas; documentação de instalação; checksums; decisão sobre assinatura (D-22).
+
+**Critérios de aceitação:** em ambiente limpo de cada SO, instalar → configurar Ollama → baixar
+modelo → criar projeto → gerar README revisado, sem instalar Java ou Python; desinstalação documentada.
