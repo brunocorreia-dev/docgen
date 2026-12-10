@@ -1,5 +1,6 @@
 package io.github.brunocorreiadev.docgen.backend.bootstrap;
 
+import io.github.brunocorreiadev.docgen.backend.logging.LogFiles;
 import io.github.brunocorreiadev.docgen.backend.platform.DataDirectory;
 import io.github.brunocorreiadev.docgen.backend.platform.SingleInstanceLock;
 import java.io.IOException;
@@ -43,6 +44,8 @@ public final class ApplicationLifecycle implements AutoCloseable {
       RunningApplication application = DocGenBootstrap.start(primarySource, dataDirectory, args);
       return Optional.of(new ApplicationLifecycle(lock.get(), application));
     } catch (RuntimeException startupFailure) {
+      // Spring configures logging before it creates beans, so the log file may already be open.
+      LogFiles.release(dataDirectory.logFile());
       try {
         lock.get().close();
       } catch (IOException releaseFailure) {

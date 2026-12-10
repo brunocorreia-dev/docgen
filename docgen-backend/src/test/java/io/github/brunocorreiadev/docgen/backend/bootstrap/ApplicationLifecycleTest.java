@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.brunocorreiadev.docgen.backend.TestBackendApplication;
+import io.github.brunocorreiadev.docgen.backend.logging.LogFiles;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Optional;
@@ -53,6 +54,7 @@ class ApplicationLifecycleTest {
 
     assertThatThrownBy(() -> ApplicationLifecycle.start(FailingConfiguration.class, data))
         .isInstanceOf(RuntimeException.class);
+    assertThat(LogFiles.isOpen(data.resolve("logs").resolve("docgen.log"))).isFalse();
 
     Optional<ApplicationLifecycle> retry =
         ApplicationLifecycle.start(TestBackendApplication.class, data);

@@ -3,6 +3,7 @@ package io.github.brunocorreiadev.docgen.backend.bootstrap;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.brunocorreiadev.docgen.backend.TestBackendApplication;
+import io.github.brunocorreiadev.docgen.backend.logging.LogFiles;
 import io.github.brunocorreiadev.docgen.backend.platform.DataDirectory;
 import io.github.brunocorreiadev.docgen.backend.tasks.BackgroundTaskExecutor;
 import java.io.IOException;
@@ -97,7 +98,11 @@ class DocGenBootstrapTest {
         DocGenBootstrap.start(TestBackendApplication.class, dataDirectory)) {
       LoggerFactory.getLogger("docgen.test")
           .info("engine replied to Bearer {} with token {}", "abc.def-ghi", HEX_TOKEN);
+      assertThat(LogFiles.isOpen(dataDirectory.logFile())).isTrue();
     }
+
+    // Closing must release the file; on Windows an open file keeps the data directory busy.
+    assertThat(LogFiles.isOpen(dataDirectory.logFile())).isFalse();
 
     String log = Files.readString(dataDirectory.logFile(), StandardCharsets.UTF_8);
     assertThat(log).contains("engine replied to Bearer ****");

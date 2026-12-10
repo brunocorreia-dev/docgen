@@ -1,11 +1,15 @@
 package io.github.brunocorreiadev.docgen.backend.bootstrap;
 
+import io.github.brunocorreiadev.docgen.backend.logging.LogFiles;
 import io.github.brunocorreiadev.docgen.backend.platform.DataDirectory;
 import java.time.Duration;
 import java.util.Objects;
 import org.springframework.context.ConfigurableApplicationContext;
 
-/** A started Spring context. Closing it stops every backend service in order. */
+/**
+ * A started Spring context. Closing it stops every backend service in order and releases the log
+ * file in the data directory.
+ */
 public final class RunningApplication implements AutoCloseable {
 
   private final ConfigurableApplicationContext context;
@@ -37,6 +41,10 @@ public final class RunningApplication implements AutoCloseable {
 
   @Override
   public void close() {
-    context.close();
+    try {
+      context.close();
+    } finally {
+      LogFiles.release(dataDirectory.logFile());
+    }
   }
 }
