@@ -152,7 +152,7 @@ configuração feita pelo autor no GitHub.
 | 5. Nenhuma porta aberta pelo Java | Atendido (verificação só no Linux) | `DocGenBootstrapTest` lê `/proc/net/tcp*` |
 | 6. Instalador abre a janela em cada SO | Atendido após o merge do PR #7 | Job `package`: instala `.deb`/`.msi`/`.dmg` e roda o teste de fumaça; [relatório do spike](../desenvolvimento/spike-empacotamento-desktop.md) |
 
-Pendente para fechar a fase: aceite do [ADR 0006](../adr/0006-versoes-da-fundacao-java.md).
+**Fase 02 concluída** em 2026-12-10, com o aceite do [ADR 0006](../adr/0006-versoes-da-fundacao-java.md).
 As pendências de distribuição do relatório do spike ficam para a Fase 08.
 
 ## 5. FASE 03 — Persistência
