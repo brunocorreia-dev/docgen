@@ -1,10 +1,15 @@
 # Security analysis: dependency vulnerabilities (OSV-Scanner), static analysis of the Java code
 # and of these workflows (CodeQL) and secrets in the git history (Gitleaks).
 #
-# - Every 8 hours (and on demand): results go to the daily issue labelled
+# The repository is public, and so are its run logs, job summaries, artifacts and issues.
+# So nothing public names a finding: every scanner's results go to the Security tab (code
+# scanning), visible only to people with write access, and the public report carries counts
+# only. A vulnerability is not announced before it is fixed.
+#
+# - Every 8 hours (and on demand): the counts go to the daily issue labelled
 #   "relatorio-seguranca" (infrastructure/security/publish-report.sh).
-# - On pull requests: the same scans, reported in the job summary; the PR fails on a secret,
-#   on a critical/high finding or when a scanner breaks.
+# - On pull requests: the same scans; the PR fails on a secret, on a critical/high finding
+#   or when a scanner breaks.
 #
 # All tools are open source and free. Actions are pinned to commit SHAs (tag in the comment);
 # the Gitleaks binary is checked against a pinned SHA-256.
@@ -25,15 +30,31 @@ concurrency:
   group: security-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # Pull requests from forks get a read-only token and cannot upload to code scanning.
+  UPLOAD_SARIF: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
+
 jobs:
-  dependencies:
-    name: dependencies (OSV-Scanner)
+  # One job, so the raw scanner outputs never leave the runner: no artifact carries them.
+  scan:
+    name: scan
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+    env:
+      CYCLONEDX_VERSION: "2.9.3"
+      GITLEAKS_VERSION: "8.30.1"
+      GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0 # Gitleaks reads the whole history: a secret removed later is still exposed
           persist-credentials: false
+
+      # --- Dependencies ---------------------------------------------------------------------
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
@@ -44,6 +65,8 @@ jobs:
       # ship in the installer) into a CycloneDX SBOM, and OSV-Scanner checks that SBOM.
       # Only this goal runs: no build, no tests, no project code.
       - name: Build the dependency SBOM
+        id: sbom
+        continue-on-error: true
         run: |
           ./mvnw -B -q org.cyclonedx:cyclonedx-maven-plugin:${CYCLONEDX_VERSION}:makeAggregateBom \
             -DoutputFormat=json -DoutputName=bom.cdx -DincludeTestScope=false
@@ -53,79 +76,50 @@ jobs:
             echo "::error::The SBOM lists only $count components; dependency resolution is broken"
             exit 1
           fi
-        env:
-          CYCLONEDX_VERSION: "2.9.3"
-      - name: Scan dependencies
-        id: scan
+      # osv-scanner exits non-zero when it finds vulnerabilities; the report decides.
+      # docgen-ai adds its Python lock file here (--lockfile=...) when the engine exists.
+      - name: Scan dependencies (counts)
+        if: steps.sbom.outcome == 'success'
+        continue-on-error: true
         uses: google/osv-scanner-action/osv-scanner-action@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
         with:
-          # docgen-ai adds its Python lock file here (--lockfile=...) when the engine exists.
           scan-args: |-
             --format=json
             --output-file=osv-results.json
             --all-packages
             --lockfile=target/bom.cdx.json
-        # osv-scanner also exits non-zero when it finds vulnerabilities; the report job decides.
+      - name: Scan dependencies (Security tab)
+        if: steps.sbom.outcome == 'success'
         continue-on-error: true
-      - name: Check that the scan produced results
-        run: |
-          if ! python3 -c 'import json; json.load(open("osv-results.json"))'; then
-            echo "::error::OSV-Scanner did not produce a valid results file"
-            exit 1
-          fi
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: google/osv-scanner-action/osv-scanner-action@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
         with:
-          name: osv-results
-          path: |
-            osv-results.json
-            target/bom.cdx.json
-          retention-days: 7
+          scan-args: |-
+            --format=sarif
+            --output-file=osv-results.sarif
+            --lockfile=target/bom.cdx.json
+      - name: Upload dependency findings to the Security tab
+        if: env.UPLOAD_SARIF == 'true' && hashFiles('osv-results.sarif') != ''
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: osv-results.sarif
+          category: osv-scanner
 
-  codeql:
-    name: code (CodeQL ${{ matrix.language }})
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    permissions:
-      contents: read
-      actions: read
-      security-events: write
-    strategy:
-      fail-fast: false
-      matrix:
-        language: [java-kotlin, actions]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      # --- Code -----------------------------------------------------------------------------
       - uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        id: codeql-init
+        continue-on-error: true
         with:
-          languages: ${{ matrix.language }}
+          languages: java-kotlin, actions
           build-mode: none
           queries: security-extended
       - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        if: steps.codeql-init.outcome == 'success'
+        continue-on-error: true
         with:
-          category: /language:${{ matrix.language }}
           output: sarif
-          # Pull requests from forks get a read-only token and cannot upload to code scanning.
-          upload: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) && 'never' || 'always' }}
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: codeql-${{ matrix.language }}
-          path: sarif/
-          retention-days: 7
+          upload: ${{ env.UPLOAD_SARIF == 'true' && 'always' || 'never' }}
 
-  secrets:
-    name: secrets (Gitleaks)
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    env:
-      GITLEAKS_VERSION: "8.30.1"
-      GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0 # the whole history: a secret removed later is still exposed
-          persist-credentials: false
+      # --- Secrets --------------------------------------------------------------------------
       - name: Install Gitleaks
         run: |
           archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
@@ -133,28 +127,64 @@ jobs:
             "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${archive}"
           echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/$archive" | sha256sum --check --strict
           tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" gitleaks
+      # Reviewed false positives are listed in .gitleaksignore, by exact fingerprint.
       - name: Scan git history
+        continue-on-error: true
         run: |
-          "$RUNNER_TEMP/gitleaks" git . --no-banner --redact \
-            --report-format json --report-path gitleaks.json --exit-code 0
-      # Where each finding is, never what it is: the secret itself is redacted and not printed.
-      - name: List findings
+          for format in json sarif; do
+            "$RUNNER_TEMP/gitleaks" git . --no-banner --redact --log-level warn \
+              --report-format "$format" --report-path "gitleaks.$format" --exit-code 0
+          done
+      - name: Upload secret findings to the Security tab
+        if: env.UPLOAD_SARIF == 'true' && hashFiles('gitleaks.sarif') != ''
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: gitleaks.sarif
+          category: gitleaks
+
+      # --- Report (counts only) ---------------------------------------------------------------
+      - name: Test the report generator
+        run: python3 -m unittest discover -s infrastructure/security/tests
+      - name: Build report
+        env:
+          COMMIT: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          python3 - <<'PY'
-          import json
-          for f in json.load(open("gitleaks.json")):
-              print(f"{f['RuleID']}  {f['File']}:{f['StartLine']}  commit {f['Commit'][:12]}")
-          PY
+          mkdir -p public
+          # Both CodeQL outputs are required: a missing one is reported as a scanner failure.
+          python3 infrastructure/security/security_report.py \
+            --osv osv-results.json --gitleaks gitleaks.json \
+            --sarif sarif/java.sarif --sarif sarif/actions.sarif \
+            --markdown public/report.md --summary public/summary.json \
+            --date "$(date -u +%F)" --commit "$COMMIT" --run-url "$RUN_URL"
+          cat public/report.md >> "$GITHUB_STEP_SUMMARY"
+          cat public/summary.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: gitleaks-results
-          path: gitleaks.json
+          name: security-report # counts only
+          path: public/
           retention-days: 7
+      - name: Gate
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys
+          s = json.load(open("public/summary.json"))
+          if s["scanner_failed"]:
+              print("::error::a security scanner failed; see the Scanners table in the summary")
+              sys.exit(1)
+          if os.environ["EVENT"] == "pull_request" and s["blocking"]:
+              print(f"::error::{s['blocking']} blocking finding(s); details in the Security tab")
+              sys.exit(1)
+          print(f"findings: {s['total']}, blocking: {s['blocking']}")
+          PY
 
-  report:
-    name: report
-    needs: [dependencies, codeql, secrets]
-    if: always()
+  # Separate job, so the token that can write issues never shares a runner with Maven.
+  publish:
+    name: publish daily report
+    needs: scan
+    if: always() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -166,43 +196,9 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          path: results
-      - name: Test the report generator
-        run: python3 -m unittest discover -s infrastructure/security/tests
-      - name: Build report
-        env:
-          COMMIT: ${{ github.sha }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          sarif_args=()
-          for f in results/codeql-*/*.sarif; do
-            [[ -f "$f" ]] && sarif_args+=(--sarif "$f")
-          done
-          python3 infrastructure/security/security_report.py \
-            --osv results/osv-results/osv-results.json \
-            --gitleaks results/gitleaks-results/gitleaks.json \
-            ${sarif_args[@]+"${sarif_args[@]}"} \
-            --markdown report.md --summary summary.json \
-            --date "$(date -u +%F)" --commit "$COMMIT" --run-url "$RUN_URL"
-          cat report.md >> "$GITHUB_STEP_SUMMARY"
-          cat summary.json
+          name: security-report
+          path: public
       - name: Publish daily report issue
-        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: infrastructure/security/publish-report.sh report.md summary.json
-      - name: Gate
-        env:
-          EVENT: ${{ github.event_name }}
-        run: |
-          python3 - <<'PY'
-          import json, os, sys
-          s = json.load(open("summary.json"))
-          if s["scanner_failed"]:
-              print("::error::a security scanner failed; see the Scanners table in the summary")
-              sys.exit(1)
-          if os.environ["EVENT"] == "pull_request" and s["blocking"]:
-              print(f"::error::{s['blocking']} blocking finding(s): secrets or critical/high severity")
-              sys.exit(1)
-          print(f"findings: {s['total']}, blocking: {s['blocking']}")
-          PY
+        run: infrastructure/security/publish-report.sh public/report.md public/summary.json

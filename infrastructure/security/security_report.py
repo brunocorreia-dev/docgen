@@ -10,6 +10,11 @@ Outputs:
   --markdown  report for the GitHub issue and the job summary
   --summary   machine-readable counts, fingerprint and gate decision
 
+The repository is public, so by default both outputs carry counts only: no package, rule,
+file or advisory. The details stay in the repository's Security tab, which only people with
+write access can see, so a vulnerability is not announced before it is fixed. --details adds
+them, for a private channel only.
+
 Standard library only, so it runs on any GitHub runner without installing anything.
 Every value taken from a scanner is treated as untrusted text: it is escaped before it
 goes into Markdown, so a crafted file name or advisory cannot inject links or mentions.
@@ -200,9 +205,18 @@ def parse_gitleaks(data: list) -> list[Finding]:
 # --- Report ----------------------------------------------------------------------------------
 
 
-def fingerprint(findings: list[Finding]) -> str:
-    keys = "\n".join(sorted(f.key for f in findings))
-    return hashlib.sha256(keys.encode("utf-8")).hexdigest()
+def fingerprint(findings: list[Finding], details: bool = False) -> str:
+    """Identifies a set of findings, to tell whether a new run found something new.
+
+    With details it hashes the finding keys. Without, it hashes only the counts: the finding
+    keys (advisory and package names) are few and guessable, so their hash in a public report
+    would reveal which vulnerabilities are present.
+    """
+    if details:
+        material = "\n".join(sorted(f.key for f in findings))
+    else:
+        material = json.dumps(counts(findings), sort_keys=True)
+    return hashlib.sha256(material.encode("utf-8")).hexdigest()
 
 
 def counts(findings: list[Finding]) -> dict[str, dict[str, int]]:
@@ -217,6 +231,7 @@ def render(
     scanners: dict[str, str],
     packages_scanned: int | None,
     context: dict[str, str],
+    details: bool = False,
 ) -> str:
     table = counts(findings)
     order = {s: i for i, s in enumerate(SEVERITIES)}
@@ -243,7 +258,15 @@ def render(
     if packages_scanned is not None:
         lines += ["", f"Pacotes analisados pelo OSV-Scanner: {packages_scanned}."]
 
-    for category, label in names.items():
+    if not details:
+        lines += [
+            "",
+            "## Detalhes",
+            "",
+            "Não são publicados aqui: o repositório é público. Estão na aba *Security* do",
+            "repositório, visível só para quem tem acesso de escrita.",
+        ]
+    for category, label in names.items() if details else ():
         items = sorted(
             (f for f in findings if f.category == category),
             key=lambda f: (order[f.severity], f.location, f.title),
@@ -264,7 +287,7 @@ def render(
         "Gerado pelo workflow `security`. Achados de ferramentas precisam de triagem humana:",
         "falsos positivos são registrados e justificados, não ignorados em silêncio.",
         "",
-        f"<!-- fingerprint: {fingerprint(findings)} -->",
+        f"<!-- fingerprint: {fingerprint(findings, details)} -->",
     ]
     return "\n".join(lines) + "\n"
 
@@ -291,6 +314,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--date", default="")
     parser.add_argument("--commit", default="")
     parser.add_argument("--run-url", default="")
+    parser.add_argument(
+        "--details",
+        action="store_true",
+        help="include each finding; only for a private channel, never a public issue",
+    )
     args = parser.parse_args(argv)
 
     findings: list[Finding] = []
@@ -322,14 +350,14 @@ def main(argv: list[str] | None = None) -> int:
 
     context = {"date": args.date, "commit": args.commit, "run_url": args.run_url}
     Path(args.markdown).write_text(
-        render(findings, scanners, packages_scanned, context), encoding="utf-8"
+        render(findings, scanners, packages_scanned, context, args.details), encoding="utf-8"
     )
     scanner_failed = any(not s.startswith("ok") for s in scanners.values())
     blocking = [
         f for f in findings if f.severity in BLOCKING or f.category == "secret"
     ]
     summary = {
-        "fingerprint": fingerprint(findings),
+        "fingerprint": fingerprint(findings, args.details),
         "counts": counts(findings),
         "total": len(findings),
         "blocking": len(blocking),

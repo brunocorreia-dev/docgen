@@ -140,14 +140,25 @@ class MarkdownTest(unittest.TestCase):
     def test_fingerprint_ignores_order_and_changes_with_findings(self):
         findings, _ = sr.parse_osv(OSV)
         code = sr.parse_sarif(SARIF)
-        self.assertEqual(sr.fingerprint(findings + code), sr.fingerprint(code + findings))
-        self.assertNotEqual(sr.fingerprint(findings), sr.fingerprint(findings + code))
+        both = findings + code
+        self.assertEqual(sr.fingerprint(both, True), sr.fingerprint(code + findings, True))
+        self.assertNotEqual(sr.fingerprint(findings, True), sr.fingerprint(both, True))
+        self.assertNotEqual(sr.fingerprint(findings), sr.fingerprint(both))
+
+    def test_public_fingerprint_depends_only_on_counts(self):
+        # The advisory and package names are guessable: their hash must not be public.
+        dep = sr.parse_osv(OSV)[0][0]
+        other = sr.Finding("dependency", dep.severity, "GHSA-other", "x:y", "", "other-key")
+        self.assertEqual(sr.fingerprint([dep]), sr.fingerprint([other]))
+        self.assertNotEqual(sr.fingerprint([dep], True), sr.fingerprint([other], True))
 
 
 class MainTest(unittest.TestCase):
-    def run_main(self, **inputs):
+    def run_main(self, details=False, **inputs):
         tmp = Path(tempfile.mkdtemp())
         args = ["--markdown", str(tmp / "r.md"), "--summary", str(tmp / "s.json")]
+        if details:
+            args.append("--details")
         for name, content in inputs.items():
             path = tmp / f"{name}.json"
             if content is not None:
@@ -166,8 +177,25 @@ class MainTest(unittest.TestCase):
         self.assertIn("<!-- fingerprint:", report)
         self.assertNotIn("@someone", report)
 
+    def test_public_report_names_no_package_rule_file_or_advisory(self):
+        report, summary = self.run_main(osv=OSV, sarif_java=SARIF, gitleaks=GITLEAKS)
+        published = report + json.dumps(summary)
+        for detail in (
+            "snakeyaml", "GHSA-aaaa", "CVE-2099", "Remote code execution",
+            "path-injection", "Main.java", "generic-api-key", "config.yml", "0123456789",
+        ):
+            self.assertNotIn(detail, published)
+        self.assertIn("aba *Security*", report)
+
+    def test_details_mode_lists_each_finding_escaped(self):
+        report, _ = self.run_main(details=True, osv=OSV, sarif_java=SARIF, gitleaks=GITLEAKS)
+        self.assertIn("GHSA-aaaa-bbbb-cccc", report)
+        self.assertIn("src/Main.java:42", report)
+        self.assertNotIn("@someone", report)
+
     def test_clean_run_has_no_findings(self):
         report, summary = self.run_main(
+            details=True,
             osv={"results": [{"packages": [OSV["results"][0]["packages"][1]]}]},
             sarif_java={"runs": []},
             gitleaks=[],

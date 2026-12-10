@@ -9,12 +9,35 @@ Workflow [`security`](../../.github/workflows/security.yml): roda a cada 8 horas
 | Código | CodeQL, consultas `security-extended` (gratuito para repositórios públicos) | Falhas no código Java e nos workflows do GitHub Actions (injeção, uso inseguro de tokens) |
 | Segredos | Gitleaks (MIT) | Credenciais em todo o histórico do git |
 
+## Onde ficam os resultados
+
+O repositório é público, e com ele os logs das execuções, os resumos, os artefatos e as issues.
+Para não anunciar uma vulnerabilidade antes da correção (divulgação coordenada):
+
+- **Detalhes** (pacote, regra, arquivo, advisory): só na aba *Security* do repositório
+  (*code scanning*), visível apenas para quem tem acesso de escrita. Os três scanners enviam
+  seus resultados para lá em SARIF.
+- **Relatório público** (issue, resumo da execução, artefato `security-report`): só contagens
+  por categoria e severidade, e a situação de cada scanner.
+- As saídas brutas dos scanners não saem do runner: todos rodam num único job, sem artefatos.
+- A impressão digital pública que detecta mudanças vem das contagens, não dos achados: os
+  nomes de advisories e pacotes são poucos e adivinháveis, e o hash deles revelaria quais
+  vulnerabilidades existem.
+- `security_report.py --details` gera o relatório completo, só para um canal privado.
+
+Manter o código aberto não piora a segurança dos usuários: o que os expõe é publicar uma falha
+antes da correção, e isso é evitado acima. Fechar o repositório custaria controles: CodeQL e
+code scanning em repositório privado, e a proteção de push da varredura de segredos, exigem
+planos pagos do GitHub.
+
 ## Relatório diário
 
 - A primeira execução do dia (UTC) abre a issue **"Relatório de segurança — AAAA-MM-DD"** com a
   etiqueta `relatorio-seguranca` e fecha os relatórios dos dias anteriores.
 - As execuções seguintes do mesmo dia só comentam na issue se os achados mudarem.
-- O mesmo relatório aparece no resumo de cada execução do workflow.
+- O mesmo relatório (só contagens) aparece no resumo de cada execução do workflow.
+- Pull requests vindos de forks não podem enviar resultados para a aba *Security*: o gate
+  falha com as contagens e os detalhes precisam ser vistos rodando os scanners localmente.
 
 Arquivos:
 
@@ -39,10 +62,8 @@ Arquivos:
 | Achado | Motivo | Data |
 |---|---|---|
 | `generic-api-key` em `contracts/engine-api/v1/examples/handshake-input.json:1` | Token de exemplo inventado para a documentação do contrato. O token real é gerado a cada inicialização e nunca é gravado. | 2026-12-10 |
-- **Exposição:** o repositório é público, então o relatório também é. Enquanto não houver
-  release, isso não expõe usuários. Antes da primeira release (Fase 08), os detalhes de achados
-  no próprio código passam a ficar só na aba *Security* do GitHub, e a issue mostra apenas
-  as contagens.
+- **Exposição:** nenhum canal público nomeia um achado (veja "Onde ficam os resultados").
+  Vulnerabilidades relatadas por terceiros seguem o [`SECURITY.md`](../../SECURITY.md).
 
 ## Limitações
 
