@@ -69,7 +69,7 @@ começar sem improviso.
 
 **Entrada:** documento mestre.
 **Saída:** documentos aprovados, decisões bloqueantes resolvidas, repositório com estrutura e
-padrões, contrato v1 em rascunho.
+padrões, contrato v1.
 
 ### Tarefas
 
@@ -81,7 +81,7 @@ padrões, contrato v1 em rascunho.
 | F01-T04 | Escolher e adicionar a licença (D-02) | T02 | `LICENSE`, seção de licença no README | Arquivo de licença oficial e íntegro; README cita a licença. |
 | F01-T05 | Padrões de desenvolvimento | T03 | `CONTRIBUTING.md`, `docs/desenvolvimento/padroes.md`, `.editorconfig`, `.gitignore` (Java, Python, IDEs, pasta de dados) | Documenta: estratégia de branches, convenção de commits, fluxo de PR, DoD, padrões de código Java/Python, ferramentas de qualidade (D-20), política de dependências (justificativa + licença), regra de autoria. |
 | F01-T06 | Modelo de ameaças e política de segurança | T02 | `docs/arquitetura/modelo-de-ameacas.md`, `SECURITY.md` | Ativos, fronteiras de confiança, ameaças por componente, controle e teste correspondente para cada ameaça; canal de reporte de vulnerabilidade. |
-| F01-T07 | Contrato v1 em rascunho (D-06, D-07) | T03 | `contracts/engine-api/v1/openapi.yaml`, `examples/`, `CHANGELOG.md` | Define handshake (formato da linha de stdout), `GET /v1/health`, `POST /v1/shutdown`, `POST /v1/operations/{id}/cancel`, modelo de erro com códigos estáveis, envelope de eventos NDJSON. Arquivo válido em um validador OpenAPI 3.1. |
+| F01-T07 | Contrato v1 (D-06, D-07) | T03 | `contracts/engine-api/v1/openapi.yaml`, `examples/`, `CHANGELOG.md` | Define handshake (formato da linha de stdout), `GET /v1/health`, `POST /v1/shutdown`, `POST /v1/operations/{id}/cancel`, modelo de erro com códigos estáveis, envelope de eventos NDJSON. Arquivo válido em um validador OpenAPI 3.1. |
 | F01-T08 | Estrutura do repositório | T02 | Diretórios da [estrutura aprovada](../arquitetura/estrutura-repositorio.md) com `README.md` de propósito em cada módulo; remoção de `main.py` | Estrutura confere com o documento aprovado; nenhum código de produto ainda. |
 | F01-T09 | Templates e governança do GitHub | T05 | `.github/pull_request_template.md`, templates de issue, etiqueta `agente:implementar` | Template de PR com: objetivo, decisões/ADRs relacionados, como testar, checklist de DoD. Etiqueta criada. Proteção da `main` configurada pelo autor nas configurações do GitHub (exige PR). |
 | F01-T10 | README raiz em inglês (D-18) | T04 | `README.md` | Descreve o propósito, o status real ("em desenvolvimento, sem release"), licença e links para `docs/`. Nada planejado descrito como pronto. |
@@ -90,19 +90,22 @@ padrões, contrato v1 em rascunho.
 
 | Tarefa | Situação |
 |---|---|
-| F01-T01 | Concluída (PR #1 mesclado). |
-| F01-T02 | **Pendente:** os ADRs 0001–0005 continuam com status Proposto até a aprovação do autor. |
+| F01-T01 | Concluída (PR #1). |
+| F01-T02 | Concluída: ADRs 0001–0005 aceitos em 2026-12-10. |
 | F01-T03 | Concluída. |
-| F01-T04 a F01-T10 | Entregues para revisão, com autorização do autor para seguir com a Fase 01 antes da F01-T02. |
-| F01-T07 | Entregue como **rascunho**: depende de D-06 e D-07, ainda abertas. |
-| F01-T09 | Etiqueta criada. **Ação do autor:** ativar a proteção da `main` (exigir PR) e o relato privado de vulnerabilidades nas configurações do GitHub. |
+| F01-T04 a F01-T10 | Concluídas (PR #3). |
+| F01-T07 | Contrato v1.0 vigente após a aprovação de D-06 e D-07. |
+| F01-T09 | Etiqueta criada. **Ação do autor pendente:** ativar a proteção da `main` (exigir PR) e o relato privado de vulnerabilidades nas configurações do GitHub. |
+
+**Critérios de aceitação da Fase 01:** 1 a 4 atendidos; o 5 (proteção da `main`) depende de
+configuração feita pelo autor no GitHub.
 
 ### Critérios de aceitação da Fase 01
 
 1. Todos os ADRs 0001–0005 com status final atribuído pelo autor.
 2. Nenhuma decisão que bloqueia a F02 em aberto.
 3. Licença presente.
-4. Padrões, modelo de ameaças e contrato v1 em rascunho aprovados via PR.
+4. Padrões, modelo de ameaças e contrato v1 aprovados via PR.
 5. Proteção de branch na `main` ativa.
 
 ### Ordem sugerida de PRs
