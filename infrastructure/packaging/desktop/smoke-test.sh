@@ -32,9 +32,17 @@ if command -v cygpath >/dev/null 2>&1; then
   data_dir_arg="$(cygpath -w "$data_dir")"
 fi
 
+# macOS has no GNU timeout by default; run without a limit there (the CI job has its own).
+limit=()
+if command -v timeout >/dev/null 2>&1; then
+  limit=(timeout 180)
+elif command -v gtimeout >/dev/null 2>&1; then
+  limit=(gtimeout 180)
+fi
+
 set +e
 JAVA_TOOL_OPTIONS="-Ddocgen.smoke-test=true -Ddocgen.data-dir=$data_dir_arg" \
-  timeout 180 "$launcher"
+  "${limit[@]}" "$launcher"
 status=$?
 set -e
 
