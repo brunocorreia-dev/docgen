@@ -92,7 +92,8 @@ O `EngineProcessManager` inicia a engine em segundo plano quando a aplicação s
 
 1. gera um token novo (32 bytes de `SecureRandom`) a cada início e o envia pela entrada padrão,
    nunca por argumento ou variável de ambiente; o token não aparece no log;
-2. remove do ambiente do processo as variáveis `PYTHON*`;
+2. remove do ambiente do processo as variáveis `PYTHON*` (carregariam outro código no
+   interpretador) e `OTEL_*`/`FASTAPI_*` (configuram exportação de telemetria);
 3. lê a linha de handshake (até 4096 bytes, com prazo), confere a versão MAJOR do contrato e faz
    um health check antes de marcar a engine como `AVAILABLE`;
 4. se a engine cai, reinicia com espera crescente até `max-restarts` vezes; depois fica `FAILED`

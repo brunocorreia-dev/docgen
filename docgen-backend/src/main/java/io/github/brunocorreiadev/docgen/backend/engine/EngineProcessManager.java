@@ -156,6 +156,16 @@ public class EngineProcessManager implements AutoCloseable {
     }
   }
 
+  /**
+   * Variables the engine process does not inherit. {@code PYTHON*} (for example {@code PYTHONPATH}
+   * or {@code PYTHONSTARTUP}) could make the interpreter load other code; {@code OTEL_*} and {@code
+   * FASTAPI_*} configure telemetry export, which the engine keeps off (local-first).
+   */
+  static boolean isRemovedFromEngineEnvironment(String name) {
+    String upper = name.toUpperCase(Locale.ROOT);
+    return upper.startsWith("PYTHON") || upper.startsWith("OTEL_") || upper.startsWith("FASTAPI_");
+  }
+
   /** A started process and its token; the token is handed only to the client, never logged. */
   private record Launched(Process process, String token) {}
 
@@ -165,8 +175,7 @@ public class EngineProcessManager implements AutoCloseable {
     String token = HexFormat.of().formatHex(secret);
     ProcessBuilder builder = new ProcessBuilder(command.orElseThrow());
     Map<String, String> environment = builder.environment();
-    // Variables like PYTHONPATH or PYTHONSTARTUP could make the interpreter load other code.
-    environment.keySet().removeIf(name -> name.toUpperCase(Locale.ROOT).startsWith("PYTHON"));
+    environment.keySet().removeIf(EngineProcessManager::isRemovedFromEngineEnvironment);
     Process started;
     try {
       started = builder.start();

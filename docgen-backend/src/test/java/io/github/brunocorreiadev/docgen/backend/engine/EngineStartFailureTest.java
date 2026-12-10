@@ -112,4 +112,19 @@ class EngineStartFailureTest {
       assertThat(engine.start().state()).isEqualTo(State.NOT_CONFIGURED);
     }
   }
+
+  @Test
+  void engineDoesNotInheritInterpreterOrTelemetryVariables() {
+    assertThat(
+            List.of(
+                "PYTHONPATH",
+                "PYTHONSTARTUP",
+                "pythonhome",
+                "OTEL_EXPORTER_OTLP_ENDPOINT",
+                "OTEL_TRACES_EXPORTER",
+                "FASTAPI_OTEL_AUTO_CONFIGURE"))
+        .allMatch(EngineProcessManager::isRemovedFromEngineEnvironment);
+    assertThat(List.of("PATH", "HOME", "SystemRoot", "TEMP", "LANG", "HOTEL"))
+        .noneMatch(EngineProcessManager::isRemovedFromEngineEnvironment);
+  }
 }
