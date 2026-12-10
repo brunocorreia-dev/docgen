@@ -3,16 +3,21 @@
 #
 # Builds, from the current checkout:
 #   1. a jlink runtime that contains the JDK modules DocGen needs plus JavaFX;
-#   2. a jpackage app-image (DocGen launcher + runtime + application jars);
-#   3. optionally a native installer (deb/rpm, msi/exe, dmg/pkg).
+#   2. the engine (docgen-ai) as a PyInstaller folder, through infrastructure/packaging/engine;
+#   3. a jpackage app-image (DocGen launcher + runtime + application jars + engine);
+#   4. optionally a native installer (deb/rpm, msi/exe, dmg/pkg).
+#
+# The engine goes into the application directory as engine/; the launcher passes its location
+# with -Ddocgen.engine.directory=$APPDIR/engine, so the installed app starts it (EP03-T11).
 #
 # Usage: infrastructure/packaging/desktop/package.sh [--installer TYPE] [--skip-build]
 #   --installer TYPE  also build an installer of this jpackage type
-#   --skip-build      reuse docgen-desktop/target from an earlier ./mvnw install
+#   --skip-build      reuse docgen-desktop/target from an earlier ./mvnw install and
+#                     docgen-ai/target/engine from an earlier engine build
 #
 # Output: docgen-desktop/target/package/{runtime,app-image,installer}
-# Requires: JDK 21 with jlink and jpackage on PATH or in JAVA_HOME. Runs under bash on Linux,
-# macOS and Windows (Git Bash).
+# Requires: JDK 21 with jlink and jpackage on PATH or in JAVA_HOME, and uv for the engine build.
+# Runs under bash 3.2+ on Linux, macOS and Windows (Git Bash).
 set -euo pipefail
 
 installer_type=""
@@ -53,6 +58,12 @@ mvnw="./mvnw"
 
 if [[ "$skip_build" == false ]]; then
   "$mvnw" -B -ntp -DskipTests install
+  "$repo_root/infrastructure/packaging/engine/build.sh"
+fi
+engine_build="docgen-ai/target/engine/docgen-engine"
+if [[ ! -d "$engine_build" ]]; then
+  echo "engine build not found: $engine_build (run without --skip-build)" >&2
+  exit 1
 fi
 
 project_version="$("$mvnw" -B -ntp -q -pl docgen-desktop help:evaluate \
@@ -82,6 +93,8 @@ for jar in "$out"/deps/*.jar; do
   esac
 done
 rm -rf "$out/deps"
+# The engine folder holds no jar, so it does not end up on the class path.
+cp -R "$engine_build" "$out/lib/engine"
 if ! ls "$out"/fx/javafx-controls-*.jar >/dev/null 2>&1; then
   echo "no platform JavaFX jars found for $os" >&2
   exit 1
@@ -110,6 +123,8 @@ common=(
   --input "$out/lib"
   --main-jar docgen-desktop.jar
   --main-class io.github.brunocorreiadev.docgen.desktop.app.DocGenLauncher
+  # Literal $APPDIR: the launcher replaces it with the application directory at start.
+  --java-options '-Ddocgen.engine.directory=$APPDIR/engine'
 )
 
 "$JPACKAGE" --type app-image --dest "$out/app-image" "${common[@]}"
