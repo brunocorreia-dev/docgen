@@ -1,14 +1,17 @@
 # DocGen
 
 DocGen is a desktop application that supports software engineering work with AI models that
-run **locally**. It is being designed to analyze local repositories, organize requirements,
-support architecture planning and generate technical documentation, without sending code,
-documents or conversations to external services.
+run **locally**. It analyzes local repositories, generates technical documentation and answers
+questions about a project in a chat, without sending code, documents or conversations to external
+services. Requirements engineering (v0.2) and architecture planning (v0.3) are next on the
+[roadmap](docs/produto/visao-e-escopo.md).
 
-> **Status: in development, no release yet.** The desktop application, the local engine and
-> the main screens (projects, code analysis, documents, chat, AI models) exist; installers and
-> the security audit are still ahead. See the
-> [implementation plan](docs/planejamento/plano-de-implementacao.md) for the state of each phase.
+> **Status: in development, first release (0.1) in preparation.** All eight phases of the
+> [implementation plan](docs/planejamento/plano-de-implementacao.md) are implemented: the desktop
+> application, the local AI engine, code analysis, document generation, chat, the security audit
+> and the installers (`.msi`, `.dmg`, `.deb`, with SHA-256 checksums), built and smoke-tested in CI
+> on Windows, macOS and Linux. Still open before the release: an end-to-end run with Ollama on a
+> clean machine of each system. Installers are not signed yet.
 
 ## Design
 
