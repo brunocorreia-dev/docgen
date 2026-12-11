@@ -94,3 +94,55 @@
 .result-failure {
   -fx-text-fill: #b3261e;
 }
+
+/* Markdown shown with native nodes (D-13). */
+.markdown {
+  -fx-spacing: 10;
+  -fx-padding: 4 0 4 0;
+}
+
+.md-h1 .text { -fx-font-size: 22px; -fx-font-weight: bold; }
+.md-h2 .text { -fx-font-size: 18px; -fx-font-weight: bold; }
+.md-h3 .text { -fx-font-size: 15px; -fx-font-weight: bold; }
+.md-h4 .text, .md-h5 .text, .md-h6 .text { -fx-font-size: 13px; -fx-font-weight: bold; }
+
+.md-strong { -fx-font-weight: bold; }
+.md-emphasis { -fx-font-style: italic; }
+
+.md-code {
+  -fx-font-family: "monospace";
+  -fx-fill: #8a2c44;
+}
+
+.md-code-block {
+  -fx-font-family: "monospace";
+  -fx-padding: 8;
+  -fx-background-color: #eef0f4;
+  -fx-border-color: -docgen-border;
+  -fx-text-fill: -docgen-text;
+}
+
+.md-link { -fx-fill: -docgen-accent; -fx-underline: true; }
+.md-link-destination, .md-image-placeholder { -fx-fill: -docgen-muted; }
+
+.md-quote {
+  -fx-padding: 0 0 0 10;
+  -fx-border-color: transparent transparent transparent -docgen-border;
+  -fx-border-width: 0 0 0 3;
+}
+
+.md-list { -fx-spacing: 4; }
+.md-list-marker { -fx-min-width: 22; -fx-text-fill: -docgen-muted; }
+
+.md-table {
+  -fx-hgap: 0;
+  -fx-vgap: 0;
+}
+
+.md-table-cell {
+  -fx-padding: 4 8 4 8;
+  -fx-border-color: -docgen-border;
+  -fx-border-width: 0 1 1 0;
+}
+
+.md-table-header { -fx-font-weight: bold; -fx-background-color: #eef0f4; }
