@@ -8,7 +8,7 @@ from enum import StrEnum
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class _Model(BaseModel):
@@ -36,8 +36,16 @@ class ErrorCode(StrEnum):
 # ---------- Handshake (stdin/stdout) ----------
 
 
+DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"
+# Loopback only (D-23): the engine never talks to a model server on another machine.
+LOOPBACK_URL_PATTERN = r"^http://(127\.0\.0\.1|localhost|\[::1\])(:[0-9]{1,5})?/?$"
+
+
 class HandshakeInput(_Model):
     token: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+    ollama_url: Annotated[str, Field(max_length=100, pattern=LOOPBACK_URL_PATTERN)] = (
+        DEFAULT_OLLAMA_URL
+    )
 
 
 class HandshakeReady(_Model):
@@ -102,6 +110,215 @@ class EchoRequest(_Model):
 
 class EchoResult(_Model):
     text: str
+
+
+# ---------- Models (1.2) ----------
+
+ModelName = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$")]
+
+
+class ModelInfo(_Model):
+    name: ModelName
+    size_bytes: Annotated[int, Field(ge=0)]
+    modified_at: str | None = None
+    digest: str | None = None
+    family: str | None = None
+    parameter_size: str | None = None
+    quantization: str | None = None
+
+
+class ModelListResponse(_Model):
+    provider: str
+    models: list[ModelInfo]
+
+
+class ModelRequest(_Model):
+    name: ModelName
+
+
+class ModelDetails(_Model):
+    name: ModelName
+    family: str | None = None
+    parameter_size: str | None = None
+    quantization: str | None = None
+    context_length: Annotated[int, Field(ge=1)] | None = None
+    capabilities: list[str] | None = None
+    license_excerpt: Annotated[str, Field(max_length=2000)] | None = None
+
+
+class ModelDeleteResponse(_Model):
+    name: ModelName
+    status: Literal["deleted"] = "deleted"
+
+
+class ModelPullRequest(_Model):
+    operation_id: UUID
+    name: ModelName
+
+
+class ModelPullResult(_Model):
+    name: ModelName
+    status: Literal["success"] = "success"
+
+
+# ---------- Inference (1.2) ----------
+
+
+class InferenceParameters(_Model):
+    temperature: Annotated[float, Field(ge=0, le=2)] | None = None
+    num_ctx: Annotated[int, Field(ge=512, le=1048576)] | None = None
+    seed: int | None = None
+
+
+class InferenceTestRequest(_Model):
+    operation_id: UUID
+    model: ModelName
+    prompt: Annotated[str, Field(min_length=1, max_length=2000)] | None = None
+    parameters: InferenceParameters | None = None
+
+
+class InferenceMetrics(_Model):
+    total_duration_ms: Annotated[float, Field(ge=0)]
+    load_duration_ms: Annotated[float, Field(ge=0)] | None = None
+    prompt_tokens: Annotated[int, Field(ge=0)] | None = None
+    completion_tokens: Annotated[int, Field(ge=0)] | None = None
+    tokens_per_second: Annotated[float, Field(ge=0)] | None = None
+
+
+class InferenceTestResult(_Model):
+    text: str
+    metrics: InferenceMetrics
+
+
+# ---------- Project context (1.2) ----------
+
+
+class ContextFile(_Model):
+    path: Annotated[str, Field(min_length=1, max_length=1024)]
+    content: str
+    redactions: Annotated[int, Field(ge=0)] = 0
+
+
+class ContextPackage(_Model):
+    files: Annotated[list[ContextFile], Field(max_length=5000)]
+
+
+ContextWindow = Annotated[int, Field(ge=1024, le=1048576)]
+DEFAULT_CONTEXT_WINDOW = 8192
+
+
+# ---------- Code analysis (1.2) ----------
+
+
+class LanguageStat(_Model):
+    name: str
+    files: Annotated[int, Field(ge=0)]
+    lines: Annotated[int, Field(ge=0)]
+
+
+class Dependency(_Model):
+    name: str
+    version: str | None = None
+    scope: str | None = None
+
+
+class ManifestFacts(_Model):
+    path: str
+    ecosystem: Literal["maven", "npm", "python"]
+    name: str | None = None
+    version: str | None = None
+    dependencies: list[Dependency]
+    error: str | None = None
+
+
+class Technology(_Model):
+    name: str
+    evidence: Annotated[list[str], Field(min_length=1)]
+
+
+class ProjectFacts(_Model):
+    languages: list[LanguageStat]
+    manifests: list[ManifestFacts]
+    technologies: list[Technology]
+
+
+class AnalysisComponent(_Model):
+    name: Annotated[str, Field(min_length=1, max_length=200)]
+    description: Annotated[str, Field(min_length=1, max_length=2000)]
+    paths: Annotated[list[str], Field(max_length=50)] | None = None
+
+
+class AnalysisNarrative(_Model):
+    summary: Annotated[str, Field(min_length=1, max_length=4000)]
+    architecture: Annotated[str, Field(min_length=1, max_length=8000)]
+    components: Annotated[list[AnalysisComponent], Field(max_length=50)]
+    observations: Annotated[list[Annotated[str, Field(max_length=2000)]], Field(max_length=50)]
+
+
+class CodeAnalysisRequest(_Model):
+    operation_id: UUID
+    model: ModelName
+    project_name: Annotated[str, Field(min_length=1, max_length=100)]
+    context: ContextPackage
+    context_window: ContextWindow = DEFAULT_CONTEXT_WINDOW
+    parameters: InferenceParameters | None = None
+
+
+class CodeAnalysisResult(_Model):
+    facts: ProjectFacts
+    narrative: AnalysisNarrative
+    analyzed_files: list[str]
+    chunks: Annotated[int, Field(ge=1)]
+
+
+# ---------- Documents (1.2) ----------
+
+DocumentKind = Literal["readme", "architecture"]
+
+
+class DocumentRequest(_Model):
+    operation_id: UUID
+    model: ModelName
+    kind: DocumentKind
+    project_name: Annotated[str, Field(min_length=1, max_length=100)]
+    context: ContextPackage
+    context_window: ContextWindow = DEFAULT_CONTEXT_WINDOW
+    parameters: InferenceParameters | None = None
+
+
+class DocumentResult(_Model):
+    kind: DocumentKind
+    title: str
+    markdown: str
+    context_files: list[str]
+
+
+# ---------- Chat (1.2) ----------
+
+
+class ChatMessage(_Model):
+    role: Literal["user", "assistant"]
+    content: Annotated[str, Field(min_length=1, max_length=100000)]
+
+
+class ChatRequest(_Model):
+    operation_id: UUID
+    model: ModelName
+    messages: Annotated[list[ChatMessage], Field(min_length=1, max_length=200)]
+    context: ContextPackage | None = None
+    context_window: ContextWindow = DEFAULT_CONTEXT_WINDOW
+    parameters: InferenceParameters | None = None
+
+    @model_validator(mode="after")
+    def _ends_with_user(self) -> "ChatRequest":
+        if self.messages[-1].role != "user":
+            raise ValueError("the last message must come from the user")
+        return self
+
+
+class ChatResult(_Model):
+    message: ChatMessage
+    context_files: list[str]
 
 
 # ---------- Streaming events (NDJSON) ----------

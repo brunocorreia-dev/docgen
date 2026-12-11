@@ -10,14 +10,19 @@ requires-python = ">=3.13,<3.14"
 # - fastapi: HTTP API of contract engine-api v1 (ADR 0004); brings pydantic and starlette.
 # - uvicorn: ASGI server; installed without the [standard] extras (no uvloop, httptools,
 #   watchfiles or websockets), the pure-Python h11 server is enough for loopback traffic.
+# Added in Phase 05:
+# - httpx2: async HTTP client with streaming for the local Ollama API (ADR 0005); BSD-3-Clause,
+#   maintained by the Pydantic team and already used by the tests through Starlette's
+#   TestClient. Created with trust_env=False so that proxy variables never route the loopback
+#   traffic elsewhere.
 dependencies = [
     "fastapi==0.167.0",
+    "httpx2==2.18.1",
     "uvicorn==0.56.0",
 ]
 
 [dependency-groups]
 dev = [
-    "httpx2==2.18.1",         # FastAPI TestClient (Starlette prefers httpx2 over httpx)
     "jsonschema==4.26.0",     # validates contract examples against openapi.yaml
     "mypy==2.4.1",
     "pytest==9.2.0",
@@ -54,4 +59,7 @@ plugins = ["pydantic.mypy"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-ra --strict-markers"
+addopts = "-ra --strict-markers -m 'not ollama'"
+markers = [
+    "ollama: needs a real Ollama on 127.0.0.1:11434 with a model installed (manual, not in CI)",
+]
