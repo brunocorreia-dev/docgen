@@ -23,7 +23,7 @@ public final class EngineContract {
   /** MAJOR version of the contract this application speaks. */
   public static final int SUPPORTED_MAJOR = 1;
 
-  static final JsonMapper JSON =
+  public static final JsonMapper JSON =
       JsonMapper.builder()
           .propertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE)
           .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)

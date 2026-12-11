@@ -10,14 +10,14 @@ import java.util.List;
 import java.util.stream.Stream;
 
 /** Engine commands for tests: the real Python engine of docgen-ai, or the Java stub. */
-final class TestEngines {
+public final class TestEngines {
 
   /** CI sets this so that a missing engine environment fails the build instead of skipping. */
   static final String REQUIRE_ENGINE = "DOCGEN_REQUIRE_ENGINE";
 
   private TestEngines() {}
 
-  static Path repositoryRoot() {
+  public static Path repositoryRoot() {
     Path module = Path.of("").toAbsolutePath();
     Path root = module.getParent();
     if (root == null || !Files.isDirectory(root.resolve("contracts"))) {
@@ -27,7 +27,7 @@ final class TestEngines {
   }
 
   /** {@code python -m docgen_ai} from {@code docgen-ai/.venv} (created by {@code uv sync}). */
-  static List<String> pythonEngine() {
+  public static List<String> pythonEngine() {
     Path venv = repositoryRoot().resolve("docgen-ai").resolve(".venv");
     Path python =
         Files.isDirectory(venv.resolve("Scripts"))
@@ -44,7 +44,7 @@ final class TestEngines {
   }
 
   /** The real engine with its fake model provider: no Ollama needed. */
-  static List<String> fakeProviderEngine() {
+  public static List<String> fakeProviderEngine() {
     return Stream.concat(pythonEngine().stream(), Stream.of("--fake-provider")).toList();
   }
 
