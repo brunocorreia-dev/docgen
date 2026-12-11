@@ -46,7 +46,9 @@ class EngineClientTest {
             server.getAddress().getPort(),
             TOKEN,
             Duration.ofSeconds(1),
-            Duration.ofMillis(500),
+            // The first request of a JVM can take over half a second on a busy Windows runner;
+            // the slow-answer test still waits longer than this.
+            Duration.ofMillis(1_500),
             Duration.ofMillis(500));
   }
 
