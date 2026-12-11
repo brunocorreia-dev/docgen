@@ -253,6 +253,20 @@ com a troca para o 3.14 em aberto na D-25.
 4. Execução real com Ollama em um repositório de exemplo documentada (teste manual marcado,
    fora do CI padrão).
 
+### Situação da Fase 05 (2026-12-11)
+
+| Critério | Situação | Evidência |
+|---|---|---|
+| 1. Pipelines testados com `FakeProvider` (sucesso, saída inválida, timeout, cancelamento) | Atendido (aguarda revisão) | `tests/unit/test_pipelines.py`, `test_generation.py` e `test_runner.py` na engine; no Java, `EngineAiPipelinesTest` e os testes de serviço (`AiOperationsTest`, `ModelServiceTest`, `AnalysisServiceTest`, `DocumentServiceTest`, `ChatServiceTest`) com a engine real em `--fake-provider` |
+| 2. Testes do guardião | Atendido (aguarda revisão) | `FileGuardianTest` (sensíveis, `.gitignore` com negação e aninhado, regras do projeto, links dentro e fora da raiz, laço de links, arquivo trocado por link, limites, binários), `SecretRedactorTest`, `SensitiveFilesTest`, `AuthorizedWriterTest` |
+| 3. Sem tráfego de saída fora de loopback | Atendido (aguarda revisão) | `tests/integration/test_no_egress.py`: a engine roda sob um *audit hook* que recusa e relata conexões e resoluções de nome fora de loopback, passando por todas as rotas do contrato 1.2 contra um Ollama simulado |
+| 4. Execução real com Ollama documentada | **Pendente** | `tests/manual/test_real_ollama.py` (marcador `ollama`) pronto; precisa rodar numa máquina com Ollama. O [spike](../desenvolvimento/spike-ollama.md) verificou a API pela documentação oficial |
+
+Implementada no PR #21 (contrato 1.2, engine, guardião, serviços Java). Ficaram para depois: o
+catálogo de modelos (D-16, dados a verificar na fonte) e a execução real do critério 4. As
+recomendações de D-14, D-15, D-17, D-19, D-21, D-23 e D-24 foram adotadas provisoriamente e estão
+marcadas assim em [decisões pendentes](../arquitetura/decisoes-pendentes.md).
+
 ## 8. FASE 06 — Workspace e interface
 
 **Objetivo:** fluxos do MVP utilizáveis.

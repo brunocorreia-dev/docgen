@@ -162,7 +162,10 @@ class OllamaProvider:
             None,
         )
         capabilities = body.get("capabilities")
-        license_text = _text(body.get("license"))
+        # Newer Ollama lists one entry per license in `licenses`; `license` is deprecated.
+        licenses = body.get("licenses")
+        first = licenses[0] if isinstance(licenses, list) and licenses else None
+        license_text = _text(first) or _text(body.get("license"))
         return ModelDetails(
             name=name,
             family=_text(details.get("family")),

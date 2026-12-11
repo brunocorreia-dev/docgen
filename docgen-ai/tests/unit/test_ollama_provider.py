@@ -154,6 +154,15 @@ async def test_timeout_becomes_a_timeout_error() -> None:
     assert error.value.code is ErrorCode.TIMEOUT
 
 
+async def test_details_prefer_the_first_of_licenses() -> None:
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(200, json={"license": "A\nB", "licenses": ["A", "B"]})
+
+    details = await provider(handler).model_details("m")
+
+    assert details.license_excerpt == "A"
+
+
 async def test_details_read_context_length_capabilities_and_license() -> None:
     def handler(request: httpx2.Request) -> httpx2.Response:
         assert json.loads(request.content) == {"model": "qwen2.5-coder:7b"}
