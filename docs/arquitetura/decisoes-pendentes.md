@@ -40,7 +40,7 @@ Legenda de **Status**: *Aberta* (aguarda decisão) ou *Decidida* (data e resulta
 | [D-19](#d-19) | Fonte da verdade de artefatos editáveis | Banco + pasta de dados; repositório só via exportação autorizada | F03 (modelo) | Não | Aberta — recomendação adotada provisoriamente no PR #21 |
 | [D-20](#d-20) | Ferramentas de qualidade | Definir em F01-T05 | F02 | Não | **Decidida (2026-12-10)** |
 | [D-21](#d-21) | Testes de interface | E2E pela camada de serviço; UI com TestFX após spike | F06 | Não | Aberta — recomendação adotada provisoriamente no PR #21 |
-| [D-22](#d-22) | Assinatura de instaladores | Adiar; distribuir sem assinatura com instruções | F08 | Não | Aberta |
+| [D-22](#d-22) | Assinatura de instaladores | Adiar; distribuir sem assinatura com instruções | F08 | Não | Aberta — sem assinatura, com checksums, adotado provisoriamente no PR #21 |
 | [D-23](#d-23) | Ollama fora de loopback | Não permitir na v1 | F05 | Não | Aberta — recomendação adotada provisoriamente no PR #21 |
 | [D-24](#d-24) | Concorrência de inferência | Uma inferência por vez (fila) | F05 | Não | Aberta — recomendação adotada provisoriamente no PR #21 |
 | [D-25](#d-25) | Versão do Python da engine | Migrar de 3.13 para 3.14 | Nada (pode ser feita a qualquer momento) | Não | Aberta |
@@ -322,6 +322,11 @@ Legenda de **Status**: *Aberta* (aguarda decisão) ou *Decidida* (data e resulta
   bloqueiam a execução. Certificados têm custo para o autor.
 - **Recomendação:** decidir na Fase 08; até lá, documentar o processo de abrir aplicativos não
   assinados e publicar checksums SHA-256.
+- **Implementação provisória (PR #21, 2026-12-11), aguardando decisão do autor:** instaladores
+  sem assinatura. O `package.sh` grava `SHA256SUMS` ao lado de cada instalador; o workflow
+  `release.yml` (tag `v*`) junta os três instaladores numa release em rascunho com um `SHA256SUMS`
+  único. O [guia de instalação](../usuario/instalacao.md) ensina a conferir o hash e a abrir o
+  aplicativo não assinado no Windows (SmartScreen) e no macOS (Gatekeeper).
 
 ### D-23
 **Ollama fora de loopback**

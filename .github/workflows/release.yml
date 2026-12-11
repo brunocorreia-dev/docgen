@@ -1,0 +1,64 @@
+# Release of a version tag (Phase 08): the java workflow builds, tests and installs the packages
+# on the three systems, then this workflow gathers the installers, writes one SHA-256 list and
+# opens a draft GitHub release for the author to review and publish. Installers are not signed
+# (D-22): the release text says how to check the checksums and open an unsigned application.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    uses: ./.github/workflows/java.yml
+    permissions:
+      contents: read
+
+  draft:
+    name: draft release
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - name: Download the installers of this run
+        run: gh run download "${{ github.run_id }}" --pattern 'docgen-*' --dir dist
+      - name: One checksum list for every installer
+        run: |
+          mkdir release
+          find dist -type f ! -name SHA256SUMS -exec cp {} release/ \;
+          ls -l release
+          test "$(find release -type f | wc -l)" -ge 3
+          (cd release && sha256sum -- * > SHA256SUMS && cat SHA256SUMS)
+      - name: Check each installer against the list written where it was built
+        run: |
+          for list in dist/*/SHA256SUMS; do
+            (cd "$(dirname "$list")" && sha256sum --check SHA256SUMS)
+          done
+      - name: Create the draft release
+        run: |
+          cat > notes.md <<'NOTES'
+          Draft created by the release workflow. Review it before publishing.
+
+          The installers are not signed yet (D-22). Before installing, check the download:
+
+          - Linux and macOS: `sha256sum --check SHA256SUMS --ignore-missing` (macOS: `shasum -a 256 --check SHA256SUMS --ignore-missing`)
+          - Windows (PowerShell): `Get-FileHash .\<installer>.msi -Algorithm SHA256`, then compare with the line in `SHA256SUMS`
+
+          How to install, open an unsigned application and uninstall: `docs/usuario/instalacao.md`.
+          NOTES
+          gh release create "$TAG" release/* --draft --verify-tag --title "DocGen $TAG" \
+            --notes-file notes.md

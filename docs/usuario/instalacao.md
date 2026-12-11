@@ -1,0 +1,130 @@
+# Instalação, primeiros passos e desinstalação
+
+> Situação: **ainda não há versão publicada.** Este guia descreve os instaladores que o CI gera
+> a cada mudança e que o workflow de release anexa a uma versão em rascunho. Os instaladores
+> **não são assinados** (decisão D-22 em aberto); a seção 2 explica como conferir o download e
+> abrir o aplicativo assim mesmo.
+
+## 1. O que é instalado
+
+| Sistema | Arquivo | Para quem |
+|---|---|---|
+| Linux | `.deb` (`docgen_…_amd64.deb`) | Debian, Ubuntu e derivados, 64 bits (x86-64) |
+| Windows | `.msi` (`DocGen-….msi`) | Windows 10 e 11, 64 bits; instalação só para o usuário atual, sem administrador |
+| macOS | `.dmg` (`DocGen-….dmg`) | macOS em Apple Silicon (arm64) |
+
+O instalador já traz o Java, o JavaFX e a engine Python do DocGen: **não é preciso instalar Java nem
+Python.** O que fica de fora, de propósito, é o **Ollama**, que roda os modelos de IA neste
+computador (D-17). Sem ele, o DocGen abre e gerencia projetos e documentos, mas não gera nada com IA.
+
+No macOS, a versão do aplicativo começa em `1.` mesmo quando o projeto está em `0.x`: o macOS não
+aceita versão de aplicativo iniciada em zero. O número que vale é o do nome da release.
+
+## 2. Conferir o download (instaladores não assinados)
+
+Cada release traz um arquivo `SHA256SUMS` com o hash de cada instalador. Confira antes de instalar,
+na pasta onde baixou os arquivos:
+
+```bash
+sha256sum --check SHA256SUMS --ignore-missing
+```
+
+No macOS:
+
+```bash
+shasum -a 256 --check SHA256SUMS --ignore-missing
+```
+
+No Windows (PowerShell), compare o resultado com a linha do `.msi` em `SHA256SUMS`:
+
+```powershell
+Get-FileHash .\DocGen-*.msi -Algorithm SHA256
+```
+
+Se o hash não bater, **não instale**: baixe de novo pela página de releases do repositório.
+
+## 3. Instalar
+
+### Linux (`.deb`)
+
+```bash
+sudo apt install ./docgen_*_amd64.deb
+```
+
+O aplicativo fica em `/opt/docgen` e aparece no menu de aplicativos, no grupo de desenvolvimento. Para abrir pelo
+terminal: `/opt/docgen/bin/DocGen`.
+
+Em sistemas sem ambiente gráfico completo (contêineres, servidores), o registro do atalho no menu
+pode falhar com "No writable system menu directory found". Criar as pastas
+`/etc/xdg/menus` e `/usr/share/desktop-directories` antes de instalar resolve
+(pendência 7 do [spike de empacotamento](../desenvolvimento/spike-empacotamento-desktop.md)).
+
+### Windows (`.msi`)
+
+1. Abra o `.msi`. Como o instalador não é assinado, o SmartScreen pode mostrar "O Windows protegeu
+   o computador": clique em **Mais informações** e depois em **Executar assim mesmo**, somente se o
+   hash conferiu na seção 2.
+2. Escolha a pasta de instalação ou aceite a sugerida. A instalação é só para o seu usuário e não
+   pede administrador.
+3. O DocGen aparece no menu Iniciar e na área de trabalho.
+
+### macOS (`.dmg`)
+
+1. Abra o `.dmg` e arraste o **DocGen** para a pasta **Aplicativos**.
+2. Na primeira abertura, o Gatekeeper bloqueia o aplicativo por não ser assinado. Abra
+   **Ajustes do Sistema → Privacidade e Segurança**, role até a mensagem sobre o DocGen e clique em
+   **Abrir mesmo assim**; confirme com sua senha. Faça isso somente se o hash conferiu na seção 2.
+
+## 4. Instalar o Ollama
+
+Baixe o Ollama pelo site oficial (`ollama.com`) e abra-o. O DocGen procura o Ollama apenas no
+endereço local (`127.0.0.1:11434`); um endereço remoto é recusado para que nenhum conteúdo dos seus
+projetos saia do computador (D-23).
+
+O DocGen não instala o Ollama nem baixa modelos por conta própria.
+
+## 5. Primeiros passos
+
+1. **Modelos de IA:** confira se o Ollama aparece como disponível (use **Atualizar** depois de
+   abri-lo). A tela mostra a memória e a placa de vídeo detectadas e uma estimativa de quais modelos
+   cabem nesta máquina.
+2. **Baixar um modelo:** informe o nome (por exemplo, `llama3.2:3b`) e confirme. A confirmação diz
+   de qual registro o Ollama vai baixar e quanto espaço livre há. Tamanho e licença aparecem nos
+   detalhes do modelo depois do download; confira a licença antes de usar. Defina o modelo padrão.
+3. **Projetos → Novo projeto:** escolha a pasta de um repositório. O DocGen só lê os arquivos quando
+   você pede uma análise, um documento ou uma resposta no chat, nunca executa o código do projeto e
+   ignora o que está no `.gitignore`, pastas como `.git` e `node_modules` e arquivos de credenciais.
+4. **Análise de código → Analisar projeto:** o relatório separa os fatos extraídos dos arquivos da
+   interpretação do modelo e lista os arquivos enviados ao modelo local e os deixados de fora, com o
+   motivo. A aba "Arquivos do projeto" mostra o repositório como o DocGen o enxerga.
+5. **Documentos → Gerar nova versão:** gera um rascunho de `README.md` ou `ARCHITECTURE.md`. Revise,
+   edite e compare versões. Para gravar no repositório, permita a escrita na área Projetos e use
+   **Aplicar no repositório…**: o DocGen mostra a diferença e só escreve depois da sua confirmação,
+   guardando o arquivo anterior na pasta de dados.
+
+## 6. Onde ficam os dados
+
+Projetos, versões de documentos, conversas, configurações, logs e cópias de segurança ficam numa
+pasta só do seu usuário (permissões restritas ao dono onde o sistema permite):
+
+| Sistema | Pasta de dados |
+|---|---|
+| Linux | `$XDG_DATA_HOME/docgen`, normalmente `~/.local/share/docgen` |
+| Windows | `%LOCALAPPDATA%\DocGen` |
+| macOS | `~/Library/Application Support/DocGen` |
+
+Os logs ficam em `logs/` dentro dessa pasta. Eles não guardam conteúdo dos arquivos nem das
+conversas, e valores com cara de token ou senha são mascarados.
+
+## 7. Desinstalar
+
+| Sistema | Como |
+|---|---|
+| Linux | `sudo apt remove docgen` |
+| Windows | Configurações → Aplicativos → Aplicativos instalados → DocGen → Desinstalar |
+| macOS | Arraste `DocGen` de Aplicativos para o Lixo |
+
+A desinstalação **não apaga a pasta de dados** (seção 6), para que uma reinstalação encontre seus
+projetos e documentos. Para remover tudo, apague essa pasta depois de desinstalar. Os modelos
+baixados pertencem ao Ollama: remova-os na área Modelos de IA antes de desinstalar, ou pelo próprio
+Ollama.

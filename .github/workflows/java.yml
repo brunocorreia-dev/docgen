@@ -33,6 +33,8 @@ on:
       - "infrastructure/packaging/engine/**"
       - "contracts/**"
   workflow_dispatch:
+  # release.yml builds the installers of a version tag with these same jobs.
+  workflow_call:
 
 permissions:
   contents: read

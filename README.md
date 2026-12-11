@@ -32,6 +32,7 @@ what the AI sees · human review of every AI output.
 Project documentation is written in Brazilian Portuguese (pt-BR):
 
 - [Documentation index](docs/README.md)
+- [Installation, first steps and uninstall](docs/usuario/instalacao.md) (Portuguese)
 - [Vision and scope](docs/produto/visao-e-escopo.md)
 - [Architecture](docs/arquitetura/arquitetura-geral.md)
 - [Architecture decision records](docs/adr/README.md)

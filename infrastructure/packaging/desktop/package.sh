@@ -145,6 +145,19 @@ if [[ -n "$installer_type" ]]; then
   esac
   "$JPACKAGE" --type "$installer_type" --dest "$out/installer" "${identity[@]}" \
     --app-image "$image" ${extra[@]+"${extra[@]}"}
+  # Installers are not signed yet (D-22): a SHA-256 list lets users check what they downloaded.
+  (
+    cd "$out/installer"
+    if command -v sha256sum >/dev/null 2>&1; then
+      sha256sum -- * >SHA256SUMS.tmp
+    else
+      shasum -a 256 -- * >SHA256SUMS.tmp
+    fi
+    # Text mode markers differ between tools; keep the common "<hash>  <name>" form.
+    sed 's/ \*/  /' SHA256SUMS.tmp >SHA256SUMS
+    rm SHA256SUMS.tmp
+    cat SHA256SUMS
+  )
 fi
 
 du -sh "$out/runtime" "$out/app-image" ${installer_type:+"$out/installer"} || true
