@@ -215,6 +215,16 @@ public class DocumentService {
   }
 
   /**
+   * Hash of the file an export into {@code directory} would replace, so the user can be told and
+   * the hash passed back to {@link #export}; empty when there is none.
+   */
+  public Optional<String> existingExport(UUID versionId, Path directory) {
+    ThreadGuard.requireNotUiThread("check export target");
+    Target target = target(versionId);
+    return writer.current(directory, target.document().kind().fileName()).map(ExistingFile::sha256);
+  }
+
+  /**
    * Reads the document's file in the repository back as a new version, when the user changed it
    * there (D-19).
    *

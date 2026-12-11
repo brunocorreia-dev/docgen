@@ -96,11 +96,15 @@ class DocumentServiceTest {
       assertThat(imported.source()).isEqualTo(VersionSource.IMPORTED);
       assertThat(imported.number()).isEqualTo(3);
 
+      assertThat(documents.existingExport(imported.id(), exports)).isEmpty();
       documents.export(imported.id(), exports, null, true);
       assertThat(Files.readString(exports.resolve("README.md")))
           .isEqualTo("# Sample\n\nEdited in the repository.\n");
       assertThat(problemOf(() -> documents.export(imported.id(), exports, null, true)))
           .isEqualTo(Problem.CONFLICT);
+      String existing = documents.existingExport(imported.id(), exports).orElseThrow();
+      documents.export(edited.id(), exports, existing, true);
+      assertThat(Files.readString(exports.resolve("README.md"))).isEqualTo("# Sample\n\nEdited.\n");
     }
   }
 }

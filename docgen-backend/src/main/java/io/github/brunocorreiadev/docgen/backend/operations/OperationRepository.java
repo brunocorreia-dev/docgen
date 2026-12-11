@@ -9,5 +9,7 @@ interface OperationRepository extends JpaRepository<Operation, UUID> {
 
   List<Operation> findByProjectIdOrderByCreatedAtDesc(UUID projectId);
 
+  List<Operation> findTop200ByOrderByCreatedAtDesc();
+
   List<Operation> findByStateIn(Collection<OperationState> states);
 }
