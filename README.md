@@ -1,5 +1,7 @@
 # DocGen
 
+[🇧🇷 Português](README.pt-BR.md) | 🇺🇸 English
+
 DocGen is a desktop application that supports software engineering work with AI models that
 run **locally**. It analyzes local repositories, generates technical documentation and answers
 questions about a project in a chat, without sending code, documents or conversations to external

@@ -140,4 +140,4 @@ não são aceitas (P2, R-25).
 - Mudança de contrato → `contracts/engine-api/v1/CHANGELOG.md` + exemplos atualizados.
 - Funcionalidade planejada nunca é descrita como implementada.
 - Idiomas (D-18): código, identificadores, commits, PRs e contrato em inglês; documentação do projeto
-  em pt-BR; README raiz em inglês.
+  em pt-BR; README raiz em inglês, com uma versão em português (`README.pt-BR.md`).
