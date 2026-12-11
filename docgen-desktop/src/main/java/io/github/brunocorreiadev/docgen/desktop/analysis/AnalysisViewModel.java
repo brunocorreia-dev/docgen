@@ -83,7 +83,15 @@ public final class AnalysisViewModel extends AsyncViewModel {
       show(null);
       return CompletableFuture.completedFuture(null);
     }
-    return call(() -> backend.latest(project.id()), latest -> show(latest.orElse(null)));
+    // An answer for a project that is no longer the current one is dropped, so a slow load
+    // cannot replace what the user switched to.
+    return call(
+        () -> backend.latest(project.id()),
+        latest -> {
+          if (project.equals(shell.currentProject())) {
+            show(latest.orElse(null));
+          }
+        });
   }
 
   /** Lists the project's files as the guardian sees them now; nothing is sent anywhere. */
@@ -92,7 +100,13 @@ public final class AnalysisViewModel extends AsyncViewModel {
     if (project == null) {
       return CompletableFuture.completedFuture(null);
     }
-    return call(() -> backend.inventory(project.id()), inventory::set);
+    return call(
+        () -> backend.inventory(project.id()),
+        files -> {
+          if (project.equals(shell.currentProject())) {
+            inventory.set(files);
+          }
+        });
   }
 
   public CompletableFuture<Void> analyze() {

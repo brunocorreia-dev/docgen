@@ -115,7 +115,12 @@ public final class DocumentsViewModel extends AsyncViewModel {
               found.map(info -> backend.versions(info.id())).orElse(List.of());
           return new Loaded(found.orElse(null), list);
         },
-        loaded -> showVersions(loaded.document(), loaded.versions(), selectVersion));
+        loaded -> {
+          // Dropped when the user moved to another project or kind meanwhile.
+          if (project.equals(shell.currentProject()) && wanted == kind.get()) {
+            showVersions(loaded.document(), loaded.versions(), selectVersion);
+          }
+        });
   }
 
   private record Loaded(DocumentInfo document, List<DocumentVersionInfo> versions) {}

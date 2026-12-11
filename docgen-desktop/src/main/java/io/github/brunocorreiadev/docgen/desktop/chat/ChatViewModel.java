@@ -79,8 +79,11 @@ public final class ChatViewModel extends AsyncViewModel {
     return call(
         () -> backend.conversations(project.id()),
         list -> {
-          conversations.setAll(list);
-          open(list.isEmpty() ? null : list.getFirst());
+          // Dropped when the user moved to another project meanwhile.
+          if (project.equals(shell.currentProject())) {
+            conversations.setAll(list);
+            open(list.isEmpty() ? null : list.getFirst());
+          }
         });
   }
 

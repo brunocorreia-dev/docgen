@@ -39,6 +39,8 @@ class AnalysisViewModelTest extends ViewModelTestSupport {
   private final CompletableFuture<AnalysisReportInfo> result = new CompletableFuture<>();
   private volatile Consumer<StreamEvent> events;
   private volatile Optional<AnalysisReportInfo> latest = Optional.empty();
+  // When set, latest() waits for it: holds a load back until the test has changed the project.
+  private volatile CompletableFuture<Void> gate = CompletableFuture.completedFuture(null);
 
   private final AnalysisViewModel vm =
       new AnalysisViewModel(
@@ -52,6 +54,7 @@ class AnalysisViewModelTest extends ViewModelTestSupport {
 
             @Override
             public Optional<AnalysisReportInfo> latest(UUID projectId) {
+              gate.join();
               return latest;
             }
 
@@ -140,9 +143,26 @@ class AnalysisViewModelTest extends ViewModelTestSupport {
 
     shell.setCurrentProject(app);
 
-    eventually(() -> vm.reportProperty().get() != null);
+    // The markdown is the last thing a load writes: waiting on it means the load is over.
+    eventually(() -> !vm.reportMarkdownProperty().get().isEmpty());
+    assertThat(vm.reportProperty().get()).isNotNull();
     shell.setCurrentProject(null);
     eventually(() -> vm.reportMarkdownProperty().get().isEmpty());
+  }
+
+  @Test
+  void aLoadThatEndsAfterTheProjectChangedIsDropped() throws Exception {
+    CompletableFuture<Void> release = new CompletableFuture<>();
+    latest = Optional.of(report());
+    gate = release;
+
+    shell.setCurrentProject(app);
+    shell.setCurrentProject(null);
+    release.complete(null);
+
+    eventually(() -> !vm.busyProperty().get());
+    assertThat(vm.reportProperty().get()).isNull();
+    assertThat(vm.reportMarkdownProperty().get()).isEmpty();
   }
 
   private AnalysisReportInfo report() {

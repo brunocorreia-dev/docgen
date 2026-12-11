@@ -44,7 +44,15 @@ public final class HistoryViewModel extends AsyncViewModel {
     ProjectInfo project = shell.currentProject();
     boolean filtered = onlyCurrentProject.get() && project != null;
     return call(
-        () -> filtered ? backend.history(project.id()) : backend.recent(), operations::setAll);
+        () -> filtered ? backend.history(project.id()) : backend.recent(),
+        list -> {
+          // Dropped when the project or the filter changed meanwhile: a newer refresh is on its
+          // way.
+          if (Objects.equals(project, shell.currentProject())
+              && filtered == onlyCurrentProject.get()) {
+            operations.setAll(list);
+          }
+        });
   }
 
   public ObservableList<OperationInfo> operations() {
