@@ -44,7 +44,8 @@ class Piece:
     redactions: int = 0
 
     def render(self, marker: str) -> str:
-        path = self.path.replace('"', "'").replace("\n", " ")
+        # A path is repository data too: it must not end the header line or forge a quote.
+        path = "".join(" " if not ch.isprintable() else ch for ch in self.path).replace('"', "'")
         label = f" part={self.part}/{self.parts}" if self.parts > 1 else ""
         note = f" redacted_values={self.redactions}" if self.redactions else ""
         content = self.content.replace(f"<<<END {marker}>>>", "<<<END (removed)>>>")
