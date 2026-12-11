@@ -24,6 +24,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -119,7 +120,15 @@ class AdversarialRepositoryTest {
     Files.createSymbolicLink(root.resolve("escape.txt"), outside.resolve("secret.txt"));
     Files.createSymbolicLink(root.resolve("loop"), root);
 
-    Process mkfifo = new ProcessBuilder("mkfifo", root.resolve("pipe").toString()).start();
+    // An absolute path: the test must not run whatever "mkfifo" the PATH would find.
+    Path tool =
+        Stream.of("/usr/bin/mkfifo", "/bin/mkfifo")
+            .map(Path::of)
+            .filter(Files::isExecutable)
+            .findFirst()
+            .orElse(null);
+    assumeThat(tool).as("mkfifo available").isNotNull();
+    Process mkfifo = new ProcessBuilder(tool.toString(), root.resolve("pipe").toString()).start();
     assumeThat(mkfifo.waitFor(10, TimeUnit.SECONDS) && mkfifo.exitValue() == 0)
         .as("mkfifo available")
         .isTrue();
