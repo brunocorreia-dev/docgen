@@ -17,6 +17,7 @@ import io.github.brunocorreiadev.docgen.backend.settings.Settings;
 import io.github.brunocorreiadev.docgen.desktop.i18n.Messages;
 import io.github.brunocorreiadev.docgen.desktop.ui.AsyncViewModel;
 import io.github.brunocorreiadev.docgen.desktop.ui.Formats;
+import io.github.brunocorreiadev.docgen.desktop.ui.Latest;
 import io.github.brunocorreiadev.docgen.desktop.ui.SafeText;
 import io.github.brunocorreiadev.docgen.desktop.ui.UiTaskRunner;
 import java.util.ArrayList;
@@ -73,6 +74,7 @@ public final class ModelsViewModel extends AsyncViewModel {
   public record ModelRow(ModelInfo model, ModelFit fit) {}
 
   private final Backend backend;
+  private final Latest loads = new Latest();
 
   private final ObjectProperty<OllamaStatus> ollama = new SimpleObjectProperty<>(this, "ollama");
   private final StringProperty ollamaText = new SimpleStringProperty(this, "ollamaText", "");
@@ -101,6 +103,7 @@ public final class ModelsViewModel extends AsyncViewModel {
 
   /** Reads the Ollama status, the machine, the installed models and the default model. */
   public CompletableFuture<Void> refresh() {
+    long load = loads.start();
     return call(
         () -> {
           OllamaStatus status = backend.status();
@@ -108,7 +111,11 @@ public final class ModelsViewModel extends AsyncViewModel {
           List<ModelInfo> installed = status.available() ? backend.installed() : List.of();
           return new Snapshot(status, machine, installed, backend.defaultModel());
         },
-        this::show);
+        snapshot -> {
+          if (loads.isLatest(load)) {
+            show(snapshot);
+          }
+        });
   }
 
   private record Snapshot(

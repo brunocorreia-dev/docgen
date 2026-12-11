@@ -5,6 +5,7 @@ import io.github.brunocorreiadev.docgen.backend.workspace.ProjectInfo;
 import io.github.brunocorreiadev.docgen.desktop.i18n.Messages;
 import io.github.brunocorreiadev.docgen.desktop.shell.ShellViewModel;
 import io.github.brunocorreiadev.docgen.desktop.ui.AsyncViewModel;
+import io.github.brunocorreiadev.docgen.desktop.ui.Latest;
 import io.github.brunocorreiadev.docgen.desktop.ui.UiTaskRunner;
 import java.util.List;
 import java.util.Objects;
@@ -27,6 +28,7 @@ public final class HistoryViewModel extends AsyncViewModel {
 
   private final Backend backend;
   private final ShellViewModel shell;
+  private final Latest loads = new Latest();
   private final ObservableList<OperationInfo> operations = FXCollections.observableArrayList();
   private final BooleanProperty onlyCurrentProject =
       new SimpleBooleanProperty(this, "onlyCurrentProject", false);
@@ -43,12 +45,14 @@ public final class HistoryViewModel extends AsyncViewModel {
   public CompletableFuture<Void> refresh() {
     ProjectInfo project = shell.currentProject();
     boolean filtered = onlyCurrentProject.get() && project != null;
+    long load = loads.start();
     return call(
         () -> filtered ? backend.history(project.id()) : backend.recent(),
         list -> {
           // Dropped when the project or the filter changed meanwhile: a newer refresh is on its
           // way.
-          if (Objects.equals(project, shell.currentProject())
+          if (loads.isLatest(load)
+              && Objects.equals(project, shell.currentProject())
               && filtered == onlyCurrentProject.get()) {
             operations.setAll(list);
           }

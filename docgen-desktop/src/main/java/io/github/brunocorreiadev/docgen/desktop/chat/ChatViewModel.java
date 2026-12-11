@@ -9,12 +9,12 @@ import io.github.brunocorreiadev.docgen.backend.workspace.ProjectInfo;
 import io.github.brunocorreiadev.docgen.desktop.i18n.Messages;
 import io.github.brunocorreiadev.docgen.desktop.shell.ShellViewModel;
 import io.github.brunocorreiadev.docgen.desktop.ui.AsyncViewModel;
+import io.github.brunocorreiadev.docgen.desktop.ui.Latest;
 import io.github.brunocorreiadev.docgen.desktop.ui.UiTaskRunner;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import javafx.beans.property.ObjectProperty;
 import javafx.beans.property.ReadOnlyObjectProperty;
@@ -60,9 +60,8 @@ public final class ChatViewModel extends AsyncViewModel {
   private final StringProperty streaming = new SimpleStringProperty(this, "streaming", "");
   private final StringProperty input = new SimpleStringProperty(this, "input", "");
   private final ObjectProperty<UUID> answering = new SimpleObjectProperty<>(this, "answering");
-
-  /** Counts message reloads, to tell the latest one apart. */
-  private final AtomicLong reloads = new AtomicLong();
+  private final Latest conversationLoads = new Latest();
+  private final Latest messageLoads = new Latest();
 
   public ChatViewModel(
       Backend backend, ShellViewModel shell, UiTaskRunner runner, Messages messages) {
@@ -75,6 +74,7 @@ public final class ChatViewModel extends AsyncViewModel {
   /** Reads the current project's conversations and opens the newest. */
   public CompletableFuture<Void> load() {
     ProjectInfo project = shell.currentProject();
+    long load = conversationLoads.start();
     if (project == null) {
       conversations.clear();
       open(null);
@@ -84,7 +84,7 @@ public final class ChatViewModel extends AsyncViewModel {
         () -> backend.conversations(project.id()),
         list -> {
           // Dropped when the user moved to another project meanwhile.
-          if (project.equals(shell.currentProject())) {
+          if (conversationLoads.isLatest(load) && project.equals(shell.currentProject())) {
             conversations.setAll(list);
             open(list.isEmpty() ? null : list.getFirst());
           }
@@ -104,11 +104,11 @@ public final class ChatViewModel extends AsyncViewModel {
   private CompletableFuture<Void> reloadMessages(ConversationInfo shown) {
     // Reloads run in the background and may end out of order: only the latest one is shown, so
     // the reload started when a message is sent cannot hide the answer that arrived after it.
-    long reload = reloads.incrementAndGet();
+    long load = messageLoads.start();
     return call(
         () -> backend.messages(shown.id()),
         list -> {
-          if (reload == reloads.get() && shown.equals(conversation.get())) {
+          if (messageLoads.isLatest(load) && shown.equals(conversation.get())) {
             chatMessages.setAll(list);
           }
         });

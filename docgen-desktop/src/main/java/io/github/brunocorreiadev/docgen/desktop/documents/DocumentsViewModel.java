@@ -12,6 +12,7 @@ import io.github.brunocorreiadev.docgen.backend.workspace.ProjectInfo;
 import io.github.brunocorreiadev.docgen.desktop.i18n.Messages;
 import io.github.brunocorreiadev.docgen.desktop.shell.ShellViewModel;
 import io.github.brunocorreiadev.docgen.desktop.ui.AsyncViewModel;
+import io.github.brunocorreiadev.docgen.desktop.ui.Latest;
 import io.github.brunocorreiadev.docgen.desktop.ui.UiTaskRunner;
 import java.nio.file.Path;
 import java.util.List;
@@ -70,6 +71,7 @@ public final class DocumentsViewModel extends AsyncViewModel {
 
   private final Backend backend;
   private final ShellViewModel shell;
+  private final Latest loads = new Latest();
 
   private final ObjectProperty<DocumentKind> kind =
       new SimpleObjectProperty<>(this, "kind", DocumentKind.README);
@@ -101,6 +103,7 @@ public final class DocumentsViewModel extends AsyncViewModel {
   private CompletableFuture<Void> load(UUID selectVersion) {
     ProjectInfo project = shell.currentProject();
     DocumentKind wanted = kind.get();
+    long load = loads.start();
     if (project == null) {
       showVersions(null, List.of(), null);
       return CompletableFuture.completedFuture(null);
@@ -117,7 +120,9 @@ public final class DocumentsViewModel extends AsyncViewModel {
         },
         loaded -> {
           // Dropped when the user moved to another project or kind meanwhile.
-          if (project.equals(shell.currentProject()) && wanted == kind.get()) {
+          if (loads.isLatest(load)
+              && project.equals(shell.currentProject())
+              && wanted == kind.get()) {
             showVersions(loaded.document(), loaded.versions(), selectVersion);
           }
         });

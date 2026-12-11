@@ -19,6 +19,7 @@ import io.github.brunocorreiadev.docgen.desktop.i18n.Messages;
 import io.github.brunocorreiadev.docgen.desktop.shell.ShellViewModel;
 import io.github.brunocorreiadev.docgen.desktop.ui.AsyncViewModel;
 import io.github.brunocorreiadev.docgen.desktop.ui.Formats;
+import io.github.brunocorreiadev.docgen.desktop.ui.Latest;
 import io.github.brunocorreiadev.docgen.desktop.ui.SafeText;
 import io.github.brunocorreiadev.docgen.desktop.ui.UiTaskRunner;
 import java.util.List;
@@ -57,6 +58,8 @@ public final class AnalysisViewModel extends AsyncViewModel {
 
   private final Backend backend;
   private final ShellViewModel shell;
+  private final Latest reportLoads = new Latest();
+  private final Latest inventoryLoads = new Latest();
 
   private final ObjectProperty<AnalysisReportInfo> report =
       new SimpleObjectProperty<>(this, "report");
@@ -79,6 +82,8 @@ public final class AnalysisViewModel extends AsyncViewModel {
     ProjectInfo project = shell.currentProject();
     clearMessage();
     inventory.set(null);
+    long load = reportLoads.start();
+    inventoryLoads.start();
     if (project == null) {
       show(null);
       return CompletableFuture.completedFuture(null);
@@ -88,7 +93,7 @@ public final class AnalysisViewModel extends AsyncViewModel {
     return call(
         () -> backend.latest(project.id()),
         latest -> {
-          if (project.equals(shell.currentProject())) {
+          if (reportLoads.isLatest(load) && project.equals(shell.currentProject())) {
             show(latest.orElse(null));
           }
         });
@@ -97,13 +102,14 @@ public final class AnalysisViewModel extends AsyncViewModel {
   /** Lists the project's files as the guardian sees them now; nothing is sent anywhere. */
   public CompletableFuture<Void> loadInventory() {
     ProjectInfo project = shell.currentProject();
+    long load = inventoryLoads.start();
     if (project == null) {
       return CompletableFuture.completedFuture(null);
     }
     return call(
         () -> backend.inventory(project.id()),
         files -> {
-          if (project.equals(shell.currentProject())) {
+          if (inventoryLoads.isLatest(load) && project.equals(shell.currentProject())) {
             inventory.set(files);
           }
         });
