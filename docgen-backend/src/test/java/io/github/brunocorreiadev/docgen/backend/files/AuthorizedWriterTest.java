@@ -1,0 +1,190 @@
+package io.github.brunocorreiadev.docgen.backend.files;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assumptions.assumeThat;
+
+import io.github.brunocorreiadev.docgen.backend.files.WriteRefusedException.Problem;
+import io.github.brunocorreiadev.docgen.backend.platform.DataDirectory;
+import io.github.brunocorreiadev.docgen.backend.workspace.ProjectInfo;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.UUID;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/** Every write to a user's directory goes through these checks (EP05-T07). */
+class AuthorizedWriterTest {
+
+  @TempDir Path temp;
+
+  private Path root;
+  private ProjectInfo writable;
+  private AuthorizedWriter writer;
+
+  @BeforeEach
+  void setUp() throws IOException {
+    root = Files.createDirectories(temp.resolve("repo")).toRealPath();
+    writable = project(true);
+    DataDirectory data = DataDirectory.ensureCreated(temp.resolve("data"));
+    writer =
+        new AuthorizedWriter(
+            data, Clock.fixed(Instant.parse("2026-12-11T00:00:00Z"), ZoneOffset.UTC));
+  }
+
+  private ProjectInfo project(boolean writeAllowed) {
+    return new ProjectInfo(
+        UUID.randomUUID(), "repo", root, writeAllowed, Instant.EPOCH, Instant.EPOCH);
+  }
+
+  private static Problem problemOf(Runnable action) {
+    try {
+      action.run();
+    } catch (WriteRefusedException e) {
+      return e.problem();
+    }
+    throw new AssertionError("write was not refused");
+  }
+
+  @Test
+  void createsANewFileOnlyWhenItMustNotExist() throws IOException {
+    AuthorizedWriter.WriteResult result =
+        writer.writeToRepository(writable, "README.md", "# New\n", null, true);
+
+    assertThat(Files.readString(root.resolve("README.md"))).isEqualTo("# New\n");
+    assertThat(result.sha256()).isEqualTo(AuthorizedWriter.sha256("# New\n"));
+    assertThat(result.backup()).isEmpty();
+    assertThat(problemOf(() -> writer.writeToRepository(writable, "README.md", "x", null, true)))
+        .isEqualTo(Problem.CONFLICT);
+  }
+
+  @Test
+  void replacesAFileWithTheReviewedHashAndKeepsABackup() throws IOException {
+    Files.writeString(root.resolve("README.md"), "old");
+    String reviewed = writer.currentHash(root, "README.md").orElseThrow();
+
+    AuthorizedWriter.WriteResult result =
+        writer.writeToRepository(writable, "README.md", "new", reviewed, true);
+
+    assertThat(Files.readString(root.resolve("README.md"))).isEqualTo("new");
+    assertThat(result.backup()).isPresent();
+    assertThat(Files.readString(result.backup().orElseThrow())).isEqualTo("old");
+    try (Stream<Path> leftovers = Files.list(root)) {
+      assertThat(leftovers.map(p -> p.getFileName().toString())).containsExactly("README.md");
+    }
+  }
+
+  @Test
+  void refusesWhenTheFileChangedSinceTheReview() throws IOException {
+    Files.writeString(root.resolve("README.md"), "reviewed");
+    String reviewed = writer.currentHash(root, "README.md").orElseThrow();
+    Files.writeString(root.resolve("README.md"), "edited by the user meanwhile");
+
+    assertThat(
+            problemOf(() -> writer.writeToRepository(writable, "README.md", "new", reviewed, true)))
+        .isEqualTo(Problem.CONFLICT);
+    assertThat(Files.readString(root.resolve("README.md")))
+        .isEqualTo("edited by the user meanwhile");
+  }
+
+  @Test
+  void refusesWithoutConfirmationOrPermission() {
+    assertThat(problemOf(() -> writer.writeToRepository(writable, "README.md", "x", null, false)))
+        .isEqualTo(Problem.NOT_CONFIRMED);
+    assertThat(
+            problemOf(() -> writer.writeToRepository(project(false), "README.md", "x", null, true)))
+        .isEqualTo(Problem.WRITE_NOT_ALLOWED);
+    assertThat(root.resolve("README.md")).doesNotExist();
+  }
+
+  @Test
+  void refusesTargetsOutsideTheRoot() {
+    for (String path :
+        new String[] {
+          "../escape.md", "a/../../escape.md", "/etc/passwd", "C:/x.md", "", "a//b.md", "./x.md"
+        }) {
+      assertThat(problemOf(() -> writer.writeToRepository(writable, path, "x", null, true)))
+          .as(path)
+          .isEqualTo(Problem.OUTSIDE_ROOT);
+    }
+    assertThat(temp.resolve("escape.md")).doesNotExist();
+  }
+
+  @Test
+  void refusesNamesThatAreInvalidOrMisleading() {
+    for (String path :
+        new String[] {
+          "a\u0000.md",
+          "line\nbreak.md",
+          "invoice\u202Etxt.md",
+          "zero\u200Bwidth.md",
+          "dir/CON",
+          "nul.md",
+          "Com1.txt",
+          "LPT9",
+          "trailing.",
+          "trailing ",
+          "dir/a:b.md",
+          "q?.md"
+        }) {
+      assertThat(problemOf(() -> writer.writeToRepository(writable, path, "x", null, true)))
+          .as(path)
+          .isEqualTo(Problem.INVALID_NAME);
+    }
+    assertThat(AuthorizedWriter.validName("README.md")).isTrue();
+    assertThat(AuthorizedWriter.validName("configuração.md")).isTrue();
+    assertThat(AuthorizedWriter.validName("console.md")).isTrue();
+    assertThat(AuthorizedWriter.validName("COM10")).isTrue();
+  }
+
+  @Test
+  void refusesALinkOnTheWay() throws IOException {
+    Path outside = Files.createDirectories(temp.resolve("outside"));
+    try {
+      Files.createSymbolicLink(root.resolve("docs"), outside);
+      Files.createSymbolicLink(root.resolve("LINK.md"), outside.resolve("target.md"));
+    } catch (UnsupportedOperationException | IOException e) {
+      assumeThat(false).as("symbolic links not available: " + e).isTrue();
+    }
+
+    assertThat(
+            problemOf(() -> writer.writeToRepository(writable, "docs/README.md", "x", null, true)))
+        .isEqualTo(Problem.SYMBOLIC_LINK);
+    assertThat(problemOf(() -> writer.writeToRepository(writable, "LINK.md", "x", null, true)))
+        .isEqualTo(Problem.SYMBOLIC_LINK);
+    assertThat(outside.resolve("README.md")).doesNotExist();
+  }
+
+  @Test
+  void refusesAMissingDirectoryAndADirectoryAsTarget() throws IOException {
+    Files.createDirectories(root.resolve("folder"));
+
+    assertThat(
+            problemOf(
+                () -> writer.writeToRepository(writable, "missing/README.md", "x", null, true)))
+        .isEqualTo(Problem.NO_PARENT_DIRECTORY);
+    assertThat(problemOf(() -> writer.writeToRepository(writable, "folder", "x", "abc", true)))
+        .isEqualTo(Problem.NOT_A_FILE);
+  }
+
+  @Test
+  void exportsIntoAChosenDirectoryButNotIntoTheDataFolder() throws IOException {
+    Path exports = Files.createDirectories(temp.resolve("exports"));
+
+    writer.export(exports, "README.md", "# Exported", null, true);
+
+    assertThat(Files.readString(exports.resolve("README.md"))).isEqualTo("# Exported");
+    assertThatThrownBy(() -> writer.export(temp.resolve("data"), "README.md", "x", null, true))
+        .isInstanceOf(WriteRefusedException.class);
+    assertThatThrownBy(() -> writer.export(Path.of("relative"), "README.md", "x", null, true))
+        .isInstanceOf(WriteRefusedException.class);
+    assertThat(problemOf(() -> writer.export(exports, "../x.md", "x", null, true)))
+        .isEqualTo(Problem.OUTSIDE_ROOT);
+  }
+}

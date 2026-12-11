@@ -54,3 +54,41 @@ def test_main_reports_a_failed_handshake_on_stdout() -> None:
     failed = json.loads(stdout.getvalue())
     assert failed["event"] == "failed"
     assert failed["code"] == "VALIDATION_ERROR"
+
+
+def test_the_ollama_address_defaults_to_loopback() -> None:
+    line = b'{"token": "' + TOKEN.encode() + b'"}\n'
+
+    assert runtime.read_handshake(io.BytesIO(line)).ollama_url == "http://127.0.0.1:11434"
+
+
+@pytest.mark.parametrize(
+    "url", ["http://10.0.0.5:11434", "http://ollama.example.com", "https://127.0.0.1:11434"]
+)
+def test_an_ollama_address_outside_loopback_is_refused(url: str) -> None:
+    stdout = io.StringIO()
+    line = json.dumps({"token": TOKEN, "ollama_url": url}).encode() + b"\n"
+
+    code = runtime.main(stdin=io.BytesIO(line), stdout=stdout)
+
+    assert code == 2
+    assert json.loads(stdout.getvalue())["code"] == "VALIDATION_ERROR"
+
+
+def test_unknown_arguments_are_refused() -> None:
+    stdout = io.StringIO()
+    line = b'{"token": "' + TOKEN.encode() + b'"}\n'
+
+    code = runtime.main(stdin=io.BytesIO(line), stdout=stdout, argv=["--debug"])
+
+    assert code == 2
+    assert json.loads(stdout.getvalue())["event"] == "failed"
+
+
+def test_the_provider_is_ollama_unless_the_fake_is_asked_for() -> None:
+    handshake = runtime.read_handshake(
+        io.BytesIO(b'{"token": "' + TOKEN.encode() + b'", "ollama_url": "http://[::1]:9999"}\n')
+    )
+
+    assert runtime.make_provider(handshake, fake=False).name == "ollama"
+    assert runtime.make_provider(handshake, fake=True).name == "fake"

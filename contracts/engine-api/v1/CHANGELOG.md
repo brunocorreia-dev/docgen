@@ -1,5 +1,28 @@
 # Changelog — engine-api v1
 
+## 1.2 (2026-12-11)
+
+Versão MINOR da Fase 05: só acrescenta; clientes da 1.0 e da 1.1 continuam compatíveis.
+
+- Handshake: campo opcional `ollama_url` em `HandshakeInput`, restrito a loopback (D-23); padrão
+  `http://127.0.0.1:11434`. Endereço fora de loopback termina em `failed`.
+- `GET /v1/health`: `providers.ollama` passa a refletir o Ollama real; `status` é `ok` quando ele
+  responde.
+- Modelos: `GET /v1/models`, `POST /v1/models/details`, `POST /v1/models/delete` e
+  `POST /v1/models/pull` (NDJSON com progresso e cancelamento). Respostas `ProviderUnavailable`
+  (503) e `ModelNotFound` (404).
+- Pipelines: `POST /v1/pipelines/inference-test` (métricas medidas pelo provedor),
+  `POST /v1/pipelines/code-analysis` (fatos determinísticos + narrativa do modelo, map-reduce),
+  `POST /v1/pipelines/documents` (README e ARCHITECTURE) e `POST /v1/pipelines/chat` (sem estado,
+  sem ferramentas).
+- `ContextPackage`: arquivos já lidos e filtrados pelo Java (D-05).
+- Evento `progress` com estágio `waiting_for_model` ao menos a cada 10 s enquanto o modelo não
+  responde, para o timeout de inatividade do Java só disparar com a engine travada.
+- Resposta reutilizável `OperationAlreadyRunning` (409) nas novas rotas de operação.
+- Exemplos novos: `model-*.json`, `error-provider-unavailable.json`,
+  `handshake-input-ollama.json`, `inference-test-request.json`, `code-analysis-request.json`,
+  `document-request.json`, `chat-request.json` e `stream-events-{pull,inference-test,code-analysis,document,chat}.ndjson`.
+
 ## 1.1 (2026-12-10)
 
 Versão MINOR da Fase 04: só acrescenta; um cliente da 1.0 continua compatível.

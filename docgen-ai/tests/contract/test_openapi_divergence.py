@@ -60,14 +60,43 @@ def constants(model: type[BaseModel]) -> set[str]:
         contract.EchoRequest,
         contract.EchoResult,
         contract.Provenance,
+        contract.ModelInfo,
+        contract.ModelListResponse,
+        contract.ModelRequest,
+        contract.ModelDetails,
+        contract.ModelDeleteResponse,
+        contract.ModelPullRequest,
+        contract.ModelPullResult,
+        contract.InferenceParameters,
+        contract.InferenceTestRequest,
+        contract.InferenceMetrics,
+        contract.InferenceTestResult,
+        contract.ContextFile,
+        contract.ContextPackage,
+        contract.LanguageStat,
+        contract.Dependency,
+        contract.ManifestFacts,
+        contract.Technology,
+        contract.ProjectFacts,
+        contract.AnalysisComponent,
+        contract.AnalysisNarrative,
+        contract.CodeAnalysisRequest,
+        contract.CodeAnalysisResult,
+        contract.DocumentRequest,
+        contract.DocumentResult,
+        contract.ChatMessage,
+        contract.ChatRequest,
+        contract.ChatResult,
     ],
 )
 def test_model_fields_match_the_contract_schema(model: type[BaseModel]) -> None:
     expected = contract_spec()["components"]["schemas"][model.__name__]
     generated = model.model_json_schema()
 
-    assert set(generated["properties"]) == set(expected["properties"])
+    assert set(generated.get("properties", {})) == set(expected.get("properties", {}))
     # A constant has a default in Pydantic, so it is optional there but always present on the wire.
-    assert set(generated.get("required", [])) | constants(model) == set(expected["required"])
+    assert set(generated.get("required", [])) | constants(model) == set(
+        expected.get("required", [])
+    )
     assert generated.get("additionalProperties") is False
     assert expected.get("additionalProperties") is False

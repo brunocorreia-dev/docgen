@@ -7,21 +7,35 @@ from fastapi.testclient import TestClient
 from docgen_ai import CONTRACT_VERSION, ENGINE_VERSION
 from docgen_ai.api import build_api, create_app
 from docgen_ai.operations import OperationRegistry
+from docgen_ai.providers.fake import FakeProvider
 
 
 def events(text: str) -> list[dict[str, object]]:
     return [json.loads(line) for line in text.splitlines() if line]
 
 
-def test_health_reports_degraded_without_providers(client: TestClient) -> None:
+def test_health_is_ok_when_the_provider_is_available(client: TestClient) -> None:
     response = client.get("/v1/health")
 
     assert response.status_code == 200
     assert response.json() == {
-        "status": "degraded",
+        "status": "ok",
         "engine_version": ENGINE_VERSION,
         "contract_version": CONTRACT_VERSION,
-        "providers": {},
+        "providers": {"fake": {"status": "available", "version": "fake"}},
+    }
+
+
+def test_health_is_degraded_when_the_provider_is_unavailable(
+    client: TestClient, provider: FakeProvider
+) -> None:
+    provider.available = False
+
+    body = client.get("/v1/health").json()
+
+    assert body["status"] == "degraded"
+    assert body["providers"] == {
+        "fake": {"status": "unavailable", "detail": "fake provider switched off"}
     }
 
 

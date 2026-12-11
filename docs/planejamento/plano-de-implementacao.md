@@ -253,6 +253,20 @@ com a troca para o 3.14 em aberto na D-25.
 4. Execução real com Ollama em um repositório de exemplo documentada (teste manual marcado,
    fora do CI padrão).
 
+### Situação da Fase 05 (2026-12-11)
+
+| Critério | Situação | Evidência |
+|---|---|---|
+| 1. Pipelines testados com `FakeProvider` (sucesso, saída inválida, timeout, cancelamento) | Atendido (aguarda revisão) | `tests/unit/test_pipelines.py`, `test_generation.py` e `test_runner.py` na engine; no Java, `EngineAiPipelinesTest` e os testes de serviço (`AiOperationsTest`, `ModelServiceTest`, `AnalysisServiceTest`, `DocumentServiceTest`, `ChatServiceTest`) com a engine real em `--fake-provider` |
+| 2. Testes do guardião | Atendido (aguarda revisão) | `FileGuardianTest` (sensíveis, `.gitignore` com negação e aninhado, regras do projeto, links dentro e fora da raiz, laço de links, arquivo trocado por link, limites, binários), `SecretRedactorTest`, `SensitiveFilesTest`, `AuthorizedWriterTest` |
+| 3. Sem tráfego de saída fora de loopback | Atendido (aguarda revisão) | `tests/integration/test_no_egress.py`: a engine roda sob um *audit hook* que recusa e relata conexões e resoluções de nome fora de loopback, passando por todas as rotas do contrato 1.2 contra um Ollama simulado |
+| 4. Execução real com Ollama documentada | **Pendente** | `tests/manual/test_real_ollama.py` (marcador `ollama`) pronto; precisa rodar numa máquina com Ollama. O [spike](../desenvolvimento/spike-ollama.md) verificou a API pela documentação oficial |
+
+Implementada no PR #21 (contrato 1.2, engine, guardião, serviços Java). Ficaram para depois: o
+catálogo de modelos (D-16, dados a verificar na fonte) e a execução real do critério 4. As
+recomendações de D-14, D-15, D-17, D-19, D-21, D-23 e D-24 foram adotadas provisoriamente e estão
+marcadas assim em [decisões pendentes](../arquitetura/decisoes-pendentes.md).
+
 ## 8. FASE 06 — Workspace e interface
 
 **Objetivo:** fluxos do MVP utilizáveis.
@@ -270,6 +284,19 @@ com a troca para o 3.14 em aberto na D-25.
 3. Visualização de Markdown não carrega recurso remoto (teste com documento contendo imagem remota).
 4. Thread JavaFX livre de I/O (verificação).
 
+### Situação da Fase 06 (2026-12-11)
+
+| Critério | Situação | Evidência |
+|---|---|---|
+| 1. Fluxos ponta a ponta pela camada de serviços (D-21) | Atendido (aguarda revisão) | Testes de serviço com a engine real em `--fake-provider`: `AnalysisServiceTest`, `DocumentServiceTest` (gerar → editar → diferença → aplicar → importar → exportar), `ChatServiceTest`, `ModelServiceTest`, `EngineAiPipelinesTest`. Na interface, cada área tem ViewModel testado com backend falso (`*ViewModelTest`), e o *smoke test* monta todas as áreas |
+| 2. Nenhuma escrita no repositório sem confirmação com diferença | Atendido (aguarda revisão; falta a verificação manual) | `AuthorizedWriterTest` e `DocumentServiceTest` (sem confirmação, sem permissão, arquivo alterado depois da revisão → recusado); `DocumentsViewModelTest` (a escrita só acontece depois que o diálogo com a diferença responde sim) |
+| 3. Markdown não carrega recurso remoto | Atendido (aguarda revisão) | `MarkdownParserTest` (imagem remota vira marcador de texto; `<img>` e HTML ficam como texto) e `ForbiddenUiCallsTest` (nenhuma fonte do desktop usa `WebView`, `ImageView`, `new Image(`, `Hyperlink`, `HostServices` ou `java.awt.Desktop`) |
+| 4. Thread JavaFX livre de I/O | Atendido (aguarda revisão) | `NoBlockingCallOnUiThreadTest`: toda chamada de serviço usada pela interface recusa a thread da interface; as Views só falam com ViewModels, que usam o `UiTaskRunner` |
+
+Implementada no PR #21. A visualização de Markdown seguiu a opção (a) de D-13 (nós nativos, sem
+`WebView`), adotada provisoriamente. A verificação manual do critério 2 e a execução real com
+Ollama (critério 4 da Fase 05) ficam para uma máquina com interface gráfica e Ollama.
+
 ## 9. FASE 07 — Segurança e qualidade
 
 **Objetivo:** auditoria independente do que foi construído.
@@ -282,6 +309,20 @@ principais.
 **Critérios de aceitação:** toda ameaça do modelo tem controle e teste; nenhuma vulnerabilidade
 alta aberta; suíte completa verde nos três SOs.
 
+### Situação da Fase 07 (2026-12-11)
+
+| Critério | Situação | Evidência |
+|---|---|---|
+| 1. Toda ameaça do modelo tem controle e teste | Atendido (aguarda revisão) | Tabela de conferência na [seção 7 do modelo de ameaças](../arquitetura/modelo-de-ameacas.md#7-conferência-da-fase-07-2026-12-11): T-01 a T-25 com controle e teste, exceto T-19 (anexos, pós-MVP). Testes adversariais novos: `AdversarialRepositoryTest` (links para fora e em laço, FIFO, arquivo esparso de 8 GB, aninhamento, nomes patológicos, segredos plantados, arquivo com instruções), `TokenNeverLoggedTest`, `NoProcessExecutionTest`, `NoHiddenCharactersInSourcesTest`, `MaskingMessageConverterTest`, `SafeTextTest` e `test_prompt_injection.py` |
+| 2. Nenhuma vulnerabilidade alta aberta | Atendido nas varreduras do CI (aguarda conferência do autor) | pip-audit e osv-scanner sem achados no último commit; os alertas do CodeQL não são legíveis pela sessão que fez a auditoria e precisam ser conferidos na aba *Security* do repositório |
+| 3. Suíte completa verde nos três SOs | Ver o CI do PR #21 | Workflows `java.yml` (verify e pacote em Linux, Windows e macOS) e `python.yml` (testes nos três SOs) |
+
+Achados corrigidos na auditoria (detalhes no modelo de ameaças): token da engine no status exibido
+quando a engine o repetia na mensagem de falha (T-09); nomes de arquivo sem escape na interface e
+nomes reservados aceitos na escrita (T-06); linhas de log forjáveis por quebras de linha em
+mensagens vindas de fora; caracteres invisíveis escritos literalmente no código-fonte; origem do
+modelo ausente na confirmação de download (T-25).
+
 ## 10. FASE 08 — Distribuição
 
 **Objetivo:** instaladores para Linux, Windows e macOS.
@@ -292,3 +333,14 @@ testes em máquinas/VMs limpas; documentação de instalação; checksums; decis
 
 **Critérios de aceitação:** em ambiente limpo de cada SO, instalar → configurar Ollama → baixar
 modelo → criar projeto → gerar README revisado, sem instalar Java ou Python; desinstalação documentada.
+
+### Situação da Fase 08 (2026-12-11)
+
+| Entrega ou critério | Situação | Evidência |
+|---|---|---|
+| Pipeline de instaladores no CI, com a engine embutida | Feito (desde a Fase 04) | Job `package` de `java.yml`: `.deb`, `.msi` e `.dmg` com Java, JavaFX e engine; instalação e teste de fumaça nos três SOs |
+| Checksums | Feito (aguarda revisão) | `package.sh` grava `SHA256SUMS` ao lado do instalador; `release.yml` (tag `v*`) reúne os três instaladores numa release em rascunho com um `SHA256SUMS` único. O workflow só roda com uma tag e ainda não foi exercitado |
+| Assinatura (D-22) | Sem assinatura, adotado provisoriamente | Decisão aberta; o guia explica como abrir o aplicativo não assinado no Windows e no macOS |
+| Fluxo de primeira execução (D-17) | Feito (aguarda revisão) | "Primeiros passos" no Painel (`FirstSteps`, `FirstStepsTest`): Ollama → modelo (com origem e espaço livre na confirmação) → modelo padrão → projeto → análise → documento. Instruções do Ollama na área Modelos de IA |
+| Documentação de instalação e desinstalação | Feito (aguarda revisão) | [Guia de instalação](../usuario/instalacao.md) |
+| Critério: em ambiente limpo de cada SO, instalar → Ollama → modelo → projeto → README revisado | **Pendente** | O CI instala e abre o app em máquinas limpas dos três SOs, sem Java nem Python, mas sem Ollama. O caminho completo precisa de uma máquina (ou VM) com Ollama em cada SO |

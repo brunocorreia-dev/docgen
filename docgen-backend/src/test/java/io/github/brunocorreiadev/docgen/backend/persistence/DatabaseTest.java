@@ -25,13 +25,22 @@ class DatabaseTest {
               jdbc.queryForList(
                   "SELECT \"version\" FROM \"flyway_schema_history\" WHERE \"success\" AND \"version\" IS NOT NULL",
                   String.class))
-          .containsExactly("1");
+          .containsExactly("1", "2");
       assertThat(
               jdbc.queryForList(
                   "SELECT LOWER(TABLE_NAME) FROM INFORMATION_SCHEMA.TABLES"
                       + " WHERE TABLE_SCHEMA = 'PUBLIC'",
                   String.class))
-          .contains("project", "project_setting", "app_setting", "operation");
+          .contains(
+              "project",
+              "project_setting",
+              "app_setting",
+              "operation",
+              "analysis_report",
+              "document",
+              "document_version",
+              "conversation",
+              "chat_message");
       // A fresh database needs no backup.
       assertThat(data.resolve("backups")).doesNotExist();
     }

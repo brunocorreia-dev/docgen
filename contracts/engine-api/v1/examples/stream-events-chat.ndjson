@@ -1,0 +1,4 @@
+{"type": "progress", "operation_id": "0b7e2a52-6c1d-4f7e-9a3b-2d5c8e1f4a60", "seq": 0, "stage": "generating"}
+{"type": "token", "operation_id": "0b7e2a52-6c1d-4f7e-9a3b-2d5c8e1f4a60", "seq": 1, "text": "It is built"}
+{"type": "token", "operation_id": "0b7e2a52-6c1d-4f7e-9a3b-2d5c8e1f4a60", "seq": 2, "text": " with Maven."}
+{"type": "result", "operation_id": "0b7e2a52-6c1d-4f7e-9a3b-2d5c8e1f4a60", "seq": 3, "payload": {"message": {"role": "assistant", "content": "It is built with Maven."}, "context_files": ["pom.xml"]}, "provenance": {"provider": "ollama", "model": "qwen2.5-coder:7b", "parameters": {"num_ctx": 8192}, "prompt_version": "chat-v1", "result_schema_version": "1"}}

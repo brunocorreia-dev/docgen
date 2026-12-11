@@ -1,4 +1,4 @@
-"""Routes of contract engine-api v1.1. Every route sits behind ``SecurityGuard``."""
+"""Routes of contract engine-api v1.2. Every route sits behind ``SecurityGuard``."""
 
 import logging
 from collections.abc import AsyncIterator, Callable
@@ -14,16 +14,35 @@ from starlette.types import ASGIApp
 from docgen_ai import CONTRACT_VERSION, ENGINE_VERSION
 from docgen_ai.contract import (
     CancelResponse,
+    ChatRequest,
+    CodeAnalysisRequest,
+    DocumentRequest,
     EchoRequest,
     ErrorBody,
     ErrorCode,
     ErrorResponse,
     HealthResponse,
+    InferenceTestRequest,
+    ModelDeleteResponse,
+    ModelDetails,
+    ModelListResponse,
+    ModelPullRequest,
+    ModelRequest,
     ShutdownResponse,
     to_json,
 )
 from docgen_ai.operations import OperationAlreadyRunningError, OperationRegistry
-from docgen_ai.pipelines import echo
+from docgen_ai.pipelines import (
+    chat,
+    code_analysis,
+    documents,
+    echo,
+    inference_test,
+    model_pull,
+    runner,
+)
+from docgen_ai.providers.base import ModelNotFoundError, ModelProvider, ProviderError
+from docgen_ai.providers.fake import FakeProvider
 from docgen_ai.security import SecurityGuard
 
 log = logging.getLogger(__name__)
@@ -32,6 +51,18 @@ NDJSON = "application/x-ndjson"
 _GUARDED: dict[int | str, dict[str, Any]] = {
     400: {"model": ErrorResponse, "description": "Host header is not 127.0.0.1:<port>."},
     401: {"model": ErrorResponse, "description": "Missing or invalid token."},
+}
+_STREAM: dict[int | str, dict[str, Any]] = {
+    **_GUARDED,
+    200: {"content": {NDJSON: {}}, "description": "NDJSON stream of StreamEvent."},
+    409: {"model": ErrorResponse},
+    413: {"model": ErrorResponse},
+}
+_PROVIDER: dict[int | str, dict[str, Any]] = {**_GUARDED, 503: {"model": ErrorResponse}}
+_MODEL: dict[int | str, dict[str, Any]] = {
+    **_PROVIDER,
+    404: {"model": ErrorResponse},
+    413: {"model": ErrorResponse},
 }
 
 
@@ -42,8 +73,39 @@ def _error(
     return JSONResponse(status_code=status, content=body.model_dump(mode="json", exclude_none=True))
 
 
-def build_api(registry: OperationRegistry, request_shutdown: Callable[[], None]) -> FastAPI:
+def _provider_error(error: ProviderError) -> JSONResponse:
+    status = 404 if isinstance(error, ModelNotFoundError) else 503
+    return _error(status, error.code, error.message)
+
+
+def build_api(
+    registry: OperationRegistry,
+    request_shutdown: Callable[[], None],
+    provider: ModelProvider | None = None,
+) -> FastAPI:
     """The FastAPI application without the guard; ``create_app`` is what gets served."""
+    models: ModelProvider = provider if provider is not None else FakeProvider()
+
+    def operation(operation_id: UUID, work: runner.Work) -> StreamingResponse | JSONResponse:
+        try:
+            cancelled = registry.start(operation_id)
+        except OperationAlreadyRunningError:
+            return _error(
+                409,
+                ErrorCode.OPERATION_ALREADY_RUNNING,
+                "an operation with this id is already running",
+                operation_id,
+            )
+
+        async def lines() -> AsyncIterator[str]:
+            try:
+                async for event in runner.run(operation_id, cancelled, work):
+                    yield to_json(event) + "\n"
+            finally:
+                registry.finish(operation_id)
+
+        return StreamingResponse(lines(), media_type=NDJSON)
+
     api = FastAPI(
         title="DocGen Engine API",
         version=CONTRACT_VERSION,
@@ -81,14 +143,19 @@ def build_api(registry: OperationRegistry, request_shutdown: Callable[[], None])
         log.error("unexpected error: %s", type(exc).__name__, exc_info=exc)
         return _error(500, ErrorCode.INTERNAL_ERROR, "internal error")
 
-    @api.get("/v1/health", response_model=HealthResponse, responses=_GUARDED)
+    @api.get(
+        "/v1/health",
+        response_model=HealthResponse,
+        response_model_exclude_none=True,
+        responses=_GUARDED,
+    )
     async def health() -> HealthResponse:
-        # No model provider exists before Phase 05, so the engine reports itself as degraded.
+        provider_status = await models.status()
         return HealthResponse(
-            status="degraded",
+            status="ok" if provider_status.status == "available" else "degraded",
             engine_version=ENGINE_VERSION,
             contract_version=CONTRACT_VERSION,
-            providers={},
+            providers={models.name: provider_status},
         )
 
     @api.post("/v1/shutdown", status_code=202, response_model=ShutdownResponse, responses=_GUARDED)
@@ -146,6 +213,93 @@ def build_api(registry: OperationRegistry, request_shutdown: Callable[[], None])
 
         return StreamingResponse(lines(), media_type=NDJSON)
 
+    # ---------- models (1.2) ----------
+
+    @api.get(
+        "/v1/models",
+        response_model=ModelListResponse,
+        response_model_exclude_none=True,
+        responses=_PROVIDER,
+    )
+    async def list_models() -> ModelListResponse | JSONResponse:
+        try:
+            return ModelListResponse(provider=models.name, models=await models.list_models())
+        except ProviderError as error:
+            return _provider_error(error)
+
+    @api.post(
+        "/v1/models/details",
+        response_model=ModelDetails,
+        response_model_exclude_none=True,
+        responses=_MODEL,
+    )
+    async def model_details(request: ModelRequest) -> ModelDetails | JSONResponse:
+        try:
+            return await models.model_details(request.name)
+        except ProviderError as error:
+            return _provider_error(error)
+
+    @api.post("/v1/models/delete", response_model=ModelDeleteResponse, responses=_MODEL)
+    async def delete_model(request: ModelRequest) -> ModelDeleteResponse | JSONResponse:
+        try:
+            await models.delete_model(request.name)
+        except ProviderError as error:
+            return _provider_error(error)
+        log.info("model deleted on request")
+        return ModelDeleteResponse(name=request.name)
+
+    @api.post(
+        "/v1/models/pull", response_class=StreamingResponse, response_model=None, responses=_STREAM
+    )
+    async def pull_model(request: ModelPullRequest) -> StreamingResponse | JSONResponse:
+        return operation(
+            request.operation_id, lambda emitter: model_pull.run(request, models, emitter)
+        )
+
+    # ---------- pipelines (1.2) ----------
+
+    @api.post(
+        "/v1/pipelines/inference-test",
+        response_class=StreamingResponse,
+        response_model=None,
+        responses=_STREAM,
+    )
+    async def run_inference_test(request: InferenceTestRequest) -> StreamingResponse | JSONResponse:
+        return operation(
+            request.operation_id, lambda emitter: inference_test.run(request, models, emitter)
+        )
+
+    @api.post(
+        "/v1/pipelines/code-analysis",
+        response_class=StreamingResponse,
+        response_model=None,
+        responses=_STREAM,
+    )
+    async def run_code_analysis(request: CodeAnalysisRequest) -> StreamingResponse | JSONResponse:
+        return operation(
+            request.operation_id, lambda emitter: code_analysis.run(request, models, emitter)
+        )
+
+    @api.post(
+        "/v1/pipelines/documents",
+        response_class=StreamingResponse,
+        response_model=None,
+        responses=_STREAM,
+    )
+    async def run_documents(request: DocumentRequest) -> StreamingResponse | JSONResponse:
+        return operation(
+            request.operation_id, lambda emitter: documents.run(request, models, emitter)
+        )
+
+    @api.post(
+        "/v1/pipelines/chat",
+        response_class=StreamingResponse,
+        response_model=None,
+        responses=_STREAM,
+    )
+    async def run_chat(request: ChatRequest) -> StreamingResponse | JSONResponse:
+        return operation(request.operation_id, lambda emitter: chat.run(request, models, emitter))
+
     return api
 
 
@@ -155,6 +309,7 @@ def create_app(
     allowed_host: str,
     registry: OperationRegistry | None = None,
     request_shutdown: Callable[[], None] = lambda: None,
+    provider: ModelProvider | None = None,
 ) -> ASGIApp:
-    api = build_api(registry or OperationRegistry(), request_shutdown)
+    api = build_api(registry or OperationRegistry(), request_shutdown, provider)
     return SecurityGuard(api, token=token, allowed_host=allowed_host)

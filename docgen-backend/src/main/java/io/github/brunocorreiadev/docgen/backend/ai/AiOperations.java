@@ -1,0 +1,321 @@
+package io.github.brunocorreiadev.docgen.backend.ai;
+
+import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ErrorCode;
+import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.StreamEvent;
+import io.github.brunocorreiadev.docgen.backend.engine.EngineException;
+import io.github.brunocorreiadev.docgen.backend.engine.EngineProcessManager;
+import io.github.brunocorreiadev.docgen.backend.engine.EngineUnavailableException;
+import io.github.brunocorreiadev.docgen.backend.operations.OperationInfo;
+import io.github.brunocorreiadev.docgen.backend.operations.OperationService;
+import io.github.brunocorreiadev.docgen.backend.tasks.BackgroundTaskExecutor;
+import io.github.brunocorreiadev.docgen.backend.tasks.ThreadGuard;
+import java.time.Duration;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+
+/**
+ * Runs AI operations through the engine, one at a time per {@link Lane} (D-24), with a visible
+ * queue and cancellation of queued and running operations.
+ *
+ * <p>Every operation is persisted: {@code PENDING} when queued, {@code RUNNING} when its turn
+ * comes, then {@code SUCCEEDED}, {@code CANCELLED} or {@code FAILED} with the engine's error code
+ * ({@code ENGINE_UNAVAILABLE} when the engine cannot be reached).
+ */
+@Service
+public class AiOperations implements AutoCloseable {
+
+  /** Error code of an operation that broke inside DocGen, not in the engine. */
+  public static final String INTERNAL_ERROR = "INTERNAL_ERROR";
+
+  static final String ENGINE_UNAVAILABLE = "ENGINE_UNAVAILABLE";
+  private static final Duration CANCEL_RETRY = Duration.ofMillis(100);
+  private static final int CANCEL_ATTEMPTS = 50;
+  private static final Logger log = LoggerFactory.getLogger(AiOperations.class);
+
+  private final EngineProcessManager engine;
+  private final OperationService operations;
+  private final BackgroundTaskExecutor background;
+  private final Map<Lane, Worker> workers = new EnumMap<>(Lane.class);
+  private final List<Runnable> listeners = new CopyOnWriteArrayList<>();
+
+  AiOperations(
+      EngineProcessManager engine, OperationService operations, BackgroundTaskExecutor background) {
+    this.engine = engine;
+    this.operations = operations;
+    this.background = background;
+    for (Lane lane : Lane.values()) {
+      Worker worker = new Worker(lane);
+      workers.put(lane, worker);
+      worker.thread.start();
+    }
+  }
+
+  /**
+   * Queues an operation. Persists it as {@code PENDING} before returning.
+   *
+   * @param parameters JSON text recorded with the operation, or null
+   * @param onEvent receives every stream event, on the lane's thread
+   */
+  public <T> AiTicket<T> submit(
+      Lane lane,
+      UUID projectId,
+      String type,
+      String model,
+      String parameters,
+      EngineCall<T> call,
+      Consumer<StreamEvent> onEvent) {
+    ThreadGuard.requireNotUiThread("queue AI operation");
+    Objects.requireNonNull(call, "call");
+    OperationInfo operation = operations.create(projectId, type, model, parameters);
+    Job<T> job =
+        new Job<>(
+            new QueuedOperation(operation.id(), lane, projectId, type, model, false),
+            call,
+            onEvent == null ? event -> {} : onEvent);
+    workers.get(lane).add(job);
+    notifyListeners();
+    return new AiTicket<>(operation.id(), job.future);
+  }
+
+  /**
+   * Cancels a queued operation at once, or asks the engine to stop a running one; its ticket then
+   * completes with {@code CANCELLED}.
+   *
+   * @return false when no queued or running operation has this id
+   */
+  public boolean cancel(UUID operationId) {
+    ThreadGuard.requireNotUiThread("cancel AI operation");
+    for (Worker worker : workers.values()) {
+      Optional<Job<?>> removed = worker.removePending(operationId);
+      if (removed.isPresent()) {
+        operations.cancel(operationId);
+        removed.get().future.completeExceptionally(cancelled("cancelled before it started"));
+        notifyListeners();
+        return true;
+      }
+      if (worker.markCancelRequested(operationId)) {
+        background.submit(() -> {
+          askEngineToCancel(worker, operationId);
+          return null;
+        });
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** The lane's running operation first, then the waiting ones in order. */
+  public List<QueuedOperation> queue(Lane lane) {
+    return workers.get(lane).snapshot();
+  }
+
+  /** Called after every queue change, on the thread that made it. */
+  public void addQueueListener(Runnable listener) {
+    listeners.add(Objects.requireNonNull(listener, "listener"));
+  }
+
+  public void removeQueueListener(Runnable listener) {
+    listeners.remove(listener);
+  }
+
+  /**
+   * The engine knows an operation only once its request arrived, so a cancel sent right after the
+   * start may find nothing: it is retried for a few seconds while the operation still runs.
+   */
+  private void askEngineToCancel(Worker worker, UUID operationId) throws InterruptedException {
+    for (int attempt = 0; attempt < CANCEL_ATTEMPTS && worker.isRunning(operationId); attempt++) {
+      try {
+        engine.client().cancel(operationId);
+        return;
+      } catch (EngineException e) {
+        if (e.code() != ErrorCode.OPERATION_NOT_FOUND) {
+          log.warn("Engine refused to cancel operation {}: {}", operationId, e.code());
+          return;
+        }
+      } catch (EngineUnavailableException e) {
+        return;
+      }
+      Thread.sleep(CANCEL_RETRY);
+    }
+  }
+
+  private void notifyListeners() {
+    for (Runnable listener : listeners) {
+      try {
+        listener.run();
+      } catch (RuntimeException e) {
+        log.warn("Queue listener failed", e);
+      }
+    }
+  }
+
+  private static EngineException cancelled(String message) {
+    return new EngineException(ErrorCode.CANCELLED, message);
+  }
+
+  @Override
+  public void close() {
+    for (Worker worker : workers.values()) {
+      worker.thread.interrupt();
+    }
+  }
+
+  /** One queued operation. */
+  private final class Job<T> {
+    final QueuedOperation info;
+    final EngineCall<T> call;
+    final Consumer<StreamEvent> onEvent;
+    final CompletableFuture<T> future = new CompletableFuture<>();
+    volatile boolean cancelRequested;
+
+    Job(QueuedOperation info, EngineCall<T> call, Consumer<StreamEvent> onEvent) {
+      this.info = info;
+      this.call = call;
+      this.onEvent = onEvent;
+    }
+
+    UUID id() {
+      return info.operationId();
+    }
+
+    void execute() {
+      UUID id = id();
+      try {
+        if (cancelRequested) {
+          operations.cancel(id);
+          future.completeExceptionally(cancelled("cancelled before it started"));
+          return;
+        }
+        operations.start(id);
+        T value = call.run(engine.client(), id, onEvent);
+        if (cancelRequested) {
+          // The engine finished before the cancel reached it; the user still asked to stop.
+          operations.cancel(id);
+          future.completeExceptionally(cancelled("cancelled"));
+          return;
+        }
+        operations.succeed(id);
+        future.complete(value);
+      } catch (EngineUnavailableException e) {
+        finish(id, ENGINE_UNAVAILABLE, e.getMessage(), e);
+      } catch (EngineException e) {
+        if (e.code() == ErrorCode.CANCELLED) {
+          operations.cancel(id);
+          future.completeExceptionally(e);
+        } else {
+          finish(id, e.code().name(), e.getMessage(), e);
+        }
+      } catch (RuntimeException e) {
+        log.error("AI operation {} failed inside DocGen", id, e);
+        finish(id, INTERNAL_ERROR, "Unexpected error: " + e.getClass().getSimpleName(), e);
+      }
+    }
+
+    private void finish(UUID id, String code, String message, RuntimeException failure) {
+      try {
+        operations.fail(id, code, message);
+      } catch (RuntimeException e) {
+        log.warn("Could not record the failure of operation {}", id, e);
+      }
+      future.completeExceptionally(failure);
+    }
+  }
+
+  /** A lane: a queue and the one thread that works through it. */
+  private final class Worker {
+    final Lane lane;
+    final Thread thread;
+    final Deque<Job<?>> pending = new ArrayDeque<>();
+    Job<?> running;
+
+    Worker(Lane lane) {
+      this.lane = lane;
+      this.thread =
+          Thread.ofPlatform()
+              .daemon()
+              .name("docgen-ai-" + lane.name().toLowerCase(java.util.Locale.ROOT))
+              .unstarted(this::loop);
+    }
+
+    synchronized void add(Job<?> job) {
+      pending.addLast(job);
+      notifyAll();
+    }
+
+    synchronized Optional<Job<?>> removePending(UUID id) {
+      for (Job<?> job : pending) {
+        if (job.id().equals(id)) {
+          pending.remove(job);
+          return Optional.of(job);
+        }
+      }
+      return Optional.empty();
+    }
+
+    synchronized boolean markCancelRequested(UUID id) {
+      if (running != null && running.id().equals(id)) {
+        running.cancelRequested = true;
+        return true;
+      }
+      return false;
+    }
+
+    synchronized boolean isRunning(UUID id) {
+      return running != null && running.id().equals(id);
+    }
+
+    synchronized List<QueuedOperation> snapshot() {
+      List<QueuedOperation> list = new ArrayList<>();
+      if (running != null) {
+        QueuedOperation info = running.info;
+        list.add(
+            new QueuedOperation(
+                info.operationId(), lane, info.projectId(), info.type(), info.model(), true));
+      }
+      for (Job<?> job : pending) {
+        list.add(job.info);
+      }
+      return List.copyOf(list);
+    }
+
+    private synchronized Job<?> next() throws InterruptedException {
+      while (pending.isEmpty()) {
+        wait();
+      }
+      running = pending.removeFirst();
+      return running;
+    }
+
+    private void loop() {
+      try {
+        while (!Thread.currentThread().isInterrupted()) {
+          Job<?> job = next();
+          notifyListeners();
+          try {
+            job.execute();
+          } finally {
+            synchronized (this) {
+              running = null;
+            }
+            notifyListeners();
+          }
+        }
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+      }
+    }
+  }
+}

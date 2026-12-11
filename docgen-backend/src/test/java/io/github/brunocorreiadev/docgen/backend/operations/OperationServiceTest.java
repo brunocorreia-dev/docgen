@@ -53,6 +53,16 @@ class OperationServiceTest {
   }
 
   @Test
+  void recentListsOperationsOfEveryProjectAndOutsideProjects() {
+    OperationInfo first = operations.create(project, "CODE_ANALYSIS", null, null);
+    OperationInfo second = operations.create(null, "MODEL_PULL", "llama3.2:3b", null);
+
+    assertThat(operations.recent())
+        .extracting(OperationInfo::id)
+        .containsExactlyInAnyOrder(first.id(), second.id());
+  }
+
+  @Test
   void refusesTransitionsTheLifeCycleDoesNotAllow() {
     UUID id = operations.create(project, "CODE_ANALYSIS", null, null).id();
 

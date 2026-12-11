@@ -5,6 +5,7 @@ import java.util.Objects;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 
@@ -50,8 +51,35 @@ public final class UiTaskRunner {
         uiExecutor);
   }
 
+  /**
+   * Runs {@code onSuccess} or {@code onFailure} on the UI executor once {@code future} completes,
+   * for work that was already started elsewhere (an AI operation in its lane, for example).
+   */
+  public <T> CompletableFuture<Void> await(
+      CompletableFuture<T> future, Consumer<? super T> onSuccess, Consumer<Throwable> onFailure) {
+    Objects.requireNonNull(future, "future");
+    Objects.requireNonNull(onSuccess, "onSuccess");
+    Objects.requireNonNull(onFailure, "onFailure");
+    return future.handleAsync(
+        (result, error) -> {
+          if (error == null) {
+            onSuccess.accept(result);
+          } else {
+            onFailure.accept(unwrap(error));
+          }
+          return null;
+        },
+        uiExecutor);
+  }
+
+  /** Hands {@code action} to the UI thread; for events that arrive on backend threads. */
+  public void onUi(Runnable action) {
+    uiExecutor.execute(Objects.requireNonNull(action, "action"));
+  }
+
   private static Throwable unwrap(Throwable error) {
-    return error instanceof CompletionException && error.getCause() != null
+    return (error instanceof CompletionException || error instanceof ExecutionException)
+            && error.getCause() != null
         ? error.getCause()
         : error;
   }

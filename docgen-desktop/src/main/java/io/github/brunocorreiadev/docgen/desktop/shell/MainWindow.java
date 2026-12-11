@@ -1,10 +1,13 @@
 package io.github.brunocorreiadev.docgen.desktop.shell;
 
-import io.github.brunocorreiadev.docgen.desktop.ai.EngineCheckView;
-import io.github.brunocorreiadev.docgen.desktop.ai.EngineCheckViewModel;
 import io.github.brunocorreiadev.docgen.desktop.i18n.Messages;
+import io.github.brunocorreiadev.docgen.desktop.ui.SafeText;
+import java.util.EnumMap;
+import java.util.Map;
 import java.util.Objects;
+import java.util.function.Supplier;
 import javafx.geometry.Pos;
+import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.control.Label;
 import javafx.scene.control.Toggle;
@@ -14,13 +17,14 @@ import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
+import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
 
 /**
  * Main window: navigation on the left, the selected area in the center, a status bar at the bottom.
- * Built in code; all texts come from {@link Messages}. Only the AI area has content so far: the
- * engine check of the end-to-end skeleton (Phase 04); every other area is a placeholder.
+ * Built in code; all texts come from {@link Messages}. Each area's content is built once, when it
+ * is first shown.
  */
 public final class MainWindow {
 
@@ -29,12 +33,17 @@ public final class MainWindow {
 
   private final ShellViewModel viewModel;
   private final Messages messages;
-  private final EngineCheckViewModel engineCheck;
+  private final Map<NavigationSection, Supplier<Node>> areas;
+  private final Map<NavigationSection, Node> built = new EnumMap<>(NavigationSection.class);
 
-  public MainWindow(ShellViewModel viewModel, Messages messages, EngineCheckViewModel engineCheck) {
+  /**
+   * @param areas content of each area; an area without one shows the "not implemented" notice
+   */
+  public MainWindow(
+      ShellViewModel viewModel, Messages messages, Map<NavigationSection, Supplier<Node>> areas) {
     this.viewModel = Objects.requireNonNull(viewModel, "viewModel");
     this.messages = Objects.requireNonNull(messages, "messages");
-    this.engineCheck = Objects.requireNonNull(engineCheck, "engineCheck");
+    this.areas = Map.copyOf(areas);
   }
 
   public void show(Stage stage) {
@@ -102,38 +111,62 @@ public final class MainWindow {
   private VBox content() {
     Label title = new Label();
     title.getStyleClass().add("content-title");
-    Label body = new Label(messages.get("content.placeholder"));
-    body.getStyleClass().add("content-body");
-    body.setWrapText(true);
-
-    VBox engine = EngineCheckView.build(engineCheck, messages);
+    StackPane holder = new StackPane();
+    VBox.setVgrow(holder, Priority.ALWAYS);
 
     Runnable refresh =
         () -> {
           NavigationSection section = viewModel.selectedSection();
           title.setText(messages.get(section.labelKey()));
-          boolean ai = section == NavigationSection.AI;
-          engine.setVisible(ai);
-          engine.setManaged(ai);
-          // The engine panel says what the AI area still lacks; the generic notice would repeat it.
-          body.setVisible(!ai);
-          body.setManaged(!ai);
+          holder.getChildren().setAll(built.computeIfAbsent(section, this::area));
         };
     refresh.run();
     viewModel.selectedSectionProperty().addListener((obs, old, now) -> refresh.run());
 
-    VBox content = new VBox(title, body, engine);
+    VBox content = new VBox(title, holder);
     content.getStyleClass().add("content");
     content.setAlignment(Pos.TOP_LEFT);
     return content;
   }
 
+  /**
+   * Builds every area now, for the smoke test: a failure surfaces here instead of being reported
+   * only when the user first opens that area.
+   */
+  public void buildAllAreas() {
+    for (NavigationSection section : NavigationSection.values()) {
+      built.computeIfAbsent(section, this::area);
+    }
+  }
+
+  private Node area(NavigationSection section) {
+    Supplier<Node> supplier = areas.get(section);
+    if (supplier != null) {
+      return supplier.get();
+    }
+    Label body = new Label(messages.get("content.placeholder"));
+    body.getStyleClass().add("content-body");
+    body.setWrapText(true);
+    return body;
+  }
+
   private HBox statusBar() {
     Label version = new Label(messages.format("status.version", viewModel.version()));
+    Label project = new Label();
+    project
+        .textProperty()
+        .bind(
+            javafx.beans.binding.Bindings.createStringBinding(
+                () ->
+                    viewModel.currentProject() == null
+                        ? messages.get("project.none")
+                        : messages.format(
+                            "project.current", SafeText.name(viewModel.currentProject().name())),
+                viewModel.currentProjectProperty()));
     Region spacer = new Region();
     HBox.setHgrow(spacer, Priority.ALWAYS);
     Label data = new Label(messages.format("status.data-directory", viewModel.dataDirectory()));
-    HBox bar = new HBox(version, spacer, data);
+    HBox bar = new HBox(16, version, project, spacer, data);
     bar.getStyleClass().add("status-bar");
     return bar;
   }

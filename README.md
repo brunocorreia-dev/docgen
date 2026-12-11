@@ -5,10 +5,12 @@ run **locally**. It is being designed to analyze local repositories, organize re
 support architecture planning and generate technical documentation, without sending code,
 documents or conversations to external services.
 
-> **Status: planning (Phase 01).** There is no product code yet and no release. Everything
-> below describes the planned design, not existing features.
+> **Status: in development, no release yet.** The desktop application, the local engine and
+> the main screens (projects, code analysis, documents, chat, AI models) exist; installers and
+> the security audit are still ahead. See the
+> [implementation plan](docs/planejamento/plano-de-implementacao.md) for the state of each phase.
 
-## Planned design
+## Design
 
 - **Java 21** application: JavaFX desktop UI and Spring Boot backend in a single JVM, with
   H2 + Flyway for local persistence. Java is the authority over application state, files and
@@ -30,6 +32,7 @@ what the AI sees · human review of every AI output.
 Project documentation is written in Brazilian Portuguese (pt-BR):
 
 - [Documentation index](docs/README.md)
+- [Installation, first steps and uninstall](docs/usuario/instalacao.md) (Portuguese)
 - [Vision and scope](docs/produto/visao-e-escopo.md)
 - [Architecture](docs/arquitetura/arquitetura-geral.md)
 - [Architecture decision records](docs/adr/README.md)

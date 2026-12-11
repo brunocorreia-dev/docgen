@@ -31,18 +31,18 @@ Legenda de **Status**: *Aberta* (aguarda decisão) ou *Decidida* (data e resulta
 | [D-10](#d-10) | JavaFX no runtime distribuído | OpenJFX via Maven + jlink/jpackage | F02 | Não | **Decidida (2026-12-10)** |
 | [D-11](#d-11) | Versões fixadas | Fixar no início da fase correspondente | F02 / F04 | Não | **Decidida (2026-12-10)** |
 | [D-12](#d-12) | Coordenadas Maven e pacote base | `io.github.brunocorreiadev` / `io.github.brunocorreiadev.docgen` | F02 | Não | **Decidida (2026-12-10)** |
-| [D-13](#d-13) | Renderização de Markdown e diagramas | Markdown seguro sem recursos remotos; diagramas em Mermaid | F06 | Não | Aberta |
-| [D-14](#d-14) | Interpretação de `.gitignore` | JGit (apenas regras de ignore) | F05 (inventário) | Não | Aberta |
-| [D-15](#d-15) | Detecção de hardware | OSHI no Java; VRAM como melhor esforço | F05/M7 | Não | Aberta |
+| [D-13](#d-13) | Renderização de Markdown e diagramas | Markdown seguro sem recursos remotos; diagramas em Mermaid | F06 | Não | Aberta — opção (a) adotada provisoriamente no PR #21 |
+| [D-14](#d-14) | Interpretação de `.gitignore` | JGit (apenas regras de ignore) | F05 (inventário) | Não | Aberta — recomendação adotada provisoriamente no PR #21 |
+| [D-15](#d-15) | Detecção de hardware | OSHI no Java; VRAM como melhor esforço | F05/M7 | Não | Aberta — recomendação adotada provisoriamente no PR #21 |
 | [D-16](#d-16) | Catálogo de modelos | Catálogo curado e versionado no repositório | M7 recomendações | Não | Aberta |
-| [D-17](#d-17) | Instalação do Ollama | Detectar e orientar; não embutir | F05 | Não | Aberta |
+| [D-17](#d-17) | Instalação do Ollama | Detectar e orientar; não embutir | F05 | Não | Aberta — recomendação adotada provisoriamente no PR #21 |
 | [D-18](#d-18) | Idiomas | Código em inglês; docs pt-BR + README em inglês; UI com i18n | F01-T05 | Não | **Decidida (2026-12-10)** |
-| [D-19](#d-19) | Fonte da verdade de artefatos editáveis | Banco + pasta de dados; repositório só via exportação autorizada | F03 (modelo) | Não | Aberta |
+| [D-19](#d-19) | Fonte da verdade de artefatos editáveis | Banco + pasta de dados; repositório só via exportação autorizada | F03 (modelo) | Não | Aberta — recomendação adotada provisoriamente no PR #21 |
 | [D-20](#d-20) | Ferramentas de qualidade | Definir em F01-T05 | F02 | Não | **Decidida (2026-12-10)** |
-| [D-21](#d-21) | Testes de interface | E2E pela camada de serviço; UI com TestFX após spike | F06 | Não | Aberta |
-| [D-22](#d-22) | Assinatura de instaladores | Adiar; distribuir sem assinatura com instruções | F08 | Não | Aberta |
-| [D-23](#d-23) | Ollama fora de loopback | Não permitir na v1 | F05 | Não | Aberta |
-| [D-24](#d-24) | Concorrência de inferência | Uma inferência por vez (fila) | F05 | Não | Aberta |
+| [D-21](#d-21) | Testes de interface | E2E pela camada de serviço; UI com TestFX após spike | F06 | Não | Aberta — recomendação adotada provisoriamente no PR #21 |
+| [D-22](#d-22) | Assinatura de instaladores | Adiar; distribuir sem assinatura com instruções | F08 | Não | Aberta — sem assinatura, com checksums, adotado provisoriamente no PR #21 |
+| [D-23](#d-23) | Ollama fora de loopback | Não permitir na v1 | F05 | Não | Aberta — recomendação adotada provisoriamente no PR #21 |
+| [D-24](#d-24) | Concorrência de inferência | Uma inferência por vez (fila) | F05 | Não | Aberta — recomendação adotada provisoriamente no PR #21 |
 | [D-25](#d-25) | Versão do Python da engine | Migrar de 3.13 para 3.14 | Nada (pode ser feita a qualquer momento) | Não | Aberta |
 
 ---
@@ -220,6 +220,14 @@ Legenda de **Status**: *Aberta* (aguarda decisão) ou *Decidida* (data e resulta
   scripts desabilitados para Markdown e carregamento remoto bloqueado; diagramas renderizados
   com biblioteca local embarcada em visualização isolada. Requisito fixo: nenhum recurso remoto
   carregado.
+- **Implementação provisória (PR #21, 2026-12-11), aguardando decisão do autor:** opção (a), sem
+  spike comparativo. Parser próprio e pequeno (`docgen-desktop`, pacote `markdown`) para o
+  subconjunto que os modelos produzem — títulos, parágrafos, listas, citações, blocos de código,
+  tabelas, ênfase, código em linha e links — exibido com `TextFlow`, `Label` e `GridPane`. HTML é
+  mostrado como texto; imagens viram um marcador com o endereço; links mostram o endereço e não
+  abrem nada. O trabalho de análise é limitado (entrada hostil roda em tempo linear). Diagramas
+  Mermaid aparecem como bloco de código; renderizá-los fica para depois. Um teste varre as fontes
+  e proíbe `WebView`, `ImageView`, `new Image(`, `Hyperlink`, `HostServices` e `java.awt.Desktop`.
 
 ### D-14
 **Interpretação de `.gitignore`**
@@ -227,6 +235,9 @@ Legenda de **Status**: *Aberta* (aguarda decisão) ou *Decidida* (data e resulta
 - **Opções:** JGit (somente as classes de regras de ignore); implementação própria.
 - **Recomendação:** JGit — a semântica de `.gitignore` tem muitos casos de borda; licença EDL
   (BSD-3). A dependência só é adicionada na fase do inventário e com essa justificativa.
+- **Implementação provisória (PR #21, 2026-12-11), aguardando decisão do autor:** JGit 7.8
+  (`IgnoreNode`), só para as regras de ignore, em `RepositoryInventory`/`IgnoreRules`. O JGit 8
+  exige Java 25, por isso a 7.8. `.git/info/exclude` e o ignore global não são lidos.
 
 ### D-15
 **Detecção de hardware**
@@ -234,6 +245,9 @@ Legenda de **Status**: *Aberta* (aguarda decisão) ou *Decidida* (data e resulta
 - **Recomendação:** biblioteca OSHI (MIT) no Java para CPU, RAM, disco e GPU. VRAM é exibida
   como "informada pelo sistema" e tratada como melhor esforço; quando indisponível, a interface
   diz que não foi possível detectar em vez de estimar.
+- **Implementação provisória (PR #21, 2026-12-11), aguardando decisão do autor:** OSHI 7.8 em
+  `HardwareService`. VRAM vazia quando o sistema não informa; `ModelFit` estima o encaixe de um
+  modelo com margem heurística.
 
 ### D-16
 **Catálogo de modelos**
@@ -244,6 +258,9 @@ Legenda de **Status**: *Aberta* (aguarda decisão) ou *Decidida* (data e resulta
   tags, tamanho de download, memória estimada, licença do modelo, fonte e data de verificação.
   Recomendações exibem a fonte e a data. A verificação de que não existe API será refeita no
   spike da Fase 05.
+- **Situação (PR #21, 2026-12-11):** o spike confirmou a ausência de API de catálogo
+  ([relatório](../desenvolvimento/spike-ollama.md)). O catálogo **não** foi criado: os dados
+  precisam ser verificados na fonte, com data.
 
 ### D-17
 **Instalação do Ollama**
@@ -252,6 +269,9 @@ Legenda de **Status**: *Aberta* (aguarda decisão) ou *Decidida* (data e resulta
   acessível, mostra a versão e, se ausente, exibe instruções oficiais por SO e um botão
   "verificar novamente". Embutir aumentaria instalador, responsabilidade de atualização e
   superfície de suporte.
+- **Implementação provisória (PR #21, 2026-12-11), aguardando decisão do autor:**
+  `ModelService.status()` detecta o Ollama e devolve `UNAVAILABLE` quando ele não responde; nada é
+  instalado. As instruções por SO e o botão "verificar novamente" ficam para a tela da Fase 06.
 
 ### D-18
 **Idiomas**
@@ -268,6 +288,12 @@ Legenda de **Status**: *Aberta* (aguarda decisão) ou *Decidida* (data e resulta
 - **Recomendação:** rascunhos e versões ficam no banco (metadados) e na pasta de dados
   (conteúdo). O repositório do usuário só recebe arquivos por exportação/aplicação autorizada.
   Arquivos alterados manualmente no repositório podem ser reimportados como nova versão.
+- **Implementação provisória (PR #21, 2026-12-11), aguardando decisão do autor:** Versões de
+  documentos ficam no **banco** (que está na pasta de dados), não em arquivos soltos: ganha
+  transação, cascata ao remover o projeto e o backup antes de migração. O repositório só recebe
+  arquivos por `AuthorizedWriter` (aplicação com diferença e confirmação, ou exportação), e um
+  arquivo alterado lá pode ser reimportado como nova versão (`IMPORTED`). Se o autor preferir
+  arquivos na pasta de dados, a troca fica restrita ao `DocumentService`.
 
 ### D-20
 **Ferramentas de qualidade**
@@ -285,6 +311,9 @@ Legenda de **Status**: *Aberta* (aguarda decisão) ou *Decidida* (data e resulta
 - **Recomendação:** fluxos ponta a ponta executados pela camada de serviços de aplicação (sem UI)
   com engine real e `FakeProvider`. Para a UI, avaliar TestFX em modo headless em spike; se
   instável no CI, manter testes de ViewModel + roteiro de verificação manual documentado.
+- **Implementação provisória (PR #21, 2026-12-11), aguardando decisão do autor:** Os fluxos da Fase
+  05 (fila, modelos, análise, documentos, chat) são testados pela camada de serviço com a engine
+  real e o `FakeProvider` (`--fake-provider`).
 
 ### D-22
 **Assinatura de instaladores**
@@ -293,18 +322,30 @@ Legenda de **Status**: *Aberta* (aguarda decisão) ou *Decidida* (data e resulta
   bloqueiam a execução. Certificados têm custo para o autor.
 - **Recomendação:** decidir na Fase 08; até lá, documentar o processo de abrir aplicativos não
   assinados e publicar checksums SHA-256.
+- **Implementação provisória (PR #21, 2026-12-11), aguardando decisão do autor:** instaladores
+  sem assinatura. O `package.sh` grava `SHA256SUMS` ao lado de cada instalador; o workflow
+  `release.yml` (tag `v*`) junta os três instaladores numa release em rascunho com um `SHA256SUMS`
+  único. O [guia de instalação](../usuario/instalacao.md) ensina a conferir o hash e a abrir o
+  aplicativo não assinado no Windows (SmartScreen) e no macOS (Gatekeeper).
 
 ### D-23
 **Ollama fora de loopback**
 
 - **Recomendação:** na v1, aceitar apenas endereços de loopback para o Ollama. Ollama em outra
   máquina da rede tira dados da máquina do usuário e contraria P1/P2.
+- **Implementação provisória (PR #21, 2026-12-11), aguardando decisão do autor:** Validado nos dois
+  lados: `docgen.engine.ollama-url` no Java e `ollama_url` do handshake na engine aceitam só
+  `127.0.0.1`, `localhost` e `[::1]`. O teste `test_no_egress.py` prova que a engine não abre
+  conexão fora de loopback.
 
 ### D-24
 **Concorrência de inferência**
 
 - **Recomendação:** uma inferência por vez, com fila visível; demais operações (inventário,
   edição) continuam concorrentes.
+- **Implementação provisória (PR #21, 2026-12-11), aguardando decisão do autor:** `AiOperations` com
+  uma faixa de inferência (uma por vez) e uma de downloads, fila visível e cancelamento de operações
+  na fila e em execução.
 
 ### D-25
 **Versão do Python da engine**

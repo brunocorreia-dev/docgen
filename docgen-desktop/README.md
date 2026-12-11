@@ -3,11 +3,12 @@
 Interface JavaFX e ponto de entrada da aplicação DocGen. Inicia e encerra o contexto Spring do
 `docgen-backend` na mesma JVM (ADR 0002).
 
-**Status:** Existem o launcher, a integração do ciclo de vida com o Spring, a janela principal
-com navegação esqueleto, i18n pt-BR/en e o utilitário de tarefas de fundo. A área "Modelos de
-IA" tem só o teste de comunicação com a engine (esqueleto ponta a ponta da Fase 04, EP03-T10),
-que usa o provedor de teste da engine, sem modelo de IA. As demais áreas ainda são marcadores de
-lugar; a interface completa vem na Fase 06 (EP-09).
+**Status:** Fase 06 implementada no PR #21 (aguarda revisão). Todas as áreas da janela têm
+conteúdo: painel, projetos, análise de código (com relatório de contexto e estrutura de
+arquivos), documentos (visualização segura de Markdown, editor, versões, diferenças, aplicação
+confirmada, exportação, importação), chat com streaming, modelos de IA (Ollama, hardware,
+download, remoção, teste de inferência, fila com cancelamento, teste da engine), histórico e
+configurações.
 
 ## Como executar (desenvolvimento)
 
@@ -33,8 +34,8 @@ Propriedades de sistema úteis (passe com `-D` à JVM):
 | Propriedade | Efeito |
 |---|---|
 | `docgen.data-dir` | Usa outra pasta de dados (testes e desenvolvimento). |
-| `docgen.locale` | Idioma da interface: `pt-BR` (padrão) ou `en`. |
-| `docgen.smoke-test` | `true`: imprime `DOCGEN_SMOKE_OK` quando a janela aparece e encerra. Usado nas verificações de empacotamento. |
+| `docgen.locale` | Idioma da interface: `pt-BR` ou `en`. Sem ela, vale a configuração `ui.language` (tela Configurações), aplicada no próximo início. |
+| `docgen.smoke-test` | `true`: monta todas as áreas da janela, imprime `DOCGEN_SMOKE_OK` e encerra (código `1` se alguma área falhar). Usado nas verificações de empacotamento. |
 | `docgen.smoke-test.engine` | Com `docgen.smoke-test`: antes de encerrar, espera a engine e envia um eco por ela (`DOCGEN_SMOKE_ENGINE_OK pid=…`). |
 | `docgen.engine.command` / `docgen.engine.directory` | Onde está a engine; ver o [README do backend](../docgen-backend/README.md#engine-adr-0004-contrato-engine-api-11). |
 
@@ -48,11 +49,16 @@ pasta de dados, `3` a engine não respondeu no modo `docgen.smoke-test.engine`.
 | `app` | `DocGenLauncher` (`main`), `DocGenFxApplication` (ciclo de vida), `DesktopConfiguration` (Spring). |
 | `shell` | Janela principal, `ShellViewModel`, seções de navegação. |
 | `i18n` | `Messages`, acesso ao `ResourceBundle` `i18n/messages`. |
-| `ui` | `UiTaskRunner`: trabalho em thread de fundo, resultado na thread JavaFX. |
-| `ai` | `EngineCheckViewModel` e `EngineCheckView`: status da engine e teste de comunicação. |
+| `app` → `DesktopAreas` | Liga cada ViewModel aos serviços do backend (único ponto que conhece os beans Spring). |
+| `ui` | `UiTaskRunner` (fundo → thread JavaFX), `AsyncViewModel` (base das áreas: ocupado, mensagem), `ErrorMessages` (falha → frase localizada, sem expor a mensagem técnica), `Dialogs` (confirmações), `Formats`, `Views`. |
+| `markdown` | Parser e visualização de Markdown com nós nativos (D-13, opção a): HTML vira texto, imagem vira marcador com o endereço, link mostra o endereço e não abre nada. |
+| `dashboard`, `projects`, `analysis`, `documents`, `chat`, `ai`, `history`, `settings` | Uma área cada: `*ViewModel` (estado observável, interface `Backend` própria) e `*View` (nós construídos em código). |
 
-Os testes não iniciam o toolkit JavaFX: cobrem o ciclo de vida, os ViewModels, os textos e o
-`UiTaskRunner`. A abertura real da janela, com a engine embutida respondendo, é verificada pelo
+Cada ViewModel declara uma interface `Backend` pequena com o que usa; os testes passam
+implementações falsas e um executor de UI direto, sem iniciar o toolkit JavaFX. Também há testes
+dos textos (toda chave e todo valor de enum exibido existe em pt-BR e en), do parser de Markdown e
+uma varredura das fontes que proíbe `WebView`, `ImageView`, `new Image(`, `Hyperlink`,
+`HostServices` e `java.awt.Desktop`. A montagem real das telas é verificada pelo
 `infrastructure/packaging/desktop/smoke-test.sh` sob Xvfb.
 
 ## Responsabilidades
@@ -64,7 +70,10 @@ Os testes não iniciam o toolkit JavaFX: cobrem o ciclo de vida, os ViewModels, 
 
 ## Regras
 
-- Nenhum I/O na thread JavaFX.
+- Nenhum I/O na thread JavaFX: as Views só chamam ViewModels, que usam o `UiTaskRunner`; os
+  serviços recusam a thread da interface (`NoBlockingCallOnUiThreadTest` no backend).
+- Toda escrita fora da pasta de dados (aplicar no repositório, exportar), remoção ou download de
+  modelo passa por um diálogo de confirmação; aplicar no repositório mostra antes a diferença.
 - Conteúdo gerado por IA é exibido sem carregar recursos remotos (D-13).
 - Pacote base: `io.github.brunocorreiadev.docgen.desktop` (D-12).
 

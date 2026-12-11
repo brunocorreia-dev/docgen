@@ -33,6 +33,8 @@ on:
       - "infrastructure/packaging/engine/**"
       - "contracts/**"
   workflow_dispatch:
+  # release.yml builds the installers of a version tag with these same jobs.
+  workflow_call:
 
 permissions:
   contents: read
@@ -155,6 +157,10 @@ jobs:
             tr -d '\000\r' < install.log | grep -i "installdir" | tail -n 20
             exit 1
           fi
+          # The data directory is %LOCALAPPDATA%\DocGen: the app must never be installed there.
+          case "${dir%\\}" in
+            *\\DocGen) echo "installed into the data directory: $dir" >&2; exit 1 ;;
+          esac
           launcher="$(cygpath -u "$dir")/DocGen.exe"
           infrastructure/packaging/desktop/smoke-test.sh "$launcher"
       - name: Install and smoke test (macOS dmg)

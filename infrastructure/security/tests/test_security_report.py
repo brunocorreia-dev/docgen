@@ -131,7 +131,7 @@ class MarkdownTest(unittest.TestCase):
         self.assertNotIn("\n", escaped)
         self.assertIn("\\|", escaped)
         self.assertIn("\\[x\\]", escaped)
-        self.assertIn("@​user", escaped)
+        self.assertIn("@\u200buser", escaped)
         self.assertIn("\\<img\\>", escaped)
 
     def test_long_text_is_truncated(self):

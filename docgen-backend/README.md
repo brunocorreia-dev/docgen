@@ -3,13 +3,11 @@
 Infraestrutura Java do DocGen: regras de negócio, persistência, operações, guardião de arquivos
 e gerenciamento da engine Python. Roda na mesma JVM da interface, sem servidor web (D-01).
 
-**Status:** Fases 02 e 03 concluídas; a parte Java da Fase 04 está no PR da branch Java,
-aguardando revisão. Existem a pasta de dados por SO, o bloqueio de instância única, a
-inicialização do Spring sem servidor web, o log com rotação e mascaramento de segredos, o
-executor de tarefas de fundo, a persistência (EP-02: H2 com Flyway, projetos, configurações,
-operações e a política de caminhos do repositório) e o gerenciamento da engine Python (EP-03:
-processo, handshake, cliente HTTP do contrato 1.1, reinício e encerramento). A engine só tem o
-provedor de teste (eco): integração com o Ollama, análise e UI dos projetos ainda não existem.
+**Status:** Fases 02 a 04 concluídas. A parte Java da Fase 05 está no PR #21, aguardando
+revisão: guardião de arquivos (inventário, `.gitignore`, exclusões, limites, filtro de segredos,
+escrita autorizada), cliente do contrato 1.2, fila de inferência, gerenciamento de modelos,
+hardware, análise de código, documentos com versões e chat. As telas que usam esses serviços
+chegam na Fase 06.
 
 ## Organização
 
@@ -21,7 +19,11 @@ provedor de teste (eco): integração com o Ollama, análise e UI dos projetos a
 | `logging` | `SensitiveDataMasker` e conversores do Logback que aplicam a máscara a mensagens e exceções. |
 | `persistence` | URL do H2 a partir da pasta de dados, backup antes de migração (`MigrationBackup`), varredura de entidades e repositórios. |
 | `workspace` | `ProjectService`: criar, listar, abrir, renomear, configurar e remover projetos. |
-| `files` | `RepositoryPathPolicy`: o que pode ser raiz de projeto (primeira regra do guardião de arquivos). |
+| `files` | Guardião de arquivos: `RepositoryPathPolicy` (raiz de projeto), `FileGuardian` (inventário e pacote de contexto), `SecretRedactor`, `SensitiveFiles`, `AuthorizedWriter` (única escrita em pasta do usuário). |
+| `ai` | `AiOperations` (fila de operações de IA, D-24), `ModelService`, `HardwareService` (OSHI, D-15), `ProjectContext` (modelo, janela de contexto e pacote de contexto de um pedido). |
+| `analysis` | `AnalysisService`: análise de código e relatórios guardados. |
+| `documents` | `DocumentService`: geração, edição, versões, diferença (`LineDiff`), aplicação no repositório, exportação e reimportação. |
+| `chat` | `ChatService`: conversas, mensagens e respostas em streaming. |
 | `settings` | `SettingsService` e o catálogo `Settings` (configurações globais e por projeto). |
 | `operations` | `OperationService` e a máquina de estados `OperationState`. |
 | `engine` | `EngineProcessManager` (processo da engine), `EngineClient` (HTTP do contrato), `EngineContract` (modelos JSON), `EngineDiagnostics` (eco ponta a ponta registrado como operação). |
@@ -36,11 +38,15 @@ provedor de teste (eco): integração com o Ollama, análise e UI dos projetos a
 - Antes de uma migração pendente num banco existente, o banco é copiado com `BACKUP TO` para
   `<pasta de dados>/backups/docgen-<data UTC>-v<versão>.zip`. Ficam as 5 cópias mais novas. Se o
   backup falhar, a migração não roda e a aplicação não inicia.
-- V1 cria `project`, `project_setting`, `app_setting` e `operation`. Remover um projeto apaga,
-  em cascata, suas configurações e seu histórico de operações. O repositório no disco nunca é
-  tocado.
-- Ainda não há teste de migração a partir de um arquivo de banco de versão anterior: ele entra
-  com a V2 (critério 2 da Fase 03). Hoje o `MigrationBackupTest` usa uma migração só de teste.
+- V1 cria `project`, `project_setting`, `app_setting` e `operation`. V2 (Fase 05) cria
+  `analysis_report`, `document`, `document_version`, `conversation` e `chat_message`. Remover um
+  projeto apaga, em cascata, suas configurações, operações, relatórios, documentos e conversas.
+  O repositório no disco nunca é tocado.
+- Conteúdos (relatórios, versões de documentos, mensagens) ficam no banco, que está na pasta de
+  dados (D-19).
+- `UpgradeFromV1Test` cria um banco no esquema V1 com dados, inicia a aplicação atual e confere
+  o backup, os dados mantidos e as tabelas novas (critério 2 da Fase 03). O `MigrationBackupTest`
+  usa uma migração só de teste para simular "a próxima versão".
 
 ## Raiz de projeto (`RepositoryPathPolicy`)
 
@@ -58,8 +64,55 @@ valem para onde ele realmente leva. São recusados como raiz:
   `/private/etc`, `/private/var/db` e `/dev`; no Windows `%SystemRoot%`, `%ProgramFiles%`,
   `%ProgramFiles(x86)%` e `%ProgramData%`.
 
-A lista é uma barreira contra escolhas perigosas, não a única: a exclusão de arquivos sensíveis
-e os limites de leitura vêm com o inventário (EP-05, Fase 05).
+A lista é uma barreira contra escolhas perigosas, não a única: o guardião abaixo decide o que é
+lido dentro da raiz.
+
+## Guardião de arquivos (EP-05)
+
+A engine nunca lê o disco (D-05): o Java monta o **pacote de contexto** e o envia no pedido.
+
+**Inventário** (`FileGuardian.inventory`): percorre o repositório sem seguir links simbólicos e
+registra cada exclusão com o motivo (`ExclusionReason`), nesta ordem:
+
+1. links simbólicos e arquivos especiais (nunca seguidos nem lidos);
+2. pastas padrão: `.git`, `.hg`, `.svn`, `node_modules`, `.venv`, `venv`, `__pycache__`, caches
+   de ferramentas, `.idea`, `.vscode`, `target`, `build`, `dist`, `out` e semelhantes;
+3. arquivos sensíveis (`SensitiveFiles`, não pode ser desligado): `.env` e `.env.*` (exceto
+   `.env.example`, `.sample`, `.template`), `.netrc`, `.npmrc`, `.pypirc`, `.pgpass`,
+   `.git-credentials`, arquivos de credenciais e segredos (`credentials*`, `secrets.*`,
+   `*.secret(s).*`, `client_secret.json`, `service-account.json`), chaves SSH, `known_hosts`,
+   `authorized_keys`, estado e variáveis do Terraform, e as extensões `pem`, `key`, `p8`, `p12`,
+   `pfx`, `jks`, `keystore`, `truststore`, `ppk`, `asc`, `gpg`, `pgp`, `kdbx`, `ovpn`, `der`,
+   `crt`, `cer`, `csr`; e tudo dentro de `.ssh`, `.gnupg`, `.aws` e `.azure`;
+4. `.gitignore` de cada pasta (JGit, D-14), se `files.respect-gitignore` for `true`;
+   `.git/info/exclude` e o `.gitignore` global não são lidos;
+5. regras do projeto (`files.exclude-patterns`, mesma sintaxe do `.gitignore`);
+6. limites: profundidade e número de entradas.
+
+**Pacote de contexto** (`FileGuardian.contextPackage`): lê os arquivos permitidos em ordem de
+prioridade (README da raiz, manifestos, outros documentos, depois os mais rasos), sem seguir
+links (o arquivo é aberto com `NOFOLLOW_LINKS`, então um arquivo trocado por link depois do
+inventário não é lido), só texto UTF-8 sem byte nulo, e substitui segredos por `[REDACTED]`
+(`SecretRedactor`: blocos de chave privada, chaves AWS, tokens do GitHub, GitLab, Slack, Google,
+Stripe, npm, `sk-`, JWT, `Bearer`/`Basic`, credenciais em URL e atribuições a nomes como
+`password`, `token`, `secret`; referências como `${VAR}` ou `os.environ[...]` são mantidas). O
+relatório (`ContextPackage.Report`) lista incluídos, excluídos com motivo, bytes, redações e se
+algum limite cortou arquivos; ele é mostrado ao usuário e guardado com a análise.
+
+| Limite (`FileLimits.DEFAULT`) | Valor |
+|---|---|
+| Entradas percorridas | 50.000 |
+| Profundidade | 32 |
+| Tamanho por arquivo | 256 KiB |
+| Pacote (custo em JSON) | 700.000 caracteres (o contrato aceita até 900.000) |
+| Arquivos no pacote | 2.000 |
+
+**Escrita autorizada** (`AuthorizedWriter`): a única forma de escrever numa pasta do usuário
+(EP05-T07). Exige confirmação explícita e, no repositório, a permissão de escrita do projeto;
+recusa caminhos absolutos, `..`, nomes inválidos e qualquer link no caminho; confere o SHA-256
+do arquivo que o usuário revisou (um arquivo mudado no meio do caminho não é sobrescrito); guarda
+uma cópia do anterior em `<pasta de dados>/backups/files/`; escreve num temporário e troca de
+forma atômica. A exportação recusa pastas que contêm a pasta de dados ou estão dentro dela.
 
 ## Configurações
 
@@ -71,9 +124,11 @@ usuário o muda; até lá vale o padrão.
 | `ui.language` | aplicação | `pt-BR` | `pt-BR`, `en` |
 | `files.respect-gitignore` | projeto | `true` | `true`, `false` |
 | `files.exclude-patterns` | projeto | vazio | Um padrão por linha, até 4000 caracteres, sem caracteres de controle além da quebra de linha |
+| `ai.model` | aplicação | vazio | Nome de modelo do contrato (`[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}`); vazio = nenhum escolhido |
+| `ai.context-window` | aplicação | `8192` | Inteiro de 1024 a 1.048.576 (tokens enviados como `num_ctx`) |
 
-Por enquanto as configurações só são guardadas. Quem as usa (a interface e o inventário de
-arquivos) chega nas Fases 05 e 06.
+As de arquivos são lidas pelo guardião a cada inventário; as de IA, a cada pedido. A tela de
+configurações chega na Fase 06.
 
 ## Operações
 
@@ -85,7 +140,33 @@ anterior; nenhuma é retomada sozinha.
 Testes: `./mvnw -pl docgen-backend verify`. Incluem a verificação de que nenhuma porta TCP é
 aberta (Linux) e de que um token `Bearer` não chega ao arquivo de log.
 
-## Engine (ADR 0004, contrato `engine-api` 1.1)
+## IA (EP-04, EP-06 a EP-08)
+
+**Fila (`AiOperations`, D-24):** cada operação de IA é registrada como `PENDING` ao entrar na
+fila e roda quando chega sua vez, uma por vez em cada faixa (`Lane`): `INFERENCE` (análise,
+documentos, chat, teste de inferência) e `DOWNLOAD` (download de modelos, que não disputa o
+modelo). Inventário, edição e o resto da aplicação continuam concorrentes. `queue(lane)` mostra a
+fila (a que roda primeiro); `cancel(id)` cancela na hora uma operação na fila ou pede à engine
+que pare a que está rodando. O resultado chega por um `AiTicket` (`CompletableFuture`); erros da
+engine mantêm o código do contrato, e a engine fora do ar vira `ENGINE_UNAVAILABLE`.
+
+**Modelos (`ModelService`):** status do Ollama (D-17: só detecta; `UNAVAILABLE` quando a engine
+roda mas o Ollama não responde), instalados, detalhes, download e remoção (os dois exigem
+confirmação e viram operações) e teste de inferência.
+
+**Hardware (`HardwareService`, D-15):** CPU, memória total e disponível, GPUs e espaço livre na
+pasta de dados, lidos com OSHI. A VRAM vem como o sistema informa; quando não informa, fica vazia
+("não foi possível detectar"). `ModelFit` estima se um modelo cabe (GPU, memória disponível,
+memória total ou grande demais) com uma margem heurística, mostrada como estimativa.
+
+**Análise, documentos e chat:** cada pedido lê o projeto pelo guardião naquele momento
+(`ProjectContext`), usa o modelo escolhido (`ai.model`, ou outro por pedido) e guarda o
+resultado com o modelo e a versão de prompt que o produziram. Documentos nunca vão para o
+repositório sem `previewApply` (diferença e hash atuais) seguido de `apply` com confirmação; a
+exportação vai para uma pasta escolhida. O chat guarda a mensagem do usuário na hora e a resposta
+só quando termina; uma resposta cancelada ou com erro não é guardada.
+
+## Engine (ADR 0004, contrato `engine-api` 1.2)
 
 O `EngineProcessManager` inicia a engine em segundo plano quando a aplicação sobe (se
 `docgen.engine.autostart` for `true`) e:
@@ -118,6 +199,7 @@ funcionando; quem chama a engine recebe `EngineUnavailableException`.
 | `stream-inactivity-timeout` | `60s` | Prazo máximo sem eventos num streaming. |
 | `shutdown-grace` | `5s` | Espera pelo encerramento voluntário antes de matar o processo. |
 | `max-restarts` / `restart-backoff` | `3` / `1s` | Reinícios após queda e a espera inicial (dobra a cada tentativa). |
+| `ollama-url` | `http://127.0.0.1:11434` | Endereço do Ollama, enviado no handshake. Só loopback (`127.0.0.1`, `localhost`, `[::1]`); outro valor impede a aplicação de iniciar (D-23). |
 
 Sem `command` nem `directory`, o estado é `NOT_CONFIGURED`. Os testes de ciclo de vida usam a
 engine real de `docgen-ai/.venv`; com `DOCGEN_REQUIRE_ENGINE=true` (no CI), a falta dela reprova
@@ -127,7 +209,8 @@ o build em vez de pular os testes.
 
 - Projetos, configurações e histórico (H2 + Flyway — ADR 0003). Implementado na Fase 03.
 - Guardião de arquivos: caminhos, `.gitignore`, exclusões, limites, segredos, escrita autorizada.
-- Operações: fila, estados, cancelamento.
+  Implementado na Fase 05.
+- Operações: fila, estados, cancelamento. Fila de IA na Fase 05.
 - Engine: início, handshake, health check, reinício e encerramento do processo Python (ADR 0004).
   Implementado na Fase 04.
 - Serviços de aplicação consumidos pelo `docgen-desktop`.

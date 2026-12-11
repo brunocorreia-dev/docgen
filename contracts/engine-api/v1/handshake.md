@@ -13,6 +13,10 @@ Logo após iniciar o processo, o Java escreve **uma linha** JSON no stdin da eng
 ```
 
 - Esquema: `HandshakeInput`. Exemplo: [`examples/handshake-input.json`](examples/handshake-input.json).
+- Desde a 1.2, a linha pode trazer `ollama_url`, o endereço do Ollama local
+  (exemplo: [`examples/handshake-input-ollama.json`](examples/handshake-input-ollama.json)). Só
+  endereços de loopback são aceitos (D-23); outro endereço faz a engine responder `failed` com
+  `VALIDATION_ERROR`. Sem o campo, vale `http://127.0.0.1:11434`.
 - O token tem 256 bits (32 bytes aleatórios gerados com `SecureRandom`), codificado em hexadecimal.
 - O token nunca é passado por argumento de linha de comando nem por variável de ambiente.
 - **EOF no stdin** significa que o processo Java terminou: a engine deve encerrar.
@@ -23,7 +27,7 @@ Depois de abrir o socket em `127.0.0.1` na porta 0, a engine escreve **uma linha
 primeira linha do stdout:
 
 ```json
-{"event": "ready", "port": 53817, "engine_version": "0.1.0", "contract_version": "1.1"}
+{"event": "ready", "port": 53817, "engine_version": "0.1.0", "contract_version": "1.2"}
 ```
 
 - Esquema: `HandshakeReady`. Exemplo: [`examples/handshake-ready.json`](examples/handshake-ready.json).

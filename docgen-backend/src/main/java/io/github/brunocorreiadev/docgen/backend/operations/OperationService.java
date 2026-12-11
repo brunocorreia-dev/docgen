@@ -107,6 +107,13 @@ public class OperationService {
         .toList();
   }
 
+  /** The newest operations of every project and outside any project, newest first. */
+  @Transactional(readOnly = true)
+  public List<OperationInfo> recent() {
+    ThreadGuard.requireNotUiThread("read operations");
+    return operations.findTop200ByOrderByCreatedAtDesc().stream().map(Operation::toInfo).toList();
+  }
+
   /**
    * Fails every operation left {@code PENDING} or {@code RUNNING} by a previous run of the
    * application: nothing executes them any more, and none is resumed automatically.

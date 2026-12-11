@@ -3,6 +3,8 @@ package io.github.brunocorreiadev.docgen.desktop.app;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineDiagnostics;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineProcessManager;
 import io.github.brunocorreiadev.docgen.backend.platform.DataDirectoryResolver;
+import io.github.brunocorreiadev.docgen.backend.settings.Settings;
+import io.github.brunocorreiadev.docgen.backend.settings.SettingsService;
 import io.github.brunocorreiadev.docgen.backend.tasks.BackgroundTaskExecutor;
 import io.github.brunocorreiadev.docgen.backend.tasks.ThreadGuard;
 import io.github.brunocorreiadev.docgen.desktop.ai.EngineCheckViewModel;
@@ -12,6 +14,7 @@ import io.github.brunocorreiadev.docgen.desktop.shell.ShellViewModel;
 import io.github.brunocorreiadev.docgen.desktop.ui.UiTaskRunner;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Locale;
 import java.util.Objects;
 import javafx.application.Application;
 import javafx.application.Platform;
@@ -72,6 +75,18 @@ public final class DocGenFxApplication extends Application {
     if (outcome instanceof StartupOutcome.Failed failed) {
       log.error("DocGen failed to start", failed.cause());
     }
+    if (outcome instanceof StartupOutcome.Started started
+        && System.getProperty(Messages.LOCALE_PROPERTY) == null) {
+      // The language chosen in the settings applies from the next start (D-18).
+      String language =
+          started
+              .lifecycle()
+              .application()
+              .context()
+              .getBean(SettingsService.class)
+              .get(Settings.UI_LANGUAGE);
+      messages = Messages.forLocale(Locale.forLanguageTag(language));
+    }
   }
 
   @Override
@@ -107,9 +122,26 @@ public final class DocGenFxApplication extends Application {
   private void showMainWindow(Stage stage, StartupOutcome.Started started) {
     ShellViewModel viewModel =
         new ShellViewModel(applicationVersion(), started.lifecycle().dataDirectory().root());
-    new MainWindow(viewModel, messages, engineCheck(started)).show(stage);
+    ApplicationContext context = started.lifecycle().application().context();
+    UiTaskRunner runner =
+        new UiTaskRunner(context.getBean(BackgroundTaskExecutor.class), Platform::runLater);
+    EngineCheckViewModel engineCheck = engineCheck(started);
+    MainWindow window =
+        new MainWindow(
+            viewModel,
+            messages,
+            DesktopAreas.build(context, viewModel, engineCheck, runner, messages));
+    window.show(stage);
     if (Boolean.getBoolean(SMOKE_TEST_PROPERTY)) {
       Platform.runLater(() -> {
+        try {
+          window.buildAllAreas();
+        } catch (RuntimeException e) {
+          log.error("An area of the main window failed to build", e);
+          exitStatus = EXIT_STARTUP_FAILED;
+          Platform.exit();
+          return;
+        }
         log.info("{}: main window shown", SMOKE_MARKER);
         System.out.println(SMOKE_MARKER);
         if (Boolean.getBoolean(SMOKE_TEST_ENGINE_PROPERTY)) {

@@ -141,10 +141,28 @@ if [[ -n "$installer_type" ]]; then
   extra=()
   case "$os" in
     linux) extra=(--linux-shortcut --linux-menu-group Development) ;;
-    windows) extra=(--win-menu --win-shortcut --win-dir-chooser --win-per-user-install) ;;
+    # jpackage's default per-user folder, %LOCALAPPDATA%\DocGen, is DocGen's own data directory
+    # (DataDirectory), so the app goes next to it. One level only: a nested folder such as
+    # Programs\DocGen fails WiX validation, because the MSI never removes the parent folder.
+    windows)
+      extra=(--win-menu --win-shortcut --win-dir-chooser --win-per-user-install
+        --install-dir DocGen-App) ;;
   esac
   "$JPACKAGE" --type "$installer_type" --dest "$out/installer" "${identity[@]}" \
     --app-image "$image" ${extra[@]+"${extra[@]}"}
+  # Installers are not signed yet (D-22): a SHA-256 list lets users check what they downloaded.
+  (
+    cd "$out/installer"
+    if command -v sha256sum >/dev/null 2>&1; then
+      sha256sum -- * >SHA256SUMS.tmp
+    else
+      shasum -a 256 -- * >SHA256SUMS.tmp
+    fi
+    # Text mode markers differ between tools; keep the common "<hash>  <name>" form.
+    sed 's/ \*/  /' SHA256SUMS.tmp >SHA256SUMS
+    rm SHA256SUMS.tmp
+    cat SHA256SUMS
+  )
 fi
 
 du -sh "$out/runtime" "$out/app-image" ${installer_type:+"$out/installer"} || true

@@ -1,11 +1,20 @@
 package io.github.brunocorreiadev.docgen.backend.engine;
 
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.CancelResponse;
+import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ChatRequest;
+import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.CodeAnalysisRequest;
+import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.DocumentRequest;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.EchoRequest;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ErrorCode;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ErrorEvent;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ErrorResponse;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.HealthResponse;
+import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.InferenceTestRequest;
+import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ModelDeleteResponse;
+import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ModelDetails;
+import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ModelListResponse;
+import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ModelPullRequest;
+import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ModelRequest;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ResultEvent;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ShutdownResponse;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.StreamEvent;
@@ -120,6 +129,62 @@ public final class EngineClient implements AutoCloseable {
                     EngineContract.JSON.writeValueAsString(echoRequest)))
             .build();
     return stream(httpRequest, echoRequest.operationId(), onEvent);
+  }
+
+  // ---------- Models (1.2) ----------
+
+  public ModelListResponse listModels() {
+    return send(request("/v1/models").GET().build(), 200, ModelListResponse.class);
+  }
+
+  /**
+   * @throws EngineException with code {@code MODEL_NOT_FOUND} when the model is not installed
+   */
+  public ModelDetails modelDetails(String name) {
+    return send(post("/v1/models/details", new ModelRequest(name)), 200, ModelDetails.class);
+  }
+
+  public ModelDeleteResponse deleteModel(String name) {
+    return send(post("/v1/models/delete", new ModelRequest(name)), 200, ModelDeleteResponse.class);
+  }
+
+  public ResultEvent pullModel(ModelPullRequest pull, Consumer<StreamEvent> onEvent) {
+    return stream(streamRequest("/v1/models/pull", pull), pull.operationId(), onEvent);
+  }
+
+  // ---------- Pipelines (1.2) ----------
+
+  public ResultEvent inferenceTest(InferenceTestRequest test, Consumer<StreamEvent> onEvent) {
+    return stream(streamRequest("/v1/pipelines/inference-test", test), test.operationId(), onEvent);
+  }
+
+  public ResultEvent codeAnalysis(CodeAnalysisRequest analysis, Consumer<StreamEvent> onEvent) {
+    return stream(
+        streamRequest("/v1/pipelines/code-analysis", analysis), analysis.operationId(), onEvent);
+  }
+
+  public ResultEvent document(DocumentRequest document, Consumer<StreamEvent> onEvent) {
+    return stream(
+        streamRequest("/v1/pipelines/documents", document), document.operationId(), onEvent);
+  }
+
+  public ResultEvent chat(ChatRequest chat, Consumer<StreamEvent> onEvent) {
+    return stream(streamRequest("/v1/pipelines/chat", chat), chat.operationId(), onEvent);
+  }
+
+  private HttpRequest post(String path, Object body) {
+    return request(path)
+        .header("Content-Type", "application/json")
+        .POST(HttpRequest.BodyPublishers.ofString(EngineContract.JSON.writeValueAsString(body)))
+        .build();
+  }
+
+  private HttpRequest streamRequest(String path, Object body) {
+    return request(path)
+        .header("Content-Type", "application/json")
+        .header("Accept", NDJSON)
+        .POST(HttpRequest.BodyPublishers.ofString(EngineContract.JSON.writeValueAsString(body)))
+        .build();
   }
 
   private HttpRequest.Builder request(String path) {

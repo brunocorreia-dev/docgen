@@ -38,11 +38,39 @@ class EngineContractTest {
           Map.entry("handshake-input.json", EngineContract.HandshakeInput.class),
           Map.entry("handshake-ready.json", Handshake.class),
           Map.entry("health-response.json", HealthResponse.class),
-          Map.entry("shutdown-response.json", EngineContract.ShutdownResponse.class));
+          Map.entry("shutdown-response.json", EngineContract.ShutdownResponse.class),
+          Map.entry("handshake-input-ollama.json", EngineContract.HandshakeInput.class),
+          Map.entry("error-provider-unavailable.json", EngineContract.ErrorResponse.class),
+          Map.entry("model-list-response.json", EngineContract.ModelListResponse.class),
+          Map.entry("model-request.json", EngineContract.ModelRequest.class),
+          Map.entry("model-details.json", EngineContract.ModelDetails.class),
+          Map.entry("model-delete-response.json", EngineContract.ModelDeleteResponse.class),
+          Map.entry("model-pull-request.json", EngineContract.ModelPullRequest.class),
+          Map.entry("inference-test-request.json", EngineContract.InferenceTestRequest.class),
+          Map.entry("code-analysis-request.json", EngineContract.CodeAnalysisRequest.class),
+          Map.entry("document-request.json", EngineContract.DocumentRequest.class),
+          Map.entry("chat-request.json", EngineContract.ChatRequest.class));
+
+  /** Typed payload of the result event of each pipeline stream. */
+  private static final Map<String, Class<?>> RESULT_PAYLOADS =
+      Map.of(
+          "stream-events-pull.ndjson", EngineContract.ModelPullResult.class,
+          "stream-events-inference-test.ndjson", EngineContract.InferenceTestResult.class,
+          "stream-events-code-analysis.ndjson", EngineContract.CodeAnalysisResult.class,
+          "stream-events-document.ndjson", EngineContract.DocumentResult.class,
+          "stream-events-chat.ndjson", EngineContract.ChatResult.class,
+          "stream-events-echo.ndjson", EngineContract.EchoResult.class);
 
   private static final List<String> STREAM_EXAMPLES =
       List.of(
-          "stream-events.ndjson", "stream-events-cancelled.ndjson", "stream-events-echo.ndjson");
+          "stream-events.ndjson",
+          "stream-events-cancelled.ndjson",
+          "stream-events-echo.ndjson",
+          "stream-events-pull.ndjson",
+          "stream-events-inference-test.ndjson",
+          "stream-events-code-analysis.ndjson",
+          "stream-events-document.ndjson",
+          "stream-events-chat.ndjson");
 
   @Test
   void everyExampleIsCovered() throws IOException {
@@ -61,7 +89,9 @@ class EngineContractTest {
       Object parsed = EngineContract.JSON.readValue(text, example.getValue());
       String written = EngineContract.JSON.writerFor(example.getValue()).writeValueAsString(parsed);
 
-      assertThat(tree(written)).as(example.getKey()).isEqualTo(tree(text));
+      assertThat(sameJson(tree(written), tree(text)))
+          .as(example.getKey() + ": " + written)
+          .isTrue();
     }
   }
 
@@ -72,8 +102,26 @@ class EngineContractTest {
         StreamEvent event = EngineContract.JSON.readValue(line, StreamEvent.class);
         String written = EngineContract.JSON.writerFor(StreamEvent.class).writeValueAsString(event);
 
-        assertThat(tree(written)).as(name).isEqualTo(tree(line));
+        assertThat(sameJson(tree(written), tree(line))).as(name + ": " + written).isTrue();
       }
+    }
+  }
+
+  @Test
+  void resultPayloadsReadAsTypedResultsWithoutLoss() throws IOException {
+    for (Map.Entry<String, Class<?>> example : RESULT_PAYLOADS.entrySet()) {
+      List<String> lines =
+          Files.readAllLines(EXAMPLES.resolve(example.getKey()), StandardCharsets.UTF_8);
+      EngineContract.ResultEvent result =
+          (EngineContract.ResultEvent)
+              EngineContract.JSON.readValue(lines.getLast(), StreamEvent.class);
+
+      Object typed = EngineContract.payload(result, example.getValue());
+      String written = EngineContract.JSON.writeValueAsString(typed);
+
+      assertThat(sameJson(tree(written), EngineContract.JSON.valueToTree(result.payload())))
+          .as(example.getKey() + ": " + written)
+          .isTrue();
     }
   }
 
@@ -97,6 +145,18 @@ class EngineContractTest {
   @CsvSource({"1.0,true", "1.1,true", "1.42,true", "2.0,false", "0.9,false", "1,false", "x,false"})
   void onlyContractMajorOneIsSupported(String version, boolean supported) {
     assertThat(EngineProcessManager.supported(version)).isEqualTo(supported);
+  }
+
+  /** Equal trees, where 0 and 0.0 count as the same number. */
+  private static boolean sameJson(JsonNode actual, JsonNode expected) {
+    return actual.equals(
+        (a, b) -> {
+          if (a.isNumber() && b.isNumber()) {
+            return a.decimalValue().compareTo(b.decimalValue());
+          }
+          return a.equals(b) ? 0 : 1;
+        },
+        expected);
   }
 
   private static JsonNode tree(String json) {

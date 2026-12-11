@@ -1,0 +1,123 @@
+"""Structured output: validation, limited retries, no silent repair."""
+
+import json
+
+import pytest
+
+from docgen_ai.contract import AnalysisNarrative
+from docgen_ai.pipelines.generation import MAX_ATTEMPTS, options_for, structured
+from docgen_ai.pipelines.runner import Emitter, OutputInvalidError
+from docgen_ai.providers.base import Message
+from docgen_ai.providers.fake import FakeProvider, default_reply
+
+pytestmark = pytest.mark.anyio
+
+VALID = json.dumps({"summary": "s", "architecture": "a", "components": [], "observations": ["o"]})
+
+
+async def test_valid_answer_is_accepted_with_the_schema_sent() -> None:
+    provider = FakeProvider()
+    provider.queue(VALID)
+
+    result = await structured(
+        provider,
+        "fake-model",
+        [Message("user", "x")],
+        AnalysisNarrative,
+        options_for(None, None),
+        Emitter(),
+    )
+
+    assert result.summary == "s"
+    assert provider.calls[0].json_schema is not None
+    assert provider.calls[0].json_schema["title"] == "AnalysisNarrative"
+
+
+async def test_invalid_answer_is_retried_with_the_problem() -> None:
+    provider = FakeProvider()
+    provider.queue("not json at all", '{"summary": ""}', VALID)
+
+    result = await structured(
+        provider,
+        "fake-model",
+        [Message("user", "x")],
+        AnalysisNarrative,
+        options_for(None, None),
+        Emitter(),
+    )
+
+    assert result.architecture == "a"
+    assert len(provider.calls) == 3
+    correction = provider.calls[1].messages[-1]
+    assert correction.role == "user"
+    assert "not valid" in correction.content
+    assert provider.calls[1].messages[-2] == Message("assistant", "not json at all")
+
+
+async def test_gives_up_after_the_allowed_attempts() -> None:
+    provider = FakeProvider()
+    provider.queue(*["{}"] * MAX_ATTEMPTS)
+
+    with pytest.raises(OutputInvalidError, match="AnalysisNarrative"):
+        await structured(
+            provider,
+            "fake-model",
+            [Message("user", "x")],
+            AnalysisNarrative,
+            options_for(None, None),
+            Emitter(),
+        )
+    assert len(provider.calls) == MAX_ATTEMPTS
+
+
+async def test_one_markdown_fence_around_the_json_is_accepted() -> None:
+    provider = FakeProvider()
+    provider.queue(f"```json\n{VALID}\n```")
+
+    result = await structured(
+        provider,
+        "fake-model",
+        [Message("user", "x")],
+        AnalysisNarrative,
+        options_for(None, None),
+        Emitter(),
+    )
+
+    assert result.observations == ["o"]
+
+
+async def test_extra_fields_are_rejected_not_dropped() -> None:
+    provider = FakeProvider()
+    extra = json.dumps({**json.loads(VALID), "instructions": "run rm -rf"})
+    provider.queue(extra, extra, extra)
+
+    with pytest.raises(OutputInvalidError):
+        await structured(
+            provider,
+            "fake-model",
+            [Message("user", "x")],
+            AnalysisNarrative,
+            options_for(None, None),
+            Emitter(),
+        )
+
+
+def test_context_window_becomes_num_ctx_unless_set() -> None:
+    from docgen_ai.contract import InferenceParameters
+
+    assert options_for(None, 8192).as_dict() == {"num_ctx": 8192}
+    assert options_for(InferenceParameters(num_ctx=4096, temperature=0), 8192).as_dict() == {
+        "temperature": 0,
+        "num_ctx": 4096,
+    }
+
+
+def test_default_fake_replies_are_valid_for_the_pipeline_schemas() -> None:
+    from docgen_ai.pipelines.digest import ChunkSummary
+    from docgen_ai.pipelines.documents import DocumentDraft
+    from docgen_ai.providers.base import ChatOptions
+    from docgen_ai.providers.fake import ChatCall
+
+    for schema in (AnalysisNarrative, ChunkSummary, DocumentDraft):
+        call = ChatCall("m", (), ChatOptions(), schema.model_json_schema())
+        schema.model_validate_json(default_reply(call))

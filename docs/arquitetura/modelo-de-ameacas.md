@@ -144,7 +144,57 @@ informação, **D** negação de serviço, **E** elevação de privilégio.
 | Prompt injection não é "resolvida" (T-14) | Nenhuma técnica a elimina; a arquitetura limita o impacto ao conteúdo de um rascunho revisado por humano. |
 | Integridade de modelos depende do Ollama (T-25) | O DocGen não reimplementa a distribuição de modelos. |
 
-## 7. Manutenção deste documento
+## 7. Conferência da Fase 07 (2026-12-11)
+
+Cada linha da seção 5 foi conferida contra o código e os testes do PR #21. "Coberto" quer dizer
+controle implementado e teste automatizado que falha se o controle sumir; "parcial" diz o que falta.
+Os testes Java ficam em `docgen-backend/src/test` e `docgen-desktop/src/test`; os da engine, em
+`docgen-ai/tests`.
+
+| ID | Situação | Controle conferido | Testes |
+|---|---|---|---|
+| T-01 | Coberto | `RepositoryPathPolicy` (caminho real, áreas sensíveis, sobreposição com a pasta de dados) e `AuthorizedWriter` (sem `..`, sem caminho absoluto, contenção na raiz) | `RepositoryPathPolicyTest`, `AuthorizedWriterTest.refusesTargetsOutsideTheRoot` |
+| T-02 | Coberto | Varredura sem seguir links; arquivo trocado por link entre inventário e leitura não é lido | `FileGuardianTest` (links dentro e fora da raiz, laço, troca por link), `AdversarialRepositoryTest` |
+| T-03 | Coberto (melhor esforço, seção 6) | Arquivos sensíveis por nome, redação por conteúdo, relatório de incluídos e excluídos na interface | `SensitiveFilesTest`, `SecretRedactorTest`, `FileGuardianTest`, `AdversarialRepositoryTest` (chaves de nuvem, token do GitHub, chave privada e `.env` plantados) |
+| T-04 | Coberto | Limites de entradas, profundidade, tamanho por arquivo e total; binários; tipos especiais (FIFO) não abertos | `FileGuardianTest.respectsDepthAndEntryLimits`, `AdversarialRepositoryTest` (FIFO, arquivo esparso de 8 GB, aninhamento além do limite, com prazo de 20 s) |
+| T-05 | Coberto | Confirmação, hash revisado, cópia de segurança, escrita atômica | `AuthorizedWriterTest`, `DocumentServiceTest`, `DocumentsViewModelTest` |
+| T-06 | Coberto (corrigido na F07) | Exibição: `SafeText` mostra caracteres de controle, quebras de linha e marcas bidirecionais como escapes nos nomes, caminhos e no relatório. Escrita: nome com esses caracteres, terminado em ponto ou espaço, ou reservado no Windows é recusado (`INVALID_NAME`). Na engine, o cabeçalho de cada arquivo troca todo caractere não imprimível | `SafeTextTest`, `AuthorizedWriterTest.refusesNamesThatAreInvalidOrMisleading`, `test_prompt_injection.py::test_a_path_cannot_end_or_forge_the_header_line` |
+| T-07 | Coberto | Token de 256 bits por sessão, comparação em tempo constante, todas as rotas autenticadas | `test_security.py`, `test_engine_process.py::test_requests_without_the_token_are_refused`, `EngineLifecycleTest` |
+| T-08 | Coberto | Cabeçalho `Host` validado antes do token; sem CORS; sem rotas de documentação | `test_security.py`, `test_engine_process.py::test_requests_with_another_host_are_refused` |
+| T-09 | Coberto (corrigido na F07) | Token pelo stdin; logs mascarados; a mensagem de falha da engine passa pela mesma máscara antes de chegar ao status exibido | `EngineStartFailureTest.theTokenGoesThroughStdinOnly`, `TokenNeverLoggedTest` (engine que tenta vazar o token pelo stderr e pela mensagem de falha), `SensitiveDataMaskerTest`, `test_engine_process.py::test_the_token_never_appears_in_the_output` |
+| T-10 | Coberto | Porta 0 escolhida pela engine e informada no handshake; escuta só em loopback | `test_runtime.py::test_the_socket_listens_on_loopback_only`, `test_engine_process.py::test_only_the_loopback_interface_accepts_connections` |
+| T-11 | Coberto | Versão do contrato no handshake; respostas e eventos validados no Java | `EngineStartFailureTest` (contrato incompatível, handshake fora do contrato), `EngineClientTest` (resposta fora do contrato, salto de sequência, linha quebrada), `EngineContractTest` |
+| T-12 | Coberto | Timeouts de requisição e de inatividade do stream; reinício com limite; nenhuma chamada bloqueante na thread da interface | `EngineClientTest.aSlowAnswerTimesOut`, `aStreamThatGoesQuietTimesOut`, `EngineLifecycleTest`, `NoBlockingCallOnUiThreadTest` |
+| T-13 | Coberto | A engine sai ao perder o stdin; parada ordenada com fallback | `test_engine_process.py::test_closing_stdin_stops_the_process`, `EngineLifecycleTest.theEngineExitsWhenTheJavaProcessDies`, `stopLeavesNoProcessBehind` |
+| T-14 | Coberto (risco aceito, seção 6) | Conteúdo emoldurado como dado com marcador aleatório; nenhuma rota age por conta do modelo; resposta vira rascunho revisado | `test_prompt_injection.py` (análise, documentos e chat), `test_pipelines.py::test_file_contents_are_framed_as_untrusted_data`, `test_context.py` |
+| T-15 | Coberto | Visualizador sem `WebView`, sem imagens, sem abrir links | `MarkdownParserTest`, `ForbiddenUiCallsTest` |
+| T-16 | Coberto | Esquema enviado ao modelo, validação Pydantic com campos extras recusados, nova tentativa limitada, validação no Java | `test_generation.py`, `test_pipelines.py::test_invalid_model_output_ends_with_output_invalid`, `EngineClientTest` |
+| T-17 | Coberto (ampliado na F07) | Nenhuma rota de execução; `subprocess`/`eval`/`exec` proibidos na engine; no Java, só o gerenciador da engine inicia processo, sem shell | `test_forbidden_calls.py`, `NoProcessExecutionTest`, `ForbiddenUiCallsTest` |
+| T-18 | Coberto | Endereço do Ollama restrito a loopback; variáveis de proxy ignoradas | `test_runtime.py::test_an_ollama_address_outside_loopback_is_refused`, `test_ollama_provider.py::test_refuses_anything_but_loopback_http`, `test_ignores_proxy_variables` |
+| T-19 | Fora do escopo do MVP | Anexos são pós-MVP (EP-15) | — |
+| T-20 | Coberto | Relatórios e versões de documento guardam modelo, parâmetros, versão do prompt e arquivos do contexto | `AnalysisServiceTest`, `DocumentServiceTest`, `EngineAiPipelinesTest` |
+| T-21 | Coberto | Pasta de dados criada e corrigida para acesso só do dono (POSIX); pasta de outro usuário ou link recusados | `DataDirectoryTest` |
+| T-22 | Coberto | Bloqueio de instância única, inclusive entre processos | `SingleInstanceLockTest` |
+| T-23 | Coberto | Versões fixadas, `uv.lock` com hashes e `uv sync --locked`, Dependabot, pip-audit, osv-scanner, CodeQL e gitleaks no CI | `.github/workflows/security.yml`, `python.yml`, `.github/dependabot.yml` |
+| T-24 | Coberto | Sem tráfego de saída fora de loopback; telemetria do FastAPI desligada | `test_no_egress.py`, `EngineStartFailureTest.engineDoesNotInheritInterpreterOrTelemetryVariables` |
+| T-25 | Coberto (corrigido na F07) | O download é feito pelo Ollama; a confirmação mostra a origem lida do nome do modelo (registro oficial ou host de terceiros) | `ModelsViewModelTest.theConfirmationNamesWhereTheModelComesFrom` |
+
+Achados da auditoria, todos corrigidos no PR #21:
+
+- **T-09:** uma engine que repetisse o token na mensagem de falha do handshake fazia o token
+  aparecer no status mostrado ao usuário. A mensagem agora passa pela máscara dos logs.
+- **T-06:** nomes de arquivo com controle ou marcas bidirecionais apareciam sem escape na interface;
+  um nome com crase podia fechar o trecho de código no relatório e virar Markdown. A escrita aceitava
+  nomes reservados do Windows e terminados em ponto ou espaço.
+- **Logs:** uma mensagem com quebra de linha vinda de fora (erro da engine, nome de arquivo) podia
+  forjar uma linha de log. Mensagens agora ficam em uma linha, com quebras escapadas.
+- **Código-fonte:** três caracteres invisíveis (BOM e espaço de largura zero) estavam escritos
+  literalmente no código; viraram escapes, e `NoHiddenCharactersInSourcesTest` recusa novos
+  (ataque "Trojan Source", CVE-2021-42574).
+- **T-25:** a confirmação de download não dizia de onde o modelo viria.
+
+## 8. Manutenção deste documento
 
 - Toda funcionalidade nova que cruza uma fronteira (B1–B6) atualiza este documento no mesmo PR.
-- Na F07, cada linha da seção 5 é conferida contra o código e o teste existentes.
+- Na F07, cada linha da seção 5 foi conferida contra o código e o teste existentes (seção 7);
+  uma ameaça nova entra na seção 5 e na tabela da seção 7 no mesmo PR.

@@ -1,7 +1,14 @@
 # Documentação do DocGen
 
-> Status: **Fase 01 — planejamento.** ADRs 0001–0005 aceitos em 2026-12-10; o andamento das
-> demais decisões está no registro de decisões. Nenhum código do produto foi implementado.
+> Status: **em desenvolvimento, sem versão publicada.** Fases 01 a 04 concluídas; fases 05 a 07
+> (IA, interface e auditoria de segurança) e o início da 08 (distribuição) em revisão no PR #21. O
+> andamento de cada fase está no [plano de implementação](planejamento/plano-de-implementacao.md).
+
+## Usuário
+
+| Documento | Conteúdo |
+|---|---|
+| [Instalação](usuario/instalacao.md) | Instaladores, conferência do download, Ollama, primeiros passos, pasta de dados e desinstalação. |
 
 ## Produto
 
@@ -18,7 +25,7 @@
 | [Comunicação Java–Python](arquitetura/diagrama-comunicacao-java-python.md) | Handshake, streaming, cancelamento, escrita autorizada, falha e encerramento. |
 | [Estrutura do repositório](arquitetura/estrutura-repositorio.md) | Árvore proposta e justificativas. |
 | [Modelo de ameaças](arquitetura/modelo-de-ameacas.md) | Ativos, fronteiras de confiança, ameaças STRIDE com controle e teste. |
-| [Decisões pendentes](arquitetura/decisoes-pendentes.md) | Registro único das decisões D-01 a D-24: abertas (com recomendação) e decididas. |
+| [Decisões pendentes](arquitetura/decisoes-pendentes.md) | Registro único das decisões D-01 a D-25: abertas (com recomendação) e decididas. |
 
 ## Decisões arquiteturais (ADRs)
 
@@ -29,6 +36,8 @@
 | [0003](adr/0003-persistencia-local-h2-flyway.md) | Persistência local com H2 e Flyway |
 | [0004](adr/0004-python-como-servico-fastapi.md) | Python como serviço FastAPI independente |
 | [0005](adr/0005-local-first-e-integracao-ollama.md) | Estratégia local-first e integração com Ollama |
+| [0006](adr/0006-versoes-da-fundacao-java.md) | Versões da fundação Java |
+| [0007](adr/0007-versoes-da-engine-python.md) | Versões da engine Python |
 
 Índice e ciclo de vida: [adr/README.md](adr/README.md).
 
@@ -38,6 +47,7 @@
 |---|---|
 | [Padrões de desenvolvimento](desenvolvimento/padroes.md) | Branches, commits, PRs, padrões Java/Python, ferramentas de qualidade, dependências, versionamento. |
 | [Spike de empacotamento desktop](desenvolvimento/spike-empacotamento-desktop.md) | Resultado do `jlink`/`jpackage` nos três SOs (EP01-T08), problemas encontrados e pendências. |
+| [Spike do Ollama](desenvolvimento/spike-ollama.md) | API do Ollama verificada para a Fase 05: rotas, saída estruturada, cancelamento e ausência de catálogo. |
 | [Contrato engine-api v1](../contracts/engine-api/v1/) | OpenAPI, handshake e exemplos da comunicação Java–Python. |
 
 ## Planejamento
