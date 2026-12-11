@@ -36,6 +36,19 @@ public final class MarkdownView {
     this.messages = messages;
   }
 
+  /** A scrollable pane that shows {@code markdown} and renders it again whenever it changes. */
+  public javafx.scene.control.ScrollPane bound(
+      javafx.beans.value.ObservableValue<String> markdown) {
+    javafx.scene.control.ScrollPane scroll = new javafx.scene.control.ScrollPane();
+    scroll.setFitToWidth(true);
+    scroll.getStyleClass().add("markdown-scroll");
+    Runnable show =
+        () -> scroll.setContent(render(java.util.Objects.toString(markdown.getValue(), "")));
+    markdown.addListener((obs, old, now) -> show.run());
+    show.run();
+    return scroll;
+  }
+
   public VBox render(String markdown) {
     VBox root = new VBox();
     root.getStyleClass().add("markdown");

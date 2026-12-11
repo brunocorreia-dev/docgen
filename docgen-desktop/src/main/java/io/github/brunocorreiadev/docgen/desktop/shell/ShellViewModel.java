@@ -1,5 +1,6 @@
 package io.github.brunocorreiadev.docgen.desktop.shell;
 
+import io.github.brunocorreiadev.docgen.backend.workspace.ProjectInfo;
 import java.nio.file.Path;
 import java.util.Objects;
 import javafx.beans.property.ObjectProperty;
@@ -16,6 +17,9 @@ public final class ShellViewModel {
   private final Path dataDirectory;
   private final ObjectProperty<NavigationSection> selectedSection =
       new SimpleObjectProperty<>(this, "selectedSection", NavigationSection.DASHBOARD);
+
+  private final ObjectProperty<ProjectInfo> currentProject =
+      new SimpleObjectProperty<>(this, "currentProject");
 
   public ShellViewModel(String version, Path dataDirectory) {
     this.version = Objects.requireNonNull(version, "version");
@@ -40,5 +44,18 @@ public final class ShellViewModel {
 
   public void select(NavigationSection section) {
     selectedSection.set(Objects.requireNonNull(section, "section"));
+  }
+
+  /** The project the areas work on; null until the user opens one. */
+  public ReadOnlyObjectProperty<ProjectInfo> currentProjectProperty() {
+    return currentProject;
+  }
+
+  public ProjectInfo currentProject() {
+    return currentProject.get();
+  }
+
+  public void setCurrentProject(ProjectInfo project) {
+    currentProject.set(project);
   }
 }
