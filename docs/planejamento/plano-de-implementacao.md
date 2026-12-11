@@ -309,6 +309,20 @@ principais.
 **Critérios de aceitação:** toda ameaça do modelo tem controle e teste; nenhuma vulnerabilidade
 alta aberta; suíte completa verde nos três SOs.
 
+### Situação da Fase 07 (2026-12-11)
+
+| Critério | Situação | Evidência |
+|---|---|---|
+| 1. Toda ameaça do modelo tem controle e teste | Atendido (aguarda revisão) | Tabela de conferência na [seção 7 do modelo de ameaças](../arquitetura/modelo-de-ameacas.md#7-conferência-da-fase-07-2026-12-11): T-01 a T-25 com controle e teste, exceto T-19 (anexos, pós-MVP). Testes adversariais novos: `AdversarialRepositoryTest` (links para fora e em laço, FIFO, arquivo esparso de 8 GB, aninhamento, nomes patológicos, segredos plantados, arquivo com instruções), `TokenNeverLoggedTest`, `NoProcessExecutionTest`, `NoHiddenCharactersInSourcesTest`, `MaskingMessageConverterTest`, `SafeTextTest` e `test_prompt_injection.py` |
+| 2. Nenhuma vulnerabilidade alta aberta | Atendido nas varreduras do CI (aguarda conferência do autor) | pip-audit e osv-scanner sem achados no último commit; os alertas do CodeQL não são legíveis pela sessão que fez a auditoria e precisam ser conferidos na aba *Security* do repositório |
+| 3. Suíte completa verde nos três SOs | Ver o CI do PR #21 | Workflows `java.yml` (verify e pacote em Linux, Windows e macOS) e `python.yml` (testes nos três SOs) |
+
+Achados corrigidos na auditoria (detalhes no modelo de ameaças): token da engine no status exibido
+quando a engine o repetia na mensagem de falha (T-09); nomes de arquivo sem escape na interface e
+nomes reservados aceitos na escrita (T-06); linhas de log forjáveis por quebras de linha em
+mensagens vindas de fora; caracteres invisíveis escritos literalmente no código-fonte; origem do
+modelo ausente na confirmação de download (T-25).
+
 ## 10. FASE 08 — Distribuição
 
 **Objetivo:** instaladores para Linux, Windows e macOS.
