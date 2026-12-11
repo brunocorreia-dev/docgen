@@ -1,8 +1,9 @@
 # Documentação do DocGen
 
-> Status: **em desenvolvimento, sem versão publicada.** Fases 01 a 04 concluídas; fases 05 a 07
-> (IA, interface e auditoria de segurança) e o início da 08 (distribuição) em revisão no PR #21. O
-> andamento de cada fase está no [plano de implementação](planejamento/plano-de-implementacao.md).
+> Status: **em desenvolvimento, primeira versão (0.1) em preparação.** As fases 01 a 08 estão
+> implementadas e mescladas na `main`. Antes da versão, falta o teste completo com o Ollama numa
+> máquina limpa de cada sistema operacional. O andamento de cada fase está no
+> [plano de implementação](planejamento/plano-de-implementacao.md).
 
 ## Usuário
 
