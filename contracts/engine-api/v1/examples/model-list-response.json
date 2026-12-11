@@ -1,0 +1,14 @@
+{
+  "provider": "ollama",
+  "models": [
+    {
+      "name": "qwen2.5-coder:7b",
+      "size_bytes": 4683087332,
+      "modified_at": "2026-12-01T10:15:00Z",
+      "digest": "2b0496514337",
+      "family": "qwen2",
+      "parameter_size": "7.6B",
+      "quantization": "Q4_K_M"
+    }
+  ]
+}

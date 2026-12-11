@@ -1,10 +1,10 @@
 openapi: 3.1.0
 info:
   title: DocGen Engine API
-  version: "1.1"
+  version: "1.2"
   summary: Internal API between the DocGen Java application and the Python engine.
   description: |
-    Contract version 1.1. Hand-written, contract-first source of truth (D-06); long-running
+    Contract version 1.2. Hand-written, contract-first source of truth (D-06); long-running
     operations stream NDJSON events (D-07).
 
     The engine listens only on 127.0.0.1, on a port chosen by the operating system and reported
@@ -15,6 +15,12 @@ info:
 
     Communication is always initiated by the Java application; the engine never calls Java and
     never starts work on its own.
+
+    Since 1.2 the engine talks to a local Ollama (ADR 0005) at the loopback address given in the
+    handshake (D-23). File contents reach the engine only inside a `ContextPackage` that the Java
+    application has already filtered (D-05); the engine never reads the user's disk. Pipelines
+    that wait on the model emit a `progress` event with stage `waiting_for_model` at least every
+    10 seconds, so that the Java stream inactivity timeout only fires on a stalled engine.
   license:
     name: Apache-2.0
     identifier: Apache-2.0
@@ -34,6 +40,8 @@ tags:
     description: Control of long-running operations.
   - name: pipelines
     description: Routes that run an operation and stream its NDJSON events.
+  - name: models
+    description: Models of the local provider (Ollama). Downloads stream NDJSON events.
 paths:
   /v1/health:
     get:
@@ -159,6 +167,298 @@ paths:
           $ref: "#/components/responses/PayloadTooLarge"
         "422":
           $ref: "#/components/responses/ValidationFailed"
+  /v1/models:
+    get:
+      tags: [models]
+      operationId: listModels
+      summary: Models installed in the local provider.
+      responses:
+        "200":
+          description: Installed models, as reported by the provider.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelListResponse"
+              examples:
+                installed:
+                  externalValue: examples/model-list-response.json
+        "400":
+          $ref: "#/components/responses/InvalidHost"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "503":
+          $ref: "#/components/responses/ProviderUnavailable"
+  /v1/models/details:
+    post:
+      tags: [models]
+      operationId: getModelDetails
+      summary: Details of one installed model.
+      description: POST with a body because model names contain `:` and `/`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ModelRequest"
+            examples:
+              model:
+                externalValue: examples/model-request.json
+      responses:
+        "200":
+          description: Model details reported by the provider.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelDetails"
+              examples:
+                details:
+                  externalValue: examples/model-details.json
+        "400":
+          $ref: "#/components/responses/InvalidHost"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/ModelNotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "503":
+          $ref: "#/components/responses/ProviderUnavailable"
+  /v1/models/delete:
+    post:
+      tags: [models]
+      operationId: deleteModel
+      summary: Remove an installed model.
+      description: The Java application asks the user for confirmation before calling this route.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ModelRequest"
+            examples:
+              model:
+                externalValue: examples/model-request.json
+      responses:
+        "200":
+          description: Model removed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelDeleteResponse"
+              examples:
+                deleted:
+                  externalValue: examples/model-delete-response.json
+        "400":
+          $ref: "#/components/responses/InvalidHost"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/ModelNotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "503":
+          $ref: "#/components/responses/ProviderUnavailable"
+  /v1/models/pull:
+    post:
+      tags: [models]
+      operationId: pullModel
+      summary: Download a model into the local provider.
+      description: |
+        Started only by an explicit user action in the Java application. `progress` events carry
+        the provider's stage and, when the provider reports sizes, `percent`. Cancellation stops
+        the request to the provider; Ollama keeps the parts already downloaded and resumes them on
+        the next pull of the same model. Provider failures end the stream with an `error` event
+        (`PROVIDER_UNAVAILABLE`, `MODEL_NOT_FOUND`, `CANCELLED`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ModelPullRequest"
+            examples:
+              pull:
+                externalValue: examples/model-pull-request.json
+      responses:
+        "200":
+          description: NDJSON stream of StreamEvent; the `result` payload is a `ModelPullResult`.
+          content:
+            application/x-ndjson:
+              schema:
+                $ref: "#/components/schemas/StreamEvent"
+              examples:
+                pulled:
+                  externalValue: examples/stream-events-pull.ndjson
+        "400":
+          $ref: "#/components/responses/InvalidHost"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/OperationAlreadyRunning"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+  /v1/pipelines/inference-test:
+    post:
+      tags: [pipelines]
+      operationId: runInferenceTest
+      summary: Short generation that measures a model on this machine.
+      description: |
+        Streams the generated text as `token` events. The `result` payload is an
+        `InferenceTestResult` whose metrics come from the provider's own measurement; a value the
+        provider did not report is left out, never estimated.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InferenceTestRequest"
+            examples:
+              test:
+                externalValue: examples/inference-test-request.json
+      responses:
+        "200":
+          description: NDJSON stream of StreamEvent, ending with one `result` or `error`.
+          content:
+            application/x-ndjson:
+              schema:
+                $ref: "#/components/schemas/StreamEvent"
+              examples:
+                measured:
+                  externalValue: examples/stream-events-inference-test.ndjson
+        "400":
+          $ref: "#/components/responses/InvalidHost"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/OperationAlreadyRunning"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+  /v1/pipelines/code-analysis:
+    post:
+      tags: [pipelines]
+      operationId: runCodeAnalysis
+      summary: Technical report of a project from its filtered context package.
+      description: |
+        Deterministic analyzers extract facts (languages, manifests, dependencies, technologies)
+        from the files of the context package; the model then writes a narrative from those facts
+        and the file contents. Facts and narrative are kept apart in the result. When the package
+        does not fit the context window, files are split into chunks, each chunk is summarized and
+        the summaries are aggregated (map-reduce); `analyzed_files` always lists every file sent.
+        The narrative is structured output validated against its schema, with a limited number
+        of retries; an invalid answer ends with `OUTPUT_INVALID`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CodeAnalysisRequest"
+            examples:
+              analysis:
+                externalValue: examples/code-analysis-request.json
+      responses:
+        "200":
+          description: NDJSON stream; the `result` payload is a `CodeAnalysisResult`.
+          content:
+            application/x-ndjson:
+              schema:
+                $ref: "#/components/schemas/StreamEvent"
+              examples:
+                analyzed:
+                  externalValue: examples/stream-events-code-analysis.ndjson
+        "400":
+          $ref: "#/components/responses/InvalidHost"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/OperationAlreadyRunning"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+  /v1/pipelines/documents:
+    post:
+      tags: [pipelines]
+      operationId: runDocumentGeneration
+      summary: Draft of README.md or ARCHITECTURE.md.
+      description: |
+        The model answers with sections as structured output (validated, limited retries); the
+        engine renders them as Markdown. The result is a draft: the Java application stores it as
+        a new version and writes nothing to the repository without the user's confirmation.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DocumentRequest"
+            examples:
+              readme:
+                externalValue: examples/document-request.json
+      responses:
+        "200":
+          description: NDJSON stream; the `result` payload is a `DocumentResult`.
+          content:
+            application/x-ndjson:
+              schema:
+                $ref: "#/components/schemas/StreamEvent"
+              examples:
+                drafted:
+                  externalValue: examples/stream-events-document.ndjson
+        "400":
+          $ref: "#/components/responses/InvalidHost"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/OperationAlreadyRunning"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+  /v1/pipelines/chat:
+    post:
+      tags: [pipelines]
+      operationId: runChat
+      summary: One assistant reply in a conversation, without tools.
+      description: |
+        Stateless: the Java application owns the conversation and sends the whole history on every
+        call. Optional project context is a filtered `ContextPackage`; the files that fit the
+        context window are listed in `context_files` of the result. The reply streams as `token`
+        events.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatRequest"
+            examples:
+              question:
+                externalValue: examples/chat-request.json
+      responses:
+        "200":
+          description: NDJSON stream; the `result` payload is a `ChatResult`.
+          content:
+            application/x-ndjson:
+              schema:
+                $ref: "#/components/schemas/StreamEvent"
+              examples:
+                answered:
+                  externalValue: examples/stream-events-chat.ndjson
+        "400":
+          $ref: "#/components/responses/InvalidHost"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/OperationAlreadyRunning"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
 components:
   securitySchemes:
     bearerAuth:
@@ -199,6 +499,30 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
+    OperationAlreadyRunning:
+      description: An operation with this id is already running.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          examples:
+            alreadyRunning:
+              externalValue: examples/error-operation-already-running.json
+    ProviderUnavailable:
+      description: The local provider (Ollama) cannot be reached; code `PROVIDER_UNAVAILABLE`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          examples:
+            unavailable:
+              externalValue: examples/error-provider-unavailable.json
+    ModelNotFound:
+      description: The model is not installed; code `MODEL_NOT_FOUND`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
     ValidationFailed:
       description: Request body does not match its schema; code `VALIDATION_ERROR`.
       content:
@@ -228,6 +552,14 @@ components:
         token:
           type: string
           pattern: "^[0-9a-f]{64}$"
+        ollama_url:
+          type: string
+          maxLength: 100
+          pattern: "^http://(127\\.0\\.0\\.1|localhost|\\[::1\\])(:[0-9]{1,5})?/?$"
+          default: http://127.0.0.1:11434
+          description: |
+            Base URL of the local Ollama (since 1.2). Loopback only (D-23): the engine refuses
+            any other address with a `failed` handshake.
     HandshakeReady:
       type: object
       description: First stdout line written by the engine after binding the socket.
@@ -331,6 +663,464 @@ components:
           $ref: "#/components/schemas/OperationId"
         status:
           const: cancelling
+
+    # ---------- Models (1.2) ----------
+    ModelName:
+      type: string
+      description: Provider model name with optional tag, e.g. `qwen2.5-coder:7b`.
+      pattern: "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$"
+    ModelInfo:
+      type: object
+      additionalProperties: false
+      required: [name, size_bytes]
+      properties:
+        name:
+          $ref: "#/components/schemas/ModelName"
+        size_bytes:
+          type: integer
+          minimum: 0
+          description: Size on disk reported by the provider.
+        modified_at:
+          type: string
+          description: Last change, as reported by the provider (ISO 8601).
+        digest:
+          type: string
+        family:
+          type: string
+        parameter_size:
+          type: string
+          description: As reported by the provider, e.g. `7.6B`.
+        quantization:
+          type: string
+          description: As reported by the provider, e.g. `Q4_K_M`.
+    ModelListResponse:
+      type: object
+      additionalProperties: false
+      required: [provider, models]
+      properties:
+        provider:
+          type: string
+        models:
+          type: array
+          items:
+            $ref: "#/components/schemas/ModelInfo"
+    ModelRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name:
+          $ref: "#/components/schemas/ModelName"
+    ModelDetails:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name:
+          $ref: "#/components/schemas/ModelName"
+        family:
+          type: string
+        parameter_size:
+          type: string
+        quantization:
+          type: string
+        context_length:
+          type: integer
+          minimum: 1
+          description: Maximum context length declared by the model, when the provider reports it.
+        capabilities:
+          type: array
+          items:
+            type: string
+        license_excerpt:
+          type: string
+          maxLength: 2000
+          description: First characters of the model license, when the provider reports one.
+    ModelDeleteResponse:
+      type: object
+      additionalProperties: false
+      required: [name, status]
+      properties:
+        name:
+          $ref: "#/components/schemas/ModelName"
+        status:
+          const: deleted
+    ModelPullRequest:
+      type: object
+      additionalProperties: false
+      required: [operation_id, name]
+      properties:
+        operation_id:
+          $ref: "#/components/schemas/OperationId"
+        name:
+          $ref: "#/components/schemas/ModelName"
+    ModelPullResult:
+      type: object
+      description: Payload of the `result` event of `/v1/models/pull`.
+      additionalProperties: false
+      required: [name, status]
+      properties:
+        name:
+          $ref: "#/components/schemas/ModelName"
+        status:
+          const: success
+
+    # ---------- Inference (1.2) ----------
+    InferenceParameters:
+      type: object
+      description: Inference parameters; any left out use the provider's default.
+      additionalProperties: false
+      properties:
+        temperature:
+          type: number
+          minimum: 0
+          maximum: 2
+        num_ctx:
+          type: integer
+          minimum: 512
+          maximum: 1048576
+          description: Context window, in tokens, requested from the provider.
+        seed:
+          type: integer
+    InferenceTestRequest:
+      type: object
+      additionalProperties: false
+      required: [operation_id, model]
+      properties:
+        operation_id:
+          $ref: "#/components/schemas/OperationId"
+        model:
+          $ref: "#/components/schemas/ModelName"
+        prompt:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          description: Defaults to a short fixed prompt when left out.
+        parameters:
+          $ref: "#/components/schemas/InferenceParameters"
+    InferenceMetrics:
+      type: object
+      description: Measured by the provider during this call. Values it did not report are absent.
+      additionalProperties: false
+      required: [total_duration_ms]
+      properties:
+        total_duration_ms:
+          type: number
+          minimum: 0
+        load_duration_ms:
+          type: number
+          minimum: 0
+        prompt_tokens:
+          type: integer
+          minimum: 0
+        completion_tokens:
+          type: integer
+          minimum: 0
+        tokens_per_second:
+          type: number
+          minimum: 0
+          description: completion_tokens divided by the provider's generation time.
+    InferenceTestResult:
+      type: object
+      description: Payload of the `result` event of `/v1/pipelines/inference-test`.
+      additionalProperties: false
+      required: [text, metrics]
+      properties:
+        text:
+          type: string
+        metrics:
+          $ref: "#/components/schemas/InferenceMetrics"
+
+    # ---------- Project context (1.2) ----------
+    ContextFile:
+      type: object
+      additionalProperties: false
+      required: [path, content]
+      properties:
+        path:
+          type: string
+          minLength: 1
+          maxLength: 1024
+          description: Path relative to the project root, with `/` as separator.
+        content:
+          type: string
+          description: Text already filtered by the Java application; secrets are redacted.
+        redactions:
+          type: integer
+          minimum: 0
+          default: 0
+          description: Number of values the Java application redacted in this file.
+    ContextPackage:
+      type: object
+      description: |
+        Files the Java application selected, read and filtered (D-05). The whole request is
+        limited to 1 MiB, so the Java limits on files and total size keep packages below it.
+      additionalProperties: false
+      required: [files]
+      properties:
+        files:
+          type: array
+          maxItems: 5000
+          items:
+            $ref: "#/components/schemas/ContextFile"
+    ContextWindow:
+      type: integer
+      minimum: 1024
+      maximum: 1048576
+      default: 8192
+      description: Tokens the pipeline may fill; used to decide when to split the context.
+
+    # ---------- Code analysis (1.2) ----------
+    LanguageStat:
+      type: object
+      additionalProperties: false
+      required: [name, files, lines]
+      properties:
+        name:
+          type: string
+        files:
+          type: integer
+          minimum: 0
+        lines:
+          type: integer
+          minimum: 0
+    Dependency:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name:
+          type: string
+        version:
+          type: string
+          description: Version or version range exactly as declared.
+        scope:
+          type: string
+          description: Ecosystem scope, e.g. `test`, `dev`, `runtime`.
+    ManifestFacts:
+      type: object
+      additionalProperties: false
+      required: [path, ecosystem, dependencies]
+      properties:
+        path:
+          type: string
+        ecosystem:
+          type: string
+          enum: [maven, npm, python]
+        name:
+          type: string
+        version:
+          type: string
+        dependencies:
+          type: array
+          items:
+            $ref: "#/components/schemas/Dependency"
+        error:
+          type: string
+          description: Present when the manifest could not be read; the other fields are partial.
+    Technology:
+      type: object
+      additionalProperties: false
+      required: [name, evidence]
+      properties:
+        name:
+          type: string
+        evidence:
+          type: array
+          minItems: 1
+          description: Files that show the technology is used.
+          items:
+            type: string
+    ProjectFacts:
+      type: object
+      description: Extracted by deterministic analyzers, never by the model.
+      additionalProperties: false
+      required: [languages, manifests, technologies]
+      properties:
+        languages:
+          type: array
+          items:
+            $ref: "#/components/schemas/LanguageStat"
+        manifests:
+          type: array
+          items:
+            $ref: "#/components/schemas/ManifestFacts"
+        technologies:
+          type: array
+          items:
+            $ref: "#/components/schemas/Technology"
+    AnalysisComponent:
+      type: object
+      additionalProperties: false
+      required: [name, description]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        paths:
+          type: array
+          maxItems: 50
+          items:
+            type: string
+    AnalysisNarrative:
+      type: object
+      description: Written by the model; an interpretation, not a fact.
+      additionalProperties: false
+      required: [summary, architecture, components, observations]
+      properties:
+        summary:
+          type: string
+          minLength: 1
+          maxLength: 4000
+        architecture:
+          type: string
+          minLength: 1
+          maxLength: 8000
+        components:
+          type: array
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/AnalysisComponent"
+        observations:
+          type: array
+          maxItems: 50
+          items:
+            type: string
+            maxLength: 2000
+    CodeAnalysisRequest:
+      type: object
+      additionalProperties: false
+      required: [operation_id, model, project_name, context]
+      properties:
+        operation_id:
+          $ref: "#/components/schemas/OperationId"
+        model:
+          $ref: "#/components/schemas/ModelName"
+        project_name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        context:
+          $ref: "#/components/schemas/ContextPackage"
+        context_window:
+          $ref: "#/components/schemas/ContextWindow"
+        parameters:
+          $ref: "#/components/schemas/InferenceParameters"
+    CodeAnalysisResult:
+      type: object
+      description: Payload of the `result` event of `/v1/pipelines/code-analysis`.
+      additionalProperties: false
+      required: [facts, narrative, analyzed_files, chunks]
+      properties:
+        facts:
+          $ref: "#/components/schemas/ProjectFacts"
+        narrative:
+          $ref: "#/components/schemas/AnalysisNarrative"
+        analyzed_files:
+          type: array
+          items:
+            type: string
+        chunks:
+          type: integer
+          minimum: 1
+          description: Parts the context was split into (1 when it fit in one call).
+
+    # ---------- Documents (1.2) ----------
+    DocumentKind:
+      type: string
+      enum: [readme, architecture]
+    DocumentRequest:
+      type: object
+      additionalProperties: false
+      required: [operation_id, model, kind, project_name, context]
+      properties:
+        operation_id:
+          $ref: "#/components/schemas/OperationId"
+        model:
+          $ref: "#/components/schemas/ModelName"
+        kind:
+          $ref: "#/components/schemas/DocumentKind"
+        project_name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        context:
+          $ref: "#/components/schemas/ContextPackage"
+        context_window:
+          $ref: "#/components/schemas/ContextWindow"
+        parameters:
+          $ref: "#/components/schemas/InferenceParameters"
+    DocumentResult:
+      type: object
+      description: Payload of the `result` event of `/v1/pipelines/documents`.
+      additionalProperties: false
+      required: [kind, title, markdown, context_files]
+      properties:
+        kind:
+          $ref: "#/components/schemas/DocumentKind"
+        title:
+          type: string
+        markdown:
+          type: string
+        context_files:
+          type: array
+          description: Files whose content was given to the model.
+          items:
+            type: string
+
+    # ---------- Chat (1.2) ----------
+    ChatMessage:
+      type: object
+      additionalProperties: false
+      required: [role, content]
+      properties:
+        role:
+          type: string
+          enum: [user, assistant]
+        content:
+          type: string
+          minLength: 1
+          maxLength: 100000
+    ChatRequest:
+      type: object
+      additionalProperties: false
+      required: [operation_id, model, messages]
+      properties:
+        operation_id:
+          $ref: "#/components/schemas/OperationId"
+        model:
+          $ref: "#/components/schemas/ModelName"
+        messages:
+          type: array
+          minItems: 1
+          maxItems: 200
+          description: Whole conversation, oldest first; the last message is from the user.
+          items:
+            $ref: "#/components/schemas/ChatMessage"
+        context:
+          $ref: "#/components/schemas/ContextPackage"
+        context_window:
+          $ref: "#/components/schemas/ContextWindow"
+        parameters:
+          $ref: "#/components/schemas/InferenceParameters"
+    ChatResult:
+      type: object
+      description: Payload of the `result` event of `/v1/pipelines/chat`.
+      additionalProperties: false
+      required: [message, context_files]
+      properties:
+        message:
+          $ref: "#/components/schemas/ChatMessage"
+        context_files:
+          type: array
+          description: Files of the context package that fit the context window and were sent.
+          items:
+            type: string
 
     # ---------- Errors ----------
     ErrorCode:

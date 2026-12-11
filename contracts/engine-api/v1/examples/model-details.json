@@ -1,0 +1,9 @@
+{
+  "name": "qwen2.5-coder:7b",
+  "family": "qwen2",
+  "parameter_size": "7.6B",
+  "quantization": "Q4_K_M",
+  "context_length": 32768,
+  "capabilities": ["completion", "tools", "insert"],
+  "license_excerpt": "Apache License Version 2.0, January 2004"
+}

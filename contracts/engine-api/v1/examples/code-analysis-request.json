@@ -1,0 +1,14 @@
+{
+  "operation_id": "0b7e2a52-6c1d-4f7e-9a3b-2d5c8e1f4a60",
+  "model": "qwen2.5-coder:7b",
+  "project_name": "sample-app",
+  "context": {
+    "files": [
+      {"path": "pom.xml", "content": "<project><modelVersion>4.0.0</modelVersion><groupId>org.example</groupId><artifactId>sample-app</artifactId><version>1.0.0</version><dependencies><dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter</artifactId><version>4.0.0</version></dependency></dependencies></project>"},
+      {"path": "src/main/java/org/example/App.java", "content": "package org.example;\n\npublic class App {\n  public static void main(String[] args) {}\n}\n"},
+      {"path": "src/main/resources/application.yml", "content": "api-key: [REDACTED]\n", "redactions": 1}
+    ]
+  },
+  "context_window": 8192,
+  "parameters": {"temperature": 0.2}
+}
