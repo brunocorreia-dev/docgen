@@ -6,6 +6,7 @@ import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.HandshakeF
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.HandshakeInput;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.HandshakeReady;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineStatus.State;
+import io.github.brunocorreiadev.docgen.backend.logging.SensitiveDataMasker;
 import io.github.brunocorreiadev.docgen.backend.platform.OperatingSystem;
 import java.io.IOException;
 import java.io.InputStream;
@@ -232,7 +233,10 @@ public class EngineProcessManager implements AutoCloseable {
       throw new EngineStartException("handshake line breaks the contract");
     }
     if (handshake instanceof HandshakeFailed failed) {
-      throw new EngineStartException("engine reported " + failed.code() + ": " + failed.message());
+      // The engine's own words reach the status shown to the user: mask them like a log line, so
+      // an engine that repeats its token (or a secret) cannot expose it there (T-09).
+      throw new EngineStartException(
+          "engine reported " + failed.code() + ": " + SensitiveDataMasker.mask(failed.message()));
     }
     HandshakeReady ready = (HandshakeReady) handshake;
     if (ready.port() < 1 || ready.port() > 65535) {

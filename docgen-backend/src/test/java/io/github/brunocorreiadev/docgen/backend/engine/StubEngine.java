@@ -45,6 +45,16 @@ public final class StubEngine {
           out.println(ready("1.0"));
         }
       }
+      case "leak-token" -> {
+        // A misbehaving engine that repeats its token everywhere it can: the backend must not.
+        String received = token.matches() ? token.group(1) : "";
+        java.nio.file.Files.writeString(java.nio.file.Path.of(args[1]), received);
+        System.err.println("received token " + received);
+        System.err.flush();
+        out.println(failed("cannot start with token " + received));
+        out.flush();
+        System.exit(2);
+      }
       default -> throw new IllegalArgumentException(args[0]);
     }
     out.flush();
