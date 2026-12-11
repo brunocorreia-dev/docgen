@@ -141,11 +141,12 @@ if [[ -n "$installer_type" ]]; then
   extra=()
   case "$os" in
     linux) extra=(--linux-shortcut --linux-menu-group Development) ;;
-    # Per-user install under %LOCALAPPDATA%\Programs, the Windows convention for per-user apps:
-    # jpackage's default, %LOCALAPPDATA%\DocGen, is DocGen's own data directory (DataDirectory).
+    # jpackage's default per-user folder, %LOCALAPPDATA%\DocGen, is DocGen's own data directory
+    # (DataDirectory), so the app goes next to it. One level only: a nested folder such as
+    # Programs\DocGen fails WiX validation, because the MSI never removes the parent folder.
     windows)
       extra=(--win-menu --win-shortcut --win-dir-chooser --win-per-user-install
-        --install-dir 'Programs\DocGen') ;;
+        --install-dir DocGen-App) ;;
   esac
   "$JPACKAGE" --type "$installer_type" --dest "$out/installer" "${identity[@]}" \
     --app-image "$image" ${extra[@]+"${extra[@]}"}

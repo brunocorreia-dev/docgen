@@ -64,7 +64,7 @@ pode falhar com "No writable system menu directory found". Criar as pastas
 1. Abra o `.msi`. Como o instalador não é assinado, o SmartScreen pode mostrar "O Windows protegeu
    o computador": clique em **Mais informações** e depois em **Executar assim mesmo**, somente se o
    hash conferiu na seção 2.
-2. Escolha a pasta de instalação ou aceite a sugerida, `%LOCALAPPDATA%\Programs\DocGen`. A
+2. Escolha a pasta de instalação ou aceite a sugerida, `%LOCALAPPDATA%\DocGen-App`. A
    instalação é só para o seu usuário e não pede administrador. Não instale dentro da pasta de dados
    (`%LOCALAPPDATA%\DocGen`, seção 6).
 3. O DocGen aparece no menu Iniciar e na área de trabalho.
