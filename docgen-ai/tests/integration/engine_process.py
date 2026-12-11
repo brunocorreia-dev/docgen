@@ -28,9 +28,9 @@ def engine_command() -> list[str]:
 
 
 class Engine:
-    def __init__(self, *arguments: str) -> None:
+    def __init__(self, *arguments: str, command: list[str] | None = None) -> None:
         self.process = subprocess.Popen(
-            [*engine_command(), *arguments],
+            [*(command or engine_command()), *arguments],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
