@@ -17,6 +17,7 @@ import io.github.brunocorreiadev.docgen.backend.settings.Settings;
 import io.github.brunocorreiadev.docgen.desktop.i18n.Messages;
 import io.github.brunocorreiadev.docgen.desktop.ui.AsyncViewModel;
 import io.github.brunocorreiadev.docgen.desktop.ui.Formats;
+import io.github.brunocorreiadev.docgen.desktop.ui.SafeText;
 import io.github.brunocorreiadev.docgen.desktop.ui.UiTaskRunner;
 import java.util.ArrayList;
 import java.util.List;
@@ -80,6 +81,8 @@ public final class ModelsViewModel extends AsyncViewModel {
   private final ObservableList<QueuedOperation> queue = FXCollections.observableArrayList();
   private final StringProperty defaultModel = new SimpleStringProperty(this, "defaultModel", "");
   private final StringProperty detailsText = new SimpleStringProperty(this, "detailsText", "");
+  static final String OLLAMA_REGISTRY = "registry.ollama.ai";
+
   private final StringProperty pullName = new SimpleStringProperty(this, "pullName", "");
   private final StringProperty pullText = new SimpleStringProperty(this, "pullText", "");
   private final DoubleProperty pullProgress = new SimpleDoubleProperty(this, "pullProgress", 0);
@@ -171,6 +174,25 @@ public final class ModelsViewModel extends AsyncViewModel {
     return hardware == null || hardware.freeDiskBytes().isEmpty()
         ? messages.get("ai.hardware.unknown")
         : Formats.bytes(hardware.freeDiskBytes().getAsLong(), messages.locale());
+  }
+
+  /**
+   * Where Ollama will download a model from, read from its name as Ollama reads it ({@code
+   * [host/][namespace/]model[:tag]}): a name with three parts names its registry host, any other
+   * comes from Ollama's own registry (T-25).
+   */
+  public static String origin(String name) {
+    String[] parts = name == null ? new String[0] : name.strip().split("/", -1);
+    return parts.length >= 3 && !parts[0].isEmpty() ? parts[0] : OLLAMA_REGISTRY;
+  }
+
+  /** The origin of the model named for download, as the confirmation shows it. */
+  public String pullOriginText() {
+    String origin = origin(pullName.get());
+    return SafeText.name(
+        origin.equals(OLLAMA_REGISTRY)
+            ? messages.format("ai.pull.origin.ollama", origin)
+            : messages.format("ai.pull.origin.other", origin));
   }
 
   public CompletableFuture<Void> showDetails(ModelRow row) {

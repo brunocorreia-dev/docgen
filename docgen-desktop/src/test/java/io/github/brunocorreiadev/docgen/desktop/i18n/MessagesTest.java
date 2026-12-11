@@ -45,6 +45,20 @@ class MessagesTest {
   }
 
   @Test
+  void noTextHasALoneApostrophe() throws IOException {
+    // MessageFormat reads a single quote as the start of a quoted part and drops it; a text
+    // needs two to show one.
+    for (String resource : List.of("/i18n/messages.properties", "/i18n/messages_en.properties")) {
+      Properties properties = load(resource);
+      for (String key : properties.stringPropertyNames()) {
+        assertThat(properties.getProperty(key).replace("''", ""))
+            .as(resource + " " + key)
+            .doesNotContain("'");
+      }
+    }
+  }
+
+  @Test
   void everyNavigationSectionHasALabelInEveryLocale() {
     for (Locale locale : Messages.SUPPORTED_LOCALES) {
       Messages messages = Messages.forLocale(locale);

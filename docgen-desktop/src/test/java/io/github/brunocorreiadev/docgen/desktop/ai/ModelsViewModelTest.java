@@ -80,6 +80,20 @@ class ModelsViewModelTest extends ViewModelTestSupport {
   }
 
   @Test
+  void theConfirmationNamesWhereTheModelComesFrom() {
+    assertThat(ModelsViewModel.origin("llama3.2:3b")).isEqualTo("registry.ollama.ai");
+    assertThat(ModelsViewModel.origin("someone/model:1b")).isEqualTo("registry.ollama.ai");
+    assertThat(ModelsViewModel.origin("hf.co/org/model-GGUF:Q4_K_M")).isEqualTo("hf.co");
+    assertThat(ModelsViewModel.origin("models.example.com/team/model"))
+        .isEqualTo("models.example.com");
+
+    vm.pullNameProperty().set("hf.co/org/model");
+    assertThat(vm.pullOriginText()).contains("hf.co").contains("third-party");
+    vm.pullNameProperty().set("llama3.2:3b");
+    assertThat(vm.pullOriginText()).contains("registry.ollama.ai").contains("official");
+  }
+
+  @Test
   void refusesAnInvalidModelName() throws Exception {
     vm.pullNameProperty().set("bad name;rm");
 

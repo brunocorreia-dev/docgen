@@ -129,7 +129,8 @@ public final class ModelsView {
       boolean confirmed =
           dialogs.confirm(
               messages.get("ai.pull"),
-              messages.format("ai.pull.confirm", name, viewModel.freeDiskText()),
+              messages.format(
+                  "ai.pull.confirm", name, viewModel.freeDiskText(), viewModel.pullOriginText()),
               messages.get("ai.pull"));
       viewModel.pull(confirmed);
     });
