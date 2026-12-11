@@ -141,7 +141,11 @@ if [[ -n "$installer_type" ]]; then
   extra=()
   case "$os" in
     linux) extra=(--linux-shortcut --linux-menu-group Development) ;;
-    windows) extra=(--win-menu --win-shortcut --win-dir-chooser --win-per-user-install) ;;
+    # Per-user install under %LOCALAPPDATA%\Programs, the Windows convention for per-user apps:
+    # jpackage's default, %LOCALAPPDATA%\DocGen, is DocGen's own data directory (DataDirectory).
+    windows)
+      extra=(--win-menu --win-shortcut --win-dir-chooser --win-per-user-install
+        --install-dir 'Programs\DocGen') ;;
   esac
   "$JPACKAGE" --type "$installer_type" --dest "$out/installer" "${identity[@]}" \
     --app-image "$image" ${extra[@]+"${extra[@]}"}
