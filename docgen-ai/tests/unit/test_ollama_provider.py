@@ -131,6 +131,20 @@ async def test_list_fails_with_provider_unavailable_when_unreachable() -> None:
     assert error.value.code is ErrorCode.PROVIDER_UNAVAILABLE
 
 
+async def test_a_connection_that_times_out_means_unavailable() -> None:
+    # A closed port on Windows is not refused at once: the connection attempt times out.
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        raise httpx2.ConnectTimeout("no answer", request=request)
+
+    with pytest.raises(ProviderUnavailableError):
+        await provider(handler).list_models()
+    with pytest.raises(ProviderUnavailableError):
+        async for _ in provider(handler).chat(
+            "m", [Message(role="user", content="hi")], ChatOptions()
+        ):
+            pass
+
+
 async def test_timeout_becomes_a_timeout_error() -> None:
     def handler(request: httpx2.Request) -> httpx2.Response:
         raise httpx2.ReadTimeout("slow", request=request)

@@ -233,6 +233,9 @@ class OllamaProvider:
     ) -> httpx2.Response:
         try:
             response = await self._client.request(method, path, json=json)
+        except httpx2.ConnectTimeout:
+            # Nothing accepted the connection: on Windows a closed port looks like this.
+            raise ProviderUnavailableError(f"Ollama is not reachable at {self._address}") from None
         except httpx2.TimeoutException:
             raise ProviderTimeoutError(
                 f"Ollama did not answer in time at {self._address}"
@@ -271,6 +274,8 @@ class OllamaProvider:
                             raise ModelNotFoundError(message)
                         raise ProviderError(message)
                     yield line
+        except httpx2.ConnectTimeout:
+            raise ProviderUnavailableError(f"Ollama is not reachable at {self._address}") from None
         except httpx2.TimeoutException:
             raise ProviderTimeoutError(
                 f"Ollama did not answer in time at {self._address}"

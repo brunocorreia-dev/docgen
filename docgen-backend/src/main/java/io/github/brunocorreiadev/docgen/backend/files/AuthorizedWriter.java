@@ -166,7 +166,7 @@ public class AuthorizedWriter {
     if (!Files.isDirectory(real, LinkOption.NOFOLLOW_LINKS)) {
       throw new WriteRefusedException(Problem.INVALID_EXPORT_DIRECTORY, "not a directory");
     }
-    Path data = dataDirectory.root().toAbsolutePath().normalize();
+    Path data = realOrNormalized(dataDirectory.root());
     if (real.startsWith(data) || data.startsWith(real)) {
       throw new WriteRefusedException(Problem.INVALID_EXPORT_DIRECTORY, "overlaps the data folder");
     }
@@ -174,6 +174,18 @@ public class AuthorizedWriter {
       throw new WriteRefusedException(Problem.OUTSIDE_ROOT, "file name with a separator");
     }
     return write(real, fileName, content, expectedSha256, null);
+  }
+
+  /**
+   * The real path, so that both sides of a comparison name folders the same way (macOS {@code /var}
+   * is {@code /private/var}; Windows short names expand).
+   */
+  private static Path realOrNormalized(Path path) {
+    try {
+      return path.toRealPath();
+    } catch (IOException e) {
+      return path.toAbsolutePath().normalize();
+    }
   }
 
   private static void requireConfirmed(boolean confirmed) {
