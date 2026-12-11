@@ -5,3 +5,14 @@
 
 # Fabricated example token in the engine-api v1 contract documentation (not a credential).
 5a5e79c0e437876d1a5197b1e1edc005960bcfc0:contracts/engine-api/v1/examples/handshake-input.json:generic-api-key:1
+
+# Fabricated example token in the engine-api 1.2 contract documentation (not a credential).
+8e618351df78740f52375b9b5a4965e504f29125:contracts/engine-api/v1/examples/handshake-input-ollama.json:generic-api-key:1
+
+# Fabricated secrets planted in the redaction tests on purpose: the test proves they are replaced.
+6d27be1651e8d3001b943769d3a6a6ddbb3ba8be:docgen-backend/src/test/java/io/github/brunocorreiadev/docgen/backend/files/SecretRedactorTest.java:generic-api-key:16
+6d27be1651e8d3001b943769d3a6a6ddbb3ba8be:docgen-backend/src/test/java/io/github/brunocorreiadev/docgen/backend/files/SecretRedactorTest.java:github-pat:16
+6d27be1651e8d3001b943769d3a6a6ddbb3ba8be:docgen-backend/src/test/java/io/github/brunocorreiadev/docgen/backend/files/SecretRedactorTest.java:gcp-api-key:19
+6d27be1651e8d3001b943769d3a6a6ddbb3ba8be:docgen-backend/src/test/java/io/github/brunocorreiadev/docgen/backend/files/SecretRedactorTest.java:stripe-access-token:20
+6d27be1651e8d3001b943769d3a6a6ddbb3ba8be:docgen-backend/src/test/java/io/github/brunocorreiadev/docgen/backend/files/SecretRedactorTest.java:jwt:26
+6d27be1651e8d3001b943769d3a6a6ddbb3ba8be:docgen-backend/src/test/java/io/github/brunocorreiadev/docgen/backend/files/SecretRedactorTest.java:private-key:38
