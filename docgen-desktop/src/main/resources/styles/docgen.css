@@ -162,3 +162,8 @@
 .chat-assistant { -fx-background-color: -docgen-panel; }
 .chat-author { -fx-font-weight: bold; -fx-text-fill: -docgen-muted; }
 .chat-streaming { -fx-text-fill: -docgen-muted; -fx-padding: 0 10 0 10; }
+
+/* First steps on the dashboard: the next one stands out. */
+.first-step-next {
+  -fx-font-weight: bold;
+}

@@ -8,12 +8,19 @@ import io.github.brunocorreiadev.docgen.desktop.i18n.Messages;
 import io.github.brunocorreiadev.docgen.desktop.shell.NavigationSection;
 import io.github.brunocorreiadev.docgen.desktop.shell.ShellViewModel;
 import io.github.brunocorreiadev.docgen.desktop.ui.Formats;
+import io.github.brunocorreiadev.docgen.desktop.ui.SafeText;
 import io.github.brunocorreiadev.docgen.desktop.ui.Views;
+import java.util.List;
+import java.util.Optional;
+import javafx.beans.InvalidationListener;
 import javafx.beans.binding.Bindings;
 import javafx.collections.ListChangeListener;
+import javafx.geometry.Pos;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 
 /** The dashboard: where things stand, and the next step. Reads the other areas' state only. */
@@ -39,8 +46,8 @@ public final class DashboardView {
                         ? messages.get("dashboard.project.none")
                         : messages.format(
                             "dashboard.project",
-                            shell.currentProject().name(),
-                            shell.currentProject().repositoryPath()),
+                            SafeText.name(shell.currentProject().name()),
+                            SafeText.name(shell.currentProject().repositoryPath().toString())),
                 shell.currentProjectProperty()));
     project.setWrapText(true);
     Label engineStatus = new Label();
@@ -83,6 +90,54 @@ public final class DashboardView {
         .addListener((ListChangeListener<OperationInfo>) change -> showRecent.run());
     showRecent.run();
 
+    VBox steps = new VBox(4);
+    Runnable showSteps =
+        () -> {
+          List<FirstSteps.Step> all =
+              FirstSteps.of(
+                  models.ollamaProperty().get(),
+                  models.models().size(),
+                  models.defaultModelProperty().get(),
+                  shell.currentProject() != null,
+                  history.operations());
+          Optional<FirstSteps.Step> next = FirstSteps.next(all);
+          steps.getChildren().clear();
+          if (next.isEmpty()) {
+            steps.getChildren().add(new Label(messages.get("dashboard.steps.complete")));
+            return;
+          }
+          for (FirstSteps.Step step : all) {
+            Label line =
+                new Label(
+                    messages.get(step.done() ? "dashboard.steps.done" : "dashboard.steps.todo")
+                        + "  "
+                        + messages.get("dashboard.step." + step.key()));
+            line.setWrapText(true);
+            if (step.equals(next.get())) {
+              line.getStyleClass().add("first-step-next");
+              Button go =
+                  new Button(
+                      messages.format(
+                          "dashboard.steps.go", messages.get(step.section().labelKey())));
+              go.setOnAction(event -> shell.select(step.section()));
+              go.setMinWidth(Region.USE_PREF_SIZE);
+              HBox.setHgrow(line, Priority.ALWAYS);
+              HBox row = new HBox(8, line, go);
+              row.setAlignment(Pos.CENTER_LEFT);
+              steps.getChildren().add(row);
+            } else {
+              steps.getChildren().add(line);
+            }
+          }
+        };
+    InvalidationListener refreshSteps = observable -> showSteps.run();
+    models.ollamaProperty().addListener(refreshSteps);
+    models.models().addListener(refreshSteps);
+    models.defaultModelProperty().addListener(refreshSteps);
+    shell.currentProjectProperty().addListener(refreshSteps);
+    history.operations().addListener(refreshSteps);
+    showSteps.run();
+
     HBox shortcuts = new HBox(8);
     for (NavigationSection section :
         new NavigationSection[] {
@@ -100,6 +155,8 @@ public final class DashboardView {
     return new VBox(
         10,
         Views.note(messages.get("dashboard.intro")),
+        Views.title(messages.get("dashboard.steps")),
+        steps,
         Views.title(messages.get("dashboard.state")),
         project,
         engineStatus,
