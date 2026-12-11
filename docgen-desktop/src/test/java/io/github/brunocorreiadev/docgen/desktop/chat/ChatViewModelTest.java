@@ -68,6 +68,27 @@ class ChatViewModelTest extends ViewModelTestSupport {
   }
 
   @Test
+  void aReloadThatEndsLateDoesNotHideTheAnswer() throws Exception {
+    shell.setCurrentProject(app);
+    eventually(() -> !vm.busyProperty().get());
+    CompletableFuture<Void> gate = new CompletableFuture<>();
+    backend.holdNextMessages(gate);
+    vm.inputProperty().set("Hello");
+
+    vm.send().get(5, TimeUnit.SECONDS);
+    // The reload started by the send read only the question and is still running.
+    eventually(() -> backend.held);
+    backend.answer("Hi.");
+    eventually(() -> vm.messages().size() == 2 && vm.answeringProperty().get() == null);
+
+    gate.complete(null);
+    eventually(() -> !vm.busyProperty().get());
+    assertThat(vm.messages())
+        .extracting(ChatMessageInfo::role)
+        .containsExactly(ChatRole.USER, ChatRole.ASSISTANT);
+  }
+
+  @Test
   void longTitlesAreShortened() {
     assertThat(ChatViewModel.title("x".repeat(100))).hasSize(ChatViewModel.TITLE_LENGTH);
   }
@@ -78,6 +99,8 @@ class ChatViewModelTest extends ViewModelTestSupport {
     final UUID operation = UUID.randomUUID();
     final CompletableFuture<ChatMessageInfo> result = new CompletableFuture<>();
     volatile Consumer<StreamEvent> events;
+    volatile boolean held;
+    private CompletableFuture<Void> gate;
     UUID conversationId;
 
     void answer(String text) {
@@ -118,9 +141,25 @@ class ChatViewModelTest extends ViewModelTestSupport {
       conversations.removeIf(conversation -> conversation.id().equals(id));
     }
 
+    /** Makes the next read of the messages wait for {@code gate} after taking its snapshot. */
+    void holdNextMessages(CompletableFuture<Void> gate) {
+      this.gate = gate;
+    }
+
     @Override
-    public synchronized List<ChatMessageInfo> messages(UUID id) {
-      return List.copyOf(stored);
+    public List<ChatMessageInfo> messages(UUID id) {
+      List<ChatMessageInfo> snapshot;
+      CompletableFuture<Void> wait;
+      synchronized (this) {
+        snapshot = List.copyOf(stored);
+        wait = gate;
+        gate = null;
+      }
+      if (wait != null) {
+        held = true;
+        wait.join();
+      }
+      return snapshot;
     }
 
     @Override
