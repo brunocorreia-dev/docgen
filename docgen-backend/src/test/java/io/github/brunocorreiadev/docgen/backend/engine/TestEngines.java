@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.stream.Stream;
 
 /** Engine commands for tests: the real Python engine of docgen-ai, or the Java stub. */
 final class TestEngines {
@@ -42,6 +43,11 @@ final class TestEngines {
     return List.of(python.toString(), "-m", "docgen_ai");
   }
 
+  /** The real engine with its fake model provider: no Ollama needed. */
+  static List<String> fakeProviderEngine() {
+    return Stream.concat(pythonEngine().stream(), Stream.of("--fake-provider")).toList();
+  }
+
   static List<String> stub(String mode) {
     Path java = Path.of(System.getProperty("java.home"), "bin", "java");
     return List.of(
@@ -68,6 +74,7 @@ final class TestEngines {
         Duration.ofSeconds(30),
         Duration.ofSeconds(5),
         maxRestarts,
-        backoff);
+        backoff,
+        null);
   }
 }

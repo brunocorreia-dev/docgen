@@ -185,7 +185,8 @@ public class EngineProcessManager implements AutoCloseable {
     stdin = started.getOutputStream();
     try {
       stdin.write(
-          (EngineContract.JSON.writeValueAsString(new HandshakeInput(token)) + "\n")
+          (EngineContract.JSON.writeValueAsString(new HandshakeInput(token, properties.ollamaUrl()))
+                  + "\n")
               .getBytes(StandardCharsets.UTF_8));
       stdin.flush();
     } catch (IOException e) {

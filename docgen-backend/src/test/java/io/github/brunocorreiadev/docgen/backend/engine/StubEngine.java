@@ -11,7 +11,9 @@ import java.util.regex.Pattern;
 /** A fake engine process for the start-failure cases the real engine never produces. */
 public final class StubEngine {
 
-  private static final Pattern TOKEN = Pattern.compile("\\{\"token\":\"([0-9a-f]{64})\"}");
+  private static final Pattern TOKEN =
+      Pattern.compile(
+          "\\{\"token\":\"([0-9a-f]{64})\",\"ollama_url\":\"http://127\\.0\\.0\\.1:11434\"}");
 
   private StubEngine() {}
 

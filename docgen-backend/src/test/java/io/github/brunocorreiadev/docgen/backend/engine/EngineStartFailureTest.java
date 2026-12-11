@@ -106,7 +106,8 @@ class EngineStartFailureTest {
             Duration.ofSeconds(1),
             Duration.ofSeconds(1),
             0,
-            Duration.ofSeconds(1));
+            Duration.ofSeconds(1),
+            null);
     try (EngineProcessManager engine =
         new EngineProcessManager(properties, OperatingSystem.current())) {
       assertThat(engine.start().state()).isEqualTo(State.NOT_CONFIGURED);

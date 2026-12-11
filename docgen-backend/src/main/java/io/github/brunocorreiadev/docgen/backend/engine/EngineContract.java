@@ -2,8 +2,10 @@ package io.github.brunocorreiadev.docgen.backend.engine;
 
 import com.fasterxml.jackson.annotation.JsonEnumDefaultValue;
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import tools.jackson.databind.DeserializationFeature;
@@ -52,7 +54,17 @@ public final class EngineContract {
 
   // ---------- Handshake ----------
 
-  public record HandshakeInput(String token) {}
+  /**
+   * First stdin line.
+   *
+   * @param ollamaUrl loopback address of Ollama (1.2); {@code null} keeps the engine's default
+   */
+  public record HandshakeInput(String token, String ollamaUrl) {
+
+    public HandshakeInput(String token) {
+      this(token, null);
+    }
+  }
 
   /** First stdout line: {@code ready} or {@code failed}. */
   @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "event")
@@ -93,6 +105,135 @@ public final class EngineContract {
 
   public record EchoResult(String text) {}
 
+  // ---------- Models (1.2) ----------
+
+  public record ModelInfo(
+      String name,
+      long sizeBytes,
+      String modifiedAt,
+      String digest,
+      String family,
+      String parameterSize,
+      String quantization) {}
+
+  public record ModelListResponse(String provider, List<ModelInfo> models) {}
+
+  public record ModelRequest(String name) {}
+
+  public record ModelDetails(
+      String name,
+      String family,
+      String parameterSize,
+      String quantization,
+      Integer contextLength,
+      List<String> capabilities,
+      String licenseExcerpt) {}
+
+  public record ModelDeleteResponse(String name, String status) {}
+
+  public record ModelPullRequest(UUID operationId, String name) {}
+
+  public record ModelPullResult(String name, String status) {}
+
+  // ---------- Inference (1.2) ----------
+
+  /** Inference parameters; {@code null} fields use the provider's default. */
+  public record InferenceParameters(Double temperature, Integer numCtx, Integer seed) {}
+
+  public record InferenceTestRequest(
+      UUID operationId, String model, String prompt, InferenceParameters parameters) {}
+
+  public record InferenceMetrics(
+      double totalDurationMs,
+      Double loadDurationMs,
+      Integer promptTokens,
+      Integer completionTokens,
+      Double tokensPerSecond) {}
+
+  public record InferenceTestResult(String text, InferenceMetrics metrics) {}
+
+  // ---------- Context and analysis (1.2) ----------
+
+  public record ContextFile(String path, String content, Integer redactions) {}
+
+  public record ContextPackage(List<ContextFile> files) {}
+
+  public record LanguageStat(String name, int files, int lines) {}
+
+  public record Dependency(String name, String version, String scope) {}
+
+  public record ManifestFacts(
+      String path,
+      String ecosystem,
+      String name,
+      String version,
+      List<Dependency> dependencies,
+      String error) {}
+
+  public record Technology(String name, List<String> evidence) {}
+
+  public record ProjectFacts(
+      List<LanguageStat> languages, List<ManifestFacts> manifests, List<Technology> technologies) {}
+
+  public record AnalysisComponent(String name, String description, List<String> paths) {}
+
+  public record AnalysisNarrative(
+      String summary,
+      String architecture,
+      List<AnalysisComponent> components,
+      List<String> observations) {}
+
+  public record CodeAnalysisRequest(
+      UUID operationId,
+      String model,
+      String projectName,
+      ContextPackage context,
+      Integer contextWindow,
+      InferenceParameters parameters) {}
+
+  public record CodeAnalysisResult(
+      ProjectFacts facts, AnalysisNarrative narrative, List<String> analyzedFiles, int chunks) {}
+
+  // ---------- Documents and chat (1.2) ----------
+
+  public enum DocumentKind {
+    @JsonProperty("readme")
+    README,
+    @JsonProperty("architecture")
+    ARCHITECTURE
+  }
+
+  public record DocumentRequest(
+      UUID operationId,
+      String model,
+      DocumentKind kind,
+      String projectName,
+      ContextPackage context,
+      Integer contextWindow,
+      InferenceParameters parameters) {}
+
+  public record DocumentResult(
+      DocumentKind kind, String title, String markdown, List<String> contextFiles) {}
+
+  public enum ChatRole {
+    @JsonProperty("user")
+    USER,
+    @JsonProperty("assistant")
+    ASSISTANT
+  }
+
+  public record ChatMessage(ChatRole role, String content) {}
+
+  public record ChatRequest(
+      UUID operationId,
+      String model,
+      List<ChatMessage> messages,
+      ContextPackage context,
+      Integer contextWindow,
+      InferenceParameters parameters) {}
+
+  public record ChatResult(ChatMessage message, List<String> contextFiles) {}
+
   // ---------- Streaming events ----------
 
   public record Provenance(
@@ -101,6 +242,15 @@ public final class EngineContract {
       Map<String, Object> parameters,
       String promptVersion,
       String resultSchemaVersion) {}
+
+  /** Reads a result payload as the typed result of its pipeline. */
+  public static <T> T payload(ResultEvent result, Class<T> type) {
+    try {
+      return JSON.convertValue(result.payload(), type);
+    } catch (IllegalArgumentException | tools.jackson.core.JacksonException e) {
+      throw new EngineException(ErrorCode.OUTPUT_INVALID, "result payload breaks the contract", e);
+    }
+  }
 
   /** One NDJSON line of an operation stream. */
   @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
