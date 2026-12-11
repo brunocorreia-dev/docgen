@@ -509,7 +509,9 @@ components:
             alreadyRunning:
               externalValue: examples/error-operation-already-running.json
     ProviderUnavailable:
-      description: The local provider (Ollama) cannot be reached; code `PROVIDER_UNAVAILABLE`.
+      description: |
+        The local provider (Ollama) failed or cannot be reached; code `PROVIDER_UNAVAILABLE`, or
+        `TIMEOUT` when it did not answer in time.
       content:
         application/json:
           schema:
@@ -800,7 +802,10 @@ components:
           $ref: "#/components/schemas/InferenceParameters"
     InferenceMetrics:
       type: object
-      description: Measured by the provider during this call. Values it did not report are absent.
+      description: |
+        Measured during this call. Values the provider did not report are absent, never
+        estimated; only `total_duration_ms` falls back to the engine's own wall-clock measurement
+        of the call when the provider does not report it.
       additionalProperties: false
       required: [total_duration_ms]
       properties:
