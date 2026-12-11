@@ -8,6 +8,10 @@ Protocol (contracts/engine-api/v1/handshake.md):
 3. EOF on stdin means the Java process is gone: the engine shuts down.
 
 Logs go to stderr. The token is never logged, never put in argv and never put in the environment.
+
+The model provider is Ollama at the handshake's ``ollama_url`` (loopback only, D-23). The
+``--fake-provider`` argument replaces it with the fake provider; the Java end-to-end tests use it
+to drive every pipeline without a model.
 """
 
 import asyncio
@@ -16,7 +20,7 @@ import os
 import socket
 import sys
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import BinaryIO, TextIO
 
 import uvicorn
@@ -26,6 +30,9 @@ from docgen_ai import CONTRACT_VERSION, ENGINE_VERSION
 from docgen_ai.api import create_app
 from docgen_ai.contract import ErrorCode, HandshakeFailed, HandshakeInput, HandshakeReady, to_json
 from docgen_ai.operations import OperationRegistry
+from docgen_ai.providers.base import ModelProvider
+from docgen_ai.providers.fake import FakeProvider
+from docgen_ai.providers.ollama import OllamaProvider
 
 log = logging.getLogger("docgen_ai")
 
@@ -41,7 +48,14 @@ class HandshakeError(Exception):
         self.message = message
 
 
+FAKE_PROVIDER_FLAG = "--fake-provider"
+
+
 def read_token(stdin: BinaryIO) -> str:
+    return read_handshake(stdin).token
+
+
+def read_handshake(stdin: BinaryIO) -> HandshakeInput:
     """Reads and validates the first stdin line; the token itself never appears in an error."""
     line = stdin.readline(MAX_HANDSHAKE_LINE + 1)
     if not line:
@@ -49,7 +63,7 @@ def read_token(stdin: BinaryIO) -> str:
     if len(line) > MAX_HANDSHAKE_LINE or not line.endswith(b"\n"):
         raise HandshakeError(ErrorCode.VALIDATION_ERROR, "handshake line too long or unterminated")
     try:
-        return HandshakeInput.model_validate_json(line).token
+        return HandshakeInput.model_validate_json(line)
     except ValidationError:
         raise HandshakeError(
             ErrorCode.VALIDATION_ERROR, "handshake input does not match HandshakeInput"
@@ -77,11 +91,25 @@ class StartupError(Exception):
     """The server could not start; nothing but this error is reported on stdout."""
 
 
-async def serve(token: str, sock: socket.socket, stdin: BinaryIO, stdout: TextIO) -> None:
+def make_provider(handshake: HandshakeInput, fake: bool) -> ModelProvider:
+    if fake:
+        return FakeProvider()
+    return OllamaProvider(handshake.ollama_url)
+
+
+async def serve(
+    handshake: HandshakeInput,
+    sock: socket.socket,
+    stdin: BinaryIO,
+    stdout: TextIO,
+    fake_provider: bool = False,
+) -> None:
     port = sock.getsockname()[1]
+    provider = make_provider(handshake, fake_provider)
     try:
-        serving, request_shutdown = await _start(token, sock)
+        serving, request_shutdown = await _start(handshake.token, sock, provider)
     except Exception as error:
+        await provider.aclose()
         raise StartupError(type(error).__name__) from error
 
     ready = HandshakeReady(
@@ -106,11 +134,14 @@ async def serve(token: str, sock: socket.socket, stdin: BinaryIO, stdout: TextIO
         loop.call_soon_threadsafe(request_shutdown)
 
     threading.Thread(target=watch_stdin, name="stdin-eof-watcher", daemon=True).start()
-    await serving
+    try:
+        await serving
+    finally:
+        await provider.aclose()
 
 
 async def _start(
-    token: str, sock: socket.socket
+    token: str, sock: socket.socket, provider: ModelProvider
 ) -> tuple["asyncio.Task[None]", Callable[[], None]]:
     """Starts the server on ``sock`` and returns once it accepts requests."""
     port = sock.getsockname()[1]
@@ -127,6 +158,7 @@ async def _start(
         allowed_host=f"{LOOPBACK}:{port}",
         registry=registry,
         request_shutdown=request_shutdown,
+        provider=provider,
     )
     config = uvicorn.Config(
         app,
@@ -154,6 +186,7 @@ async def _start(
 def main(
     stdin: BinaryIO | None = None,
     stdout: TextIO | None = None,
+    argv: Sequence[str] | None = None,
 ) -> int:
     logging.basicConfig(
         level=logging.INFO,
@@ -162,8 +195,17 @@ def main(
     )
     stdin = stdin or sys.stdin.buffer
     stdout = stdout or sys.stdout
+    arguments = list(argv or ())
+    unknown = [argument for argument in arguments if argument != FAKE_PROVIDER_FLAG]
+    if unknown:
+        message = "unknown argument; only --fake-provider is accepted"
+        _write_line(
+            stdout, to_json(HandshakeFailed(code=ErrorCode.VALIDATION_ERROR, message=message))
+        )
+        return 2
+    fake_provider = FAKE_PROVIDER_FLAG in arguments
     try:
-        token = read_token(stdin)
+        handshake = read_handshake(stdin)
         sock = bind_loopback()
     except HandshakeError as error:
         _write_line(stdout, to_json(HandshakeFailed(code=error.code, message=error.message)))
@@ -175,7 +217,9 @@ def main(
         )
         return 3
     try:
-        asyncio.run(serve(token, sock, stdin, stdout))
+        if fake_provider:
+            log.warning("using the fake model provider: no model will be called")
+        asyncio.run(serve(handshake, sock, stdin, stdout, fake_provider))
     except StartupError as error:
         log.error("engine could not start", exc_info=error.__cause__)
         message = f"server could not start: {error}"

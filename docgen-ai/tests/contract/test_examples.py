@@ -15,22 +15,47 @@ from tests.conftest import CONTRACT_DIR, EXAMPLES
 
 JSON_EXAMPLES: dict[str, type[BaseModel]] = {
     "cancel-response.json": contract.CancelResponse,
+    "chat-request.json": contract.ChatRequest,
+    "code-analysis-request.json": contract.CodeAnalysisRequest,
+    "document-request.json": contract.DocumentRequest,
     "echo-request.json": contract.EchoRequest,
     "error-operation-already-running.json": contract.ErrorResponse,
     "error-operation-not-found.json": contract.ErrorResponse,
+    "error-provider-unavailable.json": contract.ErrorResponse,
     "error-unauthorized.json": contract.ErrorResponse,
     "error-validation.json": contract.ErrorResponse,
     "handshake-failed.json": contract.HandshakeFailed,
     "handshake-input.json": contract.HandshakeInput,
+    "handshake-input-ollama.json": contract.HandshakeInput,
     "handshake-ready.json": contract.HandshakeReady,
     "health-response.json": contract.HealthResponse,
+    "inference-test-request.json": contract.InferenceTestRequest,
+    "model-delete-response.json": contract.ModelDeleteResponse,
+    "model-details.json": contract.ModelDetails,
+    "model-list-response.json": contract.ModelListResponse,
+    "model-pull-request.json": contract.ModelPullRequest,
+    "model-request.json": contract.ModelRequest,
     "shutdown-response.json": contract.ShutdownResponse,
 }
 STREAM_EXAMPLES = [
     "stream-events.ndjson",
     "stream-events-cancelled.ndjson",
     "stream-events-echo.ndjson",
+    "stream-events-pull.ndjson",
+    "stream-events-inference-test.ndjson",
+    "stream-events-code-analysis.ndjson",
+    "stream-events-document.ndjson",
+    "stream-events-chat.ndjson",
 ]
+# Result payload schema of each pipeline stream example.
+RESULT_PAYLOADS: dict[str, type[BaseModel]] = {
+    "stream-events-echo.ndjson": contract.EchoResult,
+    "stream-events-pull.ndjson": contract.ModelPullResult,
+    "stream-events-inference-test.ndjson": contract.InferenceTestResult,
+    "stream-events-code-analysis.ndjson": contract.CodeAnalysisResult,
+    "stream-events-document.ndjson": contract.DocumentResult,
+    "stream-events-chat.ndjson": contract.ChatResult,
+}
 EVENTS: TypeAdapter[Any] = TypeAdapter(contract.StreamEvent)
 
 
@@ -81,6 +106,57 @@ def test_stream_example_round_trips_and_ends_once(name: str) -> None:
     validator = schema_validator("StreamEvent")
     for event in events:
         validator.validate(wire(event))
+
+
+@pytest.mark.parametrize(("name", "model"), sorted(RESULT_PAYLOADS.items()))
+def test_result_payload_matches_its_schema(name: str, model: type[BaseModel]) -> None:
+    last = (EXAMPLES / name).read_text(encoding="utf-8").splitlines()[-1]
+    payload = json.loads(last)["payload"]
+
+    parsed = model.model_validate(payload)
+
+    assert parsed.model_dump(mode="json", exclude_unset=True) == payload
+    schema_validator(model.__name__).validate(payload)
+
+
+@pytest.mark.parametrize(
+    ("schema", "invalid"),
+    [
+        ("HandshakeInput", {"token": "a" * 64, "ollama_url": "http://192.168.0.10:11434"}),
+        ("HandshakeInput", {"token": "a" * 64, "ollama_url": "https://127.0.0.1:11434"}),
+        ("HandshakeInput", {"token": "a" * 64, "ollama_url": "http://127.0.0.1.evil.com"}),
+        ("ModelRequest", {"name": "../etc/passwd"}),
+        ("ModelRequest", {"name": ""}),
+        (
+            "ChatRequest",
+            {"operation_id": "0b7e2a52-6c1d-4f7e-9a3b-2d5c8e1f4a60", "model": "m", "messages": []},
+        ),
+        (
+            "InferenceTestRequest",
+            {
+                "operation_id": "0b7e2a52-6c1d-4f7e-9a3b-2d5c8e1f4a60",
+                "model": "m",
+                "parameters": {"temperature": 3},
+            },
+        ),
+        (
+            "CodeAnalysisRequest",
+            {
+                "operation_id": "0b7e2a52-6c1d-4f7e-9a3b-2d5c8e1f4a60",
+                "model": "m",
+                "project_name": "p",
+                "context": {"files": []},
+                "context_window": 100,
+            },
+        ),
+    ],
+)
+def test_model_and_contract_reject_the_same_invalid_input(
+    schema: str, invalid: dict[str, Any]
+) -> None:
+    assert not schema_validator(schema).is_valid(invalid)
+    with pytest.raises(ValidationError):
+        getattr(contract, schema).model_validate(invalid)
 
 
 @pytest.mark.parametrize(

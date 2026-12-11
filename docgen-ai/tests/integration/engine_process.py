@@ -28,9 +28,9 @@ def engine_command() -> list[str]:
 
 
 class Engine:
-    def __init__(self) -> None:
+    def __init__(self, *arguments: str) -> None:
         self.process = subprocess.Popen(
-            engine_command(),
+            [*engine_command(), *arguments],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -64,11 +64,14 @@ class Engine:
         parsed: dict[str, Any] = json.loads(line)
         return parsed
 
-    def handshake(self, token: str) -> dict[str, Any]:
+    def handshake(self, token: str, ollama_url: str | None = None) -> dict[str, Any]:
         self.token = token
-        self.send_stdin(json.dumps({"token": token}).encode() + b"\n")
+        line: dict[str, str] = {"token": token}
+        if ollama_url is not None:
+            line["ollama_url"] = ollama_url
+        self.send_stdin(json.dumps(line).encode() + b"\n")
         ready = self.first_line()
-        self.port = int(ready["port"])
+        self.port = int(ready.get("port", 0))
         return ready
 
     def connection(self) -> http.client.HTTPConnection:
