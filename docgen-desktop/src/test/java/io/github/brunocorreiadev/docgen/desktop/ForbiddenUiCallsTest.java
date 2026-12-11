@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Test;
 /**
  * The interface never loads remote content (D-13, Phase 06 criterion 3): no WebView, no image
  * loaded from an address, no link handed to the system browser. Checked on the sources, so a new
- * screen cannot add one by accident.
+ * screen cannot add one by accident. Nor does it start a process (T-17).
  */
 class ForbiddenUiCallsTest {
 
@@ -26,7 +26,11 @@ class ForbiddenUiCallsTest {
           "HostServices",
           "showDocument",
           "Hyperlink",
-          "java.awt.Desktop");
+          "java.awt.Desktop",
+          // T-17: the interface starts no process; only the backend starts the engine.
+          "ProcessBuilder",
+          "Runtime.getRuntime",
+          "ScriptEngine");
 
   @Test
   void noSourceUsesAWebViewImagesOrTheBrowser() throws IOException {
