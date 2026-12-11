@@ -154,7 +154,7 @@ public class FileGuardian {
               .onUnmappableCharacter(CodingErrorAction.REPORT)
               .decode(ByteBuffer.wrap(data))
               .toString();
-      if (text.startsWith("﻿")) {
+      if (text.startsWith("\uFEFF")) {
         text = text.substring(1);
       }
       return new Read(text, data.length, null);

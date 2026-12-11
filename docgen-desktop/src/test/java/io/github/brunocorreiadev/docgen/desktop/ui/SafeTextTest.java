@@ -21,14 +21,15 @@ class SafeTextTest {
 
   @Test
   void bidirectionalOverridesAndInvisibleCharactersAreShownAsEscapes() {
-    assertThat(SafeText.name("invoice‮fdp.exe")).isEqualTo("invoice\\u202Efdp.exe");
-    assertThat(SafeText.name("a⁦b⁩c​d﻿e")).isEqualTo("a\\u2066b\\u2069c\\u200Bd\\uFEFFe");
-    assertThat(SafeText.name("tag󠀁")).isEqualTo("tag\\u{E0001}");
+    assertThat(SafeText.name("invoice\u202Efdp.exe")).isEqualTo("invoice\\u202Efdp.exe");
+    assertThat(SafeText.name("a\u2066b\u2069c\u200Bd\uFEFFe"))
+        .isEqualTo("a\\u2066b\\u2069c\\u200Bd\\uFEFFe");
+    assertThat(SafeText.name("tag\uE0001")).isEqualTo("tag\\u{E0001}");
   }
 
   @Test
   void controlCharactersAndLineBreaksCannotSplitALine() {
-    assertThat(SafeText.name("one\ntwo\rthree\tfour\u0007\u0085 "))
+    assertThat(SafeText.name("one\ntwo\rthree\tfour\u0007\u0085\u2028"))
         .isEqualTo("one\\u000Atwo\\u000Dthree\\u0009four\\u0007\\u0085\\u2028")
         .doesNotContain("\n", "\r");
     assertThat(SafeText.name("lone\uD800surrogate")).isEqualTo("lone\\uD800surrogate");

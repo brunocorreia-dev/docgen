@@ -2,9 +2,9 @@ package io.github.brunocorreiadev.docgen.desktop.ui;
 
 /**
  * Text from a repository shown as a name (T-06). A file name can hold control characters, line
- * breaks or bidirectional overrides that make it look like another name ({@code "invoice‮fdp.exe"}
- * reads as "invoiceexe.pdf") or break the line it is shown on. Such characters are shown as visible
- * escapes instead, so the user sees what is really there.
+ * breaks or bidirectional overrides that make it look like another name ({@code
+ * "invoice\u202Efdp.exe"} reads as "invoiceexe.pdf") or break the line it is shown on. Such
+ * characters are shown as visible escapes instead, so the user sees what is really there.
  */
 public final class SafeText {
 

@@ -72,7 +72,7 @@ def md(text: object, limit: int = MAX_TEXT) -> str:
     for char in ("\\", "|", "`", "*", "_", "[", "]", "<", ">", "#"):
         value = value.replace(char, "\\" + char)
     # Break @mentions and #references so the report cannot notify people or link issues.
-    return value.replace("@", "@​")
+    return value.replace("@", "@\u200b")
 
 
 # --- OSV-Scanner -----------------------------------------------------------------------------
