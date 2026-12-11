@@ -13,6 +13,7 @@ import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.StreamEven
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.Technology;
 import io.github.brunocorreiadev.docgen.backend.files.ContextPackage.Report;
 import io.github.brunocorreiadev.docgen.backend.files.ExcludedEntry;
+import io.github.brunocorreiadev.docgen.backend.files.Inventory;
 import io.github.brunocorreiadev.docgen.backend.workspace.ProjectInfo;
 import io.github.brunocorreiadev.docgen.desktop.i18n.Messages;
 import io.github.brunocorreiadev.docgen.desktop.shell.ShellViewModel;
@@ -48,6 +49,9 @@ public final class AnalysisViewModel extends AsyncViewModel {
     Optional<AnalysisReportInfo> latest(UUID projectId);
 
     boolean cancel(UUID operationId);
+
+    /** What the guardian would read now: allowed files and exclusions, without reading contents. */
+    Inventory inventory(UUID projectId);
   }
 
   private final Backend backend;
@@ -59,6 +63,7 @@ public final class AnalysisViewModel extends AsyncViewModel {
       new SimpleStringProperty(this, "reportMarkdown", "");
   private final StringProperty progress = new SimpleStringProperty(this, "progress", "");
   private final ObjectProperty<UUID> running = new SimpleObjectProperty<>(this, "running");
+  private final ObjectProperty<Inventory> inventory = new SimpleObjectProperty<>(this, "inventory");
 
   public AnalysisViewModel(
       Backend backend, ShellViewModel shell, UiTaskRunner runner, Messages messages) {
@@ -72,11 +77,21 @@ public final class AnalysisViewModel extends AsyncViewModel {
   public CompletableFuture<Void> load() {
     ProjectInfo project = shell.currentProject();
     clearMessage();
+    inventory.set(null);
     if (project == null) {
       show(null);
       return CompletableFuture.completedFuture(null);
     }
     return call(() -> backend.latest(project.id()), latest -> show(latest.orElse(null)));
+  }
+
+  /** Lists the project's files as the guardian sees them now; nothing is sent anywhere. */
+  public CompletableFuture<Void> loadInventory() {
+    ProjectInfo project = shell.currentProject();
+    if (project == null) {
+      return CompletableFuture.completedFuture(null);
+    }
+    return call(() -> backend.inventory(project.id()), inventory::set);
   }
 
   public CompletableFuture<Void> analyze() {
@@ -303,6 +318,10 @@ public final class AnalysisViewModel extends AsyncViewModel {
 
   public ReadOnlyStringProperty reportMarkdownProperty() {
     return reportMarkdown;
+  }
+
+  public ReadOnlyObjectProperty<Inventory> inventoryProperty() {
+    return inventory;
   }
 
   public ReadOnlyStringProperty progressProperty() {

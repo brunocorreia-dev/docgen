@@ -24,6 +24,8 @@ import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ModelDetai
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ModelInfo;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ModelPullResult;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.StreamEvent;
+import io.github.brunocorreiadev.docgen.backend.files.FileGuardian;
+import io.github.brunocorreiadev.docgen.backend.files.Inventory;
 import io.github.brunocorreiadev.docgen.backend.operations.OperationInfo;
 import io.github.brunocorreiadev.docgen.backend.operations.OperationService;
 import io.github.brunocorreiadev.docgen.backend.settings.SettingDefinition;
@@ -89,6 +91,7 @@ final class DesktopAreas {
     DocumentService documents = context.getBean(DocumentService.class);
     ChatService chat = context.getBean(ChatService.class);
     OperationService operations = context.getBean(OperationService.class);
+    FileGuardian guardian = context.getBean(FileGuardian.class);
 
     ProjectsViewModel projects =
         new ProjectsViewModel(projectsBackend(projectService, settings), shell, runner, messages);
@@ -111,6 +114,11 @@ final class DesktopAreas {
               @Override
               public boolean cancel(UUID operationId) {
                 return ai.cancel(operationId);
+              }
+
+              @Override
+              public Inventory inventory(UUID projectId) {
+                return guardian.inventory(projectService.open(projectId).project());
               }
             },
             shell,

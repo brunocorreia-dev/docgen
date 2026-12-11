@@ -19,6 +19,8 @@ import io.github.brunocorreiadev.docgen.backend.files.ContextPackage.IncludedFil
 import io.github.brunocorreiadev.docgen.backend.files.ContextPackage.Report;
 import io.github.brunocorreiadev.docgen.backend.files.ExcludedEntry;
 import io.github.brunocorreiadev.docgen.backend.files.ExclusionReason;
+import io.github.brunocorreiadev.docgen.backend.files.Inventory;
+import io.github.brunocorreiadev.docgen.backend.files.InventoryEntry;
 import io.github.brunocorreiadev.docgen.backend.workspace.ProjectInfo;
 import io.github.brunocorreiadev.docgen.desktop.support.ViewModelTestSupport;
 import java.time.Instant;
@@ -56,6 +58,14 @@ class AnalysisViewModelTest extends ViewModelTestSupport {
             @Override
             public boolean cancel(UUID operationId) {
               return true;
+            }
+
+            @Override
+            public Inventory inventory(UUID projectId) {
+              return new Inventory(
+                  List.of(new InventoryEntry("src/App.java", 700)),
+                  List.of(new ExcludedEntry(".env", ExclusionReason.SENSITIVE_FILE)),
+                  false);
             }
           },
           shell,
@@ -108,6 +118,20 @@ class AnalysisViewModelTest extends ViewModelTestSupport {
 
     eventually(() -> vm.runningProperty().get() == null);
     assertThat(vm.messageProperty().get()).startsWith("The local engine is not available");
+  }
+
+  @Test
+  void listsTheProjectFilesAsTheGuardianSeesThem() throws Exception {
+    shell.setCurrentProject(app);
+    eventually(() -> !vm.busyProperty().get());
+
+    vm.loadInventory().get(5, TimeUnit.SECONDS);
+
+    assertThat(vm.inventoryProperty().get().files())
+        .extracting(InventoryEntry::path)
+        .containsExactly("src/App.java");
+    shell.setCurrentProject(null);
+    eventually(() -> vm.inventoryProperty().get() == null);
   }
 
   @Test
