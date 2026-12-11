@@ -284,6 +284,19 @@ marcadas assim em [decisões pendentes](../arquitetura/decisoes-pendentes.md).
 3. Visualização de Markdown não carrega recurso remoto (teste com documento contendo imagem remota).
 4. Thread JavaFX livre de I/O (verificação).
 
+### Situação da Fase 06 (2026-12-11)
+
+| Critério | Situação | Evidência |
+|---|---|---|
+| 1. Fluxos ponta a ponta pela camada de serviços (D-21) | Atendido (aguarda revisão) | Testes de serviço com a engine real em `--fake-provider`: `AnalysisServiceTest`, `DocumentServiceTest` (gerar → editar → diferença → aplicar → importar → exportar), `ChatServiceTest`, `ModelServiceTest`, `EngineAiPipelinesTest`. Na interface, cada área tem ViewModel testado com backend falso (`*ViewModelTest`), e o *smoke test* monta todas as áreas |
+| 2. Nenhuma escrita no repositório sem confirmação com diferença | Atendido (aguarda revisão; falta a verificação manual) | `AuthorizedWriterTest` e `DocumentServiceTest` (sem confirmação, sem permissão, arquivo alterado depois da revisão → recusado); `DocumentsViewModelTest` (a escrita só acontece depois que o diálogo com a diferença responde sim) |
+| 3. Markdown não carrega recurso remoto | Atendido (aguarda revisão) | `MarkdownParserTest` (imagem remota vira marcador de texto; `<img>` e HTML ficam como texto) e `ForbiddenUiCallsTest` (nenhuma fonte do desktop usa `WebView`, `ImageView`, `new Image(`, `Hyperlink`, `HostServices` ou `java.awt.Desktop`) |
+| 4. Thread JavaFX livre de I/O | Atendido (aguarda revisão) | `NoBlockingCallOnUiThreadTest`: toda chamada de serviço usada pela interface recusa a thread da interface; as Views só falam com ViewModels, que usam o `UiTaskRunner` |
+
+Implementada no PR #21. A visualização de Markdown seguiu a opção (a) de D-13 (nós nativos, sem
+`WebView`), adotada provisoriamente. A verificação manual do critério 2 e a execução real com
+Ollama (critério 4 da Fase 05) ficam para uma máquina com interface gráfica e Ollama.
+
 ## 9. FASE 07 — Segurança e qualidade
 
 **Objetivo:** auditoria independente do que foi construído.

@@ -31,7 +31,7 @@ Legenda de **Status**: *Aberta* (aguarda decisão) ou *Decidida* (data e resulta
 | [D-10](#d-10) | JavaFX no runtime distribuído | OpenJFX via Maven + jlink/jpackage | F02 | Não | **Decidida (2026-12-10)** |
 | [D-11](#d-11) | Versões fixadas | Fixar no início da fase correspondente | F02 / F04 | Não | **Decidida (2026-12-10)** |
 | [D-12](#d-12) | Coordenadas Maven e pacote base | `io.github.brunocorreiadev` / `io.github.brunocorreiadev.docgen` | F02 | Não | **Decidida (2026-12-10)** |
-| [D-13](#d-13) | Renderização de Markdown e diagramas | Markdown seguro sem recursos remotos; diagramas em Mermaid | F06 | Não | Aberta |
+| [D-13](#d-13) | Renderização de Markdown e diagramas | Markdown seguro sem recursos remotos; diagramas em Mermaid | F06 | Não | Aberta — opção (a) adotada provisoriamente no PR #21 |
 | [D-14](#d-14) | Interpretação de `.gitignore` | JGit (apenas regras de ignore) | F05 (inventário) | Não | Aberta — recomendação adotada provisoriamente no PR #21 |
 | [D-15](#d-15) | Detecção de hardware | OSHI no Java; VRAM como melhor esforço | F05/M7 | Não | Aberta — recomendação adotada provisoriamente no PR #21 |
 | [D-16](#d-16) | Catálogo de modelos | Catálogo curado e versionado no repositório | M7 recomendações | Não | Aberta |
@@ -220,6 +220,14 @@ Legenda de **Status**: *Aberta* (aguarda decisão) ou *Decidida* (data e resulta
   scripts desabilitados para Markdown e carregamento remoto bloqueado; diagramas renderizados
   com biblioteca local embarcada em visualização isolada. Requisito fixo: nenhum recurso remoto
   carregado.
+- **Implementação provisória (PR #21, 2026-12-11), aguardando decisão do autor:** opção (a), sem
+  spike comparativo. Parser próprio e pequeno (`docgen-desktop`, pacote `markdown`) para o
+  subconjunto que os modelos produzem — títulos, parágrafos, listas, citações, blocos de código,
+  tabelas, ênfase, código em linha e links — exibido com `TextFlow`, `Label` e `GridPane`. HTML é
+  mostrado como texto; imagens viram um marcador com o endereço; links mostram o endereço e não
+  abrem nada. O trabalho de análise é limitado (entrada hostil roda em tempo linear). Diagramas
+  Mermaid aparecem como bloco de código; renderizá-los fica para depois. Um teste varre as fontes
+  e proíbe `WebView`, `ImageView`, `new Image(`, `Hyperlink`, `HostServices` e `java.awt.Desktop`.
 
 ### D-14
 **Interpretação de `.gitignore`**
