@@ -3,6 +3,7 @@ package io.github.brunocorreiadev.docgen.desktop.projects;
 import io.github.brunocorreiadev.docgen.backend.workspace.ProjectInfo;
 import io.github.brunocorreiadev.docgen.desktop.i18n.Messages;
 import io.github.brunocorreiadev.docgen.desktop.ui.Dialogs;
+import io.github.brunocorreiadev.docgen.desktop.ui.SafeText;
 import io.github.brunocorreiadev.docgen.desktop.ui.Views;
 import java.io.File;
 import javafx.beans.binding.Bindings;
@@ -36,7 +37,7 @@ public final class ProjectsView {
           @Override
           protected void updateItem(ProjectInfo item, boolean empty) {
             super.updateItem(item, empty);
-            setText(empty || item == null ? null : item.name());
+            setText(empty || item == null ? null : SafeText.name(item.name()));
           }
         });
     list.setPlaceholder(new Label(messages.get("projects.empty")));
@@ -108,7 +109,7 @@ public final class ProjectsView {
           current != null
               && dialogs.confirm(
                   messages.get("projects.remove"),
-                  messages.format("projects.remove.confirm", current.name()),
+                  messages.format("projects.remove.confirm", SafeText.name(current.name())),
                   messages.get("projects.remove"));
       viewModel.remove(confirmed);
     });
@@ -149,7 +150,8 @@ public final class ProjectsView {
         () -> {
           ProjectInfo current = viewModel.currentProjectProperty().get();
           currentBox.setDisable(current == null);
-          currentPath.setText(current == null ? "" : current.repositoryPath().toString());
+          currentPath.setText(
+              current == null ? "" : SafeText.name(current.repositoryPath().toString()));
           write.setSelected(current != null && current.repositoryWriteAllowed());
           var repository = viewModel.repositoryStatusProperty().get();
           status.setText(

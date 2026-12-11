@@ -5,6 +5,7 @@ import io.github.brunocorreiadev.docgen.backend.files.InventoryEntry;
 import io.github.brunocorreiadev.docgen.desktop.i18n.Messages;
 import io.github.brunocorreiadev.docgen.desktop.markdown.MarkdownView;
 import io.github.brunocorreiadev.docgen.desktop.ui.Formats;
+import io.github.brunocorreiadev.docgen.desktop.ui.SafeText;
 import io.github.brunocorreiadev.docgen.desktop.ui.Views;
 import java.util.HashMap;
 import java.util.Map;
@@ -97,7 +98,9 @@ public final class AnalysisView {
               .setAll(
                   now.excluded().stream()
                       .map(entry ->
-                          entry.path() + " — " + messages.get("exclusion." + entry.reason().name()))
+                          SafeText.name(entry.path())
+                              + " — "
+                              + messages.get("exclusion." + entry.reason().name()))
                       .toList());
         });
     VBox.setVgrow(tree, Priority.ALWAYS);
@@ -127,7 +130,7 @@ public final class AnalysisView {
             folders.computeIfAbsent(
                 path.toString(),
                 key -> {
-                  TreeItem<String> folder = new TreeItem<>(name + "/");
+                  TreeItem<String> folder = new TreeItem<>(SafeText.name(name) + "/");
                   current.getChildren().add(folder);
                   return folder;
                 });
@@ -136,7 +139,7 @@ public final class AnalysisView {
           .getChildren()
           .add(
               new TreeItem<>(
-                  parts[parts.length - 1]
+                  SafeText.name(parts[parts.length - 1])
                       + "  ("
                       + Formats.bytes(file.size(), messages.locale())
                       + ")"));

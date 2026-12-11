@@ -19,6 +19,7 @@ import io.github.brunocorreiadev.docgen.desktop.i18n.Messages;
 import io.github.brunocorreiadev.docgen.desktop.shell.ShellViewModel;
 import io.github.brunocorreiadev.docgen.desktop.ui.AsyncViewModel;
 import io.github.brunocorreiadev.docgen.desktop.ui.Formats;
+import io.github.brunocorreiadev.docgen.desktop.ui.SafeText;
 import io.github.brunocorreiadev.docgen.desktop.ui.UiTaskRunner;
 import java.util.List;
 import java.util.Objects;
@@ -221,9 +222,12 @@ public final class AnalysisViewModel extends AsyncViewModel {
     if (facts.technologies() != null && !facts.technologies().isEmpty()) {
       md.append("**").append(messages.get("analysis.report.technologies")).append("**\n\n");
       for (Technology technology : facts.technologies()) {
-        md.append("- ").append(technology.name());
+        md.append("- ").append(SafeText.name(technology.name()));
         if (technology.evidence() != null && !technology.evidence().isEmpty()) {
-          md.append(" (`").append(String.join("`, `", technology.evidence())).append("`)");
+          md.append(" (")
+              .append(
+                  String.join(", ", technology.evidence().stream().map(SafeText::code).toList()))
+              .append(")");
         }
         md.append('\n');
       }
@@ -231,11 +235,14 @@ public final class AnalysisViewModel extends AsyncViewModel {
     }
     if (facts.manifests() != null) {
       for (ManifestFacts manifest : facts.manifests()) {
-        md.append("**`").append(manifest.path()).append("`** (").append(manifest.ecosystem());
+        md.append("**")
+            .append(SafeText.code(manifest.path()))
+            .append("** (")
+            .append(manifest.ecosystem());
         if (manifest.name() != null) {
-          md.append(", ").append(manifest.name());
+          md.append(", ").append(SafeText.name(manifest.name()));
           if (manifest.version() != null) {
-            md.append(' ').append(manifest.version());
+            md.append(' ').append(SafeText.name(manifest.version()));
           }
         }
         md.append(")\n\n");
@@ -246,12 +253,12 @@ public final class AnalysisViewModel extends AsyncViewModel {
         List<Dependency> dependencies = manifest.dependencies();
         if (dependencies != null) {
           for (Dependency dependency : dependencies) {
-            md.append("- `").append(dependency.name()).append('`');
+            md.append("- ").append(SafeText.code(dependency.name()));
             if (dependency.version() != null) {
-              md.append(' ').append(dependency.version());
+              md.append(' ').append(SafeText.name(dependency.version()));
             }
             if (dependency.scope() != null) {
-              md.append(" (").append(dependency.scope()).append(')');
+              md.append(" (").append(SafeText.name(dependency.scope())).append(')');
             }
             md.append('\n');
           }
@@ -279,7 +286,7 @@ public final class AnalysisViewModel extends AsyncViewModel {
     }
     md.append("**").append(messages.get("analysis.report.context.sent")).append("**\n\n");
     for (var file : context.included()) {
-      md.append("- `").append(file.path()).append('`');
+      md.append("- ").append(SafeText.code(file.path()));
       if (file.redactions() > 0) {
         md.append(' ')
             .append(messages.format("analysis.report.context.redacted", file.redactions()));
@@ -292,9 +299,9 @@ public final class AnalysisViewModel extends AsyncViewModel {
       List<ExcludedEntry> shown =
           context.excluded().subList(0, Math.min(MAX_EXCLUDED_SHOWN, context.excluded().size()));
       for (ExcludedEntry entry : shown) {
-        md.append("- `")
-            .append(entry.path())
-            .append("`: ")
+        md.append("- ")
+            .append(SafeText.code(entry.path()))
+            .append(": ")
             .append(messages.get("exclusion." + entry.reason().name()))
             .append('\n');
       }
@@ -309,7 +316,7 @@ public final class AnalysisViewModel extends AsyncViewModel {
   }
 
   private static String cell(String text) {
-    return Objects.toString(text, "").replace("|", "\\|");
+    return SafeText.name(Objects.toString(text, "")).replace("|", "\\|");
   }
 
   public ReadOnlyObjectProperty<AnalysisReportInfo> reportProperty() {

@@ -1,6 +1,7 @@
 package io.github.brunocorreiadev.docgen.desktop.shell;
 
 import io.github.brunocorreiadev.docgen.desktop.i18n.Messages;
+import io.github.brunocorreiadev.docgen.desktop.ui.SafeText;
 import java.util.EnumMap;
 import java.util.Map;
 import java.util.Objects;
@@ -159,7 +160,8 @@ public final class MainWindow {
                 () ->
                     viewModel.currentProject() == null
                         ? messages.get("project.none")
-                        : messages.format("project.current", viewModel.currentProject().name()),
+                        : messages.format(
+                            "project.current", SafeText.name(viewModel.currentProject().name())),
                 viewModel.currentProjectProperty()));
     Region spacer = new Region();
     HBox.setHgrow(spacer, Priority.ALWAYS);
