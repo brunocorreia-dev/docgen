@@ -17,11 +17,23 @@ import org.junit.jupiter.api.AfterEach;
  * Base of the view model tests: a real background executor, a direct "UI" executor and English
  * texts. Callbacks then run on the background thread, which the view models allow because they have
  * no thread checks of their own.
+ *
+ * <p>Like the JavaFX thread, the "UI" executor runs one callback at a time: a view model may check
+ * its state and then change it, and no other callback can run in between.
  */
 public abstract class ViewModelTestSupport {
 
+  private final Object uiThread = new Object();
+
   protected final BackgroundTaskExecutor background = new BackgroundTaskExecutor();
-  protected final UiTaskRunner runner = new UiTaskRunner(background, Runnable::run);
+  protected final UiTaskRunner runner =
+      new UiTaskRunner(
+          background,
+          action -> {
+            synchronized (uiThread) {
+              action.run();
+            }
+          });
   protected final Messages messages = Messages.forLocale(Locale.ENGLISH);
   protected final ShellViewModel shell = new ShellViewModel("test", Path.of("/data"));
 
