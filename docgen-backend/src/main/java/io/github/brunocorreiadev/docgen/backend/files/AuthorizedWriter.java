@@ -7,7 +7,10 @@ import io.github.brunocorreiadev.docgen.backend.workspace.ProjectInfo;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
@@ -60,6 +63,53 @@ public class AuthorizedWriter {
    * @param backup copy of the previous content, if the file existed
    */
   public record WriteResult(Path path, String sha256, Optional<Path> backup) {}
+
+  /** Largest existing file read as text to show a difference before a write. */
+  public static final int MAX_PREVIEW_BYTES = 2 * 1024 * 1024;
+
+  /**
+   * A file a write would replace.
+   *
+   * @param text its content, when it is UTF-8 text no larger than {@value #MAX_PREVIEW_BYTES} bytes
+   */
+  public record ExistingFile(String sha256, Optional<String> text) {}
+
+  /**
+   * What is at {@code relativePath} now, read without following links, so the user can see the
+   * difference before confirming; empty when nothing is there.
+   */
+  public Optional<ExistingFile> current(Path root, String relativePath) {
+    ThreadGuard.requireNotUiThread("read file");
+    Path target = resolve(root, relativePath);
+    if (!Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
+      return Optional.empty();
+    }
+    if (!Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS)) {
+      throw new WriteRefusedException(Problem.NOT_A_FILE, relativePath);
+    }
+    try (InputStream in = Files.newInputStream(target, LinkOption.NOFOLLOW_LINKS)) {
+      byte[] bytes = in.readNBytes(MAX_PREVIEW_BYTES + 1);
+      if (bytes.length > MAX_PREVIEW_BYTES) {
+        return Optional.of(new ExistingFile(hashOf(target), Optional.empty()));
+      }
+      Optional<String> text;
+      try {
+        text =
+            Optional.of(
+                StandardCharsets.UTF_8
+                    .newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(bytes))
+                    .toString());
+      } catch (CharacterCodingException e) {
+        text = Optional.empty();
+      }
+      return Optional.of(new ExistingFile(sha256(bytes), text));
+    } catch (IOException e) {
+      throw new UncheckedIOException("Could not read " + relativePath, e);
+    }
+  }
 
   /** SHA-256 of the file's current content, or empty when it does not exist. */
   public Optional<String> currentHash(Path root, String relativePath) {

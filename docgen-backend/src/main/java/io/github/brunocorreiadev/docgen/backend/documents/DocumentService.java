@@ -1,0 +1,332 @@
+package io.github.brunocorreiadev.docgen.backend.documents;
+
+import io.github.brunocorreiadev.docgen.backend.ai.AiOperations;
+import io.github.brunocorreiadev.docgen.backend.ai.AiTicket;
+import io.github.brunocorreiadev.docgen.backend.ai.Lane;
+import io.github.brunocorreiadev.docgen.backend.ai.ProjectContext;
+import io.github.brunocorreiadev.docgen.backend.engine.EngineContract;
+import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.DocumentRequest;
+import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.DocumentResult;
+import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ResultEvent;
+import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.StreamEvent;
+import io.github.brunocorreiadev.docgen.backend.files.AuthorizedWriter;
+import io.github.brunocorreiadev.docgen.backend.files.AuthorizedWriter.ExistingFile;
+import io.github.brunocorreiadev.docgen.backend.files.AuthorizedWriter.WriteResult;
+import io.github.brunocorreiadev.docgen.backend.tasks.ThreadGuard;
+import io.github.brunocorreiadev.docgen.backend.workspace.ProjectInfo;
+import io.github.brunocorreiadev.docgen.backend.workspace.ProjectService;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.function.Consumer;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/**
+ * Documents and their versions (EP07): generation by the model, editing, history, differences, and
+ * the only ways out to the user's disk — applying into the repository or exporting to a chosen
+ * folder, both through {@link AuthorizedWriter} after the user saw the difference and confirmed.
+ *
+ * <p>Versions live in DocGen's database (D-19); the repository file is never the source of truth,
+ * but a change made there can be imported back as a new version.
+ */
+@Service
+public class DocumentService {
+
+  public static final String OPERATION_TYPE = "DOCUMENT_GENERATION";
+  public static final int MAX_CONTENT_LENGTH = 1_000_000;
+
+  private final AiOperations ai;
+  private final ProjectContext context;
+  private final ProjectService projects;
+  private final AuthorizedWriter writer;
+  private final DocumentRepository documents;
+  private final DocumentVersionRepository versions;
+  private final TransactionTemplate transactions;
+  private final Clock clock;
+
+  DocumentService(
+      AiOperations ai,
+      ProjectContext context,
+      ProjectService projects,
+      AuthorizedWriter writer,
+      DocumentRepository documents,
+      DocumentVersionRepository versions,
+      TransactionTemplate transactions,
+      Clock clock) {
+    this.ai = ai;
+    this.context = context;
+    this.projects = projects;
+    this.writer = writer;
+    this.documents = documents;
+    this.versions = versions;
+    this.transactions = transactions;
+    this.clock = clock;
+  }
+
+  /**
+   * Reads the project's files now and queues the generation; the result is a new version of the
+   * project's document of this kind, nothing is written to the repository.
+   */
+  public AiTicket<DocumentVersionInfo> generate(
+      UUID projectId, DocumentKind kind, String model, Consumer<StreamEvent> onEvent) {
+    ThreadGuard.requireNotUiThread("generate document");
+    ProjectContext.Prepared prepared = context.prepare(projectId, model);
+    return ai.submit(
+        Lane.INFERENCE,
+        projectId,
+        OPERATION_TYPE,
+        prepared.model(),
+        "{\"kind\":\"" + kind.name() + "\"}",
+        (client, operationId, events) -> {
+          ResultEvent result =
+              client.document(
+                  new DocumentRequest(
+                      operationId,
+                      prepared.model(),
+                      kind.contract(),
+                      prepared.project().name(),
+                      prepared.context(),
+                      prepared.contextWindow(),
+                      null),
+                  events);
+          DocumentResult document = EngineContract.payload(result, DocumentResult.class);
+          return addVersion(
+              projectId,
+              kind,
+              VersionSource.GENERATED,
+              document.markdown(),
+              operationId,
+              result.provenance().model(),
+              result.provenance().promptVersion());
+        },
+        onEvent);
+  }
+
+  /**
+   * Saves the user's edit as a new version.
+   *
+   * @param basedOn number of the version the user edited; refused if a newer one exists since
+   */
+  public DocumentVersionInfo edit(UUID documentId, int basedOn, String content) {
+    ThreadGuard.requireNotUiThread("edit document");
+    requireContent(content);
+    return transactions.execute(status -> {
+      Document document = find(documentId);
+      int latest = latestNumber(documentId);
+      if (latest != basedOn) {
+        throw new IllegalStateException(
+            "Version " + latest + " was saved after version " + basedOn + "; reload it first");
+      }
+      return save(document, VersionSource.EDITED, content, null, null, null);
+    });
+  }
+
+  /** The project's documents, by target path. */
+  public List<DocumentInfo> documents(UUID projectId) {
+    ThreadGuard.requireNotUiThread("read documents");
+    return transactions.execute(status ->
+        documents.findByProjectIdOrderByTargetPathAsc(projectId).stream()
+            .map(document -> document.toInfo(latestNumber(document.id())))
+            .toList());
+  }
+
+  /** Versions of a document, newest first. */
+  public List<DocumentVersionInfo> versions(UUID documentId) {
+    ThreadGuard.requireNotUiThread("read document versions");
+    return transactions.execute(status ->
+        versions.findByDocumentIdOrderByNumberDesc(documentId).stream()
+            .map(DocumentVersion::toInfo)
+            .toList());
+  }
+
+  public String content(UUID versionId) {
+    ThreadGuard.requireNotUiThread("read document version");
+    return transactions.execute(status -> findVersion(versionId).content());
+  }
+
+  /** Difference from one version to another of the same document. */
+  public List<LineDiff.Line> diff(UUID fromVersionId, UUID toVersionId) {
+    ThreadGuard.requireNotUiThread("compare document versions");
+    return transactions.execute(status -> {
+      DocumentVersion from = findVersion(fromVersionId);
+      DocumentVersion to = findVersion(toVersionId);
+      if (!from.documentId().equals(to.documentId())) {
+        throw new IllegalArgumentException("Versions of different documents");
+      }
+      return LineDiff.of(from.content(), to.content());
+    });
+  }
+
+  /** What applying the version would change in the repository. */
+  public ApplyPreview previewApply(UUID versionId) {
+    ThreadGuard.requireNotUiThread("preview document");
+    Target target = target(versionId);
+    Optional<ExistingFile> current =
+        writer.current(target.project().repositoryPath(), target.document().targetPath());
+    String before = current.flatMap(ExistingFile::text).orElse("");
+    return new ApplyPreview(
+        target.version().toInfo(),
+        target.document().targetPath(),
+        current.map(ExistingFile::sha256),
+        current.flatMap(ExistingFile::text),
+        LineDiff.of(before, target.version().content()),
+        target.project().repositoryWriteAllowed());
+  }
+
+  /**
+   * Writes the version into the repository, at the document's target path.
+   *
+   * @param expectedSha256 {@link ApplyPreview#currentSha256()} of the preview the user confirmed,
+   *     or null if the file did not exist
+   * @param confirmed the user confirmed after seeing the difference
+   */
+  public WriteResult apply(UUID versionId, String expectedSha256, boolean confirmed) {
+    Target target = target(versionId);
+    WriteResult result =
+        writer.writeToRepository(
+            target.project(),
+            target.document().targetPath(),
+            target.version().content(),
+            expectedSha256,
+            confirmed);
+    transactions.executeWithoutResult(
+        status -> findVersion(versionId).markApplied(clock.instant()));
+    return result;
+  }
+
+  /**
+   * Writes the version into a folder the user chose, under the document's file name.
+   *
+   * @param expectedSha256 hash of a file of that name already there that the user agreed to
+   *     replace, or null if there is none
+   */
+  public WriteResult export(
+      UUID versionId, Path directory, String expectedSha256, boolean confirmed) {
+    Target target = target(versionId);
+    return writer.export(
+        directory,
+        target.document().kind().fileName(),
+        target.version().content(),
+        expectedSha256,
+        confirmed);
+  }
+
+  /**
+   * Reads the document's file in the repository back as a new version, when the user changed it
+   * there (D-19).
+   *
+   * @return the new version, or empty when the file is missing, not text, or equal to the latest
+   */
+  public Optional<DocumentVersionInfo> importFromRepository(UUID documentId) {
+    ThreadGuard.requireNotUiThread("import document");
+    Document document = transactions.execute(status -> find(documentId));
+    ProjectInfo project = projects.open(document.projectId()).project();
+    Optional<String> text =
+        writer
+            .current(project.repositoryPath(), document.targetPath())
+            .flatMap(ExistingFile::text)
+            .filter(content -> content.length() <= MAX_CONTENT_LENGTH);
+    if (text.isEmpty()) {
+      return Optional.empty();
+    }
+    return transactions.execute(status -> {
+      Optional<DocumentVersion> latest =
+          versions.findFirstByDocumentIdOrderByNumberDesc(documentId);
+      if (latest.isPresent() && latest.get().content().equals(text.get())) {
+        return Optional.<DocumentVersionInfo>empty();
+      }
+      return Optional.of(
+          save(find(documentId), VersionSource.IMPORTED, text.get(), null, null, null));
+    });
+  }
+
+  private DocumentVersionInfo addVersion(
+      UUID projectId,
+      DocumentKind kind,
+      VersionSource source,
+      String content,
+      UUID operationId,
+      String model,
+      String promptVersion) {
+    requireContent(content);
+    return transactions.execute(status -> {
+      Document document =
+          documents
+              .findByProjectIdAndTargetPath(projectId, kind.fileName())
+              .orElseGet(() ->
+                  documents.saveAndFlush(
+                      new Document(
+                          UUID.randomUUID(), projectId, kind, kind.fileName(), clock.instant())));
+      return save(document, source, content, operationId, model, promptVersion);
+    });
+  }
+
+  /** Inside a transaction: the document's version is bumped, so concurrent saves conflict. */
+  private DocumentVersionInfo save(
+      Document document,
+      VersionSource source,
+      String content,
+      UUID operationId,
+      String model,
+      String promptVersion) {
+    int number = latestNumber(document.id()) + 1;
+    document.touch(clock.instant());
+    documents.saveAndFlush(document);
+    DocumentVersion version =
+        versions.saveAndFlush(
+            new DocumentVersion(
+                UUID.randomUUID(),
+                document.id(),
+                number,
+                source,
+                content,
+                AuthorizedWriter.sha256(content),
+                operationId,
+                model,
+                promptVersion,
+                clock.instant()));
+    return version.toInfo();
+  }
+
+  private record Target(ProjectInfo project, Document document, DocumentVersion version) {}
+
+  private Target target(UUID versionId) {
+    ThreadGuard.requireNotUiThread("read document version");
+    Target partial =
+        transactions.execute(status -> {
+          DocumentVersion version = findVersion(versionId);
+          return new Target(null, find(version.documentId()), version);
+        });
+    ProjectInfo project = projects.open(partial.document().projectId()).project();
+    return new Target(project, partial.document(), partial.version());
+  }
+
+  private int latestNumber(UUID documentId) {
+    return versions
+        .findFirstByDocumentIdOrderByNumberDesc(documentId)
+        .map(DocumentVersion::number)
+        .orElse(0);
+  }
+
+  private Document find(UUID id) {
+    return documents
+        .findById(id)
+        .orElseThrow(() -> new IllegalArgumentException("No document " + id));
+  }
+
+  private DocumentVersion findVersion(UUID id) {
+    return versions
+        .findById(id)
+        .orElseThrow(() -> new IllegalArgumentException("No document version " + id));
+  }
+
+  private static void requireContent(String content) {
+    if (content == null || content.length() > MAX_CONTENT_LENGTH) {
+      throw new IllegalArgumentException(
+          "Content must have at most " + MAX_CONTENT_LENGTH + " characters");
+    }
+  }
+}
