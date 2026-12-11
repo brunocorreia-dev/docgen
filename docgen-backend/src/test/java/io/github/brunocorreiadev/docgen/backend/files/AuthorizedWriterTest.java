@@ -117,6 +117,33 @@ class AuthorizedWriterTest {
   }
 
   @Test
+  void refusesNamesThatAreInvalidOrMisleading() {
+    for (String path :
+        new String[] {
+          "a\u0000.md",
+          "line\nbreak.md",
+          "invoice\u202Etxt.md",
+          "zero\u200Bwidth.md",
+          "dir/CON",
+          "nul.md",
+          "Com1.txt",
+          "LPT9",
+          "trailing.",
+          "trailing ",
+          "dir/a:b.md",
+          "q?.md"
+        }) {
+      assertThat(problemOf(() -> writer.writeToRepository(writable, path, "x", null, true)))
+          .as(path)
+          .isEqualTo(Problem.INVALID_NAME);
+    }
+    assertThat(AuthorizedWriter.validName("README.md")).isTrue();
+    assertThat(AuthorizedWriter.validName("configuração.md")).isTrue();
+    assertThat(AuthorizedWriter.validName("console.md")).isTrue();
+    assertThat(AuthorizedWriter.validName("COM10")).isTrue();
+  }
+
+  @Test
   void refusesALinkOnTheWay() throws IOException {
     Path outside = Files.createDirectories(temp.resolve("outside"));
     try {

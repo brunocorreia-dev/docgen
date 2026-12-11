@@ -11,6 +11,11 @@ public class WriteRefusedException extends RuntimeException {
     WRITE_NOT_ALLOWED,
     /** The target is absolute, has {@code ..} or empty segments, or leaves the allowed root. */
     OUTSIDE_ROOT,
+    /**
+     * A name on the way to the target has a control or invisible character, ends with a dot or a
+     * space, or is reserved on Windows ({@code CON}, {@code NUL}, {@code COM1}...) (T-06).
+     */
+    INVALID_NAME,
     /** A directory or the file on the way to the target is a symbolic link. */
     SYMBOLIC_LINK,
     /** The target's directory does not exist. */

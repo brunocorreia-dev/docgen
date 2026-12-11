@@ -46,6 +46,9 @@ public class AuthorizedWriter {
 
   private static final Logger log = LoggerFactory.getLogger(AuthorizedWriter.class);
   private static final Pattern SEGMENT = Pattern.compile("[^\\x00-\\x1f<>:\"|?*\\\\]{1,255}");
+  private static final Pattern WINDOWS_RESERVED =
+      Pattern.compile(
+          "(?i)(?:CON|PRN|AUX|NUL|COM[0-9\u00B9\u00B2\u00B3]|LPT[0-9\u00B9\u00B2\u00B3])(?:\\..*)?");
   private static final DateTimeFormatter STAMP =
       DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS").withZone(ZoneOffset.UTC);
 
@@ -250,6 +253,30 @@ public class AuthorizedWriter {
     return new WriteResult(target, sha256(bytes), backup);
   }
 
+  /**
+   * A file or directory name every supported system accepts and shows as it is: no control or
+   * invisible character, none of {@code <>:"|?*\\}, no dot or space at the end, and not a name
+   * Windows reserves for devices.
+   */
+  static boolean validName(String segment) {
+    if (!SEGMENT.matcher(segment).matches()
+        || segment.endsWith(".")
+        || segment.endsWith(" ")
+        || WINDOWS_RESERVED.matcher(segment).matches()) {
+      return false;
+    }
+    return segment
+        .codePoints()
+        .noneMatch(c -> {
+          int type = Character.getType(c);
+          return type == Character.CONTROL
+              || type == Character.FORMAT
+              || type == Character.LINE_SEPARATOR
+              || type == Character.PARAGRAPH_SEPARATOR
+              || type == Character.SURROGATE;
+        });
+  }
+
   /** The target inside {@code root}; refuses anything that could leave it or pass a link. */
   private static Path resolve(Path root, String relativePath) {
     if (relativePath == null || relativePath.isBlank()) {
@@ -260,11 +287,11 @@ public class AuthorizedWriter {
       throw new WriteRefusedException(Problem.OUTSIDE_ROOT, "absolute path");
     }
     for (String segment : normalized.split("/", -1)) {
-      if (segment.isEmpty()
-          || segment.equals(".")
-          || segment.equals("..")
-          || !SEGMENT.matcher(segment).matches()) {
+      if (segment.isEmpty() || segment.equals(".") || segment.equals("..")) {
         throw new WriteRefusedException(Problem.OUTSIDE_ROOT, "invalid segment");
+      }
+      if (!validName(segment)) {
+        throw new WriteRefusedException(Problem.INVALID_NAME, "invalid name");
       }
     }
     Path target = root.resolve(normalized).normalize();
