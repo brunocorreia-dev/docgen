@@ -24,7 +24,7 @@ class SafeTextTest {
     assertThat(SafeText.name("invoice\u202Efdp.exe")).isEqualTo("invoice\\u202Efdp.exe");
     assertThat(SafeText.name("a\u2066b\u2069c\u200Bd\uFEFFe"))
         .isEqualTo("a\\u2066b\\u2069c\\u200Bd\\uFEFFe");
-    assertThat(SafeText.name("tag\uE0001")).isEqualTo("tag\\u{E0001}");
+    assertThat(SafeText.name("tag\uDB40\uDC01")).isEqualTo("tag\\u{E0001}");
   }
 
   @Test
