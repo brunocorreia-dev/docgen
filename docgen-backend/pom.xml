@@ -41,6 +41,21 @@
             <artifactId>jackson-databind</artifactId>
         </dependency>
 
+        <!-- .gitignore rules for the file inventory (D-14). Only the ignore-rule classes are used
+             (org.eclipse.jgit.ignore); no repository is opened and no network code runs.
+             License: EDL-1.0 (BSD-3-Clause). Brings JavaEWAH (Apache-2.0) and commons-codec
+             (Apache-2.0); about 3.5 MB in the installer. -->
+        <dependency>
+            <groupId>org.eclipse.jgit</groupId>
+            <artifactId>org.eclipse.jgit</artifactId>
+        </dependency>
+        <!-- Hardware detection for the AI area (D-15): CPU, memory, disks and GPUs, read from the
+             operating system. License: MIT. Brings JNA (Apache-2.0 / LGPL-2.1 dual license,
+             used under Apache-2.0); about 4 MB in the installer. -->
+        <dependency>
+            <groupId>com.github.oshi</groupId>
+            <artifactId>oshi-core</artifactId>
+        </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-test</artifactId>

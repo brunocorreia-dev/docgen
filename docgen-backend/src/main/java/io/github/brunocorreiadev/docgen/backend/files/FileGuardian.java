@@ -1,0 +1,204 @@
+package io.github.brunocorreiadev.docgen.backend.files;
+
+import io.github.brunocorreiadev.docgen.backend.files.ContextPackage.IncludedFile;
+import io.github.brunocorreiadev.docgen.backend.files.ContextPackage.PackagedFile;
+import io.github.brunocorreiadev.docgen.backend.files.ContextPackage.Report;
+import io.github.brunocorreiadev.docgen.backend.settings.Settings;
+import io.github.brunocorreiadev.docgen.backend.settings.SettingsService;
+import io.github.brunocorreiadev.docgen.backend.tasks.ThreadGuard;
+import io.github.brunocorreiadev.docgen.backend.workspace.ProjectInfo;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+
+/**
+ * The only component that reads the user's repository (D-05, EP-05).
+ *
+ * <p>The inventory walks the repository without following links and applies the exclusion rules. A
+ * context package then reads the allowed files in priority order (documentation and manifests
+ * first, then by depth), skipping binaries and files over the size limit, replacing secrets, and
+ * stopping at the package limits. Files are opened without following links, so a file replaced by a
+ * link after the inventory is not read.
+ */
+@Service
+public class FileGuardian {
+
+  private static final Set<String> MANIFESTS =
+      Set.of(
+          "pom.xml",
+          "package.json",
+          "pyproject.toml",
+          "build.gradle",
+          "build.gradle.kts",
+          "settings.gradle",
+          "settings.gradle.kts",
+          "go.mod",
+          "cargo.toml",
+          "requirements.txt",
+          "dockerfile",
+          "docker-compose.yml",
+          "compose.yaml");
+
+  private final SettingsService settings;
+  private final FileLimits limits;
+
+  @Autowired
+  FileGuardian(SettingsService settings) {
+    this(settings, FileLimits.DEFAULT);
+  }
+
+  FileGuardian(SettingsService settings, FileLimits limits) {
+    this.settings = settings;
+    this.limits = limits;
+  }
+
+  public FileLimits limits() {
+    return limits;
+  }
+
+  /** Files and exclusions of the project's repository, sorted by path. */
+  public Inventory inventory(ProjectInfo project) {
+    ThreadGuard.requireNotUiThread("repository inventory");
+    boolean respectGitignore =
+        Boolean.parseBoolean(settings.get(project.id(), Settings.FILES_RESPECT_GITIGNORE));
+    String projectRules = settings.get(project.id(), Settings.FILES_EXCLUDE_PATTERNS);
+    return RepositoryInventory.take(
+        project.repositoryPath(), limits, new IgnoreRules(respectGitignore, projectRules));
+  }
+
+  /** Reads the project's allowed files into a package for the engine. */
+  public ContextPackage contextPackage(ProjectInfo project) {
+    return contextPackage(project, inventory(project));
+  }
+
+  ContextPackage contextPackage(ProjectInfo project, Inventory inventory) {
+    ThreadGuard.requireNotUiThread("context package");
+    Path root = project.repositoryPath();
+    List<PackagedFile> files = new ArrayList<>();
+    List<IncludedFile> included = new ArrayList<>();
+    List<ExcludedEntry> excluded = new ArrayList<>(inventory.excluded());
+    long bytes = 0;
+    long cost = 0;
+    boolean truncated = inventory.truncated();
+
+    List<InventoryEntry> ordered = new ArrayList<>(inventory.files());
+    ordered.sort(
+        Comparator.comparingInt(FileGuardian::priority).thenComparing(InventoryEntry::path));
+    for (InventoryEntry entry : ordered) {
+      if (entry.size() > limits.maxFileBytes()) {
+        excluded.add(new ExcludedEntry(entry.path(), ExclusionReason.TOO_LARGE));
+        continue;
+      }
+      if (files.size() >= limits.maxPackageFiles()) {
+        excluded.add(new ExcludedEntry(entry.path(), ExclusionReason.FILE_COUNT_LIMIT));
+        truncated = true;
+        continue;
+      }
+      Read read = read(root, entry.path());
+      if (read.reason() != null) {
+        excluded.add(new ExcludedEntry(entry.path(), read.reason()));
+        continue;
+      }
+      SecretRedactor.Redaction redaction = SecretRedactor.redact(read.text());
+      long fileCost = jsonCost(entry.path()) + jsonCost(redaction.text()) + 40;
+      if (cost + fileCost > limits.maxPackageCost()) {
+        excluded.add(new ExcludedEntry(entry.path(), ExclusionReason.TOTAL_SIZE_LIMIT));
+        truncated = true;
+        continue;
+      }
+      cost += fileCost;
+      bytes += read.bytes();
+      files.add(new PackagedFile(entry.path(), redaction.text(), redaction.count()));
+      included.add(new IncludedFile(entry.path(), read.bytes(), redaction.count()));
+    }
+    excluded.sort(Comparator.comparing(ExcludedEntry::path));
+    return new ContextPackage(files, new Report(included, excluded, bytes, truncated));
+  }
+
+  private record Read(String text, long bytes, ExclusionReason reason) {}
+
+  private Read read(Path root, String relative) {
+    Path file = root.resolve(relative);
+    byte[] data;
+    try (InputStream in = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
+      data = in.readNBytes(limits.maxFileBytes() + 1);
+    } catch (IOException | SecurityException e) {
+      return new Read(null, 0, ExclusionReason.UNREADABLE);
+    }
+    if (data.length > limits.maxFileBytes()) {
+      return new Read(null, 0, ExclusionReason.TOO_LARGE);
+    }
+    for (byte b : data) {
+      if (b == 0) {
+        return new Read(null, 0, ExclusionReason.BINARY);
+      }
+    }
+    try {
+      String text =
+          StandardCharsets.UTF_8
+              .newDecoder()
+              .onMalformedInput(CodingErrorAction.REPORT)
+              .onUnmappableCharacter(CodingErrorAction.REPORT)
+              .decode(ByteBuffer.wrap(data))
+              .toString();
+      if (text.startsWith("﻿")) {
+        text = text.substring(1);
+      }
+      return new Read(text, data.length, null);
+    } catch (CharacterCodingException e) {
+      return new Read(null, 0, ExclusionReason.BINARY);
+    }
+  }
+
+  /** Lower first: root documentation, manifests, other documentation, then shallower paths. */
+  static int priority(InventoryEntry entry) {
+    String path = entry.path();
+    String name = path.substring(path.lastIndexOf('/') + 1).toLowerCase(Locale.ROOT);
+    int depth = (int) path.chars().filter(c -> c == '/').count();
+    if (depth == 0 && name.startsWith("readme")) {
+      return 0;
+    }
+    if (MANIFESTS.contains(name) || name.matches("requirements.*\\.txt")) {
+      return 1 + depth;
+    }
+    if (name.endsWith(".md") || name.endsWith(".adoc") || name.endsWith(".rst")) {
+      return 20 + depth;
+    }
+    return 40 + depth;
+  }
+
+  /** Characters the text takes once written as a JSON string. */
+  static long jsonCost(String text) {
+    long cost = 2;
+    for (int i = 0; i < text.length(); i++) {
+      char c = text.charAt(i);
+      if (c == '"' || c == '\\' || c == '\n' || c == '\r' || c == '\t' || c == '\b' || c == '\f') {
+        cost += 2;
+      } else if (c < 0x20) {
+        cost += 6;
+      } else if (c < 0x80) {
+        cost += 1;
+      } else if (c < 0x800) {
+        cost += 2;
+      } else if (Character.isSurrogate(c)) {
+        cost += 2;
+      } else {
+        cost += 3;
+      }
+    }
+    return cost;
+  }
+}

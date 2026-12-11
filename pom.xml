@@ -43,6 +43,10 @@
         <jacoco-maven-plugin.version>0.8.16</jacoco-maven-plugin.version>
         <maven-enforcer-plugin.version>3.7.0</maven-enforcer-plugin.version>
         <javafx-maven-plugin.version>0.0.8</javafx-maven-plugin.version>
+        <!-- Phase 05 (justified in docgen-backend/pom.xml) -->
+        <!-- JGit 8 needs Java 25; the 7.x line is the newest that runs on Java 21. -->
+        <jgit.version>7.8.1.202611041320-r</jgit.version>
+        <oshi.version>7.8.2</oshi.version>
     </properties>
 
     <dependencyManagement>
@@ -56,6 +60,16 @@
                 <groupId>org.openjfx</groupId>
                 <artifactId>javafx-controls</artifactId>
                 <version>${javafx.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.eclipse.jgit</groupId>
+                <artifactId>org.eclipse.jgit</artifactId>
+                <version>${jgit.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.github.oshi</groupId>
+                <artifactId>oshi-core</artifactId>
+                <version>${oshi.version}</version>
             </dependency>
         </dependencies>
     </dependencyManagement>
