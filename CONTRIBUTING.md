@@ -1,7 +1,7 @@
 # Contribuindo com o DocGen
 
-Obrigado pelo interesse. O DocGen está em fase de planejamento (Fase 01): ainda não há código
-de produto. Este guia resume como as mudanças entram no projeto; os detalhes técnicos estão em
+Obrigado pelo interesse. O DocGen está em desenvolvimento, com a primeira versão (0.1) em
+preparação. Este guia resume como as mudanças entram no projeto; os detalhes técnicos estão em
 [`docs/desenvolvimento/padroes.md`](docs/desenvolvimento/padroes.md).
 
 ## Antes de começar
