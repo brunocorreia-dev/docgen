@@ -10,6 +10,7 @@
 | Documento | Conteúdo |
 |---|---|
 | [Instalação](usuario/instalacao.md) | Instaladores, conferência do download, Ollama, primeiros passos, pasta de dados e desinstalação. |
+| [Rodar hoje](usuario/rodar-hoje.md) | Os dois caminhos para usar o DocGen agora e o que acontece com os seus dados (banco cifrado). |
 
 ## Produto
 

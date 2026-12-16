@@ -29,3 +29,4 @@ Regras:
 | [0005](0005-local-first-e-integracao-ollama.md) | Estratégia local-first e integração com Ollama | Aceito (2026-12-10) |
 | [0006](0006-versoes-da-fundacao-java.md) | Versões fixadas da fundação Java (Fase 02) | Aceito |
 | [0007](0007-versoes-da-engine-python.md) | Versões fixadas da engine Python (Fase 04) | Proposto |
+| [0008](0008-criptografia-em-repouso.md) | Criptografia dos dados em repouso | Proposto |

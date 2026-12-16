@@ -134,6 +134,9 @@ informação, **D** negação de serviço, **E** elevação de privilégio.
 | T-23 | T | Dependência comprometida | Versões fixadas, lockfile com hashes, Dependabot, pip-audit, poucas dependências justificadas | EP10-T05 | R-24 |
 | T-24 | I | Dependência com telemetria envia dados para fora | Política de dependências; teste de ausência de tráfego de saída | EP10-T03 | R-25 |
 | T-25 | T | Modelo baixado adulterado | Download feito pelo próprio Ollama a partir do registro escolhido pelo usuário; DocGen exibe origem antes do download | EP04-T04 | — |
+| T-26 | I | Cópia da pasta de dados ou do banco (backup do sistema, sincronização em nuvem, disco ou notebook perdido) revela conversas, rascunhos e requisitos | Banco cifrado com AES (`CIPHER=AES`), chave aleatória de 256 bits selada com DPAPI no Windows; backups de migração são cópias do banco cifrado (ADR 0008) | v0.2 | — |
+| T-27 | I | Backups e trace antigos em texto puro sobrevivem à adoção da cifra | Conversão automática apaga os backups em texto puro e o arquivo de trace; trace em arquivo desligado (ADR 0008) | v0.2 | — |
+| T-28 | D | Chave perdida ou de outra conta impede abrir os dados | Partida recusada com mensagem clara; nada é alterado nem apagado; arquivo de chave nunca sobrescrito (ADR 0008) | v0.2 | — |
 
 ## 6. Riscos aceitos e limitações conhecidas
 
@@ -143,6 +146,9 @@ informação, **D** negação de serviço, **E** elevação de privilégio.
 | API do Ollama sem autenticação (R-26) | Fora do controle do DocGen; o DocGen não amplia a exposição. |
 | Prompt injection não é "resolvida" (T-14) | Nenhuma técnica a elimina; a arquitetura limita o impacto ao conteúdo de um rascunho revisado por humano. |
 | Integridade de modelos depende do Ollama (T-25) | O DocGen não reimplementa a distribuição de modelos. |
+| Chave do banco em arquivo no macOS e no Linux (T-26) | Até D-26 (Keychain e libsecret), quem copia a pasta de dados inteira leva a chave junto. No Windows, o DPAPI prende a chave à conta. |
+| Cifra sem integridade autenticada (T-26) | O AES-XTS do H2 não autentica os blocos; adulterar o arquivo sem a chave corrompe dados, mas não produz conteúdo escolhido (ADR 0008). |
+| Loopback sem TLS | Ler o tráfego de loopback exige rodar como o usuário, o que está fora do escopo (seção 1); o token autentica cada chamada (ADR 0008). |
 
 ## 7. Conferência da Fase 07 (2026-12-11)
 
