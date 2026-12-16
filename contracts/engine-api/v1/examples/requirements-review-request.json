@@ -1,0 +1,24 @@
+{
+  "operation_id": "5d1c7e9a-2b4f-4a6e-8c3d-9f0a1b2c3d4e",
+  "model": "qwen2.5-coder:7b",
+  "project_name": "sample-app",
+  "requirements": [
+    {
+      "code": "REQ-001",
+      "title": "Login",
+      "description": "Users sign in with e-mail and password.",
+      "category": "functional",
+      "priority": "must",
+      "status": "approved"
+    },
+    {
+      "code": "REQ-002",
+      "title": "Fast pages",
+      "description": "Pages must be fast.",
+      "category": "non_functional",
+      "priority": "should",
+      "status": "draft"
+    }
+  ],
+  "context_window": 8192
+}

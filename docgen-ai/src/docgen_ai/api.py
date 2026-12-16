@@ -1,4 +1,4 @@
-"""Routes of contract engine-api v1.2. Every route sits behind ``SecurityGuard``."""
+"""Routes of contract engine-api v1.3. Every route sits behind ``SecurityGuard``."""
 
 import logging
 from collections.abc import AsyncIterator, Callable
@@ -28,6 +28,7 @@ from docgen_ai.contract import (
     ModelListResponse,
     ModelPullRequest,
     ModelRequest,
+    RequirementsReviewRequest,
     ShutdownResponse,
     to_json,
 )
@@ -39,6 +40,7 @@ from docgen_ai.pipelines import (
     echo,
     inference_test,
     model_pull,
+    requirements_review,
     runner,
 )
 from docgen_ai.providers.base import ModelNotFoundError, ModelProvider, ProviderError
@@ -299,6 +301,22 @@ def build_api(
     )
     async def run_chat(request: ChatRequest) -> StreamingResponse | JSONResponse:
         return operation(request.operation_id, lambda emitter: chat.run(request, models, emitter))
+
+    # ---------- requirements (1.3) ----------
+
+    @api.post(
+        "/v1/pipelines/requirements-review",
+        response_class=StreamingResponse,
+        response_model=None,
+        responses=_STREAM,
+    )
+    async def run_requirements_review(
+        request: RequirementsReviewRequest,
+    ) -> StreamingResponse | JSONResponse:
+        return operation(
+            request.operation_id,
+            lambda emitter: requirements_review.run(request, models, emitter),
+        )
 
     return api
 

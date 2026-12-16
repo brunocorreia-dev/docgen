@@ -73,7 +73,7 @@ class EngineAiPipelinesTest {
 
   @Test
   void healthReportsTheProvider() {
-    assertThat(client().health().contractVersion()).isEqualTo("1.2");
+    assertThat(client().health().contractVersion()).isEqualTo("1.3");
     assertThat(client().health().providers()).isNotEmpty();
   }
 

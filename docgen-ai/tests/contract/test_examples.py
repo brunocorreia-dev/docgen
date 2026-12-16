@@ -18,6 +18,7 @@ JSON_EXAMPLES: dict[str, type[BaseModel]] = {
     "chat-request.json": contract.ChatRequest,
     "code-analysis-request.json": contract.CodeAnalysisRequest,
     "document-request.json": contract.DocumentRequest,
+    "requirements-review-request.json": contract.RequirementsReviewRequest,
     "echo-request.json": contract.EchoRequest,
     "error-operation-already-running.json": contract.ErrorResponse,
     "error-operation-not-found.json": contract.ErrorResponse,
@@ -46,6 +47,7 @@ STREAM_EXAMPLES = [
     "stream-events-code-analysis.ndjson",
     "stream-events-document.ndjson",
     "stream-events-chat.ndjson",
+    "stream-events-requirements-review.ndjson",
 ]
 # Result payload schema of each pipeline stream example.
 RESULT_PAYLOADS: dict[str, type[BaseModel]] = {
@@ -55,6 +57,7 @@ RESULT_PAYLOADS: dict[str, type[BaseModel]] = {
     "stream-events-code-analysis.ndjson": contract.CodeAnalysisResult,
     "stream-events-document.ndjson": contract.DocumentResult,
     "stream-events-chat.ndjson": contract.ChatResult,
+    "stream-events-requirements-review.ndjson": contract.RequirementsReviewResult,
 }
 EVENTS: TypeAdapter[Any] = TypeAdapter(contract.StreamEvent)
 

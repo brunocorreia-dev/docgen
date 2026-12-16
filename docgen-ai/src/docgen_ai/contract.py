@@ -321,6 +321,50 @@ class ChatResult(_Model):
     context_files: list[str]
 
 
+# ---------- Requirements review (1.3) ----------
+
+RequirementCode = Annotated[str, Field(pattern=r"^REQ-[0-9]{3,5}$")]
+RequirementCategory = Literal["functional", "non_functional", "constraint", "business_rule"]
+RequirementPriority = Literal["must", "should", "could", "wont"]
+
+
+class RequirementItem(_Model):
+    code: RequirementCode
+    title: Annotated[str, Field(min_length=1, max_length=200)]
+    description: Annotated[str, Field(max_length=5000)] = ""
+    category: RequirementCategory
+    priority: RequirementPriority
+    status: Literal["draft", "approved"]
+
+
+class RequirementsReviewRequest(_Model):
+    operation_id: UUID
+    model: ModelName
+    project_name: Annotated[str, Field(min_length=1, max_length=100)]
+    requirements: Annotated[list[RequirementItem], Field(min_length=1, max_length=500)]
+    context_window: ContextWindow = DEFAULT_CONTEXT_WINDOW
+    parameters: InferenceParameters | None = None
+
+
+class SuggestedRequirement(_Model):
+    title: Annotated[str, Field(min_length=1, max_length=200)]
+    description: Annotated[str, Field(max_length=5000)] = ""
+    category: RequirementCategory
+    priority: RequirementPriority
+
+
+class ReviewFinding(_Model):
+    kind: Literal["inconsistency", "gap", "ambiguity", "duplicate"]
+    requirements: Annotated[list[RequirementCode], Field(max_length=20)] = []
+    description: Annotated[str, Field(min_length=1, max_length=2000)]
+    suggested_requirement: SuggestedRequirement | None = None
+
+
+class RequirementsReviewResult(_Model):
+    summary: Annotated[str, Field(min_length=1, max_length=4000)]
+    findings: Annotated[list[ReviewFinding], Field(max_length=50)]
+
+
 # ---------- Streaming events (NDJSON) ----------
 
 
