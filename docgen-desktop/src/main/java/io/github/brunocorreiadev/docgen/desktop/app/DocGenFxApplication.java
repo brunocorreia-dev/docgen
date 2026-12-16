@@ -2,6 +2,7 @@ package io.github.brunocorreiadev.docgen.desktop.app;
 
 import io.github.brunocorreiadev.docgen.backend.engine.EngineDiagnostics;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineProcessManager;
+import io.github.brunocorreiadev.docgen.backend.persistence.DatabaseKeyException;
 import io.github.brunocorreiadev.docgen.backend.platform.DataDirectoryResolver;
 import io.github.brunocorreiadev.docgen.backend.settings.Settings;
 import io.github.brunocorreiadev.docgen.backend.settings.SettingsService;
@@ -99,6 +100,11 @@ public final class DocGenFxApplication extends Application {
               EXIT_ALREADY_RUNNING,
               messages.get("startup.already-running.title"),
               messages.format("startup.already-running.body", running.dataDirectory()));
+      case StartupOutcome.Failed failed when databaseKeyProblem(failed.cause()) ->
+          showErrorAndExit(
+              EXIT_STARTUP_FAILED,
+              messages.get("startup.database-key.title"),
+              messages.get("startup.database-key.body"));
       case StartupOutcome.Failed failed ->
           showErrorAndExit(
               EXIT_STARTUP_FAILED,
@@ -186,6 +192,16 @@ public final class DocGenFxApplication extends Application {
         changed -> Platform.runLater(() -> check.updateStatus(engine.status())));
     check.updateStatus(engine.status());
     return check;
+  }
+
+  /** The database key is unreadable or does not open the database (ADR 0008). */
+  private static boolean databaseKeyProblem(Throwable failure) {
+    for (Throwable t = failure; t != null; t = t.getCause()) {
+      if (t instanceof DatabaseKeyException) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private void showErrorAndExit(int status, String title, String body) {

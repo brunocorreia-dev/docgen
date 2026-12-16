@@ -1,5 +1,6 @@
 package io.github.brunocorreiadev.docgen.backend.bootstrap;
 
+import io.github.brunocorreiadev.docgen.backend.persistence.DatabaseEncryption;
 import io.github.brunocorreiadev.docgen.backend.persistence.DatabaseSettings;
 import io.github.brunocorreiadev.docgen.backend.platform.DataDirectory;
 import java.time.Duration;
@@ -43,7 +44,7 @@ public final class DocGenBootstrap {
         new SpringApplicationBuilder(primarySource)
             .web(WebApplicationType.NONE)
             .headless(false)
-            .properties(defaultProperties(dataDirectory))
+            .properties(defaultProperties(dataDirectory, DatabaseEncryption.prepare(dataDirectory)))
             // Services get the data directory as a bean instead of re-resolving it.
             .initializers(starting ->
                 starting.getBeanFactory().registerSingleton("dataDirectory", dataDirectory))
@@ -57,11 +58,11 @@ public final class DocGenBootstrap {
     return new RunningApplication(context, dataDirectory, startupTime);
   }
 
-  static Map<String, Object> defaultProperties(DataDirectory dataDirectory) {
+  static Map<String, Object> defaultProperties(DataDirectory dataDirectory, String databaseKey) {
     Map<String, Object> properties = new HashMap<>();
     properties.put(DATA_DIR_PROPERTY, dataDirectory.root().toString());
     properties.put("logging.file.name", dataDirectory.logFile().toString());
-    properties.putAll(DatabaseSettings.springProperties(dataDirectory));
+    properties.putAll(DatabaseSettings.springProperties(dataDirectory, databaseKey));
     return Map.copyOf(properties);
   }
 }

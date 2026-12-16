@@ -47,6 +47,8 @@
         <!-- JGit 8 needs Java 25; the 7.x line is the newest that runs on Java 21. -->
         <jgit.version>7.8.1.202611041320-r</jgit.version>
         <oshi.version>7.8.2</oshi.version>
+        <!-- The JNA that OSHI brings; used directly for DPAPI (ADR 0008). Keep in step with OSHI. -->
+        <jna.version>5.19.1</jna.version>
     </properties>
 
     <dependencyManagement>
@@ -70,6 +72,11 @@
                 <groupId>com.github.oshi</groupId>
                 <artifactId>oshi-core</artifactId>
                 <version>${oshi.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>net.java.dev.jna</groupId>
+                <artifactId>jna-platform-jpms</artifactId>
+                <version>${jna.version}</version>
             </dependency>
         </dependencies>
     </dependencyManagement>
