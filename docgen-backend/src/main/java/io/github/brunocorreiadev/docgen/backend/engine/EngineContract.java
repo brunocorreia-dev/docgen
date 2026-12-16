@@ -234,6 +234,36 @@ public final class EngineContract {
 
   public record ChatResult(ChatMessage message, List<String> contextFiles) {}
 
+  // ---------- Requirements review (1.3) ----------
+
+  /** A requirement as sent to the engine; enum values are the contract's lowercase names. */
+  public record RequirementItem(
+      String code,
+      String title,
+      String description,
+      String category,
+      String priority,
+      String status) {}
+
+  public record RequirementsReviewRequest(
+      UUID operationId,
+      String model,
+      String projectName,
+      List<RequirementItem> requirements,
+      Integer contextWindow,
+      InferenceParameters parameters) {}
+
+  public record SuggestedRequirement(
+      String title, String description, String category, String priority) {}
+
+  public record ReviewFinding(
+      String kind,
+      List<String> requirements,
+      String description,
+      SuggestedRequirement suggestedRequirement) {}
+
+  public record RequirementsReviewResult(String summary, List<ReviewFinding> findings) {}
+
   // ---------- Streaming events ----------
 
   public record Provenance(

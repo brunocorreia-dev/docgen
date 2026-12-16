@@ -49,17 +49,27 @@ class EngineContractTest {
           Map.entry("inference-test-request.json", EngineContract.InferenceTestRequest.class),
           Map.entry("code-analysis-request.json", EngineContract.CodeAnalysisRequest.class),
           Map.entry("document-request.json", EngineContract.DocumentRequest.class),
-          Map.entry("chat-request.json", EngineContract.ChatRequest.class));
+          Map.entry("chat-request.json", EngineContract.ChatRequest.class),
+          Map.entry(
+              "requirements-review-request.json", EngineContract.RequirementsReviewRequest.class));
 
   /** Typed payload of the result event of each pipeline stream. */
   private static final Map<String, Class<?>> RESULT_PAYLOADS =
       Map.of(
-          "stream-events-pull.ndjson", EngineContract.ModelPullResult.class,
-          "stream-events-inference-test.ndjson", EngineContract.InferenceTestResult.class,
-          "stream-events-code-analysis.ndjson", EngineContract.CodeAnalysisResult.class,
-          "stream-events-document.ndjson", EngineContract.DocumentResult.class,
-          "stream-events-chat.ndjson", EngineContract.ChatResult.class,
-          "stream-events-echo.ndjson", EngineContract.EchoResult.class);
+          "stream-events-pull.ndjson",
+          EngineContract.ModelPullResult.class,
+          "stream-events-inference-test.ndjson",
+          EngineContract.InferenceTestResult.class,
+          "stream-events-code-analysis.ndjson",
+          EngineContract.CodeAnalysisResult.class,
+          "stream-events-document.ndjson",
+          EngineContract.DocumentResult.class,
+          "stream-events-chat.ndjson",
+          EngineContract.ChatResult.class,
+          "stream-events-requirements-review.ndjson",
+          EngineContract.RequirementsReviewResult.class,
+          "stream-events-echo.ndjson",
+          EngineContract.EchoResult.class);
 
   private static final List<String> STREAM_EXAMPLES =
       List.of(
@@ -70,7 +80,8 @@ class EngineContractTest {
           "stream-events-inference-test.ndjson",
           "stream-events-code-analysis.ndjson",
           "stream-events-document.ndjson",
-          "stream-events-chat.ndjson");
+          "stream-events-chat.ndjson",
+          "stream-events-requirements-review.ndjson");
 
   @Test
   void everyExampleIsCovered() throws IOException {

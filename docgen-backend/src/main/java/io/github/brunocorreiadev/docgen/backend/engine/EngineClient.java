@@ -168,6 +168,12 @@ public final class EngineClient implements AutoCloseable {
         streamRequest("/v1/pipelines/documents", document), document.operationId(), onEvent);
   }
 
+  public ResultEvent requirementsReview(
+      EngineContract.RequirementsReviewRequest review, Consumer<StreamEvent> onEvent) {
+    return stream(
+        streamRequest("/v1/pipelines/requirements-review", review), review.operationId(), onEvent);
+  }
+
   public ResultEvent chat(ChatRequest chat, Consumer<StreamEvent> onEvent) {
     return stream(streamRequest("/v1/pipelines/chat", chat), chat.operationId(), onEvent);
   }
