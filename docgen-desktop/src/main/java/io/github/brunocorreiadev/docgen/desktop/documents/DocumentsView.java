@@ -9,6 +9,7 @@ import io.github.brunocorreiadev.docgen.desktop.ui.Dialogs;
 import io.github.brunocorreiadev.docgen.desktop.ui.Formats;
 import io.github.brunocorreiadev.docgen.desktop.ui.Views;
 import java.io.File;
+import java.util.Arrays;
 import javafx.beans.binding.BooleanBinding;
 import javafx.scene.control.Button;
 import javafx.scene.control.ChoiceBox;
@@ -35,7 +36,9 @@ public final class DocumentsView {
     BooleanBinding noVersion = viewModel.selectedProperty().isNull();
 
     ChoiceBox<DocumentKind> kind = new ChoiceBox<>();
-    kind.getItems().setAll(DocumentKind.values());
+    kind.getItems()
+        .setAll(
+            Arrays.stream(DocumentKind.values()).filter(DocumentKind::generatedByModel).toList());
     kind.setConverter(
         new StringConverter<>() {
           @Override

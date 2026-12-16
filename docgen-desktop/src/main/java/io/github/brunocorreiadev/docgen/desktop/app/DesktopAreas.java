@@ -24,10 +24,16 @@ import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ModelDetai
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ModelInfo;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ModelPullResult;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.StreamEvent;
+import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.SuggestedRequirement;
 import io.github.brunocorreiadev.docgen.backend.files.FileGuardian;
 import io.github.brunocorreiadev.docgen.backend.files.Inventory;
 import io.github.brunocorreiadev.docgen.backend.operations.OperationInfo;
 import io.github.brunocorreiadev.docgen.backend.operations.OperationService;
+import io.github.brunocorreiadev.docgen.backend.requirements.RequirementInfo;
+import io.github.brunocorreiadev.docgen.backend.requirements.RequirementInput;
+import io.github.brunocorreiadev.docgen.backend.requirements.RequirementReviewInfo;
+import io.github.brunocorreiadev.docgen.backend.requirements.RequirementService;
+import io.github.brunocorreiadev.docgen.backend.requirements.RequirementStatus;
 import io.github.brunocorreiadev.docgen.backend.settings.SettingDefinition;
 import io.github.brunocorreiadev.docgen.backend.settings.Settings;
 import io.github.brunocorreiadev.docgen.backend.settings.SettingsService;
@@ -50,6 +56,8 @@ import io.github.brunocorreiadev.docgen.desktop.i18n.Messages;
 import io.github.brunocorreiadev.docgen.desktop.projects.ProjectsView;
 import io.github.brunocorreiadev.docgen.desktop.projects.ProjectsViewModel;
 import io.github.brunocorreiadev.docgen.desktop.projects.ProjectsViewModel.FileRules;
+import io.github.brunocorreiadev.docgen.desktop.requirements.RequirementsView;
+import io.github.brunocorreiadev.docgen.desktop.requirements.RequirementsViewModel;
 import io.github.brunocorreiadev.docgen.desktop.settings.SettingsView;
 import io.github.brunocorreiadev.docgen.desktop.settings.SettingsViewModel;
 import io.github.brunocorreiadev.docgen.desktop.shell.NavigationSection;
@@ -90,6 +98,7 @@ final class DesktopAreas {
     AnalysisService analysis = context.getBean(AnalysisService.class);
     DocumentService documents = context.getBean(DocumentService.class);
     ChatService chat = context.getBean(ChatService.class);
+    RequirementService requirements = context.getBean(RequirementService.class);
     OperationService operations = context.getBean(OperationService.class);
     FileGuardian guardian = context.getBean(FileGuardian.class);
 
@@ -127,6 +136,8 @@ final class DesktopAreas {
     DocumentsViewModel documentsArea =
         new DocumentsViewModel(documentsBackend(documents, ai), shell, runner, messages);
     ChatViewModel chatArea = new ChatViewModel(chatBackend(chat, ai), shell, runner, messages);
+    RequirementsViewModel requirementsArea =
+        new RequirementsViewModel(requirementsBackend(requirements, ai), shell, runner, messages);
     HistoryViewModel history =
         new HistoryViewModel(
             new HistoryViewModel.Backend() {
@@ -175,6 +186,8 @@ final class DesktopAreas {
         () -> DashboardView.build(shell, models, engineCheck, history, messages));
     areas.put(NavigationSection.PROJECTS, () -> ProjectsView.build(projects, messages));
     areas.put(NavigationSection.ANALYSIS, () -> AnalysisView.build(analysisArea, messages));
+    areas.put(
+        NavigationSection.REQUIREMENTS, () -> RequirementsView.build(requirementsArea, messages));
     areas.put(NavigationSection.DOCUMENTS, () -> DocumentsView.build(documentsArea, messages));
     areas.put(NavigationSection.CHAT, () -> ChatView.build(chatArea, messages));
     areas.put(NavigationSection.AI, () -> ModelsView.build(models, engineCheck, messages));
@@ -183,6 +196,61 @@ final class DesktopAreas {
         NavigationSection.SETTINGS,
         () -> SettingsView.build(settingsArea, messages, shell.dataDirectory()));
     return areas;
+  }
+
+  private static RequirementsViewModel.Backend requirementsBackend(
+      RequirementService requirements, AiOperations ai) {
+    return new RequirementsViewModel.Backend() {
+      @Override
+      public List<RequirementInfo> list(UUID projectId) {
+        return requirements.list(projectId);
+      }
+
+      @Override
+      public RequirementInfo create(UUID projectId, RequirementInput input) {
+        return requirements.create(projectId, input);
+      }
+
+      @Override
+      public RequirementInfo update(UUID requirementId, RequirementInput input) {
+        return requirements.update(requirementId, input);
+      }
+
+      @Override
+      public RequirementInfo setStatus(UUID requirementId, RequirementStatus status) {
+        return requirements.setStatus(requirementId, status);
+      }
+
+      @Override
+      public void delete(UUID requirementId) {
+        requirements.delete(requirementId);
+      }
+
+      @Override
+      public AiTicket<RequirementReviewInfo> review(UUID projectId, Consumer<StreamEvent> onEvent) {
+        return requirements.review(projectId, null, onEvent);
+      }
+
+      @Override
+      public Optional<RequirementReviewInfo> latestReview(UUID projectId) {
+        return requirements.latestReview(projectId);
+      }
+
+      @Override
+      public RequirementInfo accept(UUID projectId, SuggestedRequirement suggestion) {
+        return requirements.accept(projectId, suggestion);
+      }
+
+      @Override
+      public Optional<DocumentVersionInfo> renderDocument(UUID projectId) {
+        return requirements.renderDocument(projectId);
+      }
+
+      @Override
+      public boolean cancel(UUID operationId) {
+        return ai.cancel(operationId);
+      }
+    };
   }
 
   private static ProjectsViewModel.Backend projectsBackend(
