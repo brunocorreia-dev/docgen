@@ -359,3 +359,11 @@ Legenda de **Status**: *Aberta* (aguarda decisão) ou *Decidida* (data e resulta
 - **Recomendação:** migrar para o 3.14 num PR do segmento Python, com o CI nos três sistemas como
   validação. Se algum SO falhar, manter o 3.13 e registrar o motivo aqui.
 
+
+### D-26
+**Cofre de chaves no macOS e no Linux**
+
+- **Contexto:** o ADR 0008 sela a chave do banco com DPAPI no Windows. No macOS e no Linux, a chave fica num arquivo `0600` numa pasta `0700`: uma cópia da pasta de dados inteira leva a chave junto.
+- **Opções:** Keychain (Security.framework, via JNA) no macOS; Secret Service (libsecret, via D-Bus) no Linux, com o arquivo como alternativa quando não houver serviço de segredos ativo.
+- **Pontos de atenção:** no macOS, um executável não assinado (D-22) faz o Keychain pedir autorização de novo a cada atualização; no Linux, ambientes sem sessão gráfica não têm serviço de segredos.
+- **Recomendação:** resolver junto com a assinatura dos instaladores (D-22).

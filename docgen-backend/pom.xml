@@ -32,7 +32,8 @@
         <dependency>
             <groupId>com.h2database</groupId>
             <artifactId>h2</artifactId>
-            <scope>runtime</scope>
+            <!-- Compile scope: DatabaseEncryption converts plaintext databases with
+                 org.h2.tools.ChangeFileEncryption (ADR 0008). -->
         </dependency>
         <!-- Engine contract JSON (ADR 0004). Already shipped through Flyway; declared because the
              engine package uses it directly. Version from the Spring Boot BOM. -->
@@ -55,6 +56,11 @@
         <dependency>
             <groupId>com.github.oshi</groupId>
             <artifactId>oshi-core</artifactId>
+        </dependency>
+        <!-- DPAPI seals the database key on Windows (ADR 0008). The same JNA that OSHI brings. -->
+        <dependency>
+            <groupId>net.java.dev.jna</groupId>
+            <artifactId>jna-platform-jpms</artifactId>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>

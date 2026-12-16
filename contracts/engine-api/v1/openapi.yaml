@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: DocGen Engine API
-  version: "1.2"
+  version: "1.3"
   summary: Internal API between the DocGen Java application and the Python engine.
   description: |
     Contract version 1.2. Hand-written, contract-first source of truth (D-06); long-running
@@ -449,6 +449,45 @@ paths:
               examples:
                 answered:
                   externalValue: examples/stream-events-chat.ndjson
+        "400":
+          $ref: "#/components/responses/InvalidHost"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/OperationAlreadyRunning"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+  /v1/pipelines/requirements-review:
+    post:
+      tags: [pipelines]
+      operationId: runRequirementsReview
+      summary: Review of a project's requirements (1.3).
+      description: |
+        The model reports inconsistencies, gaps, ambiguities and duplicates as structured output
+        (validated, limited retries). Codes the model cites that are not in the request are
+        dropped. Suggestions are drafts: the Java application adds a requirement only when the
+        user accepts it. Requirements are framed as untrusted data with a random marker.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RequirementsReviewRequest"
+            examples:
+              review:
+                externalValue: examples/requirements-review-request.json
+      responses:
+        "200":
+          description: NDJSON stream; the `result` payload is a `RequirementsReviewResult`.
+          content:
+            application/x-ndjson:
+              schema:
+                $ref: "#/components/schemas/StreamEvent"
+              examples:
+                reviewed:
+                  externalValue: examples/stream-events-requirements-review.ndjson
         "400":
           $ref: "#/components/responses/InvalidHost"
         "401":
@@ -1077,6 +1116,115 @@ components:
           description: Files whose content was given to the model.
           items:
             type: string
+
+    # ---------- Requirements review (1.3) ----------
+    RequirementCode:
+      type: string
+      pattern: "^REQ-[0-9]{3,5}$"
+    RequirementCategory:
+      type: string
+      enum: [functional, non_functional, constraint, business_rule]
+    RequirementPriority:
+      type: string
+      enum: [must, should, could, wont]
+    RequirementItem:
+      type: object
+      additionalProperties: false
+      required: [code, title, category, priority, status]
+      properties:
+        code:
+          $ref: "#/components/schemas/RequirementCode"
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: string
+          maxLength: 5000
+          default: ""
+        category:
+          $ref: "#/components/schemas/RequirementCategory"
+        priority:
+          $ref: "#/components/schemas/RequirementPriority"
+        status:
+          type: string
+          enum: [draft, approved]
+    RequirementsReviewRequest:
+      type: object
+      additionalProperties: false
+      required: [operation_id, model, project_name, requirements]
+      properties:
+        operation_id:
+          $ref: "#/components/schemas/OperationId"
+        model:
+          $ref: "#/components/schemas/ModelName"
+        project_name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        requirements:
+          type: array
+          minItems: 1
+          maxItems: 500
+          items:
+            $ref: "#/components/schemas/RequirementItem"
+        context_window:
+          $ref: "#/components/schemas/ContextWindow"
+        parameters:
+          $ref: "#/components/schemas/InferenceParameters"
+    SuggestedRequirement:
+      type: object
+      additionalProperties: false
+      required: [title, category, priority]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: string
+          maxLength: 5000
+          default: ""
+        category:
+          $ref: "#/components/schemas/RequirementCategory"
+        priority:
+          $ref: "#/components/schemas/RequirementPriority"
+    ReviewFinding:
+      type: object
+      additionalProperties: false
+      required: [kind, description]
+      properties:
+        kind:
+          type: string
+          enum: [inconsistency, gap, ambiguity, duplicate]
+        requirements:
+          type: array
+          maxItems: 20
+          default: []
+          description: Codes of the requirements involved; only codes present in the request.
+          items:
+            $ref: "#/components/schemas/RequirementCode"
+        description:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        suggested_requirement:
+          $ref: "#/components/schemas/SuggestedRequirement"
+    RequirementsReviewResult:
+      type: object
+      description: Payload of the `result` event of `/v1/pipelines/requirements-review`.
+      additionalProperties: false
+      required: [summary, findings]
+      properties:
+        summary:
+          type: string
+          minLength: 1
+          maxLength: 4000
+        findings:
+          type: array
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/ReviewFinding"
 
     # ---------- Chat (1.2) ----------
     ChatMessage:

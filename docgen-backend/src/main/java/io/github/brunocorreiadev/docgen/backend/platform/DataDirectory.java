@@ -71,6 +71,11 @@ public final class DataDirectory {
     return root.resolve("database");
   }
 
+  /** The database key, sealed for the current user (ADR 0008). */
+  public Path keysDirectory() {
+    return root.resolve("keys");
+  }
+
   /** Database copies taken before a pending migration runs (ADR 0003). */
   public Path backupsDirectory() {
     return root.resolve("backups");

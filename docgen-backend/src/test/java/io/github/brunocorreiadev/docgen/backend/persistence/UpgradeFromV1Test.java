@@ -33,7 +33,7 @@ class UpgradeFromV1Test {
     UUID projectId = UUID.randomUUID();
     UUID operationId = UUID.randomUUID();
     JdbcDataSource previous = new JdbcDataSource();
-    previous.setURL(DatabaseSettings.jdbcUrl(DataDirectory.ensureCreated(data)));
+    previous.setURL(DatabaseSettings.unencryptedJdbcUrl(DataDirectory.ensureCreated(data)));
     previous.setUser("sa");
     Flyway.configure()
         .dataSource(previous)

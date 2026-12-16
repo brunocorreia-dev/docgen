@@ -1,5 +1,15 @@
 # Changelog — engine-api v1
 
+## 1.3 (2026-12-16)
+
+Versão MINOR da v0.2: só acrescenta; clientes da 1.0 a 1.2 continuam compatíveis.
+
+- Pipeline `POST /v1/pipelines/requirements-review` (EP-13): recebe os requisitos do projeto e
+  devolve `RequirementsReviewResult`, com resumo e achados (`inconsistency`, `gap`, `ambiguity`,
+  `duplicate`), cada um com os códigos envolvidos e, opcionalmente, um `suggested_requirement`.
+  Códigos citados pelo modelo que não estão na requisição são descartados.
+- Requisitos são enviados ao modelo como dados não confiáveis, entre marcadores aleatórios.
+
 ## 1.2 (2026-12-11)
 
 Versão MINOR da Fase 05: só acrescenta; clientes da 1.0 e da 1.1 continuam compatíveis.

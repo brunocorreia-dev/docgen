@@ -7,5 +7,7 @@ public enum VersionSource {
   /** Edited by the user in DocGen. */
   EDITED,
   /** Read back from the repository after the user changed the file there (D-19). */
-  IMPORTED
+  IMPORTED,
+  /** Rendered by DocGen from its own data, without a model (REQUIREMENTS.md, EP-13). */
+  RENDERED
 }

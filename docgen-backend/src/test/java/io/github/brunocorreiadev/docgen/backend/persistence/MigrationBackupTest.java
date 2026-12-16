@@ -52,7 +52,7 @@ class MigrationBackupTest {
     new MigrationBackup(backups, CLOCK)
         .migrate(flyway("classpath:db/migration", "classpath:db/test-migration"));
 
-    Path backup = backups.resolve("docgen-20261210-120000000-v2.zip");
+    Path backup = backups.resolve("docgen-20261210-120000000-v3.zip");
     assertThat(backup).isRegularFile();
     try (ZipFile zip = new ZipFile(backup.toFile())) {
       assertThat(zip.stream()).anyMatch(entry -> entry.getName().endsWith(".mv.db"));
@@ -70,7 +70,7 @@ class MigrationBackupTest {
     new MigrationBackup(hostile, CLOCK)
         .migrate(flyway("classpath:db/migration", "classpath:db/test-migration"));
 
-    assertThat(hostile.resolve("docgen-20261210-120000000-v2.zip")).isRegularFile();
+    assertThat(hostile.resolve("docgen-20261210-120000000-v3.zip")).isRegularFile();
     assertThat(
             new JdbcTemplate(dataSource)
                 .queryForObject("SELECT setting_value FROM app_setting", String.class))
@@ -91,7 +91,7 @@ class MigrationBackupTest {
     assertThat(new MigrationBackup(backups, CLOCK).backups())
         .hasSize(MigrationBackup.RETAINED_BACKUPS)
         .last()
-        .isEqualTo(backups.resolve("docgen-20261210-120000000-v2.zip"));
+        .isEqualTo(backups.resolve("docgen-20261210-120000000-v3.zip"));
     assertThat(backups.resolve("docgen-20260100-000000000-v1.zip")).doesNotExist();
     assertThat(unrelated).exists();
   }

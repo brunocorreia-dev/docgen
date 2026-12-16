@@ -84,6 +84,25 @@ def default_reply(call: ChatCall) -> str:
                 "sections": [{"heading": "Overview", "content": "Written by the fake provider."}],
             }
         )
+    if title == "RequirementsReviewResult":
+        return json.dumps(
+            {
+                "summary": "Review written by the fake provider.",
+                "findings": [
+                    {
+                        "kind": "gap",
+                        "requirements": ["REQ-001"],
+                        "description": "Nothing says how a forgotten password is recovered.",
+                        "suggested_requirement": {
+                            "title": "Password recovery",
+                            "description": "Users can reset a forgotten password by e-mail.",
+                            "category": "functional",
+                            "priority": "should",
+                        },
+                    }
+                ],
+            }
+        )
     users = [m.content for m in call.messages if m.role == "user"]
     return f"Fake reply to: {users[-1][:200]}" if users else "Fake reply."
 

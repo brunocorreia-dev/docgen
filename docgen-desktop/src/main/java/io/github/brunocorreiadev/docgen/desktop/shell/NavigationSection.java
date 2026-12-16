@@ -8,6 +8,7 @@ public enum NavigationSection {
   DASHBOARD,
   PROJECTS,
   ANALYSIS,
+  REQUIREMENTS,
   DOCUMENTS,
   CHAT,
   AI,
