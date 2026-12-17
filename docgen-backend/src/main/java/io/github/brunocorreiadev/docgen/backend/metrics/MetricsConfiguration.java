@@ -5,6 +5,8 @@ import io.github.brunocorreiadev.docgen.backend.engine.EngineStatus;
 import io.github.brunocorreiadev.docgen.backend.tasks.BackgroundTaskExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -12,6 +14,8 @@ import org.springframework.context.annotation.Configuration;
 /** Hooks startup retention pruning and engine readiness/restart metrics without touching UI. */
 @Configuration(proxyBeanMethods = false)
 class MetricsConfiguration {
+
+  private static final Logger log = LoggerFactory.getLogger(MetricsConfiguration.class);
 
   @Bean
   ApplicationRunner metricsLifecycleHooks(
@@ -41,10 +45,16 @@ class MetricsConfiguration {
         });
       }
     });
-    return args ->
-        tasks.submit(() -> {
-          metrics.prune();
-          return null;
-        });
+    // The retention prune runs before the application is up, as InterruptedOperationsRecovery
+    // does: two deletes on the indexed occurred_at column, on Spring's startup thread (never the
+    // UI thread). Run in the background, it raced any prune() right after startup for the same
+    // rows. Metrics are optional, so a failure here does not stop the application.
+    return args -> {
+      try {
+        metrics.prune();
+      } catch (RuntimeException e) {
+        log.warn("Could not prune usage metrics at startup: {}", e.toString());
+      }
+    };
   }
 }
