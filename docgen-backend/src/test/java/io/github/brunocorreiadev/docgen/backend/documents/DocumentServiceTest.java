@@ -65,6 +65,12 @@ class DocumentServiceTest {
       assertThat(documents.versions(document.id()))
           .extracting(DocumentVersionInfo::number)
           .containsExactly(2, 1);
+      // Listed without reading the content: the length still matches the saved text.
+      assertThat(documents.versions(document.id()))
+          .extracting(DocumentVersionInfo::length)
+          .containsExactly(edited.length(), generated.length());
+      assertThat(edited.length()).isEqualTo("# Sample\n\nEdited.\n".length());
+      assertThat(documents.documents(project.id()).getFirst().latestVersion()).isEqualTo(2);
       assertThat(LineDiff.changed(documents.diff(generated.id(), edited.id()))).isTrue();
 
       ApplyPreview preview = documents.previewApply(edited.id());
