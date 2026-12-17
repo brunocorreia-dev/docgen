@@ -1,0 +1,65 @@
+# Changelog
+
+Mudanças de cada versão do DocGen. O formato segue o
+[Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/), e as versões seguem o
+[SemVer](https://semver.org/lang/pt-BR/): `0.y.z` até a primeira versão estável. O contrato entre
+o Java e a engine tem o seu próprio registro em
+[`contracts/engine-api/v1/CHANGELOG.md`](contracts/engine-api/v1/CHANGELOG.md).
+
+## [0.1.0] - 2026-12-17
+
+Primeira versão pública. O DocGen roda inteiro no seu computador, com modelos de IA locais pelo
+Ollama: nenhum código, documento ou conversa sai da máquina.
+
+### Funcionalidades
+
+- **Projetos:** cadastro de repositórios locais e navegação pela estrutura de pastas. Os arquivos
+  que o `.gitignore` ignora e os arquivos sensíveis (chaves, `.env`, credenciais) ficam fora da
+  análise.
+- **Análise de código:** inventário determinístico de linguagens, tecnologias, manifestos e
+  dependências, e um relatório escrito pela IA. O relatório mostra quais arquivos foram enviados
+  ao modelo e quais foram excluídos, com o motivo.
+- **Documentos:** rascunhos de `README.md` e `ARCHITECTURE.md` gerados pela IA, com versões,
+  edição e revisão das diferenças. Nada é gravado no repositório sem confirmação, e o arquivo
+  substituído fica guardado como versão do documento.
+- **Requisitos:** cadastro e aprovação de requisitos, revisão pela IA com sugestões e
+  `REQUIREMENTS.md` gerado sem IA.
+- **Chat:** perguntas sobre o projeto, com o contexto do repositório, resposta em tempo real e
+  cancelamento.
+- **Modelos de IA:** estado do Ollama, modelos instalados, hardware, download de modelos com
+  consentimento, remoção e teste de inferência.
+- **Primeiros passos** no Painel, histórico das operações e diagnóstico local exportável, sem
+  telemetria.
+- Interface em português do Brasil e em inglês.
+
+### Segurança e privacidade
+
+- A engine Python só atende em `127.0.0.1`, com um token novo a cada sessão. A única conexão de
+  saída é o download de um modelo autorizado por você.
+- O banco de dados local é cifrado, e a chave fica protegida pelo cofre do sistema: DPAPI no
+  Windows, Chaves (Keychain) no macOS e Secret Service no Linux.
+- Segredos encontrados nos arquivos são mascarados antes de chegar ao modelo.
+- Cada instalador tem soma SHA-256 e atestado de proveniência do GitHub. A pasta `legal` do
+  aplicativo instalado lista as licenças de todos os componentes de terceiros.
+
+### Instaladores
+
+- Windows x64 (`.msi`), macOS Apple Silicon (`.dmg`) e Linux x64 (`.deb`), com Java e Python
+  embutidos. Instalação, primeiros passos e desinstalação:
+  [`docs/usuario/instalacao.md`](docs/usuario/instalacao.md).
+
+### Limitações conhecidas
+
+- Os instaladores não são assinados ([D-22](docs/arquitetura/decisoes-pendentes.md#d-22)): o
+  Windows mostra o aviso do SmartScreen, e o macOS pede liberação em Ajustes do Sistema. O guia
+  de instalação explica como conferir o download e abrir o aplicativo.
+- No macOS, só Macs com Apple Silicon (M1 ou mais novo).
+- O Ollama é instalado à parte, e os modelos não vêm no instalador.
+- No Linux sem Secret Service (sem chaveiro), a chave do banco fica num arquivo que só o seu
+  usuário lê. A tela de Configurações avisa.
+- A pasta de dados não funciona em outro computador: a chave do banco fica no cofre do sistema
+  de origem.
+- Num Linux sem ambiente de desktop completo, a instalação do `.deb` pode falhar ao registrar o
+  atalho no menu.
+
+[0.1.0]: https://github.com/brunocorreia-dev/docgen/releases/tag/v0.1.0
