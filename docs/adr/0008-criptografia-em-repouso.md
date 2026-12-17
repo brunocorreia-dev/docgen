@@ -67,6 +67,8 @@ Canais avaliados (análise completa no [desenho](../superpowers/specs/2026-12-16
 
 - Uma cópia da pasta de dados, ou só do banco ou dos backups, não revela conteúdo. No Windows nem a
   pasta inteira revela, porque a chave só abre na conta original.
+  O arquivo que uma aplicação substitui no repositório também fica no banco, como versão do
+  documento, e não em cópia solta ([ADR 0010](0010-arquivo-substituido-como-versao.md)).
 - Atualizar a partir da v0.1 é transparente: a conversão é automática.
 - O usuário não faz nada.
 

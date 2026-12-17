@@ -271,7 +271,7 @@ acesso a tudo que o DocGen tem).
 | Limites de quantidade de arquivos, tamanho por arquivo e tamanho total do pacote de contexto | Java `files` |
 | Respeito a `.gitignore` e regras próprias de exclusão | Java `files` [D-14] |
 | Exclusão de arquivos sensíveis por nome (`.env`, chaves, certificados…) e redação de segredos por padrão no conteúdo | Java `files` |
-| Escrita apenas em diretórios autorizados; escrita atômica; backup; verificação de hash para não sobrescrever alteração concorrente | Java `files` + `documents` |
+| Escrita apenas em diretórios autorizados; escrita atômica; arquivo substituído guardado como versão (ADR 0010); verificação de hash para não sobrescrever alteração concorrente | Java `files` + `documents` |
 | Token interno, loopback, validação de `Host` | Java `engine` + Python `api` |
 | Respostas estruturadas validadas por esquema | Python `validation` + Java ao receber |
 | Nenhuma execução de comandos sugeridos pela IA; ferramentas do chat apenas via lista permitida no Java com confirmação | Java |

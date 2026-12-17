@@ -116,12 +116,14 @@ O DocGen não instala o Ollama nem baixa modelos por conta própria.
    motivo. A aba "Arquivos do projeto" mostra o repositório como o DocGen o enxerga.
 5. **Documentos → Gerar nova versão:** gera um rascunho de `README.md` ou `ARCHITECTURE.md`. Revise,
    edite e compare versões. Para gravar no repositório, permita a escrita na área Projetos e use
-   **Aplicar no repositório…**: o DocGen mostra a diferença e só escreve depois da sua confirmação,
-   guardando o arquivo anterior na pasta de dados.
+   **Aplicar no repositório…**: o DocGen mostra a diferença e só escreve depois da sua confirmação.
+   O arquivo anterior fica guardado como versão do documento; para voltar a ele, selecione essa
+   versão e aplique de novo. Ao exportar para uma pasta, o DocGen não guarda cópia do arquivo que
+   substitui.
 
 ## 6. Onde ficam os dados
 
-Projetos, versões de documentos, conversas, configurações, logs e cópias de segurança ficam numa
+Projetos, versões de documentos, conversas, configurações, logs e cópias de segurança do banco ficam numa
 pasta só do seu usuário (permissões restritas ao dono onde o sistema permite):
 
 | Sistema | Pasta de dados |
