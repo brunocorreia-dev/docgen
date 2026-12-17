@@ -58,8 +58,14 @@ class KeyToVaultTest {
     }
     data = DataDirectory.ensureCreated(root);
     database = DatabaseSettings.databaseFile(data);
+    // The backend sealed its key the way this system does (DPAPI on Windows): put the database
+    // under a key kept in a file, as a release before the vault left it on Linux and macOS.
+    StoredKey made = DatabaseKeyStore.forPlatform(data).loadOrCreate();
+    Files.delete(data.keysDirectory().resolve(DatabaseKeyStore.FILE_NAME));
     old = withoutVault().loadOrCreate();
+    reEncrypt(made, old.hex());
     assertThat(old.protection()).isEqualTo(KeyProtection.FILE);
+    assertThat(projectName(old)).isEqualTo(MARKER);
     backup = Files.createDirectories(data.backupsDirectory()).resolve("docgen-old-v1.zip");
     Files.writeString(backup, "made with the old key");
   }
