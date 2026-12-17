@@ -43,6 +43,14 @@ Get-FileHash .\DocGen-*.msi -Algorithm SHA256
 
 Se o hash não bater, **não instale**: baixe de novo pela página de releases do repositório.
 
+O `SHA256SUMS` está na mesma página dos instaladores: quem conseguisse trocar um instalador ali
+poderia trocar a lista junto. Com o [GitHub CLI](https://cli.github.com/) instalado, confira também
+que o instalador foi gerado pelo workflow de release deste repositório:
+
+```bash
+gh attestation verify <instalador baixado> --repo brunocorreia-dev/docgen
+```
+
 ## 3. Instalar
 
 ### Linux (`.deb`)
