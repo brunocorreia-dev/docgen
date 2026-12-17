@@ -17,7 +17,7 @@ chegam na Fase 06.
 | `platform` | Resolução da pasta de dados por SO, criação segura da pasta, `SingleInstanceLock`. |
 | `tasks` | `BackgroundTaskExecutor` (threads virtuais), `ThreadGuard` (proíbe I/O na thread da UI). |
 | `logging` | `SensitiveDataMasker` e conversores do Logback que aplicam a máscara a mensagens e exceções. |
-| `persistence` | URL do H2 a partir da pasta de dados, backup antes de migração (`MigrationBackup`), varredura de entidades e repositórios. |
+| `persistence` | URL do H2 a partir da pasta de dados, backup antes de migração (`MigrationBackup`), cifra do banco (`DatabaseEncryption`) e chave selada pelo cofre do sistema (`DatabaseKeyStore`, `KeyProtector`, `SecretVault`), varredura de entidades e repositórios. |
 | `workspace` | `ProjectService`: criar, listar, abrir, renomear, configurar e remover projetos. |
 | `files` | Guardião de arquivos: `RepositoryPathPolicy` (raiz de projeto), `FileGuardian` (inventário e pacote de contexto), `SecretRedactor`, `SensitiveFiles`, `AuthorizedWriter` (única escrita em pasta do usuário). |
 | `ai` | `AiOperations` (fila de operações de IA, D-24), `ModelService`, `HardwareService` (OSHI, D-15), `ProjectContext` (modelo, janela de contexto e pacote de contexto de um pedido). |
@@ -47,6 +47,16 @@ chegam na Fase 06.
 - `UpgradeFromV1Test` cria um banco no esquema V1 com dados, inicia a aplicação atual e confere
   o backup, os dados mantidos e as tabelas novas (critério 2 da Fase 03). O `MigrationBackupTest`
   usa uma migração só de teste para simular "a próxima versão".
+- O banco é cifrado com AES (ADR 0008). A chave fica em `<pasta de dados>/keys/database.key`,
+  selada pelo DPAPI no Windows e, no macOS e no Linux, com AES-256-GCM por uma chave guardada no
+  Keychain ou no Secret Service, chamados pela JNA (ADR 0009). Sem cofre utilizável, vale o
+  protetor `file`, com aviso.
+- Os testes rodam com `docgen.key-vault=none` (definido no `pom.xml` raiz), então nenhuma build
+  escreve no Keychain ou no chaveiro de quem desenvolve; os testes do envelope e da promoção usam
+  um cofre falso. O `SystemVaultTest` testa o cofre real só com `DOCGEN_VAULT_TESTS=1`.
+  `infrastructure/scripts/with-test-vault.sh` roda um comando com um chaveiro descartável e essa
+  variável: no Linux, um GNOME Keyring numa sessão D-Bus própria, sem tocar no chaveiro do
+  usuário; no macOS, um keychain temporário, só no CI.
 
 ## Raiz de projeto (`RepositoryPathPolicy`)
 

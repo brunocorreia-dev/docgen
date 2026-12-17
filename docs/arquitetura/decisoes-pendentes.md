@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Status | **Em andamento** — D-01, D-02, D-04 a D-12, D-18 e D-20 decididas em 2026-12-10; demais aguardam decisão do autor |
+| Status | **Em andamento** — D-01, D-02, D-04 a D-12, D-18 e D-20 decididas em 2026-12-10; D-26 em 2026-12-17; demais aguardam decisão do autor |
 | Relacionados | [Arquitetura geral](arquitetura-geral.md), [ADRs](../adr/README.md), [Plano de implementação](../planejamento/plano-de-implementacao.md) |
 
 Este é o registro único de decisões ainda não tomadas. Os demais documentos citam estes
@@ -44,7 +44,7 @@ Legenda de **Status**: *Aberta* (aguarda decisão) ou *Decidida* (data e resulta
 | [D-23](#d-23) | Ollama fora de loopback | Não permitir na v1 | F05 | Não | Aberta — recomendação adotada provisoriamente no PR #21 |
 | [D-24](#d-24) | Concorrência de inferência | Uma inferência por vez (fila) | F05 | Não | Aberta — recomendação adotada provisoriamente no PR #21 |
 | [D-25](#d-25) | Versão do Python da engine | Migrar de 3.13 para 3.14 | Nada (pode ser feita a qualquer momento) | Não | Aberta |
-| [D-26](#d-26) | Cofre de chaves no macOS e no Linux | Keychain e Secret Service guardando uma chave que cifra a chave do banco; arquivo só sem cofre | Nada (pode ser feita a qualquer momento) | Não | Aberta — proposta no [ADR 0009](../adr/0009-cofre-de-chaves-macos-linux.md) |
+| [D-26](#d-26) | Cofre de chaves no macOS e no Linux | Keychain e Secret Service guardando uma chave que cifra a chave do banco; arquivo só sem cofre | Nada (pode ser feita a qualquer momento) | Não | **Decidida (2026-12-17)** — [ADR 0009](../adr/0009-cofre-de-chaves-macos-linux.md) |
 
 ---
 
@@ -363,6 +363,8 @@ Legenda de **Status**: *Aberta* (aguarda decisão) ou *Decidida* (data e resulta
 
 ### D-26
 **Cofre de chaves no macOS e no Linux**
+
+- **Status:** **Decidida em 2026-12-17** pelo autor — [ADR 0009](../adr/0009-cofre-de-chaves-macos-linux.md) aceito: Keychain no macOS e Secret Service no Linux, sem esperar o D-22.
 
 - **Contexto:** o ADR 0008 sela a chave do banco com DPAPI no Windows. No macOS e no Linux, a chave fica num arquivo `0600` numa pasta `0700`: uma cópia da pasta de dados inteira leva a chave junto.
 - **Opções:** Keychain (Security.framework, via JNA) no macOS; Secret Service (libsecret, via D-Bus) no Linux, com o arquivo como alternativa quando não houver serviço de segredos ativo.

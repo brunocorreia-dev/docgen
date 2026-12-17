@@ -62,6 +62,10 @@ sudo apt install ./docgen_*_amd64.deb
 O aplicativo fica em `/opt/docgen` e aparece no menu de aplicativos, no grupo de desenvolvimento. Para abrir pelo
 terminal: `/opt/docgen/bin/DocGen`.
 
+O pacote depende da `libsecret-1-0`, que o `apt` instala junto se faltar. Com ela, o DocGen guarda
+no chaveiro da sessão a chave que protege o banco de dados (seção 6). Sem sessão gráfica (SSH, WSL),
+não há chaveiro, e o DocGen avisa em **Configurações** que a chave ficou só num arquivo.
+
 Em sistemas sem ambiente gráfico completo (contêineres, servidores), o registro do atalho no menu
 pode falhar com "No writable system menu directory found". Criar as pastas
 `/etc/xdg/menus` e `/usr/share/desktop-directories` antes de instalar resolve
@@ -83,6 +87,10 @@ pode falhar com "No writable system menu directory found". Criar as pastas
 2. Na primeira abertura, o Gatekeeper bloqueia o aplicativo por não ser assinado. Abra
    **Ajustes do Sistema → Privacidade e Segurança**, role até a mensagem sobre o DocGen e clique em
    **Abrir mesmo assim**; confirme com sua senha. Faça isso somente se o hash conferiu na seção 2.
+3. Depois de cada atualização, o macOS pergunta se o DocGen pode usar o item "DocGen database key"
+   das Chaves (seção 6). Digite sua senha e escolha **Permitir sempre**. A pergunta volta a cada
+   versão enquanto os instaladores não forem assinados (D-22). Se negar, o DocGen não abre os dados
+   até você permitir.
 
 ## 4. Instalar o Ollama
 
@@ -125,6 +133,23 @@ pasta só do seu usuário (permissões restritas ao dono onde o sistema permite)
 Os logs ficam em `logs/` dentro dessa pasta. Eles não guardam conteúdo dos arquivos nem das
 conversas, e valores com cara de token ou senha são mascarados.
 
+O banco de dados é cifrado. A chave fica em `keys/database.key`, protegida pelo cofre do sistema
+(ADR 0009):
+
+| Sistema | Cofre |
+|---|---|
+| Linux | Chaveiro da sessão (Secret Service, como o GNOME Keyring) |
+| Windows | Sua conta do Windows (DPAPI) |
+| macOS | Chaves (Keychain) de login, item "DocGen database key" |
+
+**Configurações** mostra qual está em uso. Sem chaveiro disponível (Linux sem sessão gráfica), a
+chave fica num arquivo que só o seu usuário lê, e a tela mostra um aviso. Quando o chaveiro puder
+ser usado, a chave passa para ele na abertura seguinte.
+
+Por isso, **a pasta de dados não abre em outra conta nem em outro computador**, e perder o item do
+cofre (reinstalar o sistema, apagar o chaveiro) torna os dados ilegíveis. O DocGen avisa e não
+apaga nada. Os documentos aplicados no repositório continuam lá como arquivos normais.
+
 ## 7. Desinstalar
 
 | Sistema | Como |
@@ -134,6 +159,7 @@ conversas, e valores com cara de token ou senha são mascarados.
 | macOS | Arraste `DocGen` de Aplicativos para o Lixo |
 
 A desinstalação **não apaga a pasta de dados** (seção 6), para que uma reinstalação encontre seus
-projetos e documentos. Para remover tudo, apague essa pasta depois de desinstalar. Os modelos
+projetos e documentos. Para remover tudo, apague essa pasta depois de desinstalar e, no macOS e no
+Linux, o item "DocGen database key" no app Acesso às Chaves ou em Senhas e Chaves. Os modelos
 baixados pertencem ao Ollama: remova-os na área Modelos de IA antes de desinstalar, ou pelo próprio
 Ollama.

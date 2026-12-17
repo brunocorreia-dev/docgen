@@ -143,6 +143,18 @@
                 </executions>
             </plugin>
 
+            <!-- Tests never touch the developer's keychain or keyring (ADR 0009); the tests of
+                 the system vault opt in with DOCGEN_VAULT_TESTS=1 (CI). -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <systemPropertyVariables>
+                        <docgen.key-vault>none</docgen.key-vault>
+                    </systemPropertyVariables>
+                </configuration>
+            </plugin>
+
             <!-- Formatting (D-20) -->
             <plugin>
                 <groupId>com.diffplug.spotless</groupId>

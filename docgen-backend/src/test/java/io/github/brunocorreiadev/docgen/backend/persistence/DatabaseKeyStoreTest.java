@@ -22,13 +22,14 @@ class DatabaseKeyStoreTest {
     DataDirectory data = DataDirectory.ensureCreated(temp.resolve("data"));
     DatabaseKeyStore store = DatabaseKeyStore.forPlatform(data);
 
-    String first = store.loadOrCreate();
-    String second = DatabaseKeyStore.forPlatform(data).loadOrCreate();
+    String first = store.loadOrCreate().hex();
+    String second = DatabaseKeyStore.forPlatform(data).loadOrCreate().hex();
 
     assertThat(first).hasSize(64).matches("[0-9a-f]+").isEqualTo(second);
     String other =
         DatabaseKeyStore.forPlatform(DataDirectory.ensureCreated(temp.resolve("other")))
-            .loadOrCreate();
+            .loadOrCreate()
+            .hex();
     assertThat(other).isNotEqualTo(first);
   }
 
@@ -48,7 +49,7 @@ class DatabaseKeyStoreTest {
   void onWindowsTheKeyIsNeverStoredInTheClear() throws Exception {
     assumeTrue(OperatingSystem.current() == OperatingSystem.WINDOWS);
     DataDirectory data = DataDirectory.ensureCreated(temp.resolve("data"));
-    String key = DatabaseKeyStore.forPlatform(data).loadOrCreate();
+    String key = DatabaseKeyStore.forPlatform(data).loadOrCreate().hex();
 
     byte[] file =
         Files.readAllBytes(data.root().resolve("keys").resolve(DatabaseKeyStore.FILE_NAME));
@@ -102,12 +103,12 @@ class DatabaseKeyStoreTest {
   void creatingAKeyWhereOneAppearedKeepsTheOneThatIsThere() throws Exception {
     DataDirectory data = DataDirectory.ensureCreated(temp.resolve("data"));
     DatabaseKeyStore store = DatabaseKeyStore.forPlatform(data);
-    String first = store.loadOrCreate();
+    String first = store.loadOrCreate().hex();
     Path keyFile = data.keysDirectory().resolve(DatabaseKeyStore.FILE_NAME);
     byte[] before = Files.readAllBytes(keyFile);
 
     // As when another start stored its key between the check and the creation.
-    String second = store.create(keyFile);
+    String second = store.create(keyFile).hex();
 
     assertThat(second).isEqualTo(first);
     assertThat(Files.readAllBytes(keyFile)).isEqualTo(before);

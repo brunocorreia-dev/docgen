@@ -1,6 +1,7 @@
 package io.github.brunocorreiadev.docgen.backend.bootstrap;
 
 import io.github.brunocorreiadev.docgen.backend.persistence.DatabaseEncryption;
+import io.github.brunocorreiadev.docgen.backend.persistence.DatabaseKeyStore;
 import io.github.brunocorreiadev.docgen.backend.persistence.DatabaseSettings;
 import io.github.brunocorreiadev.docgen.backend.platform.DataDirectory;
 import java.time.Duration;
@@ -40,14 +41,20 @@ public final class DocGenBootstrap {
     Objects.requireNonNull(dataDirectory, "dataDirectory");
     long startNanos = System.nanoTime();
 
+    DatabaseKeyStore.StoredKey databaseKey = DatabaseEncryption.prepare(dataDirectory);
     ConfigurableApplicationContext context =
         new SpringApplicationBuilder(primarySource)
             .web(WebApplicationType.NONE)
             .headless(false)
-            .properties(defaultProperties(dataDirectory, DatabaseEncryption.prepare(dataDirectory)))
-            // Services get the data directory as a bean instead of re-resolving it.
-            .initializers(starting ->
-                starting.getBeanFactory().registerSingleton("dataDirectory", dataDirectory))
+            .properties(defaultProperties(dataDirectory, databaseKey.hex()))
+            // Services get the data directory as a bean instead of re-resolving it; the settings
+            // screen shows how the database key is protected (ADR 0009).
+            .initializers(starting -> {
+              starting.getBeanFactory().registerSingleton("dataDirectory", dataDirectory);
+              starting
+                  .getBeanFactory()
+                  .registerSingleton("keyProtection", databaseKey.protection());
+            })
             .run(args);
 
     Duration startupTime = Duration.ofNanos(System.nanoTime() - startNanos);

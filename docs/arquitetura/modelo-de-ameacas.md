@@ -134,9 +134,9 @@ informação, **D** negação de serviço, **E** elevação de privilégio.
 | T-23 | T | Dependência comprometida | Versões fixadas, lockfile com hashes, Dependabot, pip-audit, poucas dependências justificadas | EP10-T05 | R-24 |
 | T-24 | I | Dependência com telemetria envia dados para fora | Política de dependências; teste de ausência de tráfego de saída | EP10-T03 | R-25 |
 | T-25 | T | Modelo baixado adulterado | Download feito pelo próprio Ollama a partir do registro escolhido pelo usuário; DocGen exibe origem antes do download | EP04-T04 | — |
-| T-26 | I | Cópia da pasta de dados ou do banco (backup do sistema, sincronização em nuvem, disco ou notebook perdido) revela conversas, rascunhos e requisitos | Banco cifrado com AES (`CIPHER=AES`), chave aleatória de 256 bits selada com DPAPI no Windows; backups de migração são cópias do banco cifrado (ADR 0008) | v0.2 | — |
+| T-26 | I | Cópia da pasta de dados ou do banco (backup do sistema, sincronização em nuvem, disco ou notebook perdido) revela conversas, rascunhos e requisitos | Banco cifrado com AES (`CIPHER=AES`), chave aleatória de 256 bits selada com DPAPI no Windows e, no macOS e no Linux, com AES-256-GCM por uma chave guardada no Keychain ou no Secret Service (ADR 0009); backups de migração são cópias do banco cifrado (ADR 0008). Sem cofre utilizável, a chave fica num arquivo só do dono, com aviso nas configurações, e vai para o cofre com uma chave nova quando ele aparecer | v0.2 | — |
 | T-27 | I | Backups e trace antigos em texto puro sobrevivem à adoção da cifra | Conversão automática apaga os backups em texto puro e o arquivo de trace; trace em arquivo desligado (ADR 0008) | v0.2 | — |
-| T-28 | D | Chave perdida ou de outra conta impede abrir os dados | Partida recusada com mensagem clara; nada é alterado nem apagado; arquivo de chave nunca sobrescrito (ADR 0008) | v0.2 | — |
+| T-28 | D | Chave perdida, de outra conta ou cujo item do cofre sumiu ou foi negado impede abrir os dados | Partida recusada com mensagem clara; nada é alterado nem apagado; arquivo de chave nunca sobrescrito, salvo pela troca conferida da promoção ao cofre; uma chave selada pelo cofre nunca volta a arquivo (ADR 0008, ADR 0009) | v0.2 | — |
 
 ## 6. Riscos aceitos e limitações conhecidas
 
@@ -146,7 +146,10 @@ informação, **D** negação de serviço, **E** elevação de privilégio.
 | API do Ollama sem autenticação (R-26) | Fora do controle do DocGen; o DocGen não amplia a exposição. |
 | Prompt injection não é "resolvida" (T-14) | Nenhuma técnica a elimina; a arquitetura limita o impacto ao conteúdo de um rascunho revisado por humano. |
 | Integridade de modelos depende do Ollama (T-25) | O DocGen não reimplementa a distribuição de modelos. |
-| Chave do banco em arquivo no macOS e no Linux (T-26) | Até D-26 (Keychain e libsecret), quem copia a pasta de dados inteira leva a chave junto. No Windows, o DPAPI prende a chave à conta. |
+| Chave do banco em arquivo quando não há cofre (T-26) | No Linux sem Secret Service (SSH, WSL, servidor, chaveiro bloqueado sem como perguntar), a chave fica num arquivo só do dono, e quem copia a pasta de dados inteira leva a chave junto. As configurações e o log avisam, e a chave vai para o cofre na primeira partida em que ele puder ser usado (ADR 0009). |
+| Secret Service não separa aplicativos (T-26) | Qualquer processo do usuário na sessão lê o item do DocGen. Malware na própria conta já está fora do escopo (seção 1). |
+| Novo pedido de acesso ao Keychain a cada atualização no macOS (T-28) | Sem assinatura (D-22), cada versão é outro aplicativo para o macOS, que pede de novo autorização para ler o item. Negar impede a partida até o usuário autorizar. |
+| A pasta de dados não abre em outro computador (T-28) | O item do cofre (ou o DPAPI) fica no sistema de origem. Perder o item, reinstalar o sistema ou apagar o chaveiro torna os dados irrecuperáveis. Exportação protegida por senha é trabalho futuro (ADR 0009). |
 | Cifra sem integridade autenticada (T-26) | O AES-XTS do H2 não autentica os blocos; adulterar o arquivo sem a chave corrompe dados, mas não produz conteúdo escolhido (ADR 0008). |
 | Loopback sem TLS | Ler o tráfego de loopback exige rodar como o usuário, o que está fora do escopo (seção 1); o token autentica cada chamada (ADR 0008). |
 
