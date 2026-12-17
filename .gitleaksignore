@@ -17,6 +17,11 @@
 125d5acaefeb3be5104905ce00bd3839cd4b93a8:docgen-backend/src/test/java/io/github/brunocorreiadev/docgen/backend/files/SecretRedactorTest.java:jwt:26
 125d5acaefeb3be5104905ce00bd3839cd4b93a8:docgen-backend/src/test/java/io/github/brunocorreiadev/docgen/backend/files/SecretRedactorTest.java:private-key:38
 
+# Fabricated PEM blocks planted in the redaction tests of the technical audit fixes: the test proves
+# that each block is replaced and that a header without a footer is left as written.
+daa514d8fc9d2c9c4969ec5e3a069a8aa93c38e2:docgen-backend/src/test/java/io/github/brunocorreiadev/docgen/backend/files/SecretRedactorTest.java:private-key:87
+daa514d8fc9d2c9c4969ec5e3a069a8aa93c38e2:docgen-backend/src/test/java/io/github/brunocorreiadev/docgen/backend/files/SecretRedactorTest.java:private-key:89
+
 # Fabricated credentials planted in the adversarial repository test on purpose: the test proves
 # they never reach a context package as written.
 156f5af1f1843a6f6716ee2eebd5cef465a64d34:docgen-backend/src/test/java/io/github/brunocorreiadev/docgen/backend/files/AdversarialRepositoryTest.java:generic-api-key:43
