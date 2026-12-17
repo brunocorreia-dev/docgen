@@ -16,3 +16,8 @@ trim_trailing_whitespace = false
 
 [*.{cmd,bat}]
 end_of_line = crlf
+
+# Vendored license texts are copied byte for byte from their sources.
+[infrastructure/packaging/legal/texts/**]
+trim_trailing_whitespace = false
+insert_final_newline = unset

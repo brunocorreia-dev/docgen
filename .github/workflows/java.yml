@@ -12,7 +12,10 @@ on:
       - "docgen-backend/**"
       - "docgen-desktop/**"
       - "infrastructure/packaging/desktop/**"
+      - "infrastructure/packaging/legal/**"
       - "infrastructure/scripts/with-test-vault.sh"
+      - "LICENSE"
+      - "NOTICE"
       - ".github/workflows/java.yml"
       # The Java tests run the real engine and read the contract examples.
       - "docgen-ai/**"
@@ -28,7 +31,10 @@ on:
       - "docgen-backend/**"
       - "docgen-desktop/**"
       - "infrastructure/packaging/desktop/**"
+      - "infrastructure/packaging/legal/**"
       - "infrastructure/scripts/with-test-vault.sh"
+      - "LICENSE"
+      - "NOTICE"
       - ".github/workflows/java.yml"
       # The Java tests run the real engine and read the contract examples.
       - "docgen-ai/**"
@@ -173,7 +179,12 @@ jobs:
           depends="$(dpkg-deb -f "$deb" Depends)"
           echo "Depends: $depends"
           [[ "$depends" == *libsecret-1-0* ]]
+          version="$(dpkg-deb -f "$deb" Version)"
+          echo "Version: $version"
+          [[ "$version" == "$(cat docgen-desktop/target/package/app-version)" ]]
           sudo apt-get install -y "./$deb"
+          # The third-party notices ship with the app (infrastructure/packaging/legal).
+          test -s /opt/docgen/lib/app/legal/THIRD-PARTY-NOTICES.md
           xvfb-run -a infrastructure/scripts/with-test-vault.sh \
             infrastructure/packaging/desktop/smoke-test.sh /opt/docgen/bin/DocGen
           sudo apt-get remove -y docgen
@@ -204,6 +215,7 @@ jobs:
             *\\DocGen) echo "installed into the data directory: $dir" >&2; exit 1 ;;
           esac
           launcher="$(cygpath -u "$dir")/DocGen.exe"
+          test -s "$(cygpath -u "$dir")/app/legal/THIRD-PARTY-NOTICES.md"
           infrastructure/scripts/with-test-vault.sh infrastructure/packaging/desktop/smoke-test.sh "$launcher"
       - name: Install and smoke test (macOS dmg)
         if: runner.os == 'macOS'
@@ -211,12 +223,23 @@ jobs:
         timeout-minutes: 10
         run: |
           mount="$RUNNER_TEMP/docgen-dmg"
-          hdiutil attach -nobrowse -readonly -mountpoint "$mount" docgen-desktop/target/package/installer/*.dmg
+          version="$(cat docgen-desktop/target/package/app-version)"
+          # The .dmg carries the real version, not the stand-in jpackage needs on macOS.
+          dmg="docgen-desktop/target/package/installer/DocGen-$version.dmg"
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$dmg"
           mkdir -p "$HOME/Applications"
           cp -R "$mount/DocGen.app" "$HOME/Applications/"
           hdiutil detach "$mount"
+          app="$HOME/Applications/DocGen.app"
+          shown="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$app/Contents/Info.plist")"
+          echo "CFBundleShortVersionString: $shown"
+          [[ "$shown" == "$version" ]]
+          # A signature that no longer covers the whole app makes macOS call a downloaded copy
+          # damaged, with no way to open it.
+          codesign --verify --deep --strict --verbose=2 "$app"
+          test -s "$app/Contents/app/legal/THIRD-PARTY-NOTICES.md"
           infrastructure/scripts/with-test-vault.sh infrastructure/packaging/desktop/smoke-test.sh \
-            "$HOME/Applications/DocGen.app/Contents/MacOS/DocGen"
+            "$app/Contents/MacOS/DocGen"
       - name: Upload installer
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
