@@ -200,6 +200,49 @@ class AiOperationsTest {
   }
 
   @Test
+  void closingCancelsWhatWaitsAndLetsTheRunningOperationRecordItsEnd() throws Exception {
+    try (BackendContext backend = AiTestBackend.start(temp.resolve("data"))) {
+      AiOperations ai = backend.bean(AiOperations.class);
+      OperationService operations = backend.bean(OperationService.class);
+      CountDownLatch running = new CountDownLatch(1);
+      CountDownLatch release = new CountDownLatch(1);
+      EngineCall<String> blocking =
+          (client, id, events) -> {
+            running.countDown();
+            try {
+              release.await(30, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+              Thread.currentThread().interrupt();
+            }
+            return "done";
+          };
+      AiTicket<String> first = ai.submit(Lane.INFERENCE, null, "TEST", null, null, blocking, null);
+      AiTicket<String> waiting =
+          ai.submit(Lane.INFERENCE, null, "TEST", null, null, (c, id, e) -> "never", null);
+      assertThat(running.await(10, TimeUnit.SECONDS)).isTrue();
+
+      Thread closing = Thread.ofPlatform().start(ai::close);
+
+      assertThat(failureOf(waiting))
+          .isInstanceOfSatisfying(
+              EngineException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.CANCELLED));
+      assertThat(operations.get(waiting.operationId()).state()).isEqualTo(OperationState.CANCELLED);
+      assertThatThrownBy(() -> ai.submit(Lane.INFERENCE, null, "TEST", null, null, blocking, null))
+          .isInstanceOf(IllegalStateException.class);
+
+      release.countDown();
+      closing.join(10_000);
+      assertThat(closing.isAlive()).isFalse();
+      // The engine was asked to stop it: the end is recorded as a cancellation.
+      assertThat(failureOf(first))
+          .isInstanceOfSatisfying(
+              EngineException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.CANCELLED));
+      assertThat(operations.get(first.operationId()).state()).isEqualTo(OperationState.CANCELLED);
+      assertThat(ai.queue(Lane.INFERENCE)).isEmpty();
+    }
+  }
+
+  @Test
   void anOperationNeedsAValidType() throws IOException {
     try (BackendContext backend = AiTestBackend.start(temp.resolve("data"))) {
       assertThatThrownBy(() ->

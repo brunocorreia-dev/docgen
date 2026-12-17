@@ -68,6 +68,11 @@ class EngineLifecycleTest {
           "a restarted engine",
           Duration.ofSeconds(60),
           () -> engine.status().available() && engine.pid().filter(p -> p != first).isPresent());
+      // Listeners are told on their own thread, right after the change.
+      await(
+          "the status changes to reach the listener",
+          Duration.ofSeconds(5),
+          () -> seen.size() >= 4 && seen.getLast() == State.AVAILABLE);
       assertThat(seen)
           .containsSubsequence(State.AVAILABLE, State.RESTARTING, State.STARTING, State.AVAILABLE);
       assertThat(engine.client().health()).isNotNull();
