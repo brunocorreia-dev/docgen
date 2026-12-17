@@ -60,18 +60,7 @@ class DatabaseEncryptionTest {
     DataDirectory directory = DataDirectory.ensureCreated(data);
     UUID projectId = UUID.randomUUID();
     Path repo = Files.createDirectories(temp.resolve("repo")).toRealPath();
-    JdbcDataSource previous = new JdbcDataSource();
-    previous.setURL(DatabaseSettings.unencryptedJdbcUrl(directory));
-    previous.setUser("sa");
-    Flyway.configure()
-        .dataSource(previous)
-        .locations("classpath:db/migration")
-        .target("1")
-        .load()
-        .migrate();
-    JdbcTemplate jdbc = new JdbcTemplate(previous);
-    insertProject(jdbc, projectId, repo);
-    jdbc.execute("SHUTDOWN");
+    createPlaintextDatabase(directory, projectId, repo);
     Path oldBackup =
         Files.createDirectories(directory.backupsDirectory()).resolve("docgen-old-v1.zip");
     writePlaintextZip(oldBackup);
@@ -137,6 +126,106 @@ class DatabaseEncryptionTest {
         .isInstanceOf(DatabaseKeyException.class)
         .hasMessageContaining("database key");
     assertThat(Files.readAllBytes(file)).isEqualTo(before);
+  }
+
+  @Test
+  void aMissingKeyForAnEncryptedDatabaseStopsTheStartWithoutCreatingAnother() throws Exception {
+    Path data = temp.resolve("data");
+    try (BackendContext backend = BackendContext.start(data)) {
+      // creates the database and the key
+    }
+    Path keyFile = data.resolve("keys").resolve(DatabaseKeyStore.FILE_NAME);
+    Files.delete(keyFile);
+    Path file = data.resolve("database").resolve("docgen.mv.db");
+    byte[] before = Files.readAllBytes(file);
+
+    assertThatThrownBy(() -> BackendContext.start(data))
+        .isInstanceOf(DatabaseKeyException.class)
+        .hasMessageContaining("missing");
+    assertThat(keyFile).doesNotExist();
+    assertThat(Files.readAllBytes(file)).isEqualTo(before);
+  }
+
+  @Test
+  void aCopyLeftAfterTheEncryptionWasDoneIsRemoved() throws Exception {
+    Path data = temp.resolve("data");
+    try (BackendContext backend = BackendContext.start(data)) {
+      // creates the encrypted database
+    }
+    DataDirectory directory = DataDirectory.ensureCreated(data);
+    Path copy = directory.databaseDirectory().resolve("plaintext-before-encryption.tmp");
+    Files.writeString(copy, MARKER);
+    Path oldBackup =
+        Files.createDirectories(directory.backupsDirectory()).resolve("docgen-old-v1.zip");
+    writePlaintextZip(oldBackup);
+
+    try (BackendContext backend = BackendContext.start(data)) {
+      // finishes the interrupted conversion
+    }
+
+    assertThat(copy).doesNotExist();
+    assertThat(oldBackup).doesNotExist();
+  }
+
+  @Test
+  void aConversionStoppedAfterTheOldFileWasRemovedStartsAgainFromTheCopy() throws Exception {
+    Path data = temp.resolve("data");
+    DataDirectory directory = DataDirectory.ensureCreated(data);
+    UUID projectId = UUID.randomUUID();
+    createPlaintextDatabase(
+        directory, projectId, Files.createDirectories(temp.resolve("repo")).toRealPath());
+    Path file = directory.databaseDirectory().resolve("docgen.mv.db");
+    Path copy = directory.databaseDirectory().resolve("plaintext-before-encryption.tmp");
+    Files.move(file, copy);
+
+    assertProjectIsThere(data, projectId);
+
+    assertThat(DatabaseEncryption.isEncrypted(file)).isTrue();
+    assertThat(copy).doesNotExist();
+  }
+
+  @Test
+  void aConversionStoppedBeforeTheFileWasReplacedDropsTheCopyAndStartsAgain() throws Exception {
+    Path data = temp.resolve("data");
+    DataDirectory directory = DataDirectory.ensureCreated(data);
+    UUID projectId = UUID.randomUUID();
+    createPlaintextDatabase(
+        directory, projectId, Files.createDirectories(temp.resolve("repo")).toRealPath());
+    Path file = directory.databaseDirectory().resolve("docgen.mv.db");
+    Path copy = directory.databaseDirectory().resolve("plaintext-before-encryption.tmp");
+    // The copy was cut short: it must not replace the whole file.
+    Files.write(copy, java.util.Arrays.copyOf(Files.readAllBytes(file), 100));
+
+    assertProjectIsThere(data, projectId);
+
+    assertThat(DatabaseEncryption.isEncrypted(file)).isTrue();
+    assertThat(copy).doesNotExist();
+  }
+
+  private static void assertProjectIsThere(Path data, UUID projectId) throws IOException {
+    try (BackendContext backend = BackendContext.start(data)) {
+      assertThat(
+              backend
+                  .bean(JdbcTemplate.class)
+                  .queryForObject("SELECT name FROM project WHERE id = ?", String.class, projectId))
+          .isEqualTo(MARKER);
+    }
+  }
+
+  /** A database as a release without encryption left it. */
+  private static void createPlaintextDatabase(DataDirectory directory, UUID projectId, Path repo) {
+    JdbcDataSource previous = new JdbcDataSource();
+    previous.setURL(DatabaseSettings.unencryptedJdbcUrl(directory));
+    previous.setUser("sa");
+    Flyway.configure()
+        .dataSource(previous)
+        .locations("classpath:db/migration")
+        .target("1")
+        .load()
+        .migrate();
+    JdbcTemplate jdbc = new JdbcTemplate(previous);
+    insertProject(jdbc, projectId, repo);
+    jdbc.execute("SHUTDOWN");
   }
 
   private static void insertProject(JdbcTemplate jdbc, UUID id, Path repo) {
