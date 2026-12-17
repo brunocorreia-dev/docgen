@@ -48,6 +48,12 @@ ALIASES = {
     "GPL-2.0-with-classpath-exception": "GPL-2.0-only WITH Classpath-exception-2.0",
 }
 
+# Source links that no rule in source_url() can repair, by group:artifact. JGit's POM appends the
+# artifactId to its Gerrit repository, both in the SCM and in the website link.
+SOURCES = {
+    "org.eclipse.jgit:org.eclipse.jgit": "https://eclipse.gerrithub.io/admin/repos/eclipse-jgit/jgit",
+}
+
 # Python distributions whose metadata has no SPDX expression.
 PYTHON_LICENSES = {
     # The bootloader in the engine executable: GPL-2.0-or-later with an exception that allows
@@ -56,6 +62,10 @@ PYTHON_LICENSES = {
     # Runtime hooks only: Apache-2.0 (the other files are GPL-2.0-or-later and are not bundled).
     "pyinstaller-hooks-contrib": "Apache-2.0",
 }
+
+# Project-URL labels that name the source repository, normalized as PEP 753 does (lower case,
+# no punctuation or spaces): "Source Code" counts, "Code of Conduct" does not.
+SOURCE_LABELS = {"source", "sourcecode", "repository", "code", "github"}
 
 # Licenses whose terms ask for the component's own copyright notice to be reproduced.
 NOTICE_LICENSES = {"MIT", "BSD-2-Clause", "BSD-3-Clause", "0BSD", "ISC"}
@@ -155,13 +165,34 @@ def jar_file_name(component: dict[str, Any]) -> str:
 
 
 def source_of(component: dict[str, Any]) -> str:
-    for reference in component.get("externalReferences", []):
-        if reference.get("type") == "vcs":
-            return str(reference["url"])
-    for reference in component.get("externalReferences", []):
-        if reference.get("type") == "website":
-            return str(reference["url"])
+    override = SOURCES.get(f"{component['group']}:{component['name']}")
+    if override:
+        return override
+    for kind in ("vcs", "website"):
+        for reference in component.get("externalReferences", []):
+            if reference.get("type") == kind:
+                return source_url(str(reference["url"]))
     return ""
+
+
+def source_url(url: str) -> str:
+    """A link a person can open, from a POM's source or website link.
+
+    POMs give the SCM form (scm:git:git@github.com:owner/repo.git), and Maven appends each
+    module's artifactId to the link it inherits from a parent POM, which gives pages that do not
+    exist (https://github.com/qos-ch/logback/logback-classic). On GitHub the first two path
+    segments are always the repository, so the link becomes its root. Other hosts have no such
+    rule: their links stay as the POM gives them, and SOURCES repairs the ones that are wrong.
+    """
+    url = re.sub(r"^scm:[a-z]+:", "", url.strip())
+    ssh = re.match(r"^(?:ssh://)?git@([^:/]+)[:/](.+)$", url)
+    if ssh:
+        url = f"https://{ssh.group(1)}/{ssh.group(2)}"
+    parts = urlsplit(url)
+    segments = [s for s in parts.path.split("/") if s]
+    if parts.hostname == "github.com" and len(segments) >= 2:
+        return f"https://github.com/{segments[0]}/{segments[1].removesuffix('.git')}"
+    return url
 
 
 def java_components(sbom: Path, jar_dirs: list[Path], own_group: str, out: Path) -> list[Component]:
@@ -182,21 +213,15 @@ def java_components(sbom: Path, jar_dirs: list[Path], own_group: str, out: Path)
         component = Component(
             entry["group"], entry["name"], entry["version"], sbom_license(entry), source_of(entry)
         )
-        target = out / "java" / jar.stem
         with zipfile.ZipFile(jar) as archive:
             for info in archive.infolist():
                 path = PurePosixPath(info.filename)
                 if not info.is_dir() and is_legal_entry(path):
-                    name = "-".join(path.parts[-2:]) if len(path.parts) > 1 else path.name
-                    target.mkdir(parents=True, exist_ok=True)
-                    (target / name).write_bytes(archive.read(info))
-                    component.files.append(f"java/{jar.stem}/{name}")
+                    keep(component, out, f"java/{jar.stem}/{path}", archive.read(info))
         vendored = TEXTS / "java" / component.group
         if vendored.is_dir():
             for file in sorted(vendored.iterdir()):
-                target.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(file, target / file.name)
-                component.files.append(f"java/{jar.stem}/{file.name}")
+                keep(component, out, f"java/{jar.stem}/{file.name}", file.read_bytes())
         if not component.files and needs_copyright_file(component.license):
             raise LegalError(
                 f"{jar.name}: {component.license} needs the component's copyright notice, and "
@@ -204,6 +229,17 @@ def java_components(sbom: Path, jar_dirs: list[Path], own_group: str, out: Path)
             )
         components.append(component)
     return components
+
+
+def keep(component: Component, out: Path, relative: str, data: bytes) -> None:
+    """Writes one license file of a component into the legal folder. Two files that land on the
+    same name stop the build: overwriting one would silently drop a license text."""
+    target = out / relative
+    if target.exists():
+        raise LegalError(f"{component.name}: two license files would be written to {relative}")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(data)
+    component.files.append(relative)
 
 
 def is_legal_entry(path: PurePosixPath) -> bool:
@@ -227,13 +263,19 @@ def needs_copyright_file(expression: str) -> bool:
 
 
 def toc_sources(build: Path) -> list[Path]:
-    """Source paths of everything PyInstaller put into the engine."""
+    """Source paths of everything PyInstaller put into the engine.
+
+    Each table of contents holds one list of (name, source path, type) entries. A namespace
+    package (opentelemetry, for one) has no file of its own: its source path is "-".
+    """
     sources = []
     for name in ("PYZ-00.toc", "PKG-00.toc", "COLLECT-00.toc"):
         toc = ast.literal_eval((build / name).read_text(encoding="utf-8"))
-        entries = next(part for part in toc if isinstance(part, list))
+        entries = next((part for part in toc if isinstance(part, list)), None)
+        if entries is None:
+            raise LegalError(f"{build / name}: no list of entries; has PyInstaller changed?")
         for entry in entries:
-            if isinstance(entry, tuple) and len(entry) == 3 and entry[1]:
+            if isinstance(entry, tuple) and len(entry) == 3 and entry[1] and entry[1] != "-":
                 sources.append(Path(entry[1]))
     if not sources:
         raise LegalError(f"no files in the PyInstaller tables of contents in {build}")
@@ -295,40 +337,47 @@ def python_components(
         elif any(under(path, p) for p in packages):
             raise LegalError(f"the engine bundles {source}, which no Python distribution owns")
         elif under(path, base) or under(path, own):
-            continue  # CPython and DocGen itself: listed on their own below
+            # CPython, listed on its own in write(); DocGen's code; and PyInstaller's build
+            # output (its loader modules), covered by the PyInstaller entry.
+            continue
         else:
-            for pattern, label, expression, source_url in SYSTEM_LIBRARIES:
+            for pattern, label, expression, link in SYSTEM_LIBRARIES:
                 if pattern.search(Path(source).name):
-                    system[label] = Component("", label, "", expression or "", source_url)
+                    system[label] = Component("", label, "", expression or "", link)
                     break
             else:
                 raise LegalError(f"the engine bundles {source}, which no known component owns")
-    components = []
-    for name in sorted(used, key=str.lower):
-        dist = used[name]
-        version = dist.version
-        component = Component("", name, version, python_license(dist))
-        urls = dist.metadata.get_all("Project-URL") or []
-        component.source = next(
-            (
-                u.split(",", 1)[1].strip()
-                for u in urls
-                if u.lower().startswith(("source", "repository", "code"))
-            ),
-            dist.metadata.get("Home-page") or "",
-        )
-        target = out / "python" / f"{name}-{version}"
-        for file in dist.files or []:
-            parts = PurePosixPath(str(file)).parts
-            in_metadata = parts and parts[0].endswith(".dist-info")
-            if in_metadata and ("licenses" in parts or LICENSE_FILE.match(parts[-1])):
-                target.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(str(dist.locate_file(file)), target / parts[-1])
-                component.files.append(f"python/{name}-{version}/{parts[-1]}")
-        if not component.files:
-            raise LegalError(f"Python distribution {name} {version} ships no license file")
-        components.append(component)
+    components = [
+        python_component(used[name], f"python/{name}-{used[name].version}", out)
+        for name in sorted(used, key=str.lower)
+    ]
     return components, sorted(system.values(), key=lambda c: c.name)
+
+
+def python_component(dist: importlib.metadata.Distribution, folder: str, out: Path) -> Component:
+    """A Python distribution, with the license files of its metadata copied to out/folder at
+    their path inside the .dist-info folder (licenses/ for PEP 639 distributions)."""
+    name = dist.metadata["Name"]
+    component = Component(
+        "", name, dist.version, python_license(dist), python_source(dist.metadata)
+    )
+    for file in dist.files or []:
+        parts = PurePosixPath(str(file)).parts
+        in_metadata = len(parts) > 1 and parts[0].endswith(".dist-info")
+        if in_metadata and ("licenses" in parts or LICENSE_FILE.match(parts[-1])):
+            data = Path(str(dist.locate_file(file))).read_bytes()
+            keep(component, out, f"{folder}/{PurePosixPath(*parts[1:])}", data)
+    if not component.files:
+        raise LegalError(f"Python distribution {name} {dist.version} ships no license file")
+    return component
+
+
+def python_source(metadata: Any) -> str:
+    for entry in metadata.get_all("Project-URL") or []:
+        label, _, url = entry.partition(",")
+        if re.sub(r"[^a-z]", "", label.lower()) in SOURCE_LABELS and url.strip():
+            return str(url.strip())
+    return str(metadata.get("Home-page") or "")
 
 
 # Output ----------------------------------------------------------------------------------------
@@ -348,8 +397,8 @@ def runtime_release(runtime: Path) -> dict[str, str]:
     release = runtime / "release"
     if release.is_file():
         for line in release.read_text(encoding="utf-8").splitlines():
-            key, _, value = line.partition("=")
-            values[key.strip()] = value.strip().strip('"')
+            name, _, value = line.partition("=")
+            values[name.strip()] = value.strip().strip('"')
     return values
 
 
@@ -381,18 +430,15 @@ def write(args: argparse.Namespace) -> None:
     python, system = python_components(args.engine_build, root, out)
     openjfx = copy_tree(TEXTS / "openjfx", out / "openjfx")
     cpython = copy_tree(TEXTS / "cpython", out / "cpython")
-    pyinstaller = next((c for c in python if c.name.lower() == "pyinstaller"), None)
-    if pyinstaller is None:
+    if not any(c.name.lower() == "pyinstaller" for c in python):
         # The bootloader is in the engine even when no PyInstaller module is bundled.
-        dist = importlib.metadata.distribution("pyinstaller")
-        pyinstaller = Component("", "pyinstaller", dist.version, PYTHON_LICENSES["pyinstaller"])
-        target = out / "pyinstaller"
-        target.mkdir()
-        for file in dist.files or []:
-            if LICENSE_FILE.match(PurePosixPath(str(file)).name) and ".dist-info" in str(file):
-                shutil.copyfile(str(dist.locate_file(file)), target / PurePosixPath(str(file)).name)
-                pyinstaller.files.append(f"pyinstaller/{PurePosixPath(str(file)).name}")
-        python.append(pyinstaller)
+        try:
+            dist = importlib.metadata.distribution("pyinstaller")
+        except importlib.metadata.PackageNotFoundError as error:
+            raise LegalError(
+                "PyInstaller is not installed in the engine build environment"
+            ) from error
+        python.append(python_component(dist, "pyinstaller", out))
 
     release = runtime_release(args.runtime)
     java_version = release.get("JAVA_RUNTIME_VERSION") or release.get("JAVA_VERSION", "")
@@ -430,8 +476,7 @@ def write(args: argparse.Namespace) -> None:
     lines = [
         "# Avisos de terceiros",
         "",
-        f"DocGen {args.version}. Copyright 2026 Bruno Correia. Licença Apache 2.0: `LICENSE` e",
-        "`NOTICE` nesta pasta.",
+        f"DocGen {args.version}, sob a licença Apache 2.0: `LICENSE` e `NOTICE` nesta pasta.",
         "",
         "O instalador inclui os componentes abaixo, cada um com a sua licença. Quando um",
         "componente oferece mais de uma licença (`OR`), vale a escolha de quem o redistribui; os",
