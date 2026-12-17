@@ -69,6 +69,8 @@ class NoBlockingCallOnUiThreadTest {
     AnalysisService analysis = backend.bean(AnalysisService.class);
     DocumentService documents = backend.bean(DocumentService.class);
     ChatService chat = backend.bean(ChatService.class);
+    io.github.brunocorreiadev.docgen.backend.metrics.MetricsService metrics =
+        backend.bean(io.github.brunocorreiadev.docgen.backend.metrics.MetricsService.class);
     UUID id = project.id();
     UUID other = UUID.randomUUID();
 
@@ -114,6 +116,9 @@ class NoBlockingCallOnUiThreadTest {
     calls.put("chat.conversations", () -> chat.conversations(id));
     calls.put("chat.messages", () -> chat.messages(other));
     calls.put("chat.send", () -> chat.send(other, "hello", null, event -> {}));
+    calls.put("metrics.snapshot", metrics::snapshot);
+    calls.put("metrics.clearAll", metrics::clearAll);
+    calls.put("metrics.prune", metrics::prune);
 
     calls.forEach((name, call) ->
         assertThat(catchThrowable(call::run))

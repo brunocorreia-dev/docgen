@@ -15,6 +15,7 @@ import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.StreamEven
 import io.github.brunocorreiadev.docgen.backend.engine.EngineException;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineProcessManager;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineUnavailableException;
+import io.github.brunocorreiadev.docgen.backend.metrics.MetricsService;
 import io.github.brunocorreiadev.docgen.backend.operations.OperationInfo;
 import io.github.brunocorreiadev.docgen.backend.operations.OperationService;
 import io.github.brunocorreiadev.docgen.backend.settings.Settings;
@@ -39,11 +40,17 @@ public class ModelService {
   private final EngineProcessManager engine;
   private final AiOperations ai;
   private final OperationService operations;
+  private final MetricsService metrics;
 
-  ModelService(EngineProcessManager engine, AiOperations ai, OperationService operations) {
+  ModelService(
+      EngineProcessManager engine,
+      AiOperations ai,
+      OperationService operations,
+      MetricsService metrics) {
     this.engine = engine;
     this.ai = ai;
     this.operations = operations;
+    this.metrics = metrics;
   }
 
   public OllamaStatus status() {
@@ -64,6 +71,9 @@ public class ModelService {
         "available".equals(status.status())
             ? OllamaStatus.State.AVAILABLE
             : OllamaStatus.State.UNAVAILABLE;
+    if (state == OllamaStatus.State.AVAILABLE) {
+      metrics.recordMilestoneOnce(MetricsService.MILESTONE_OLLAMA_OK);
+    }
     return new OllamaStatus(state, provider.getKey(), status.version(), status.detail());
   }
 

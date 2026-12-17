@@ -14,6 +14,9 @@ import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.Requiremen
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ResultEvent;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.StreamEvent;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.SuggestedRequirement;
+import io.github.brunocorreiadev.docgen.backend.metrics.MetricsService;
+import io.github.brunocorreiadev.docgen.backend.metrics.UsageEventCategory;
+import io.github.brunocorreiadev.docgen.backend.metrics.UsageEventType;
 import io.github.brunocorreiadev.docgen.backend.tasks.ThreadGuard;
 import io.github.brunocorreiadev.docgen.backend.workspace.ProjectInfo;
 import io.github.brunocorreiadev.docgen.backend.workspace.ProjectService;
@@ -47,6 +50,7 @@ public class RequirementService {
   private final AiOperations ai;
   private final TransactionTemplate transactions;
   private final JdbcTemplate jdbc;
+  private final MetricsService metrics;
   private final Clock clock;
 
   RequirementService(
@@ -58,6 +62,7 @@ public class RequirementService {
       AiOperations ai,
       TransactionTemplate transactions,
       JdbcTemplate jdbc,
+      MetricsService metrics,
       Clock clock) {
     this.requirements = requirements;
     this.reviews = reviews;
@@ -67,6 +72,7 @@ public class RequirementService {
     this.ai = ai;
     this.transactions = transactions;
     this.jdbc = jdbc;
+    this.metrics = metrics;
     this.clock = clock;
   }
 
@@ -116,13 +122,22 @@ public class RequirementService {
 
   /** The user accepted a suggestion of a review: it becomes a draft requirement. */
   public RequirementInfo accept(UUID projectId, SuggestedRequirement suggestion) {
-    return create(
-        projectId,
-        new RequirementInput(
-            suggestion.title(),
-            suggestion.description(),
-            RequirementCategory.fromContract(suggestion.category()),
-            RequirementPriority.fromContract(suggestion.priority())));
+    RequirementInfo created =
+        create(
+            projectId,
+            new RequirementInput(
+                suggestion.title(),
+                suggestion.description(),
+                RequirementCategory.fromContract(suggestion.category()),
+                RequirementPriority.fromContract(suggestion.priority())));
+    metrics.recordEvent(
+        UsageEventCategory.QUALITY,
+        UsageEventType.REQ_SUGGESTION_ACCEPTED,
+        suggestion.category(),
+        null,
+        null,
+        null);
+    return created;
   }
 
   /**
@@ -146,6 +161,7 @@ public class RequirementService {
                     r.status().name().toLowerCase(java.util.Locale.ROOT)))
             .toList();
     if (items.isEmpty()) {
+      metrics.recordFriction("EMPTY_REQUIREMENTS");
       throw new IllegalStateException("Add at least one requirement before asking for a review");
     }
     String chosen = context.model(model);
@@ -164,7 +180,22 @@ public class RequirementService {
                   events);
           RequirementsReviewResult review =
               EngineContract.payload(result, RequirementsReviewResult.class);
-          return store(projectId, operationId, result, review);
+          RequirementReviewInfo saved = store(projectId, operationId, result, review);
+          long findings = review.findings() == null ? 0L : review.findings().size();
+          long suggestions =
+              review.findings() == null
+                  ? 0L
+                  : review.findings().stream()
+                      .filter(f -> f.suggestedRequirement() != null)
+                      .count();
+          metrics.recordEvent(
+              UsageEventCategory.QUALITY,
+              UsageEventType.REQ_REVIEW_DONE,
+              null,
+              result.provenance().model(),
+              findings,
+              suggestions);
+          return saved;
         },
         onEvent);
   }
@@ -196,7 +227,22 @@ public class RequirementService {
    * @return the new version, or empty when nothing changed since the latest one
    */
   public Optional<DocumentVersionInfo> renderDocument(UUID projectId) {
-    return documents.saveRendered(projectId, DocumentKind.REQUIREMENTS, markdown(projectId));
+    ThreadGuard.requireNotUiThread("render requirements");
+    ProjectInfo project = projects.open(projectId).project();
+    List<RequirementInfo> all = list(projectId);
+    Optional<DocumentVersionInfo> version =
+        documents.saveRendered(
+            projectId, DocumentKind.REQUIREMENTS, RequirementsMarkdown.render(project.name(), all));
+    if (version.isPresent()) {
+      metrics.recordEvent(
+          UsageEventCategory.QUALITY,
+          UsageEventType.REQ_DOC_RENDERED,
+          null,
+          null,
+          (long) all.size(),
+          null);
+    }
+    return version;
   }
 
   private RequirementReviewInfo store(
