@@ -42,15 +42,36 @@ Mais detalhes em [docgen-desktop/README.md](../../docgen-desktop/README.md).
 
 - A pasta de dados é criada (`%LOCALAPPDATA%\DocGen` no Windows; veja a
   [seção 6 da instalação](instalacao.md) para os outros sistemas).
-- Uma chave aleatória é gerada e guardada em `keys/database.key`. No Windows, ela fica selada pelo
-  sistema para a sua conta (DPAPI). **Todo o banco de dados é cifrado com essa chave:** conversas,
-  rascunhos, relatórios e requisitos.
-- Se você vem de uma versão anterior, o banco é convertido para o formato cifrado automaticamente,
-  e as cópias antigas sem cifra são apagadas.
-- **Importante:** a chave fica presa à sua conta do sistema. Se a pasta de dados for copiada para
-  outra conta ou outro computador, ou se o perfil do Windows for recriado, o DocGen não abre esses
-  dados e avisa, sem apagar nada. Os documentos que você aplicou no repositório continuam no
-  repositório, como arquivos normais.
+- Uma chave aleatória é gerada e guardada em `keys/database.key`, protegida pelo cofre do sistema
+  (ADR 0009):
+  - no Windows, selada para a sua conta (DPAPI);
+  - no macOS, por uma chave guardada nas Chaves (Keychain) de login;
+  - no Linux, por uma chave guardada no chaveiro da sessão (Secret Service, como o GNOME Keyring).
+
+  **Todo o banco de dados é cifrado com essa chave:** conversas, rascunhos, relatórios e
+  requisitos. Uma cópia da pasta de dados, sozinha, não abre o banco. **Configurações** mostra como
+  a chave está protegida.
+- Sem chaveiro disponível (Linux sem sessão gráfica, por SSH ou no WSL, ou com o chaveiro
+  bloqueado e sem como pedir a senha), a chave fica num arquivo que só o seu usuário lê, e
+  **Configurações** mostra um aviso:
+  nesse caso, quem copia a pasta de dados inteira consegue abrir o banco. Quando o chaveiro puder
+  ser usado, o DocGen passa a chave para ele na abertura seguinte.
+- No macOS, depois de cada atualização do DocGen, o sistema pergunta se ele pode usar o item
+  "DocGen database key" guardado nas Chaves. Isso acontece porque os instaladores ainda não são
+  assinados. Digite sua senha e escolha **Permitir sempre**. Se negar, o DocGen não abre os dados e
+  avisa; abra de novo e permita.
+- Se você vem de uma versão anterior:
+  - o banco é convertido para o formato cifrado automaticamente, e as cópias antigas sem cifra
+    são apagadas;
+  - no macOS e no Linux, a chave que estava em arquivo passa para o chaveiro, e o banco é cifrado
+    de novo com uma chave nova. As cópias de segurança feitas com a chave antiga são apagadas.
+- **Importante:** a chave fica presa à sua conta e a este computador. O DocGen não abre os dados,
+  avisa e não apaga nada quando:
+  - a pasta de dados é copiada para outra conta ou outro computador;
+  - o perfil do Windows é recriado;
+  - o item do DocGen some das Chaves ou do chaveiro, por exemplo ao reinstalar o sistema.
+
+  Os documentos que você aplicou no repositório continuam no repositório, como arquivos normais.
 
 ## Primeiro uso sugerido
 

@@ -37,7 +37,7 @@ Canais avaliados (análise completa no [desenho](../superpowers/specs/2026-12-16
 3. A chave fica em `<dados>/keys/database.key`, com cabeçalho de versão e o nome do protetor:
    - **Windows:** selada com DPAPI no escopo do usuário, com entropia própria do DocGen e sem
      nenhuma janela de interação (`CRYPTPROTECT_UI_FORBIDDEN`).
-   - **macOS e Linux:** arquivo `0600` numa pasta `0700`. Isso é provisório até D-26 (proposta no [ADR 0009](0009-cofre-de-chaves-macos-linux.md)).
+   - **macOS e Linux:** arquivo `0600` numa pasta `0700`. Isso era provisório: desde o D-26 ([ADR 0009](0009-cofre-de-chaves-macos-linux.md)), a chave é selada pelo Keychain ou pelo Secret Service, e o arquivo `0600` só vale quando não há cofre utilizável.
 4. Um banco sem cifra, de versão anterior, é convertido na partida (`ChangeFileEncryption`) depois
    de uma cópia de segurança. Se algo falhar, a cópia volta. Se der certo, a cópia e os backups de
    migração em texto puro são apagados.
@@ -59,7 +59,7 @@ Canais avaliados (análise completa no [desenho](../superpowers/specs/2026-12-16
 | TLS no loopback Java ↔ engine | Quem consegue ler o tráfego de loopback já executa código como o usuário, o que está fora do modelo de ameaças (seção 1). O token já autentica cada chamada. TLS acrescentaria certificados, rotação e dependências sem reduzir um risco do modelo. |
 | Cifra adicional por coluna (AES-256-GCM) | Daria integridade autenticada por registro, mas exige conversores JPA, migração dos dados existentes e quebra buscas no banco. O arquivo inteiro já é cifrado. Adulterar o arquivo sem a chave corrompe blocos, mas não produz um conteúdo escolhido pelo atacante. |
 | Chave em arquivo puro também no Windows | O DPAPI vem do sistema, não custa nada ao usuário e prende a chave à conta. |
-| Keychain (macOS) e libsecret (Linux) agora | Exigem chamadas nativas específicas e um serviço de segredos ativo. Em executável não assinado, o Keychain pede autorização de novo a cada atualização. Fica em D-26, proposta no [ADR 0009](0009-cofre-de-chaves-macos-linux.md). |
+| Keychain (macOS) e libsecret (Linux) agora | Exigem chamadas nativas específicas e um serviço de segredos ativo. Em executável não assinado, o Keychain pede autorização de novo a cada atualização. Ficou para o D-26, decidido no [ADR 0009](0009-cofre-de-chaves-macos-linux.md). |
 
 ## Consequências
 
