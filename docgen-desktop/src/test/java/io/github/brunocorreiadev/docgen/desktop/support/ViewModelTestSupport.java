@@ -47,12 +47,27 @@ public abstract class ViewModelTestSupport {
     return new ProjectInfo(UUID.randomUUID(), name, Path.of("/repos", name), false, now, now);
   }
 
-  /** Waits until {@code condition} holds, for work that chains further background calls. */
+  /**
+   * Waits until {@code condition} holds, for work that chains further background calls.
+   *
+   * <p>The test UI runner applies changes on a background thread, so a condition can read a list
+   * while {@code setAll} has emptied it and not yet filled it again. An exception from the
+   * condition therefore means "not yet"; the last one is the cause if time runs out.
+   */
   protected static void eventually(BooleanSupplier condition) {
     long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
-    while (!condition.getAsBoolean()) {
+    RuntimeException last = null;
+    while (true) {
+      try {
+        if (condition.getAsBoolean()) {
+          return;
+        }
+        last = null;
+      } catch (RuntimeException e) {
+        last = e;
+      }
       if (System.nanoTime() > deadline) {
-        throw new AssertionError("condition not met within 5 seconds");
+        throw new AssertionError("condition not met within 5 seconds", last);
       }
       Thread.onSpinWait();
     }
