@@ -1,5 +1,6 @@
 package io.github.brunocorreiadev.docgen.backend.files;
 
+import io.github.brunocorreiadev.docgen.backend.engine.RequestSize;
 import io.github.brunocorreiadev.docgen.backend.files.ContextPackage.IncludedFile;
 import io.github.brunocorreiadev.docgen.backend.files.ContextPackage.PackagedFile;
 import io.github.brunocorreiadev.docgen.backend.files.ContextPackage.Report;
@@ -113,7 +114,7 @@ public class FileGuardian {
         continue;
       }
       SecretRedactor.Redaction redaction = SecretRedactor.redact(read.text());
-      long fileCost = jsonCost(entry.path()) + jsonCost(redaction.text()) + 40;
+      long fileCost = RequestSize.file(entry.path(), redaction.text());
       if (cost + fileCost > limits.maxPackageCost()) {
         excluded.add(new ExcludedEntry(entry.path(), ExclusionReason.TOTAL_SIZE_LIMIT));
         truncated = true;
@@ -180,25 +181,8 @@ public class FileGuardian {
     return 40 + depth;
   }
 
-  /** Characters the text takes once written as a JSON string. */
+  /** Bytes the text takes once written as a JSON string. */
   static long jsonCost(String text) {
-    long cost = 2;
-    for (int i = 0; i < text.length(); i++) {
-      char c = text.charAt(i);
-      if (c == '"' || c == '\\' || c == '\n' || c == '\r' || c == '\t' || c == '\b' || c == '\f') {
-        cost += 2;
-      } else if (c < 0x20) {
-        cost += 6;
-      } else if (c < 0x80) {
-        cost += 1;
-      } else if (c < 0x800) {
-        cost += 2;
-      } else if (Character.isSurrogate(c)) {
-        cost += 2;
-      } else {
-        cost += 3;
-      }
-    }
-    return cost;
+    return RequestSize.json(text);
   }
 }

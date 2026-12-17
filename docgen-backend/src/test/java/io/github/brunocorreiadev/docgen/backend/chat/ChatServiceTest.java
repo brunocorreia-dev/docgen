@@ -12,7 +12,9 @@ import io.github.brunocorreiadev.docgen.backend.workspace.ProjectService;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
@@ -80,5 +82,45 @@ class ChatServiceTest {
           .isInstanceOf(IllegalArgumentException.class);
       assertThat(chat.messages(conversation.id())).isEmpty();
     }
+  }
+
+  @Test
+  void aLongConversationStaysBelowTheEngineRequestLimit() throws IOException {
+    Path repo = Files.createDirectories(temp.resolve("repo"));
+    Files.writeString(repo.resolve("README.md"), "# Sample\n");
+    try (BackendContext backend = AiTestBackend.start(temp.resolve("data"))) {
+      ProjectInfo project = backend.bean(ProjectService.class).create("Sample", repo.toString());
+      ChatService chat = backend.bean(ChatService.class);
+      ChatMessageRepository stored = backend.bean(ChatMessageRepository.class);
+      ConversationInfo conversation = chat.start(project.id(), "Long");
+      // Twelve turns of about 120 KB each: 1.4 MB of history, above the engine's 1 MiB limit.
+      int seq = 0;
+      for (int turn = 0; turn < 12; turn++) {
+        stored.saveAndFlush(message(conversation, ++seq, ChatRole.USER, "q".repeat(20_000)));
+        stored.saveAndFlush(message(conversation, ++seq, ChatRole.ASSISTANT, "a".repeat(99_000)));
+      }
+
+      ChatMessageInfo answer =
+          chat.send(conversation.id(), "And now?", null, null)
+              .result()
+              .orTimeout(30, TimeUnit.SECONDS)
+              .join();
+
+      assertThat(answer.role()).isEqualTo(ChatRole.ASSISTANT);
+      assertThat(answer.content()).contains("And now?");
+    }
+  }
+
+  private static ChatMessageEntity message(
+      ConversationInfo conversation, int seq, ChatRole role, String content) {
+    return new ChatMessageEntity(
+        UUID.randomUUID(),
+        conversation.id(),
+        seq,
+        role,
+        content,
+        role == ChatRole.ASSISTANT ? AiTestBackend.MODEL : null,
+        null,
+        Instant.now());
   }
 }

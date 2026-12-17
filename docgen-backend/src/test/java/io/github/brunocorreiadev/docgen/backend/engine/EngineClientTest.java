@@ -11,6 +11,7 @@ import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ResultEven
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.StreamEvent;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.io.StringReader;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
@@ -274,5 +275,57 @@ class EngineClientTest {
         .isInstanceOfSatisfying(
             EngineException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.TIMEOUT));
     assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(2));
+  }
+
+  @Test
+  void aLargeResultWithinTheLimitIsRead() {
+    String text = "d".repeat(1_000_000);
+    stream(List.of(progress(0), result(1, text)), -1, 0);
+
+    ResultEvent result = echo(new ArrayList<>());
+
+    assertThat(result.payload()).containsEntry("text", text);
+  }
+
+  @Test
+  void aStreamLineAboveTheLimitIsRefusedBeforeItIsReadWhole() {
+    stream(
+        List.of(progress(0), token(1, "x".repeat(EngineClient.MAX_EVENT_CHARS)), result(2, "")),
+        -1,
+        0);
+
+    assertThatThrownBy(() -> echo(new ArrayList<>()))
+        .isInstanceOfSatisfying(
+            EngineException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.OUTPUT_INVALID));
+  }
+
+  @Test
+  void anAnswerAboveTheLimitIsInvalidOutput() {
+    respond("/v1/health", 200, "{\"pad\":\"" + "x".repeat(EngineClient.MAX_RESPONSE_BYTES) + "\"}");
+
+    assertThatThrownBy(client::health)
+        .isInstanceOfSatisfying(
+            EngineException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.OUTPUT_INVALID));
+  }
+
+  @Test
+  void linesEndAtNewLinesAndDropACarriageReturn() throws IOException {
+    EngineClient.LineReader reader =
+        new EngineClient.LineReader(new StringReader("one\r\ntwo\n\nlast"), 10);
+
+    assertThat(reader.next()).isEqualTo("one");
+    assertThat(reader.next()).isEqualTo("two");
+    assertThat(reader.next()).isEmpty();
+    assertThat(reader.next()).isEqualTo("last");
+    assertThat(reader.next()).isNull();
+  }
+
+  @Test
+  void aLineOfExactlyTheLimitIsReadAndOneMoreIsRefused() throws IOException {
+    EngineClient.LineReader reader =
+        new EngineClient.LineReader(new StringReader("12345\r\n123456\n"), 5);
+
+    assertThat(reader.next()).isEqualTo("12345");
+    assertThatThrownBy(reader::next).isInstanceOf(EngineException.class);
   }
 }

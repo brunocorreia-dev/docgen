@@ -222,7 +222,11 @@ public class AuthorizedWriter {
       try (FileChannel channel =
           FileChannel.open(
               temporary, StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING)) {
-        channel.write(java.nio.ByteBuffer.wrap(bytes));
+        // One write may take only part of the buffer: write until all of it is on disk.
+        ByteBuffer buffer = ByteBuffer.wrap(bytes);
+        while (buffer.hasRemaining()) {
+          channel.write(buffer);
+        }
         channel.force(true);
       }
       // Last check right before the move: the file must still be what the user reviewed.
@@ -316,7 +320,10 @@ public class AuthorizedWriter {
             .resolve(projectId == null ? "exports" : projectId.toString());
     try {
       Files.createDirectories(folder);
-      Path copy = folder.resolve(STAMP.format(clock.instant()) + "-" + target.getFileName());
+      // The random part keeps two backups of the same file in the same millisecond apart.
+      String unique = UUID.randomUUID().toString().substring(0, 8);
+      Path copy =
+          folder.resolve(STAMP.format(clock.instant()) + "-" + unique + "-" + target.getFileName());
       Files.copy(target, copy, LinkOption.NOFOLLOW_LINKS);
       return copy;
     } catch (IOException e) {
