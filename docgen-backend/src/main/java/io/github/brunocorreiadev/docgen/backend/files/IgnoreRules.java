@@ -42,13 +42,17 @@ final class IgnoreRules {
     IgnoreNode node = null;
     if (respectGitignore) {
       Path file = absoluteDirectory.resolve(".gitignore");
-      try {
-        if (Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)
-            && Files.size(file) <= MAX_IGNORE_FILE_BYTES) {
-          node = parse(Files.readString(file, StandardCharsets.UTF_8));
+      // Read without following a link, and no more than the limit: the size is taken from what is
+      // read, not asked first, so a file swapped in between cannot change it.
+      if (Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
+        try (InputStream in = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
+          byte[] bytes = in.readNBytes(MAX_IGNORE_FILE_BYTES + 1);
+          if (bytes.length <= MAX_IGNORE_FILE_BYTES) {
+            node = parse(new String(bytes, StandardCharsets.UTF_8));
+          }
+        } catch (IOException | UncheckedIOException e) {
+          node = null;
         }
-      } catch (IOException | UncheckedIOException e) {
-        node = null;
       }
     }
     levels.push(new Level(directory, node));
