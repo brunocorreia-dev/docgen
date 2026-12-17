@@ -73,11 +73,21 @@ class ChatOptions:
     temperature: float | None = None
     num_ctx: int | None = None
     seed: int | None = None
+    num_predict: int | None = None
+    """Most tokens to generate; a safety limit set by the engine, not a user parameter."""
     extra: Mapping[str, Any] = field(default_factory=dict)
 
     def as_dict(self) -> dict[str, Any]:
+        """The user-visible parameters, recorded in the provenance of a result."""
         values = {"temperature": self.temperature, "num_ctx": self.num_ctx, "seed": self.seed}
         return {key: value for key, value in values.items() if value is not None}
+
+    def provider_options(self) -> dict[str, Any]:
+        """What the provider receives: the parameters plus the engine's output limit."""
+        values = self.as_dict()
+        if self.num_predict is not None:
+            values["num_predict"] = self.num_predict
+        return values
 
 
 class ModelProvider(Protocol):

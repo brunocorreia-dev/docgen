@@ -3,7 +3,8 @@
 It is plain ASGI, so it runs before routing and before any body is parsed, and no route can be
 reached without passing it. Checks, in order: the Host header must be exactly
 ``127.0.0.1:<port>`` (DNS rebinding), the bearer token must match (constant-time comparison),
-and the body may not exceed 1 MiB.
+and the body may not exceed 1 MiB. A request that repeats Host, Authorization or Content-Length
+is refused outright, so that no component can read a different copy than the guard checked.
 """
 
 import hmac
@@ -25,12 +26,14 @@ class SecurityGuard:
         if scope["type"] != "http":
             await self._app(scope, receive, send)
             return
-        headers = _headers(scope)
-        if headers.get(b"host") != self._allowed_host:
+        headers, repeated = _headers(scope)
+        if b"host" in repeated or headers.get(b"host") != self._allowed_host:
             await _reject(send, 400, ErrorCode.INVALID_HOST, "invalid Host header")
             return
         authorization = headers.get(b"authorization", b"")
-        if not hmac.compare_digest(authorization, self._expected_authorization):
+        if b"authorization" in repeated or not hmac.compare_digest(
+            authorization, self._expected_authorization
+        ):
             await _reject(
                 send,
                 401,
@@ -38,6 +41,9 @@ class SecurityGuard:
                 "missing or invalid bearer token",
                 extra_headers=[(b"www-authenticate", b"Bearer")],
             )
+            return
+        if b"content-length" in repeated:
+            await _reject(send, 400, ErrorCode.VALIDATION_ERROR, "repeated Content-Length header")
             return
         declared = headers.get(b"content-length")
         if declared is not None and (not declared.isdigit() or int(declared) > MAX_BODY_BYTES):
@@ -75,12 +81,19 @@ class SecurityGuard:
             await _reject(send, 413, ErrorCode.VALIDATION_ERROR, "request body too large")
 
 
-def _headers(scope: Scope) -> dict[bytes, bytes]:
-    """Header names are lower case in ASGI. A repeated header keeps its first value."""
+SINGLE_HEADERS = frozenset({b"host", b"authorization", b"content-length"})
+
+
+def _headers(scope: Scope) -> tuple[dict[bytes, bytes], set[bytes]]:
+    """Header names are lower case in ASGI. A repeated header keeps its first value; the second
+    value returned names the guarded headers that were repeated."""
     found: dict[bytes, bytes] = {}
+    repeated: set[bytes] = set()
     for name, value in scope["headers"]:
+        if name in found and name in SINGLE_HEADERS:
+            repeated.add(name)
         found.setdefault(name, value)
-    return found
+    return found, repeated
 
 
 async def _reject(

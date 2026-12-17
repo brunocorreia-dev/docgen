@@ -46,6 +46,10 @@ class OutputInvalidError(Exception):
     """The model's answer did not pass validation, even after the allowed retries."""
 
 
+class InputTooLargeError(Exception):
+    """The request is valid but cannot fit the model's context window; the message says why."""
+
+
 @dataclass(frozen=True)
 class _Progress:
     stage: str
@@ -153,6 +157,8 @@ def _ending(sequence: _Sequence, task: "asyncio.Task[tuple[BaseModel, Provenance
         return sequence.error(error.code, error.message)
     except OutputInvalidError as error:
         return sequence.error(ErrorCode.OUTPUT_INVALID, str(error))
+    except InputTooLargeError as error:
+        return sequence.error(ErrorCode.VALIDATION_ERROR, str(error))
     except Exception as error:
         log.error("pipeline failed: %s", type(error).__name__, exc_info=error)
         return sequence.error(ErrorCode.INTERNAL_ERROR, "internal error")
