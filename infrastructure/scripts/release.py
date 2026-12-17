@@ -80,6 +80,9 @@ def notes(root: Path, tag: str, repository: str = "") -> str:
     if match is None:
         raise SystemExit(f"tag {tag!r} is not a release tag")
     entry = changelog_entry(root, match.group("version"))
+    if not entry:
+        # A release page without notes says nothing about what changed: stop instead.
+        raise SystemExit(f"CHANGELOG.md has no entry '## [{match.group('version')}]'")
     if repository:
         # A release page resolves no relative link: point them to the files of this tag.
         base = f"https://github.com/{repository}/blob/{tag}/"

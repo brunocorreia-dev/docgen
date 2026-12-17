@@ -44,6 +44,13 @@ O script prefere falhar a gerar um aviso incompleto. As mensagens dizem o que fa
 
 Os textos em `texts/` são cópias fiéis das fontes: não reformate (ver `.editorconfig`).
 
+As regras do script (licenças, links de código-fonte, arquivos de licença, índices do
+PyInstaller) têm testes em `tests/`, que o workflow `scripts.yml` roda a cada mudança:
+
+```bash
+python3 -m unittest discover -s infrastructure/packaging/legal/tests
+```
+
 ## Código-fonte de componentes GPL
 
 OpenJDK e OpenJFX são GPL-2.0 com Classpath Exception; o bootloader do PyInstaller é GPL-2.0 com
