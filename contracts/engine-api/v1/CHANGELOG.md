@@ -1,5 +1,14 @@
 # Changelog — engine-api v1
 
+## 1.4 (2026-12-16)
+
+Versão MINOR: só acrescenta; clientes da 1.0 a 1.3 continuam compatíveis.
+
+- `Provenance`: campo opcional `metrics` (`InferenceMetrics`) preenchido pelas pipelines que
+  chamam o provedor de modelo (`inference-test`, `code-analysis`, `documents`, `chat` e
+  `requirements-review`), permitindo medir `prompt_tokens`, `completion_tokens`, `load_duration_ms`
+  e `tokens_per_second` localmente sem novas rotas.
+
 ## 1.3 (2026-12-16)
 
 Versão MINOR da v0.2: só acrescenta; clientes da 1.0 a 1.2 continuam compatíveis.

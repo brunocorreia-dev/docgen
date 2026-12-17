@@ -45,50 +45,17 @@ def constants(model: type[BaseModel]) -> set[str]:
     }
 
 
-@pytest.mark.parametrize(
-    "model",
-    [
-        contract.HandshakeInput,
-        contract.HandshakeReady,
-        contract.HandshakeFailed,
-        contract.HealthResponse,
-        contract.ProviderStatus,
-        contract.ShutdownResponse,
-        contract.CancelResponse,
-        contract.ErrorBody,
-        contract.ErrorResponse,
-        contract.EchoRequest,
-        contract.EchoResult,
-        contract.Provenance,
-        contract.ModelInfo,
-        contract.ModelListResponse,
-        contract.ModelRequest,
-        contract.ModelDetails,
-        contract.ModelDeleteResponse,
-        contract.ModelPullRequest,
-        contract.ModelPullResult,
-        contract.InferenceParameters,
-        contract.InferenceTestRequest,
-        contract.InferenceMetrics,
-        contract.InferenceTestResult,
-        contract.ContextFile,
-        contract.ContextPackage,
-        contract.LanguageStat,
-        contract.Dependency,
-        contract.ManifestFacts,
-        contract.Technology,
-        contract.ProjectFacts,
-        contract.AnalysisComponent,
-        contract.AnalysisNarrative,
-        contract.CodeAnalysisRequest,
-        contract.CodeAnalysisResult,
-        contract.DocumentRequest,
-        contract.DocumentResult,
-        contract.ChatMessage,
-        contract.ChatRequest,
-        contract.ChatResult,
-    ],
-)
+def _contract_models() -> list[type[BaseModel]]:
+    ignored = {"_Model", "_Event", "ProgressEvent", "TokenEvent", "ResultEvent", "ErrorEvent"}
+    found = [
+        obj
+        for name, obj in vars(contract).items()
+        if isinstance(obj, type) and issubclass(obj, contract._Model) and name not in ignored
+    ]
+    return sorted(found, key=lambda cls: cls.__name__)
+
+
+@pytest.mark.parametrize("model", _contract_models(), ids=lambda cls: cls.__name__)
 def test_model_fields_match_the_contract_schema(model: type[BaseModel]) -> None:
     expected = contract_spec()["components"]["schemas"][model.__name__]
     generated = model.model_json_schema()

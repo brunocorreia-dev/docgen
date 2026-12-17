@@ -11,7 +11,7 @@ from pydantic import Field
 from docgen_ai.analyzers import extract_facts
 from docgen_ai.contract import DocumentRequest, DocumentResult, Provenance, _Model
 from docgen_ai.pipelines import context, digest
-from docgen_ai.pipelines.generation import options_for, structured
+from docgen_ai.pipelines.generation import MetricsCollector, options_for, structured
 from docgen_ai.pipelines.runner import Emitter
 from docgen_ai.prompts import ARCHITECTURE, CHUNK_SUMMARY, README, Prompt
 from docgen_ai.providers.base import Message, ModelProvider
@@ -70,7 +70,10 @@ async def run(
     budget = max(
         context.input_budget(request.context_window) - context.estimate_tokens(facts_text), 256
     )
-    project = await digest.build(provider, request.model, files, budget, options, emitter)
+    collector = MetricsCollector()
+    project = await digest.build(
+        provider, request.model, files, budget, options, emitter, collector=collector
+    )
     messages = [
         Message("system", prompt.system),
         Message(
@@ -85,7 +88,9 @@ async def run(
             + project.text,
         ),
     ]
-    draft = await structured(provider, request.model, messages, DocumentDraft, options, emitter)
+    draft = await structured(
+        provider, request.model, messages, DocumentDraft, options, emitter, collector=collector
+    )
     result = DocumentResult(
         kind=request.kind,
         title=_single_line(draft.title),
@@ -99,5 +104,6 @@ async def run(
         parameters=options.as_dict() or None,
         prompt_version=prompt_version,
         result_schema_version="1",
+        metrics=collector.to_inference_metrics(),
     )
     return result, provenance

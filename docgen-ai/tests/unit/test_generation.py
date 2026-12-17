@@ -121,3 +121,40 @@ def test_default_fake_replies_are_valid_for_the_pipeline_schemas() -> None:
     for schema in (AnalysisNarrative, ChunkSummary, DocumentDraft):
         call = ChatCall("m", (), ChatOptions(), schema.model_json_schema())
         schema.model_validate_json(default_reply(call))
+
+
+def test_metrics_collector_aggregates_completion_across_calls() -> None:
+    from docgen_ai.pipelines.generation import MetricsCollector
+    from docgen_ai.providers.base import Completion
+
+    collector = MetricsCollector()
+    assert collector.to_inference_metrics() is None
+
+    collector.record(
+        Completion(
+            total_duration_ms=500.0,
+            load_duration_ms=100.0,
+            prompt_tokens=200,
+            completion_tokens=50,
+            generation_duration_ms=1000.0,
+        ),
+        elapsed_ms=520.0,
+    )
+    collector.record(
+        Completion(
+            total_duration_ms=300.0,
+            load_duration_ms=0.0,
+            prompt_tokens=150,
+            completion_tokens=50,
+            generation_duration_ms=1000.0,
+        ),
+        elapsed_ms=310.0,
+    )
+
+    measured = collector.to_inference_metrics()
+    assert measured is not None
+    assert measured.total_duration_ms == 800.0
+    assert measured.load_duration_ms == 100.0
+    assert measured.prompt_tokens == 350
+    assert measured.completion_tokens == 100
+    assert measured.tokens_per_second == 50.0

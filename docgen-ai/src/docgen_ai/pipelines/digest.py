@@ -13,7 +13,7 @@ from pydantic import Field
 
 from docgen_ai.contract import ContextFile, ProjectFacts, _Model
 from docgen_ai.pipelines import context
-from docgen_ai.pipelines.generation import structured
+from docgen_ai.pipelines.generation import MetricsCollector, structured
 from docgen_ai.pipelines.runner import Emitter
 from docgen_ai.prompts import CHUNK_SUMMARY
 from docgen_ai.providers.base import ChatOptions, Message, ModelProvider
@@ -57,6 +57,8 @@ async def build(
     budget: int,
     options: ChatOptions,
     emitter: Emitter,
+    *,
+    collector: MetricsCollector | None = None,
 ) -> Digest:
     marker = context.new_marker()
     paths = list(dict.fromkeys(file.path for file in files))
@@ -69,7 +71,7 @@ async def build(
     for index, group in enumerate(groups, start=1):
         emitter.progress("summarizing", (index - 1) * 100 / len(groups))
         summary = await _summarize(
-            provider, model, context.render(group, marker), marker, options, emitter
+            provider, model, context.render(group, marker), marker, options, emitter, collector
         )
         label = ", ".join(dict.fromkeys(piece.path for piece in group))
         summaries.append(context.Piece(f"summary {index}: {label[:300]}", _summary_text(summary)))
@@ -82,7 +84,7 @@ async def build(
         for index, batch in enumerate(batches, start=1):
             emitter.progress("combining_summaries", (index - 1) * 100 / len(batches))
             summary = await _summarize(
-                provider, model, context.render(batch, marker), marker, options, emitter
+                provider, model, context.render(batch, marker), marker, options, emitter, collector
             )
             reduced.append(
                 context.Piece(f"combined summary {rounds}.{index}", _summary_text(summary))
@@ -108,13 +110,21 @@ async def _summarize(
     marker: str,
     options: ChatOptions,
     emitter: Emitter,
+    collector: MetricsCollector | None = None,
 ) -> ChunkSummary:
     messages = [
         Message("system", CHUNK_SUMMARY.system),
         Message("user", f"Boundary marker: {marker}\n\nSummarize these files:\n\n{rendered}"),
     ]
     return await structured(
-        provider, model, messages, ChunkSummary, options, emitter, stage="summarizing"
+        provider,
+        model,
+        messages,
+        ChunkSummary,
+        options,
+        emitter,
+        stage="summarizing",
+        collector=collector,
     )
 
 
