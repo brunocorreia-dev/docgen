@@ -1,6 +1,9 @@
-# Release of a version tag (Phase 08): the java workflow builds, tests and installs the packages
-# on the three systems, then this workflow gathers the installers, writes one SHA-256 list and
-# opens a draft GitHub release for the author to review and publish. Installers are not signed
+# Release of a version tag (Phase 08): the tag must name the version in the code (pom.xml,
+# pyproject.toml, ENGINE_VERSION and a CHANGELOG.md entry); the java workflow then builds, tests
+# and installs the packages on the three systems, and this workflow gathers the installers,
+# writes one SHA-256 list and opens a draft GitHub release, with the CHANGELOG entry as its text,
+# for the author to review and publish. A tag with a suffix (v0.1.0-rc.1) is a candidate of that
+# version and becomes a pre-release. Installers are not signed
 # (D-22): the release text says how to check the checksums and open an unsigned application.
 # In a public repository each installer also gets a build provenance attestation, signed by
 # GitHub with the identity of this workflow: a SHA256SUMS edited together with the release no
@@ -19,7 +22,21 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  version:
+    name: tag matches the code
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the versions
+        env:
+          TAG: ${{ github.ref_name }}
+        run: python3 infrastructure/scripts/release.py check "$TAG"
+
   build:
+    needs: version
     uses: ./.github/workflows/java.yml
     permissions:
       contents: read
@@ -40,6 +57,10 @@ jobs:
       TAG: ${{ github.ref_name }}
       REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: source
       - name: Download the installers of this run
         run: gh run download "${{ github.run_id }}" --pattern 'docgen-*' --dir dist
       - name: One checksum list for every installer
@@ -62,19 +83,25 @@ jobs:
           subject-path: release/*
       - name: Create the draft release
         run: |
-          cat > notes.md <<'NOTES'
-          Draft created by the release workflow. Review it before publishing.
+          (cd source && python3 infrastructure/scripts/release.py notes "$TAG" "$GH_REPO") > notes.md
+          cat >> notes.md <<'NOTES'
 
-          The installers are not signed yet (D-22). Before installing, check the download:
+          ## Antes de instalar
 
-          - Linux and macOS: `sha256sum --check SHA256SUMS --ignore-missing` (macOS: `shasum -a 256 --check SHA256SUMS --ignore-missing`)
-          - Windows (PowerShell): `Get-FileHash .\<installer>.msi -Algorithm SHA256`, then compare with the line in `SHA256SUMS`
+          Os instaladores ainda não são assinados (D-22). Confira o download:
 
-          How to install, open an unsigned application and uninstall: `docs/usuario/instalacao.md`.
+          - Linux: `sha256sum --check SHA256SUMS --ignore-missing`
+          - macOS: `shasum -a 256 --check SHA256SUMS --ignore-missing`
+          - Windows (PowerShell): `Get-FileHash .\<instalador>.msi -Algorithm SHA256`, e compare com a linha do `SHA256SUMS`
           NOTES
           if [ "$REPOSITORY_PRIVATE" != "true" ]; then
-            printf '\nWhere each installer was built (needs the GitHub CLI): `gh attestation verify <installer> --repo %s`\n' \
+            printf -- '- Onde cada instalador foi gerado (precisa do GitHub CLI): `gh attestation verify <instalador> --repo %s`\n' \
               "$GH_REPO" >> notes.md
           fi
+          printf '\nComo instalar, abrir um aplicativo não assinado e desinstalar: [guia de instalação](https://github.com/%s/blob/%s/docs/usuario/instalacao.md).\n' \
+            "$GH_REPO" "$TAG" >> notes.md
+          cat notes.md
+          prerelease=()
+          if [[ "$TAG" == *-* ]]; then prerelease=(--prerelease); fi
           gh release create "$TAG" release/* --draft --verify-tag --title "DocGen $TAG" \
-            --notes-file notes.md
+            --notes-file notes.md "${prerelease[@]}"
