@@ -44,6 +44,7 @@ Legenda de **Status**: *Aberta* (aguarda decisão) ou *Decidida* (data e resulta
 | [D-23](#d-23) | Ollama fora de loopback | Não permitir na v1 | F05 | Não | Aberta — recomendação adotada provisoriamente no PR #21 |
 | [D-24](#d-24) | Concorrência de inferência | Uma inferência por vez (fila) | F05 | Não | Aberta — recomendação adotada provisoriamente no PR #21 |
 | [D-25](#d-25) | Versão do Python da engine | Migrar de 3.13 para 3.14 | Nada (pode ser feita a qualquer momento) | Não | Aberta |
+| [D-26](#d-26) | Cofre de chaves no macOS e no Linux | Keychain e Secret Service guardando uma chave que cifra a chave do banco; arquivo só sem cofre | Nada (pode ser feita a qualquer momento) | Não | Aberta — proposta no [ADR 0009](../adr/0009-cofre-de-chaves-macos-linux.md) |
 
 ---
 
@@ -366,4 +367,4 @@ Legenda de **Status**: *Aberta* (aguarda decisão) ou *Decidida* (data e resulta
 - **Contexto:** o ADR 0008 sela a chave do banco com DPAPI no Windows. No macOS e no Linux, a chave fica num arquivo `0600` numa pasta `0700`: uma cópia da pasta de dados inteira leva a chave junto.
 - **Opções:** Keychain (Security.framework, via JNA) no macOS; Secret Service (libsecret, via D-Bus) no Linux, com o arquivo como alternativa quando não houver serviço de segredos ativo.
 - **Pontos de atenção:** no macOS, um executável não assinado (D-22) faz o Keychain pedir autorização de novo a cada atualização; no Linux, ambientes sem sessão gráfica não têm serviço de segredos.
-- **Recomendação:** resolver junto com a assinatura dos instaladores (D-22).
+- **Recomendação:** não esperar a assinatura (D-22). O [ADR 0009](../adr/0009-cofre-de-chaves-macos-linux.md) propõe o Keychain e o Secret Service já, aceitando no macOS um novo pedido de autorização a cada atualização até o D-22 ser resolvido.
