@@ -1,5 +1,6 @@
 """The routes and models of the engine match the hand-written contract (D-06)."""
 
+import inspect
 from typing import Any, Literal, get_args, get_origin
 
 import pytest
@@ -45,25 +46,60 @@ def constants(model: type[BaseModel]) -> set[str]:
     }
 
 
-def _contract_models() -> list[type[BaseModel]]:
-    ignored = {"_Model", "_Event", "ProgressEvent", "TokenEvent", "ResultEvent", "ErrorEvent"}
-    found = [
-        obj
-        for name, obj in vars(contract).items()
-        if isinstance(obj, type) and issubclass(obj, contract._Model) and name not in ignored
-    ]
-    return sorted(found, key=lambda cls: cls.__name__)
+def contract_models() -> list[type[BaseModel]]:
+    """Every public Pydantic model of ``docgen_ai.contract``, found by introspection: a model added
+    to the contract is checked without anyone remembering to list it here."""
+    return sorted(
+        (
+            value
+            for name, value in vars(contract).items()
+            if inspect.isclass(value)
+            and issubclass(value, contract._Model)
+            and value.__module__ == contract.__name__
+            and not name.startswith("_")
+        ),
+        key=lambda model: model.__name__,
+    )
 
 
-@pytest.mark.parametrize("model", _contract_models(), ids=lambda cls: cls.__name__)
+def resolved(schema: dict[str, Any], schemas: dict[str, Any]) -> dict[str, Any]:
+    """Properties and required fields of a schema, ``allOf`` parts and local ``$ref`` merged."""
+    if "$ref" in schema:
+        return resolved(schemas[schema["$ref"].rsplit("/", 1)[-1]], schemas)
+    merged: dict[str, Any] = {
+        "properties": dict(schema.get("properties", {})),
+        "required": set(schema.get("required", [])),
+        "closed": schema.get("additionalProperties") is False,
+    }
+    for part in schema.get("allOf", []):
+        inner = resolved(part, schemas)
+        merged["properties"].update(inner["properties"])
+        merged["required"] |= inner["required"]
+        merged["closed"] = merged["closed"] or inner["closed"]
+    return merged
+
+
+def test_every_object_schema_of_the_contract_has_a_model() -> None:
+    schemas = contract_spec()["components"]["schemas"]
+    objects = {name for name, schema in schemas.items() if "properties" in schema}
+    # EventBase is the shared part of the four events; the engine models it as the private _Event.
+    objects.discard("EventBase")
+
+    assert objects == {model.__name__ for model in contract_models()} - {
+        name for name, schema in schemas.items() if "allOf" in schema
+    }
+
+
+@pytest.mark.parametrize("model", contract_models(), ids=lambda model: model.__name__)
 def test_model_fields_match_the_contract_schema(model: type[BaseModel]) -> None:
-    expected = contract_spec()["components"]["schemas"][model.__name__]
+    schemas = contract_spec()["components"]["schemas"]
+    assert model.__name__ in schemas, f"{model.__name__} is missing from openapi.yaml"
+    expected = resolved(schemas[model.__name__], schemas)
     generated = model.model_json_schema()
 
-    assert set(generated.get("properties", {})) == set(expected.get("properties", {}))
+    assert set(generated.get("properties", {})) == set(expected["properties"])
     # A constant has a default in Pydantic, so it is optional there but always present on the wire.
-    assert set(generated.get("required", [])) | constants(model) == set(
-        expected.get("required", [])
-    )
+    assert set(generated.get("required", [])) | constants(model) == expected["required"]
     assert generated.get("additionalProperties") is False
-    assert expected.get("additionalProperties") is False
+    if "allOf" not in schemas[model.__name__]:
+        assert expected["closed"]

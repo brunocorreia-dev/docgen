@@ -2,8 +2,9 @@
 
 import pytest
 from fastapi.testclient import TestClient
+from starlette.types import Message, Receive, Scope, Send
 
-from docgen_ai.security import MAX_BODY_BYTES
+from docgen_ai.security import MAX_BODY_BYTES, SecurityGuard
 
 ROUTES = [
     ("GET", "/v1/health"),
@@ -84,3 +85,35 @@ def test_no_cors_headers_are_sent(client: TestClient) -> None:
 def test_no_documentation_routes_exist(client: TestClient) -> None:
     for path in ["/docs", "/redoc", "/openapi.json"]:
         assert client.get(path).status_code == 404
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("header", "status"), [(b"host", 400), (b"authorization", 401), (b"content-length", 400)]
+)
+async def test_a_repeated_guarded_header_is_refused(token: str, header: bytes, status: int) -> None:
+    """Checked at the ASGI level: HTTP clients merge repeated headers before sending them."""
+    reached: list[bool] = []
+
+    async def app(scope: Scope, receive: Receive, send: Send) -> None:
+        reached.append(True)
+
+    guard = SecurityGuard(app, token=token, allowed_host="127.0.0.1:1")
+    values = {
+        b"host": b"127.0.0.1:1",
+        b"authorization": f"Bearer {token}".encode(),
+        b"content-length": b"0",
+    }
+    headers = [*values.items(), (header, values[header])]
+    sent: list[Message] = []
+
+    async def receive() -> Message:
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(message: Message) -> None:
+        sent.append(message)
+
+    await guard({"type": "http", "headers": headers}, receive, send)
+
+    assert reached == []
+    assert sent[0]["status"] == status

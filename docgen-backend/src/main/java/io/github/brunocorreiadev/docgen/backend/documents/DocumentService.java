@@ -21,7 +21,9 @@ import io.github.brunocorreiadev.docgen.backend.workspace.ProjectInfo;
 import io.github.brunocorreiadev.docgen.backend.workspace.ProjectService;
 import java.nio.file.Path;
 import java.time.Clock;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -195,19 +197,22 @@ public class DocumentService {
   /** The project's documents, by target path. */
   public List<DocumentInfo> documents(UUID projectId) {
     ThreadGuard.requireNotUiThread("read documents");
-    return transactions.execute(status ->
-        documents.findByProjectIdOrderByTargetPathAsc(projectId).stream()
-            .map(document -> document.toInfo(latestNumber(document.id())))
-            .toList());
+    return transactions.execute(status -> {
+      // One query for the latest numbers of all documents, and no content read.
+      Map<UUID, Integer> latest = new HashMap<>();
+      for (DocumentVersionRepository.LatestNumber row : versions.findLatestNumbers(projectId)) {
+        latest.put(row.getDocumentId(), row.getLatest());
+      }
+      return documents.findByProjectIdOrderByTargetPathAsc(projectId).stream()
+          .map(document -> document.toInfo(latest.getOrDefault(document.id(), 0)))
+          .toList();
+    });
   }
 
   /** Versions of a document, newest first. */
   public List<DocumentVersionInfo> versions(UUID documentId) {
     ThreadGuard.requireNotUiThread("read document versions");
-    return transactions.execute(status ->
-        versions.findByDocumentIdOrderByNumberDesc(documentId).stream()
-            .map(DocumentVersion::toInfo)
-            .toList());
+    return transactions.execute(status -> versions.findInfoByDocumentId(documentId));
   }
 
   public String content(UUID versionId) {
@@ -406,10 +411,7 @@ public class DocumentService {
   }
 
   private int latestNumber(UUID documentId) {
-    return versions
-        .findFirstByDocumentIdOrderByNumberDesc(documentId)
-        .map(DocumentVersion::number)
-        .orElse(0);
+    return versions.findLatestNumber(documentId).orElse(0);
   }
 
   private Document find(UUID id) {

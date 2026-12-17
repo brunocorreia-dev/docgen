@@ -74,6 +74,33 @@ async def test_status_reports_the_version() -> None:
     assert (status.status, status.version) == ("available", "0.13.5")
 
 
+async def test_status_is_unavailable_when_something_else_answers() -> None:
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(200, text="<html>not ollama</html>")
+
+    status = await provider(handler).status()
+
+    assert status.status == "unavailable"
+    assert status.detail == "unexpected answer from 127.0.0.1:11434"
+
+
+async def test_chat_sends_the_output_limit_to_ollama() -> None:
+    bodies: list[object] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        bodies.append(json.loads(request.content))
+        return httpx2.Response(200, content=ndjson({"message": {"content": ""}, "done": True}))
+
+    [
+        chunk
+        async for chunk in provider(handler).chat(
+            "m", [Message("user", "hi")], ChatOptions(num_ctx=4096, num_predict=100)
+        )
+    ]
+
+    assert bodies[0]["options"] == {"num_ctx": 4096, "num_predict": 100}  # type: ignore[index]
+
+
 async def test_status_is_unavailable_when_nothing_listens() -> None:
     def handler(request: httpx2.Request) -> httpx2.Response:
         raise httpx2.ConnectError("connection refused", request=request)

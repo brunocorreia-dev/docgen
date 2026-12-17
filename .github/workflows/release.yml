@@ -2,6 +2,9 @@
 # on the three systems, then this workflow gathers the installers, writes one SHA-256 list and
 # opens a draft GitHub release for the author to review and publish. Installers are not signed
 # (D-22): the release text says how to check the checksums and open an unsigned application.
+# In a public repository each installer also gets a build provenance attestation, signed by
+# GitHub with the identity of this workflow: a SHA256SUMS edited together with the release no
+# longer passes `gh attestation verify`.
 name: release
 
 on:
@@ -29,10 +32,13 @@ jobs:
     permissions:
       contents: write
       actions: read
+      id-token: write
+      attestations: write
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       TAG: ${{ github.ref_name }}
+      REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
     steps:
       - name: Download the installers of this run
         run: gh run download "${{ github.run_id }}" --pattern 'docgen-*' --dir dist
@@ -48,6 +54,12 @@ jobs:
           for list in dist/*/SHA256SUMS; do
             (cd "$(dirname "$list")" && sha256sum --check SHA256SUMS)
           done
+      - name: Attest where the installers were built
+        # Artifact attestations need a public repository (or GitHub Enterprise Cloud).
+        if: ${{ !github.event.repository.private }}
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: release/*
       - name: Create the draft release
         run: |
           cat > notes.md <<'NOTES'
@@ -60,5 +72,9 @@ jobs:
 
           How to install, open an unsigned application and uninstall: `docs/usuario/instalacao.md`.
           NOTES
+          if [ "$REPOSITORY_PRIVATE" != "true" ]; then
+            printf '\nWhere each installer was built (needs the GitHub CLI): `gh attestation verify <installer> --repo %s`\n' \
+              "$GH_REPO" >> notes.md
+          fi
           gh release create "$TAG" release/* --draft --verify-tag --title "DocGen $TAG" \
             --notes-file notes.md

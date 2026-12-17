@@ -28,6 +28,11 @@ def input_budget(context_window: int) -> int:
     return max(context_window - reserved, 256)
 
 
+def as_data_line(text: str) -> str:
+    """Untrusted text quoted on one line of a prompt: it cannot start a line or close the quote."""
+    return "".join(" " if not ch.isprintable() else ch for ch in text).replace('"', "'")
+
+
 def new_marker() -> str:
     """Random boundary marker for one request: a file cannot close a block it cannot predict."""
     return secrets.token_hex(6)
@@ -45,7 +50,7 @@ class Piece:
 
     def render(self, marker: str) -> str:
         # A path is repository data too: it must not end the header line or forge a quote.
-        path = "".join(" " if not ch.isprintable() else ch for ch in self.path).replace('"', "'")
+        path = as_data_line(self.path)
         label = f" part={self.part}/{self.parts}" if self.parts > 1 else ""
         note = f" redacted_values={self.redactions}" if self.redactions else ""
         content = self.content.replace(f"<<<END {marker}>>>", "<<<END (removed)>>>")

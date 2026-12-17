@@ -15,6 +15,7 @@ to drive every pipeline without a model.
 """
 
 import asyncio
+import contextlib
 import logging
 import os
 import socket
@@ -128,10 +129,17 @@ async def serve(
         # Anything after the handshake line is ignored; only EOF matters. The raw descriptor is
         # read, not the buffered stream: a daemon thread blocked inside a BufferedReader holds its
         # lock and makes the interpreter abort at exit when shutdown comes from the HTTP route.
-        while os.read(stdin_fd, 4096):
-            pass
-        log.info("stdin closed: the Java application is gone, shutting down")
-        loop.call_soon_threadsafe(request_shutdown)
+        # A read error means the pipe to the Java application is broken: the engine shuts down as
+        # it does on EOF, so it is never left running without its parent.
+        try:
+            while os.read(stdin_fd, 4096):
+                pass
+            log.info("stdin closed: the Java application is gone, shutting down")
+        except OSError as error:
+            log.warning("stdin unreadable (%s): shutting down", type(error).__name__)
+        finally:
+            with contextlib.suppress(RuntimeError):  # the loop may already be closed
+                loop.call_soon_threadsafe(request_shutdown)
 
     threading.Thread(target=watch_stdin, name="stdin-eof-watcher", daemon=True).start()
     try:

@@ -181,6 +181,27 @@ class FileGuardianTest {
   }
 
   @Test
+  void aFolderReplacedByALinkAfterTheInventoryIsNotRead() throws IOException {
+    Path outside = Files.createDirectories(temp.resolve("outside"));
+    Files.writeString(outside.resolve("a.txt"), "outside content");
+    write("docs/a.txt", "inside");
+    Inventory inventory = guardian().inventory(project);
+    Files.delete(root.resolve("docs/a.txt"));
+    Files.delete(root.resolve("docs"));
+    try {
+      Files.createSymbolicLink(root.resolve("docs"), outside);
+    } catch (UnsupportedOperationException | IOException e) {
+      assumeThat(false).as("symbolic links not available: " + e).isTrue();
+    }
+
+    ContextPackage pack = guardian().contextPackage(project, inventory);
+
+    assertThat(pack.files()).isEmpty();
+    assertThat(pack.report().excluded())
+        .contains(new ExcludedEntry("docs/a.txt", ExclusionReason.SYMBOLIC_LINK));
+  }
+
+  @Test
   void respectsDepthAndEntryLimits() throws IOException {
     write("a/b/c/d/deep.txt", "x");
     write("a/shallow.txt", "x");

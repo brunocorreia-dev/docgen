@@ -78,7 +78,8 @@ async def run(
         Message("system", prompt.system),
         Message(
             "user",
-            f'Write {FILE_NAMES[request.kind]} for the project "{request.project_name}".\n\n'
+            f"Write {FILE_NAMES[request.kind]} for the project "
+            f'"{context.as_data_line(request.project_name)}".\n\n'
             f"{facts_text}\n\nBoundary marker: {project.marker}\n"
             + (
                 "Project files:\n\n"

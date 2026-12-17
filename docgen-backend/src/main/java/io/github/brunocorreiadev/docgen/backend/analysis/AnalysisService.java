@@ -98,8 +98,11 @@ public class AnalysisService {
             .toList());
   }
 
+  /** The newest report only: older reports are neither read nor parsed. */
   public Optional<AnalysisReportInfo> latest(UUID projectId) {
-    return reports(projectId).stream().findFirst();
+    ThreadGuard.requireNotUiThread("read analysis report");
+    return transactions.execute(status ->
+        reports.findFirstByProjectIdOrderByCreatedAtDesc(projectId).map(AnalysisService::toInfo));
   }
 
   private AnalysisReportInfo store(

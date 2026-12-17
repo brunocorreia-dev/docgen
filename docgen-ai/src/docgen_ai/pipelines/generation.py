@@ -4,21 +4,33 @@ Structured output (ADR 0005): the JSON schema is sent to the provider, and the a
 validated with Pydantic here, whatever the provider promised. An invalid answer is sent back to
 the model with the problem, up to ``MAX_ATTEMPTS`` calls in total; after that the pipeline fails
 with ``OUTPUT_INVALID``. An answer is never "repaired" silently.
+
+Output limits: local models sometimes loop and repeat themselves forever. Every call asks the
+provider for at most the tokens left in the context window (``num_predict``), and the engine stops
+reading once an answer passes ``max_chars``, so neither the engine nor the Java application has
+to hold an unbounded answer.
 """
 
 import time
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from pydantic import BaseModel, ValidationError
 
 from docgen_ai.contract import InferenceMetrics, InferenceParameters
+from docgen_ai.pipelines import context
 from docgen_ai.pipelines.runner import Emitter, OutputInvalidError
 from docgen_ai.prompts import CORRECTION
 from docgen_ai.providers.base import ChatOptions, Completion, Message, ModelProvider
 
 MAX_ATTEMPTS = 3
 MAX_ECHOED_ANSWER = 4000
+# Largest answer kept from one call. The largest structured output of a pipeline (a document
+# draft) stays well below it; an answer past it is a model stuck in a loop.
+MAX_OUTPUT_CHARS = 400_000
+# Tokens a model may generate when the context window is unknown (num_ctx not set).
+DEFAULT_PREDICT_TOKENS = 4096
+MIN_PREDICT_TOKENS = 256
 
 
 class MetricsCollector:
@@ -76,10 +88,21 @@ def options_for(parameters: InferenceParameters | None, context_window: int | No
     )
 
 
+def predict_limit(messages: Sequence[Message], options: ChatOptions) -> int:
+    """Tokens left for the answer once the prompt is in the window (an estimate, never below a
+    small floor so that an underestimated prompt still gets an answer)."""
+    if options.num_ctx is None:
+        return DEFAULT_PREDICT_TOKENS
+    prompt = sum(context.estimate_tokens(message.content) + 4 for message in messages)
+    return max(options.num_ctx - prompt, MIN_PREDICT_TOKENS)
+
+
 @dataclass(frozen=True)
 class Generated:
     text: str
     completion: Completion | None
+    truncated: bool = False
+    """The answer passed ``max_chars`` and the rest was not read."""
 
 
 async def complete(
@@ -91,20 +114,37 @@ async def complete(
     *,
     stream_tokens: bool,
     json_schema: dict[str, object] | None = None,
+    max_chars: int = MAX_OUTPUT_CHARS,
     collector: MetricsCollector | None = None,
 ) -> Generated:
+    if options.num_predict is None:
+        options = replace(options, num_predict=predict_limit(messages, options))
     parts: list[str] = []
+    size = 0
     completion: Completion | None = None
+    truncated = False
     started = time.perf_counter()
-    async for chunk in provider.chat(model, messages, options, json_schema):
-        parts.append(chunk.text)
-        if stream_tokens:
-            emitter.token(chunk.text)
-        if chunk.completion is not None:
-            completion = chunk.completion
+    chunks = provider.chat(model, messages, options, json_schema)
+    try:
+        async for chunk in chunks:
+            text = chunk.text[: max_chars - size]
+            parts.append(text)
+            size += len(text)
+            if stream_tokens:
+                emitter.token(text)
+            if chunk.completion is not None:
+                completion = chunk.completion
+            elif size >= max_chars:
+                truncated = True
+                break
+    finally:
+        # Leaving early closes the provider's stream (and its HTTP request) right away.
+        close = getattr(chunks, "aclose", None)
+        if close is not None:
+            await close()
     if collector is not None:
         collector.record(completion, (time.perf_counter() - started) * 1000)
-    return Generated("".join(parts), completion)
+    return Generated("".join(parts), completion, truncated)
 
 
 async def structured[T: BaseModel](

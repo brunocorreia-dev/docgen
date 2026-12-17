@@ -10,11 +10,14 @@ import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.StreamEven
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.TokenEvent;
 import io.github.brunocorreiadev.docgen.backend.workspace.ProjectInfo;
 import io.github.brunocorreiadev.docgen.desktop.support.ViewModelTestSupport;
+import io.github.brunocorreiadev.docgen.desktop.ui.UiTaskRunner;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Queue;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
@@ -49,6 +52,61 @@ class ChatViewModelTest extends ViewModelTestSupport {
         .extracting(ChatMessageInfo::role)
         .containsExactly(ChatRole.USER, ChatRole.ASSISTANT);
     assertThat(vm.streamingProperty().get()).isEmpty();
+  }
+
+  @Test
+  void theAnswerIsShownOnlyInItsOwnConversation() throws Exception {
+    shell.setCurrentProject(app);
+    eventually(() -> !vm.busyProperty().get());
+    vm.inputProperty().set("First question");
+    vm.send().get(5, TimeUnit.SECONDS);
+    ConversationInfo answered = vm.conversationProperty().get();
+    backend.events.accept(new TokenEvent(backend.operation, 1, "Part "));
+
+    vm.newConversation();
+    backend.events.accept(new TokenEvent(backend.operation, 2, "two."));
+
+    assertThat(vm.streamingProperty().get()).isEmpty();
+    vm.open(answered).get(5, TimeUnit.SECONDS);
+    assertThat(vm.streamingProperty().get()).isEqualTo("Part two.");
+
+    backend.answer("Part two.");
+    eventually(() -> vm.answeringProperty().get() == null);
+    assertThat(vm.streamingProperty().get()).isEmpty();
+  }
+
+  @Test
+  void tokensArrivingTogetherReachTheScreenInOneUpdate() throws Exception {
+    // A UI that is busy: its tasks wait in a queue until the test runs them.
+    Queue<Runnable> uiTasks = new ConcurrentLinkedQueue<>();
+    ChatViewModel queued =
+        new ChatViewModel(backend, shell, new UiTaskRunner(background, uiTasks::add), messages);
+    backend.start(app.id(), "open");
+    shell.setCurrentProject(app);
+    eventually(() -> runAll(uiTasks) && !queued.busyProperty().get());
+    queued.inputProperty().set("Question");
+    queued.send();
+    eventually(() ->
+        runAll(uiTasks)
+            && !queued.busyProperty().get()
+            && queued.answeringProperty().get() != null);
+    List<String> seen = new ArrayList<>();
+    queued.streamingProperty().addListener((obs, old, now) -> seen.add(now));
+
+    for (int i = 0; i < 100; i++) {
+      backend.events.accept(new TokenEvent(backend.operation, i, "x"));
+    }
+    runAll(uiTasks);
+
+    // One update for the hundred tokens, not one per token.
+    assertThat(seen).containsExactly("x".repeat(100));
+  }
+
+  private static boolean runAll(Queue<Runnable> tasks) {
+    for (Runnable task = tasks.poll(); task != null; task = tasks.poll()) {
+      task.run();
+    }
+    return true;
   }
 
   @Test

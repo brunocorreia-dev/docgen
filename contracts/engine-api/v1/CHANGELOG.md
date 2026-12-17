@@ -9,6 +9,25 @@ Versão MINOR: só acrescenta; clientes da 1.0 a 1.3 continuam compatíveis.
   `requirements-review`), permitindo medir `prompt_tokens`, `completion_tokens`, `load_duration_ms`
   e `tokens_per_second` localmente sem novas rotas.
 
+Correções da auditoria técnica que entram nesta versão, sem campo novo nem removido:
+
+- Chat: o prompt passa a `chat-v2`; os arquivos do projeto saem da mensagem `system` e vão numa
+  mensagem `user` própria, como dados não confiáveis, para que instruções escritas no repositório
+  não tenham a autoridade das regras do sistema.
+- Geração: a engine pede ao Ollama no máximo os tokens que ainda cabem na janela de contexto
+  (`num_predict`) e para de ler uma resposta que passa de 400.000 caracteres (o texto é cortado
+  ali), para que um modelo preso em repetição não esgote a memória da engine nem a do Java.
+- Revisão de requisitos: requisitos que não cabem na janela de contexto terminam em
+  `VALIDATION_ERROR`, em vez de chegarem ao modelo truncados; títulos, descrições e o nome do
+  projeto são saneados como os arquivos do contexto.
+- Análise de código: `analyzed_files` lista só os arquivos cujos resumos chegaram à síntese.
+- Guarda de segurança: requisições com `Host`, `Authorization` ou `Content-Length` repetidos são
+  recusadas.
+- Rotas síncronas de modelos: o Ollama tem 8 s para responder, abaixo dos 10 s que o Java espera
+  pela engine; um Ollama lento chega ao Java como `TIMEOUT` da engine.
+- `GET /v1/health`: um serviço na porta do Ollama que responde algo que não é JSON aparece como
+  Ollama indisponível, em vez de erro 500.
+
 ## 1.3 (2026-12-16)
 
 Versão MINOR da v0.2: só acrescenta; clientes da 1.0 a 1.2 continuam compatíveis.

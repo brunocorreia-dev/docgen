@@ -30,3 +30,4 @@ Regras:
 | [0006](0006-versoes-da-fundacao-java.md) | Versões fixadas da fundação Java (Fase 02) | Aceito |
 | [0007](0007-versoes-da-engine-python.md) | Versões fixadas da engine Python (Fase 04) | Proposto |
 | [0008](0008-criptografia-em-repouso.md) | Criptografia dos dados em repouso | Proposto |
+| [0009](0009-cofre-de-chaves-macos-linux.md) | Chave do banco no cofre do sistema no macOS e no Linux | Proposto |

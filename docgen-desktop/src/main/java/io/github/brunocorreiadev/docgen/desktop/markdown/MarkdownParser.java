@@ -36,6 +36,9 @@ public final class MarkdownParser {
    */
   static final int MAX_SPAN = 4096;
 
+  /** Links nested in link labels deeper than this keep their label as plain text. */
+  static final int MAX_INLINE_DEPTH = 8;
+
   /** Longest backtick run that opens a code span; longer runs are text. */
   private static final int MAX_TICKS = 16;
 
@@ -198,14 +201,16 @@ public final class MarkdownParser {
 
   /** Inline content: code spans, images, links, strong and emphasis; everything else is text. */
   static List<Inline> inlines(String text) {
-    return inlines(text, new long[] {SCAN_BUDGET_PER_CHAR * text.length() + MAX_SPAN});
+    return inlines(text, new long[] {SCAN_BUDGET_PER_CHAR * text.length() + MAX_SPAN}, 0);
   }
 
   /**
    * {@code budget} bounds the characters looked at ahead of the cursor, so a line made of thousands
    * of unclosed brackets or backticks costs linear time: once spent, those marks are shown as text.
+   * {@code depth} counts the link labels around {@code text}, so nested links cannot recurse
+   * without bound on the UI thread.
    */
-  private static List<Inline> inlines(String text, long[] budget) {
+  private static List<Inline> inlines(String text, long[] budget, int depth) {
     List<Inline> out = new ArrayList<>();
     StringBuilder plain = new StringBuilder();
     boolean strong = false;
@@ -251,7 +256,11 @@ public final class MarkdownParser {
             out.add(
                 c == '!'
                     ? new ImagePlaceholder(label, destination)
-                    : new Link(plainText(inlines(label, budget)), destination));
+                    : new Link(
+                        depth >= MAX_INLINE_DEPTH
+                            ? label
+                            : plainText(inlines(label, budget, depth + 1)),
+                        destination));
             i = closeUrl + 1;
             continue;
           }

@@ -1,5 +1,6 @@
 package io.github.brunocorreiadev.docgen.backend.files;
 
+import io.github.brunocorreiadev.docgen.backend.engine.RequestSize;
 import io.github.brunocorreiadev.docgen.backend.files.ContextPackage.IncludedFile;
 import io.github.brunocorreiadev.docgen.backend.files.ContextPackage.PackagedFile;
 import io.github.brunocorreiadev.docgen.backend.files.ContextPackage.Report;
@@ -97,6 +98,7 @@ public class FileGuardian {
     List<InventoryEntry> ordered = new ArrayList<>(inventory.files());
     ordered.sort(
         Comparator.comparingInt(FileGuardian::priority).thenComparing(InventoryEntry::path));
+    Path realRoot = realPath(root);
     for (InventoryEntry entry : ordered) {
       if (entry.size() > limits.maxFileBytes()) {
         excluded.add(new ExcludedEntry(entry.path(), ExclusionReason.TOO_LARGE));
@@ -107,13 +109,13 @@ public class FileGuardian {
         truncated = true;
         continue;
       }
-      Read read = read(root, entry.path());
+      Read read = read(root, realRoot, entry.path());
       if (read.reason() != null) {
         excluded.add(new ExcludedEntry(entry.path(), read.reason()));
         continue;
       }
       SecretRedactor.Redaction redaction = SecretRedactor.redact(read.text());
-      long fileCost = jsonCost(entry.path()) + jsonCost(redaction.text()) + 40;
+      long fileCost = RequestSize.file(entry.path(), redaction.text());
       if (cost + fileCost > limits.maxPackageCost()) {
         excluded.add(new ExcludedEntry(entry.path(), ExclusionReason.TOTAL_SIZE_LIMIT));
         truncated = true;
@@ -130,13 +132,24 @@ public class FileGuardian {
 
   private record Read(String text, long bytes, ExclusionReason reason) {}
 
-  private Read read(Path root, String relative) {
+  /**
+   * Reads one file of the inventory. Opening it does not follow a link, but the folders above it
+   * are followed by the system: so their real place is checked before the file is opened and again
+   * once it has been read, in case one of them was replaced by a link since the inventory.
+   */
+  private Read read(Path root, Path realRoot, String relative) {
     Path file = root.resolve(relative);
+    if (realRoot == null || !insideRoot(file, realRoot)) {
+      return new Read(null, 0, ExclusionReason.SYMBOLIC_LINK);
+    }
     byte[] data;
     try (InputStream in = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
       data = in.readNBytes(limits.maxFileBytes() + 1);
     } catch (IOException | SecurityException e) {
       return new Read(null, 0, ExclusionReason.UNREADABLE);
+    }
+    if (!insideRoot(file, realRoot)) {
+      return new Read(null, 0, ExclusionReason.SYMBOLIC_LINK);
     }
     if (data.length > limits.maxFileBytes()) {
       return new Read(null, 0, ExclusionReason.TOO_LARGE);
@@ -163,6 +176,23 @@ public class FileGuardian {
     }
   }
 
+  private static Path realPath(Path root) {
+    try {
+      return root.toRealPath();
+    } catch (IOException | SecurityException e) {
+      return null;
+    }
+  }
+
+  /** Whether the folder that holds {@code file} really is inside the repository. */
+  private static boolean insideRoot(Path file, Path realRoot) {
+    try {
+      return file.getParent().toRealPath().startsWith(realRoot);
+    } catch (IOException | SecurityException e) {
+      return false;
+    }
+  }
+
   /** Lower first: root documentation, manifests, other documentation, then shallower paths. */
   static int priority(InventoryEntry entry) {
     String path = entry.path();
@@ -180,25 +210,8 @@ public class FileGuardian {
     return 40 + depth;
   }
 
-  /** Characters the text takes once written as a JSON string. */
+  /** Bytes the text takes once written as a JSON string. */
   static long jsonCost(String text) {
-    long cost = 2;
-    for (int i = 0; i < text.length(); i++) {
-      char c = text.charAt(i);
-      if (c == '"' || c == '\\' || c == '\n' || c == '\r' || c == '\t' || c == '\b' || c == '\f') {
-        cost += 2;
-      } else if (c < 0x20) {
-        cost += 6;
-      } else if (c < 0x80) {
-        cost += 1;
-      } else if (c < 0x800) {
-        cost += 2;
-      } else if (Character.isSurrogate(c)) {
-        cost += 2;
-      } else {
-        cost += 3;
-      }
-    }
-    return cost;
+    return RequestSize.json(text);
   }
 }

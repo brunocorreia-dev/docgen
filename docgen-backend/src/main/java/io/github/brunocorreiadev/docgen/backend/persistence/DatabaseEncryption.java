@@ -32,7 +32,8 @@ import org.slf4j.LoggerFactory;
  *       instead of a pool error.
  * </ol>
  *
- * <p>Nothing is ever deleted when the key does not open the database.
+ * <p>Nothing is ever deleted when the key does not open the database, and no key is created for an
+ * encrypted database whose key file is missing.
  */
 public final class DatabaseEncryption {
 
@@ -49,12 +50,30 @@ public final class DatabaseEncryption {
    * @throws DatabaseKeyException when the key is unreadable or does not open the database
    */
   public static String prepare(DataDirectory dataDirectory) {
-    String key = DatabaseKeyStore.forPlatform(dataDirectory).loadOrCreate();
     Path directory = dataDirectory.databaseDirectory();
     Path file = DatabaseSettings.databaseFile(dataDirectory);
+    DatabaseKeyStore keys = DatabaseKeyStore.forPlatform(dataDirectory);
+    try {
+      if (!keys.exists() && Files.exists(file, LinkOption.NOFOLLOW_LINKS) && isEncrypted(file)) {
+        // A new key could never open it, and would hide which key is missing.
+        throw new DatabaseKeyException(
+            "The database in "
+                + directory
+                + " is encrypted, but its key file "
+                + DatabaseKeyStore.FILE_NAME
+                + " is missing from "
+                + dataDirectory.keysDirectory()
+                + ". Put the key file back from the same backup as the database. Nothing was"
+                + " changed or deleted.");
+      }
+    } catch (IOException e) {
+      throw new UncheckedIOException("Could not read the database file", e);
+    }
+    String key = keys.loadOrCreate();
     try {
       // A trace file of the plaintext era may hold SQL text; tracing to file is now off.
       Files.deleteIfExists(directory.resolve(DatabaseSettings.DATABASE_NAME + ".trace.db"));
+      finishInterruptedConversion(dataDirectory, key);
       if (Files.exists(file, LinkOption.NOFOLLOW_LINKS) && !isEncrypted(file)) {
         convert(dataDirectory, key);
       }
@@ -65,6 +84,43 @@ public final class DatabaseEncryption {
       throw new UncheckedIOException("Could not prepare the encrypted database", e);
     }
     return key;
+  }
+
+  /**
+   * A safety copy left by a conversion that DocGen did not see through (the process was killed or
+   * the machine stopped). H2 writes the encrypted database to a new file and only then replaces the
+   * old one, so the state of the database file tells how far it went:
+   *
+   * <ul>
+   *   <li>plaintext: the conversion never replaced it; the copy, possibly incomplete, is dropped
+   *       and the conversion starts again;
+   *   <li>missing: H2 removed the old file but did not put the new one in place; the copy, taken
+   *       whole before H2 started, is put back and converted again;
+   *   <li>encrypted and opened by the key: the conversion was done; the plaintext copy and the
+   *       plaintext migration backups are removed, as after a conversion that ends normally.
+   * </ul>
+   *
+   * <p>An encrypted file the key does not open stops the start and keeps the copy.
+   */
+  private static void finishInterruptedConversion(DataDirectory dataDirectory, String key)
+      throws IOException {
+    Path file = DatabaseSettings.databaseFile(dataDirectory);
+    Path safetyCopy = dataDirectory.databaseDirectory().resolve(SAFETY_COPY);
+    if (!Files.exists(safetyCopy, LinkOption.NOFOLLOW_LINKS)) {
+      return;
+    }
+    if (!Files.exists(file, LinkOption.NOFOLLOW_LINKS)) {
+      log.warn("Restoring the database copy left by an interrupted encryption");
+      Files.move(safetyCopy, file);
+    } else if (!isEncrypted(file)) {
+      log.warn("Removing the copy left by an encryption that never started");
+      Files.delete(safetyCopy);
+    } else {
+      verifyOpens(dataDirectory, key);
+      Files.delete(safetyCopy);
+      int removed = deletePlaintextBackups(dataDirectory.backupsDirectory());
+      log.info("Finished an interrupted encryption; {} plaintext backup(s) removed", removed);
+    }
   }
 
   /** True when the file starts with H2's encryption header. */
