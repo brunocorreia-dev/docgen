@@ -271,7 +271,18 @@ public final class EngineContract {
       String model,
       Map<String, Object> parameters,
       String promptVersion,
-      String resultSchemaVersion) {}
+      String resultSchemaVersion,
+      InferenceMetrics metrics) {
+
+    public Provenance(
+        String provider,
+        String model,
+        Map<String, Object> parameters,
+        String promptVersion,
+        String resultSchemaVersion) {
+      this(provider, model, parameters, promptVersion, resultSchemaVersion, null);
+    }
+  }
 
   /** Reads a result payload as the typed result of its pipeline. */
   public static <T> T payload(ResultEvent result, Class<T> type) {

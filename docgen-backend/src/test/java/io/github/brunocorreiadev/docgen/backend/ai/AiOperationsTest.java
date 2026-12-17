@@ -13,10 +13,12 @@ import io.github.brunocorreiadev.docgen.backend.operations.OperationState;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -239,6 +241,43 @@ class AiOperationsTest {
               EngineException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.CANCELLED));
       assertThat(operations.get(first.operationId()).state()).isEqualTo(OperationState.CANCELLED);
       assertThat(ai.queue(Lane.INFERENCE)).isEmpty();
+    }
+  }
+
+  @Test
+  void queueIsClearedBeforeTheTicketCompletes() throws Exception {
+    try (BackendContext backend = AiTestBackend.start(temp.resolve("data"))) {
+      AiOperations ai = backend.bean(AiOperations.class);
+      CountDownLatch running = new CountDownLatch(1);
+      CountDownLatch release = new CountDownLatch(1);
+      AtomicReference<List<QueuedOperation>> queueOnComplete = new AtomicReference<>();
+
+      AiTicket<String> ticket =
+          ai.submit(
+              Lane.INFERENCE,
+              null,
+              "TEST",
+              null,
+              null,
+              (client, id, events) -> {
+                running.countDown();
+                try {
+                  release.await(30, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                  Thread.currentThread().interrupt();
+                }
+                return "done";
+              },
+              null);
+      assertThat(running.await(10, TimeUnit.SECONDS)).isTrue();
+      // Runs synchronously on the lane thread as soon as the future completes.
+      ticket
+          .result()
+          .whenComplete((value, failure) -> queueOnComplete.set(ai.queue(Lane.INFERENCE)));
+      release.countDown();
+
+      assertThat(await(ticket)).isEqualTo("done");
+      assertThat(queueOnComplete.get()).isEmpty();
     }
   }
 

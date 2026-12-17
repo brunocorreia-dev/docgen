@@ -5,6 +5,8 @@ import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.StreamEven
 import io.github.brunocorreiadev.docgen.backend.engine.EngineException;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineProcessManager;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineUnavailableException;
+import io.github.brunocorreiadev.docgen.backend.metrics.MetricsService;
+import io.github.brunocorreiadev.docgen.backend.metrics.OperationMetricCollector;
 import io.github.brunocorreiadev.docgen.backend.operations.OperationInfo;
 import io.github.brunocorreiadev.docgen.backend.operations.OperationService;
 import io.github.brunocorreiadev.docgen.backend.tasks.BackgroundTaskExecutor;
@@ -49,15 +51,20 @@ public class AiOperations implements AutoCloseable {
   private final EngineProcessManager engine;
   private final OperationService operations;
   private final BackgroundTaskExecutor background;
+  private final MetricsService metrics;
   private final Map<Lane, Worker> workers = new EnumMap<>(Lane.class);
   private final List<Runnable> listeners = new CopyOnWriteArrayList<>();
   private volatile boolean closed;
 
   AiOperations(
-      EngineProcessManager engine, OperationService operations, BackgroundTaskExecutor background) {
+      EngineProcessManager engine,
+      OperationService operations,
+      BackgroundTaskExecutor background,
+      MetricsService metrics) {
     this.engine = engine;
     this.operations = operations;
     this.background = background;
+    this.metrics = metrics;
     for (Lane lane : Lane.values()) {
       Worker worker = new Worker(lane);
       workers.put(lane, worker);
@@ -89,7 +96,7 @@ public class AiOperations implements AutoCloseable {
         new Job<>(
             new QueuedOperation(operation.id(), lane, projectId, type, model, false),
             call,
-            onEvent == null ? event -> {} : onEvent);
+            new OperationMetricCollector(operation.id(), onEvent == null ? event -> {} : onEvent));
     if (!workers.get(lane).add(job)) {
       operations.cancel(operation.id());
       throw new IllegalStateException("DocGen is closing");
@@ -110,8 +117,8 @@ public class AiOperations implements AutoCloseable {
       Optional<Job<?>> removed = worker.removePending(operationId);
       if (removed.isPresent()) {
         operations.cancel(operationId);
-        removed.get().future.completeExceptionally(cancelled("cancelled before it started"));
         notifyListeners();
+        removed.get().future.completeExceptionally(cancelled("cancelled before it started"));
         return true;
       }
       if (worker.markCancelRequested(operationId)) {
@@ -226,60 +233,63 @@ public class AiOperations implements AutoCloseable {
   private final class Job<T> {
     final QueuedOperation info;
     final EngineCall<T> call;
-    final Consumer<StreamEvent> onEvent;
+    final OperationMetricCollector collector;
     final CompletableFuture<T> future = new CompletableFuture<>();
     volatile boolean cancelRequested;
 
-    Job(QueuedOperation info, EngineCall<T> call, Consumer<StreamEvent> onEvent) {
+    Job(QueuedOperation info, EngineCall<T> call, OperationMetricCollector collector) {
       this.info = info;
       this.call = call;
-      this.onEvent = onEvent;
+      this.collector = collector;
     }
 
     UUID id() {
       return info.operationId();
     }
 
-    void execute() {
+    Runnable execute() {
       UUID id = id();
       try {
         if (cancelRequested) {
           operations.cancel(id);
-          future.completeExceptionally(cancelled("cancelled before it started"));
-          return;
+          metrics.recordOperationMetric(collector.finish());
+          return () -> future.completeExceptionally(cancelled("cancelled before it started"));
         }
         operations.start(id);
-        T value = call.run(engine.client(), id, onEvent);
+        collector.markStarted();
+        T value = call.run(engine.client(), id, collector);
         if (cancelRequested) {
           // The engine finished before the cancel reached it; the user still asked to stop.
           operations.cancel(id);
-          future.completeExceptionally(cancelled("cancelled"));
-          return;
+          metrics.recordOperationMetric(collector.finish());
+          return () -> future.completeExceptionally(cancelled("cancelled"));
         }
         operations.succeed(id);
-        future.complete(value);
+        metrics.recordOperationMetric(collector.finish());
+        return () -> future.complete(value);
       } catch (EngineUnavailableException e) {
-        finish(id, ENGINE_UNAVAILABLE, e.getMessage(), e);
+        return finish(id, ENGINE_UNAVAILABLE, e.getMessage(), e);
       } catch (EngineException e) {
         if (e.code() == ErrorCode.CANCELLED) {
           operations.cancel(id);
-          future.completeExceptionally(e);
-        } else {
-          finish(id, e.code().name(), e.getMessage(), e);
+          metrics.recordOperationMetric(collector.finish());
+          return () -> future.completeExceptionally(e);
         }
+        return finish(id, e.code().name(), e.getMessage(), e);
       } catch (RuntimeException e) {
         log.error("AI operation {} failed inside DocGen", id, e);
-        finish(id, INTERNAL_ERROR, "Unexpected error: " + e.getClass().getSimpleName(), e);
+        return finish(id, INTERNAL_ERROR, "Unexpected error: " + e.getClass().getSimpleName(), e);
       }
     }
 
-    private void finish(UUID id, String code, String message, RuntimeException failure) {
+    private Runnable finish(UUID id, String code, String message, RuntimeException failure) {
       try {
         operations.fail(id, code, message);
       } catch (RuntimeException e) {
         log.warn("Could not record the failure of operation {}", id, e);
       }
-      future.completeExceptionally(failure);
+      metrics.recordOperationMetric(collector.finish());
+      return () -> future.completeExceptionally(failure);
     }
   }
 
@@ -383,13 +393,17 @@ public class AiOperations implements AutoCloseable {
             return;
           }
           notifyListeners();
+          Runnable complete = null;
           try {
-            job.execute();
+            complete = job.execute();
           } finally {
             synchronized (this) {
               running = null;
             }
             notifyListeners();
+            if (complete != null) {
+              complete.run();
+            }
           }
         }
       } catch (InterruptedException e) {

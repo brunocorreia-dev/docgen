@@ -1,5 +1,8 @@
 package io.github.brunocorreiadev.docgen.backend.bootstrap;
 
+import io.github.brunocorreiadev.docgen.backend.metrics.MetricsService;
+import io.github.brunocorreiadev.docgen.backend.metrics.UsageEventCategory;
+import io.github.brunocorreiadev.docgen.backend.metrics.UsageEventType;
 import io.github.brunocorreiadev.docgen.backend.persistence.DatabaseEncryption;
 import io.github.brunocorreiadev.docgen.backend.persistence.DatabaseKeyStore;
 import io.github.brunocorreiadev.docgen.backend.persistence.DatabaseSettings;
@@ -58,6 +61,16 @@ public final class DocGenBootstrap {
             .run(args);
 
     Duration startupTime = Duration.ofNanos(System.nanoTime() - startNanos);
+    context
+        .getBeanProvider(MetricsService.class)
+        .ifAvailable(metrics ->
+            metrics.recordEvent(
+                UsageEventCategory.SYSTEM,
+                UsageEventType.APP_STARTED,
+                null,
+                null,
+                startupTime.toMillis(),
+                null));
     log.info(
         "DocGen backend started in {} ms (data directory: {})",
         startupTime.toMillis(),

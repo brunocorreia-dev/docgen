@@ -25,8 +25,11 @@ import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ModelInfo;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ModelPullResult;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.StreamEvent;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.SuggestedRequirement;
+import io.github.brunocorreiadev.docgen.backend.files.AuthorizedWriter;
 import io.github.brunocorreiadev.docgen.backend.files.FileGuardian;
 import io.github.brunocorreiadev.docgen.backend.files.Inventory;
+import io.github.brunocorreiadev.docgen.backend.metrics.MetricsService;
+import io.github.brunocorreiadev.docgen.backend.metrics.UsabilitySnapshot;
 import io.github.brunocorreiadev.docgen.backend.operations.OperationInfo;
 import io.github.brunocorreiadev.docgen.backend.operations.OperationService;
 import io.github.brunocorreiadev.docgen.backend.persistence.KeyProtection;
@@ -59,6 +62,7 @@ import io.github.brunocorreiadev.docgen.desktop.projects.ProjectsViewModel;
 import io.github.brunocorreiadev.docgen.desktop.projects.ProjectsViewModel.FileRules;
 import io.github.brunocorreiadev.docgen.desktop.requirements.RequirementsView;
 import io.github.brunocorreiadev.docgen.desktop.requirements.RequirementsViewModel;
+import io.github.brunocorreiadev.docgen.desktop.settings.DiagnosticsViewModel;
 import io.github.brunocorreiadev.docgen.desktop.settings.SettingsView;
 import io.github.brunocorreiadev.docgen.desktop.settings.SettingsViewModel;
 import io.github.brunocorreiadev.docgen.desktop.shell.NavigationSection;
@@ -103,6 +107,8 @@ final class DesktopAreas {
     OperationService operations = context.getBean(OperationService.class);
     FileGuardian guardian = context.getBean(FileGuardian.class);
     KeyProtection keyProtection = context.getBean(KeyProtection.class);
+    MetricsService metrics = context.getBean(MetricsService.class);
+    AuthorizedWriter writer = context.getBean(AuthorizedWriter.class);
 
     ProjectsViewModel projects =
         new ProjectsViewModel(projectsBackend(projectService, settings), shell, runner, messages);
@@ -171,6 +177,48 @@ final class DesktopAreas {
             },
             runner,
             messages);
+    DiagnosticsViewModel diagnosticsArea =
+        new DiagnosticsViewModel(
+            new DiagnosticsViewModel.Backend() {
+              @Override
+              public UsabilitySnapshot snapshot() {
+                return metrics.snapshot();
+              }
+
+              @Override
+              public String exportJson() {
+                return metrics
+                    .exportDiagnostics(shell.version(), hardware.read(), modelService.status())
+                    .toJson();
+              }
+
+              @Override
+              public Optional<String> existingExport(Path directory) {
+                return writer
+                    .current(directory, DiagnosticsViewModel.EXPORT_FILE_NAME)
+                    .map(AuthorizedWriter.ExistingFile::sha256);
+              }
+
+              @Override
+              public Path export(
+                  Path directory, String json, String expectedSha256, boolean confirmed) {
+                return writer
+                    .export(
+                        directory,
+                        DiagnosticsViewModel.EXPORT_FILE_NAME,
+                        json,
+                        expectedSha256,
+                        confirmed)
+                    .path();
+              }
+
+              @Override
+              public void clearAll() {
+                metrics.clearAll();
+              }
+            },
+            runner,
+            messages);
 
     // The queue and the history change from lane threads; read them again on the UI thread.
     ai.addQueueListener(() ->
@@ -196,7 +244,9 @@ final class DesktopAreas {
     areas.put(NavigationSection.HISTORY, () -> HistoryView.build(history, messages));
     areas.put(
         NavigationSection.SETTINGS,
-        () -> SettingsView.build(settingsArea, messages, shell.dataDirectory(), keyProtection));
+        () ->
+            SettingsView.build(
+                settingsArea, diagnosticsArea, messages, shell.dataDirectory(), keyProtection));
     return areas;
   }
 

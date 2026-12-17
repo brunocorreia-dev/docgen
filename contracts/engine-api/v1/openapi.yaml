@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: DocGen Engine API
-  version: "1.3"
+  version: "1.4"
   summary: Internal API between the DocGen Java application and the Python engine.
   description: |
     Contract version 1.2. Hand-written, contract-first source of truth (D-06); long-running
@@ -1406,3 +1406,6 @@ components:
           type: string
         result_schema_version:
           type: string
+        metrics:
+          $ref: "#/components/schemas/InferenceMetrics"
+          description: Optional aggregate inference metrics measured during this operation (1.4).

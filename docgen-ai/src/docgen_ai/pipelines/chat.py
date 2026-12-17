@@ -13,7 +13,7 @@ acknowledgement so that the roles keep alternating before the real conversation 
 
 from docgen_ai.contract import ChatMessage, ChatRequest, ChatResult, Provenance
 from docgen_ai.pipelines import context
-from docgen_ai.pipelines.generation import complete, options_for
+from docgen_ai.pipelines.generation import MetricsCollector, complete, options_for
 from docgen_ai.pipelines.runner import Emitter, OutputInvalidError
 from docgen_ai.prompts import CHAT, CHAT_FILES, CHAT_FILES_ACK
 from docgen_ai.providers.base import Message, ModelProvider
@@ -55,6 +55,7 @@ async def run(
     messages.extend(Message(m.role, m.content) for m in history)
 
     emitter.progress("generating")
+    collector = MetricsCollector()
     generated = await complete(
         provider,
         request.model,
@@ -63,6 +64,7 @@ async def run(
         emitter,
         stream_tokens=True,
         max_chars=MAX_ANSWER_CHARS,
+        collector=collector,
     )
     content = generated.text.strip()
     if not content:
@@ -77,6 +79,7 @@ async def run(
         parameters=options.as_dict() or None,
         prompt_version=CHAT.id,
         result_schema_version="1",
+        metrics=collector.to_inference_metrics(),
     )
     return result, provenance
 

@@ -1,9 +1,15 @@
 # Changelog — engine-api v1
 
-## Não lançado
+## 1.4 (2026-12-16)
 
-Correções da auditoria técnica; nenhum campo novo nem removido, clientes da 1.0 a 1.3 continuam
-compatíveis.
+Versão MINOR: só acrescenta; clientes da 1.0 a 1.3 continuam compatíveis.
+
+- `Provenance`: campo opcional `metrics` (`InferenceMetrics`) preenchido pelas pipelines que
+  chamam o provedor de modelo (`inference-test`, `code-analysis`, `documents`, `chat` e
+  `requirements-review`), permitindo medir `prompt_tokens`, `completion_tokens`, `load_duration_ms`
+  e `tokens_per_second` localmente sem novas rotas.
+
+Correções da auditoria técnica que entram nesta versão, sem campo novo nem removido:
 
 - Chat: o prompt passa a `chat-v2`; os arquivos do projeto saem da mensagem `system` e vão numa
   mensagem `user` própria, como dados não confiáveis, para que instruções escritas no repositório

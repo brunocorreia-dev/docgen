@@ -10,6 +10,7 @@ import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.CodeAnalys
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ResultEvent;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.StreamEvent;
 import io.github.brunocorreiadev.docgen.backend.files.ContextPackage;
+import io.github.brunocorreiadev.docgen.backend.metrics.MetricsService;
 import io.github.brunocorreiadev.docgen.backend.tasks.ThreadGuard;
 import java.time.Clock;
 import java.util.List;
@@ -33,6 +34,7 @@ public class AnalysisService {
   private final ProjectContext context;
   private final AnalysisReportRepository reports;
   private final TransactionTemplate transactions;
+  private final MetricsService metrics;
   private final Clock clock;
 
   AnalysisService(
@@ -40,11 +42,13 @@ public class AnalysisService {
       ProjectContext context,
       AnalysisReportRepository reports,
       TransactionTemplate transactions,
+      MetricsService metrics,
       Clock clock) {
     this.ai = ai;
     this.context = context;
     this.reports = reports;
     this.transactions = transactions;
+    this.metrics = metrics;
     this.clock = clock;
   }
 
@@ -65,6 +69,7 @@ public class AnalysisService {
         prepared.model(),
         null,
         (client, operationId, events) -> {
+          metrics.recordOperationContext(operationId, prepared.report());
           ResultEvent result =
               client.codeAnalysis(
                   new CodeAnalysisRequest(
@@ -76,7 +81,10 @@ public class AnalysisService {
                       null),
                   events);
           CodeAnalysisResult analysis = EngineContract.payload(result, CodeAnalysisResult.class);
-          return store(projectId, operationId, result, analysis, prepared.report());
+          AnalysisReportInfo saved =
+              store(projectId, operationId, result, analysis, prepared.report());
+          metrics.recordMilestoneOnce(MetricsService.MILESTONE_FIRST_ANALYSIS);
+          return saved;
         },
         onEvent);
   }

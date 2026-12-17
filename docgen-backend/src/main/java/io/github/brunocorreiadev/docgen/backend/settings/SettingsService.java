@@ -1,5 +1,6 @@
 package io.github.brunocorreiadev.docgen.backend.settings;
 
+import io.github.brunocorreiadev.docgen.backend.metrics.MetricsService;
 import io.github.brunocorreiadev.docgen.backend.settings.SettingDefinition.Scope;
 import io.github.brunocorreiadev.docgen.backend.tasks.ThreadGuard;
 import java.util.Objects;
@@ -14,10 +15,15 @@ public class SettingsService {
 
   private final AppSettingRepository appSettings;
   private final ProjectSettingRepository projectSettings;
+  private final MetricsService metrics;
 
-  SettingsService(AppSettingRepository appSettings, ProjectSettingRepository projectSettings) {
+  SettingsService(
+      AppSettingRepository appSettings,
+      ProjectSettingRepository projectSettings,
+      MetricsService metrics) {
     this.appSettings = appSettings;
     this.projectSettings = projectSettings;
+    this.metrics = metrics;
   }
 
   @Transactional(readOnly = true)
@@ -40,6 +46,9 @@ public class SettingsService {
         .ifPresentOrElse(
             stored -> stored.changeValue(value),
             () -> appSettings.save(new AppSetting(setting.key(), value)));
+    if (Settings.AI_MODEL.equals(setting) && !value.isBlank()) {
+      metrics.recordMilestoneOnce(MetricsService.MILESTONE_MODEL_SELECTED);
+    }
   }
 
   @Transactional(readOnly = true)

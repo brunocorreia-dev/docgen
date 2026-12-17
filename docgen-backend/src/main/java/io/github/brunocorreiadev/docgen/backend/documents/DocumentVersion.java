@@ -93,6 +93,10 @@ class DocumentVersion {
     return sha256;
   }
 
+  String model() {
+    return model;
+  }
+
   void markApplied(Instant now) {
     appliedAt = now;
   }
