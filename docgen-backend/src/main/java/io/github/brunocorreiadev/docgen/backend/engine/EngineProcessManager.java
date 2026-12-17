@@ -19,10 +19,13 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -44,6 +47,15 @@ import tools.jackson.core.JacksonException;
 public class EngineProcessManager implements AutoCloseable {
 
   static final int MAX_HANDSHAKE_LINE = 4096;
+
+  /**
+   * Libraries the system loader would inject into the engine ({@code LD_PRELOAD}, {@code LD_AUDIT},
+   * and {@code DYLD_*} on macOS), and proxies: the engine reaches only Ollama on this machine and
+   * ignores proxies already; removing them keeps it so whatever the HTTP library does.
+   */
+  private static final Set<String> LOADER_OR_PROXY_VARIABLES =
+      Set.of("LD_PRELOAD", "LD_AUDIT", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY");
+
   private static final Duration STABLE_UPTIME = Duration.ofSeconds(60);
   private static final Logger log = LoggerFactory.getLogger(EngineProcessManager.class);
   private static final Logger engineLog = LoggerFactory.getLogger("docgen.engine.process");
@@ -55,6 +67,9 @@ public class EngineProcessManager implements AutoCloseable {
       Executors.newSingleThreadScheduledExecutor(
           Thread.ofPlatform().daemon().name("engine-restart").factory());
   private final List<Consumer<EngineStatus>> listeners = new CopyOnWriteArrayList<>();
+  private final ExecutorService notifications =
+      Executors.newSingleThreadExecutor(
+          Thread.ofPlatform().daemon().name("engine-status").factory());
 
   private final Object lock = new Object();
   private volatile EngineStatus status;
@@ -82,7 +97,11 @@ public class EngineProcessManager implements AutoCloseable {
     return status;
   }
 
-  /** Called on every status change, on the thread that made it. */
+  /**
+   * Called on every status change, in order, on a thread of the manager's own: never while the
+   * manager holds its lock, so a listener that waits for another thread cannot block a start, a
+   * restart or a stop. Read {@link #status()} for the latest state.
+   */
   public void addStatusListener(Consumer<EngineStatus> listener) {
     listeners.add(listener);
   }
@@ -164,7 +183,11 @@ public class EngineProcessManager implements AutoCloseable {
    */
   static boolean isRemovedFromEngineEnvironment(String name) {
     String upper = name.toUpperCase(Locale.ROOT);
-    return upper.startsWith("PYTHON") || upper.startsWith("OTEL_") || upper.startsWith("FASTAPI_");
+    return upper.startsWith("PYTHON")
+        || upper.startsWith("OTEL_")
+        || upper.startsWith("FASTAPI_")
+        || LOADER_OR_PROXY_VARIABLES.contains(upper)
+        || upper.startsWith("DYLD_");
   }
 
   /** A started process and its token; the token is handed only to the client, never logged. */
@@ -362,12 +385,15 @@ public class EngineProcessManager implements AutoCloseable {
   public void stop() {
     Process running;
     EngineClient runningClient;
+    OutputStream runningStdin;
     synchronized (lock) {
       stopping = true;
       running = process;
       runningClient = client;
+      runningStdin = stdin;
       process = null;
       client = null;
+      stdin = null;
     }
     if (running != null) {
       if (runningClient != null) {
@@ -378,7 +404,7 @@ public class EngineProcessManager implements AutoCloseable {
         }
         runningClient.close();
       }
-      closeStdin();
+      closeQuietly(runningStdin);
       awaitOrKill(running, properties.shutdownGrace());
     }
     synchronized (lock) {
@@ -388,9 +414,7 @@ public class EngineProcessManager implements AutoCloseable {
     }
   }
 
-  private void closeStdin() {
-    OutputStream current = stdin;
-    stdin = null;
+  private static void closeQuietly(OutputStream current) {
     if (current != null) {
       try {
         current.close();
@@ -431,12 +455,18 @@ public class EngineProcessManager implements AutoCloseable {
 
   private void setStatus(EngineStatus next) {
     status = next;
-    for (Consumer<EngineStatus> listener : listeners) {
-      try {
-        listener.accept(next);
-      } catch (RuntimeException e) {
-        log.warn("Engine status listener failed", e);
-      }
+    try {
+      notifications.execute(() -> {
+        for (Consumer<EngineStatus> listener : listeners) {
+          try {
+            listener.accept(next);
+          } catch (RuntimeException e) {
+            log.warn("Engine status listener failed", e);
+          }
+        }
+      });
+    } catch (RejectedExecutionException e) {
+      // Closed: nobody is listening any more.
     }
   }
 
@@ -444,6 +474,12 @@ public class EngineProcessManager implements AutoCloseable {
   public void close() {
     stop();
     restarts.shutdownNow();
+    notifications.shutdown();
+    try {
+      notifications.awaitTermination(2, TimeUnit.SECONDS);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+    }
   }
 
   /** The engine could not be started; the message never contains the token. */

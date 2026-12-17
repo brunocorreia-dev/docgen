@@ -14,6 +14,7 @@ import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.Requiremen
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ResultEvent;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.StreamEvent;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.SuggestedRequirement;
+import io.github.brunocorreiadev.docgen.backend.engine.RequestSize;
 import io.github.brunocorreiadev.docgen.backend.tasks.ThreadGuard;
 import io.github.brunocorreiadev.docgen.backend.workspace.ProjectInfo;
 import io.github.brunocorreiadev.docgen.backend.workspace.ProjectService;
@@ -22,6 +23,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Consumer;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -148,6 +150,15 @@ public class RequirementService {
     if (items.isEmpty()) {
       throw new IllegalStateException("Add at least one requirement before asking for a review");
     }
+    long size = RequestSize.json(project.name()) + items.stream().mapToLong(RequestSize::of).sum();
+    if (size > RequestSize.BUDGET) {
+      throw new IllegalStateException(
+          "The requirements are too long to review at once ("
+              + size / 1024
+              + " KiB of "
+              + RequestSize.BUDGET / 1024
+              + " KiB): mark obsolete or delete some first");
+    }
     String chosen = context.model(model);
     int contextWindow = context.contextWindow();
     return ai.submit(
@@ -178,8 +189,13 @@ public class RequirementService {
             .toList());
   }
 
+  /** The project's newest review; reads only that one. */
   public Optional<RequirementReviewInfo> latestReview(UUID projectId) {
-    return reviews(projectId).stream().findFirst();
+    ThreadGuard.requireNotUiThread("read requirement review");
+    return transactions.execute(status ->
+        reviews
+            .findFirstByProjectIdOrderByCreatedAtDesc(projectId)
+            .map(RequirementService::toInfo));
   }
 
   /** REQUIREMENTS.md as it would be rendered now. */
@@ -227,13 +243,16 @@ public class RequirementService {
 
   /** Inside a transaction: takes the project's next requirement number. */
   private int nextNumber(UUID projectId) {
-    int updated =
+    String increment =
+        "UPDATE requirement_sequence SET last_number = last_number + 1 WHERE project_id = ?";
+    if (jdbc.update(increment, projectId) == 0) {
+      try {
         jdbc.update(
-            "UPDATE requirement_sequence SET last_number = last_number + 1 WHERE project_id = ?",
-            projectId);
-    if (updated == 0) {
-      jdbc.update(
-          "INSERT INTO requirement_sequence (project_id, last_number) VALUES (?, 1)", projectId);
+            "INSERT INTO requirement_sequence (project_id, last_number) VALUES (?, 1)", projectId);
+      } catch (DuplicateKeyException e) {
+        // Another transaction took the project's first number at the same time and committed.
+        jdbc.update(increment, projectId);
+      }
     }
     return jdbc.queryForObject(
         "SELECT last_number FROM requirement_sequence WHERE project_id = ?",

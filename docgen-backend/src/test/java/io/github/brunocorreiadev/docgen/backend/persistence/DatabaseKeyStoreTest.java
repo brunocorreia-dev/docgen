@@ -97,4 +97,21 @@ class DatabaseKeyStoreTest {
         .isInstanceOf(DatabaseKeyException.class)
         .hasMessageContaining("unknown");
   }
+
+  @Test
+  void creatingAKeyWhereOneAppearedKeepsTheOneThatIsThere() throws Exception {
+    DataDirectory data = DataDirectory.ensureCreated(temp.resolve("data"));
+    DatabaseKeyStore store = DatabaseKeyStore.forPlatform(data);
+    String first = store.loadOrCreate();
+    Path keyFile = data.keysDirectory().resolve(DatabaseKeyStore.FILE_NAME);
+    byte[] before = Files.readAllBytes(keyFile);
+
+    // As when another start stored its key between the check and the creation.
+    String second = store.create(keyFile);
+
+    assertThat(second).isEqualTo(first);
+    assertThat(Files.readAllBytes(keyFile)).isEqualTo(before);
+    assertThat(data.keysDirectory().resolve(DatabaseKeyStore.FILE_NAME + ".partial"))
+        .doesNotExist();
+  }
 }

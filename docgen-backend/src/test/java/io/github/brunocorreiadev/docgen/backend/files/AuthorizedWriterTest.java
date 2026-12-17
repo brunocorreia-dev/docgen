@@ -187,4 +187,32 @@ class AuthorizedWriterTest {
     assertThat(problemOf(() -> writer.export(exports, "../x.md", "x", null, true)))
         .isEqualTo(Problem.OUTSIDE_ROOT);
   }
+
+  @Test
+  void exportsThroughALinkButNeverIntoASystemFolder() throws IOException {
+    Path secrets = Files.createDirectories(temp.resolve("home/.ssh"));
+    Path documents = Files.createDirectories(temp.resolve("elsewhere/documents"));
+    AuthorizedWriter guarded =
+        new AuthorizedWriter(
+            DataDirectory.ensureCreated(temp.resolve("data")),
+            Clock.fixed(Instant.parse("2026-12-11T00:00:00Z"), ZoneOffset.UTC),
+            java.util.List.of(temp.resolve("home/.ssh")));
+    Path linkToDocuments = temp.resolve("documents-link");
+    Path linkToSecrets = temp.resolve("secrets-link");
+    try {
+      Files.createSymbolicLink(linkToDocuments, documents);
+      Files.createSymbolicLink(linkToSecrets, secrets);
+    } catch (UnsupportedOperationException | IOException e) {
+      assumeThat(false).as("symbolic links not available: " + e).isTrue();
+    }
+
+    guarded.export(linkToDocuments, "README.md", "# Exported", null, true);
+
+    assertThat(Files.readString(documents.resolve("README.md"))).isEqualTo("# Exported");
+    assertThat(problemOf(() -> guarded.export(secrets, "README.md", "x", null, true)))
+        .isEqualTo(Problem.INVALID_EXPORT_DIRECTORY);
+    assertThat(problemOf(() -> guarded.export(linkToSecrets, "README.md", "x", null, true)))
+        .isEqualTo(Problem.INVALID_EXPORT_DIRECTORY);
+    assertThat(secrets.resolve("README.md")).doesNotExist();
+  }
 }

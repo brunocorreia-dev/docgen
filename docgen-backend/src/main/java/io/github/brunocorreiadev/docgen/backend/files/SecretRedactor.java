@@ -1,6 +1,9 @@
 package io.github.brunocorreiadev.docgen.backend.files;
 
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -20,14 +23,20 @@ public final class SecretRedactor {
 
   private record Rule(Pattern pattern, int group) {}
 
+  /**
+   * Header and footer of a private key block (PEM, OpenSSH, PGP). Blocks are found by {@link
+   * #redactKeyBlocks}, not by one expression with a back reference: that one scanned the rest of
+   * the text again for every header without a footer, so a file full of headers took quadratic
+   * time.
+   */
+  private static final Pattern KEY_BEGIN =
+      Pattern.compile("-----BEGIN ([A-Z0-9 ]{0,40})PRIVATE KEY(?: BLOCK)?-----");
+
+  private static final Pattern KEY_END =
+      Pattern.compile("-----END ([A-Z0-9 ]{0,40})PRIVATE KEY(?: BLOCK)?-----");
+
   private static final List<Rule> RULES =
       List.of(
-          // Whole private key blocks (PEM, OpenSSH, PGP).
-          new Rule(
-              Pattern.compile(
-                  "-----BEGIN ([A-Z0-9 ]*)PRIVATE KEY( BLOCK)?-----[\\s\\S]*?"
-                      + "-----END \\1PRIVATE KEY( BLOCK)?-----"),
-              0),
           // Cloud and service tokens with a recognizable shape.
           new Rule(Pattern.compile("\\b(?:AKIA|ASIA)[0-9A-Z]{16}\\b"), 0),
           new Rule(Pattern.compile("\\bgh[pousr]_[A-Za-z0-9]{36,}\\b"), 0),
@@ -60,8 +69,9 @@ public final class SecretRedactor {
   private SecretRedactor() {}
 
   public static Redaction redact(String text) {
-    String current = text;
-    int count = 0;
+    Redaction keys = redactKeyBlocks(text);
+    String current = keys.text();
+    int count = keys.count();
     for (Rule rule : RULES) {
       Matcher matcher = rule.pattern().matcher(current);
       StringBuilder out = new StringBuilder(current.length());
@@ -87,17 +97,82 @@ public final class SecretRedactor {
     return new Redaction(current, count);
   }
 
+  /**
+   * Replaces every private key block, from its header to the next footer with the same label, in
+   * time linear in the text: the footers are listed once, then each header looks up the first one
+   * after it.
+   */
+  static Redaction redactKeyBlocks(String text) {
+    if (!text.contains("PRIVATE KEY")) {
+      return new Redaction(text, 0);
+    }
+    Map<String, List<int[]>> footers = new HashMap<>();
+    Matcher end = KEY_END.matcher(text);
+    while (end.find()) {
+      footers
+          .computeIfAbsent(end.group(1), label -> new ArrayList<>())
+          .add(new int[] {end.start(), end.end()});
+    }
+    if (footers.isEmpty()) {
+      return new Redaction(text, 0);
+    }
+    StringBuilder out = new StringBuilder(text.length());
+    Matcher begin = KEY_BEGIN.matcher(text);
+    int last = 0;
+    int count = 0;
+    int from = 0;
+    while (from < text.length() && begin.find(from)) {
+      int[] footer = firstFrom(footers.get(begin.group(1)), begin.end());
+      if (footer == null) {
+        from = begin.end();
+        continue;
+      }
+      out.append(text, last, begin.start()).append(PLACEHOLDER);
+      last = footer[1];
+      from = footer[1];
+      count++;
+    }
+    if (count == 0) {
+      return new Redaction(text, 0);
+    }
+    out.append(text, last, text.length());
+    return new Redaction(out.toString(), count);
+  }
+
+  /** The first footer that starts at {@code position} or later; footers are in text order. */
+  private static int[] firstFrom(List<int[]> footers, int position) {
+    if (footers == null) {
+      return null;
+    }
+    int low = 0;
+    int high = footers.size();
+    while (low < high) {
+      int middle = (low + high) >>> 1;
+      if (footers.get(middle)[0] < position) {
+        low = middle + 1;
+      } else {
+        high = middle;
+      }
+    }
+    return low < footers.size() ? footers.get(low) : null;
+  }
+
+  /**
+   * An environment variable named in place of the value: {@code $DB_PASSWORD} (upper case, as
+   * environment variables are written) or {@code %DB_PASSWORD%}. A value that merely starts with
+   * {@code $} or {@code %}, such as a bcrypt hash or a password, is still replaced.
+   */
+  private static final Pattern VARIABLE =
+      Pattern.compile("\\$[A-Z_][A-Z0-9_]*|%[A-Za-z_][A-Za-z0-9_]*%");
+
   /** Code that reads the value from the environment or a secret store. */
   private static final Pattern REFERENCE =
       Pattern.compile(
           "(?:os\\.environ|os\\.getenv|process\\.env|System\\.getenv|ENV\\[|getenv\\(|env\\()");
 
   /** References to a secret kept elsewhere, not the secret itself. */
-  private static boolean isPlaceholder(String value) {
-    return value.startsWith("${")
-        || value.startsWith("$")
-        || value.startsWith("{{")
-        || value.startsWith("%")
+  static boolean isPlaceholder(String value) {
+    return VARIABLE.matcher(value).matches()
         || value.equals(PLACEHOLDER)
         || value.startsWith("[REDACTED")
         || REFERENCE.matcher(value).lookingAt()

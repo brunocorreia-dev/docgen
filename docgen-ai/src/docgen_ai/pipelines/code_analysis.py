@@ -35,7 +35,7 @@ async def run(
         Message("system", CODE_ANALYSIS.system),
         Message(
             "user",
-            f"Project name: {request.project_name}\n\n{facts_text}\n\n"
+            f'Project name: "{context.as_data_line(request.project_name)}"\n\n{facts_text}\n\n'
             f"Boundary marker: {project.marker}\n"
             + (
                 "Project files:\n\n"

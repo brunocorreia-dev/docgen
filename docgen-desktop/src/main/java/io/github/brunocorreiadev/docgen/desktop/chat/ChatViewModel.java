@@ -63,6 +63,18 @@ public final class ChatViewModel extends AsyncViewModel {
   private final Latest conversationLoads = new Latest();
   private final Latest messageLoads = new Latest();
 
+  // The answer being written, on the UI thread: shown only while its conversation is open, and
+  // kept, so that going back to that conversation shows it again.
+  private UUID answeredConversation;
+  private final StringBuilder answerSoFar = new StringBuilder();
+
+  // Tokens that arrived on the lane's thread and are not on the UI yet. A single UI task takes
+  // all of them, however many came, instead of one task and one copy of the answer per token.
+  private final Object pendingLock = new Object();
+  private final StringBuilder pendingTokens = new StringBuilder();
+  private UUID pendingConversation;
+  private boolean flushScheduled;
+
   public ChatViewModel(
       Backend backend, ShellViewModel shell, UiTaskRunner runner, Messages messages) {
     super(runner, messages);
@@ -93,7 +105,7 @@ public final class ChatViewModel extends AsyncViewModel {
 
   public CompletableFuture<Void> open(ConversationInfo chosen) {
     conversation.set(chosen);
-    streaming.set("");
+    showAnswerSoFar();
     if (chosen == null) {
       chatMessages.clear();
       return CompletableFuture.completedFuture(null);
@@ -128,7 +140,7 @@ public final class ChatViewModel extends AsyncViewModel {
     }
     ConversationInfo current = conversation.get();
     input.set("");
-    streaming.set("");
+    clearAnswer();
     clearMessage();
     return call(
         () -> {
@@ -140,7 +152,7 @@ public final class ChatViewModel extends AsyncViewModel {
                   text,
                   event -> {
                     if (event instanceof TokenEvent token) {
-                      runner.onUi(() -> streaming.set(streaming.get() + token.text()));
+                      received(target.id(), token.text());
                     }
                   });
           return new Sent(target, ticket);
@@ -149,6 +161,7 @@ public final class ChatViewModel extends AsyncViewModel {
           if (current == null) {
             conversations.addFirst(sent.conversation());
             conversation.set(sent.conversation());
+            showAnswerSoFar();
           }
           answering.set(sent.ticket().operationId());
           reloadMessages(sent.conversation());
@@ -167,10 +180,68 @@ public final class ChatViewModel extends AsyncViewModel {
 
   private void finished(ConversationInfo shown) {
     answering.set(null);
-    streaming.set("");
-    if (shown.equals(conversation.get())) {
+    clearAnswer();
+    if (isOpen(shown.id())) {
       reloadMessages(shown);
     }
+  }
+
+  /** On the lane's thread: keeps the token and makes sure one UI task will show it. */
+  private void received(UUID conversationId, String text) {
+    boolean schedule;
+    synchronized (pendingLock) {
+      if (!conversationId.equals(pendingConversation)) {
+        pendingConversation = conversationId;
+        pendingTokens.setLength(0);
+      }
+      pendingTokens.append(text);
+      schedule = !flushScheduled;
+      flushScheduled = true;
+    }
+    if (schedule) {
+      runner.onUi(this::flushTokens);
+    }
+  }
+
+  private void flushTokens() {
+    String chunk;
+    UUID conversationId;
+    synchronized (pendingLock) {
+      chunk = pendingTokens.toString();
+      conversationId = pendingConversation;
+      pendingTokens.setLength(0);
+      flushScheduled = false;
+    }
+    if (chunk.isEmpty() || conversationId == null) {
+      return;
+    }
+    if (!conversationId.equals(answeredConversation)) {
+      answeredConversation = conversationId;
+      answerSoFar.setLength(0);
+    }
+    answerSoFar.append(chunk);
+    showAnswerSoFar();
+  }
+
+  /** The answer being written when its conversation is open; nothing otherwise. */
+  private void showAnswerSoFar() {
+    streaming.set(
+        answeredConversation != null && isOpen(answeredConversation) ? answerSoFar.toString() : "");
+  }
+
+  private void clearAnswer() {
+    synchronized (pendingLock) {
+      pendingTokens.setLength(0);
+      pendingConversation = null;
+    }
+    answeredConversation = null;
+    answerSoFar.setLength(0);
+    streaming.set("");
+  }
+
+  private boolean isOpen(UUID conversationId) {
+    ConversationInfo open = conversation.get();
+    return open != null && open.id().equals(conversationId);
   }
 
   static String title(String text) {

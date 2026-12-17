@@ -18,20 +18,24 @@ import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ModelReque
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ResultEvent;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ShutdownResponse;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.StreamEvent;
-import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.Reader;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Flow;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
@@ -50,6 +54,16 @@ import tools.jackson.core.JacksonException;
 public final class EngineClient implements AutoCloseable {
 
   private static final String NDJSON = "application/x-ndjson";
+
+  /**
+   * Longest line of a stream, in characters. The largest event is a result with a whole document
+   * (the engine stops a model at 400,000 characters) and its provenance; anything longer is a
+   * broken or hostile engine, and is refused before it fills the heap.
+   */
+  static final int MAX_EVENT_CHARS = 4 * 1024 * 1024;
+
+  /** Largest answer of a request that does not stream, and of an error. */
+  static final int MAX_RESPONSE_BYTES = 1024 * 1024;
 
   private final URI base;
   private final String authorization;
@@ -200,22 +214,26 @@ public final class EngineClient implements AutoCloseable {
   }
 
   private <T> T send(HttpRequest request, int expectedStatus, Class<T> type) {
-    HttpResponse<String> response;
+    HttpResponse<byte[]> response;
     try {
-      response = http.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+      response = http.send(request, info -> new LimitedBody(MAX_RESPONSE_BYTES));
     } catch (HttpTimeoutException e) {
       throw new EngineException(ErrorCode.TIMEOUT, "engine did not answer in time", e);
     } catch (IOException e) {
+      if (causedBy(e, ResponseTooLargeException.class)) {
+        throw new EngineException(ErrorCode.OUTPUT_INVALID, "engine answer is too large", e);
+      }
       throw new EngineUnavailableException("engine could not be reached", e);
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
       throw new EngineUnavailableException("interrupted while calling the engine", e);
     }
+    String body = new String(response.body(), StandardCharsets.UTF_8);
     if (response.statusCode() != expectedStatus) {
-      throw error(response.statusCode(), response.body());
+      throw error(response.statusCode(), body);
     }
     try {
-      return EngineContract.JSON.readValue(response.body(), type);
+      return EngineContract.JSON.readValue(body, type);
     } catch (JacksonException e) {
       throw new EngineException(ErrorCode.OUTPUT_INVALID, "engine answer breaks the contract", e);
     }
@@ -235,7 +253,9 @@ public final class EngineClient implements AutoCloseable {
     }
     try (InputStream body = response.body()) {
       if (response.statusCode() != 200) {
-        throw error(response.statusCode(), new String(body.readAllBytes(), StandardCharsets.UTF_8));
+        throw error(
+            response.statusCode(),
+            new String(body.readNBytes(MAX_RESPONSE_BYTES), StandardCharsets.UTF_8));
       }
       return readEvents(body, operationId, onEvent);
     } catch (IOException e) {
@@ -260,11 +280,11 @@ public final class EngineClient implements AutoCloseable {
             100,
             TimeUnit.MILLISECONDS);
     try {
-      BufferedReader reader =
-          new BufferedReader(new InputStreamReader(body, StandardCharsets.UTF_8));
+      LineReader reader =
+          new LineReader(new InputStreamReader(body, StandardCharsets.UTF_8), MAX_EVENT_CHARS);
       int expectedSeq = 0;
       String line;
-      while ((line = reader.readLine()) != null) {
+      while ((line = reader.next()) != null) {
         lastActivity.set(System.nanoTime());
         if (line.isBlank()) {
           continue;
@@ -316,6 +336,139 @@ public final class EngineClient implements AutoCloseable {
     }
     return new EngineException(
         ErrorCode.OUTPUT_INVALID, "engine answered HTTP " + status + " without a contract error");
+  }
+
+  private static boolean causedBy(Throwable failure, Class<? extends Throwable> type) {
+    for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+      if (type.isInstance(cause)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** An answer longer than the client accepts. */
+  static final class ResponseTooLargeException extends IOException {
+    ResponseTooLargeException(long limit) {
+      super("answer longer than " + limit + " bytes");
+    }
+  }
+
+  /**
+   * Collects an answer's bytes up to a limit, and stops reading as soon as it is passed, so that a
+   * broken engine cannot fill the heap. Keeps the timing of the JDK's own handlers.
+   */
+  static final class LimitedBody implements HttpResponse.BodySubscriber<byte[]> {
+    private final HttpResponse.BodySubscriber<byte[]> bytes =
+        HttpResponse.BodySubscribers.ofByteArray();
+    private final long limit;
+    private long received;
+    private boolean refused;
+    private Flow.Subscription subscription;
+
+    LimitedBody(long limit) {
+      this.limit = limit;
+    }
+
+    @Override
+    public CompletionStage<byte[]> getBody() {
+      return bytes.getBody();
+    }
+
+    @Override
+    public void onSubscribe(Flow.Subscription subscription) {
+      this.subscription = subscription;
+      bytes.onSubscribe(subscription);
+    }
+
+    @Override
+    public void onNext(List<ByteBuffer> items) {
+      if (refused) {
+        return;
+      }
+      for (ByteBuffer item : items) {
+        received += item.remaining();
+      }
+      if (received > limit) {
+        refused = true;
+        subscription.cancel();
+        bytes.onError(new ResponseTooLargeException(limit));
+        return;
+      }
+      bytes.onNext(items);
+    }
+
+    @Override
+    public void onError(Throwable throwable) {
+      if (!refused) {
+        bytes.onError(throwable);
+      }
+    }
+
+    @Override
+    public void onComplete() {
+      if (!refused) {
+        bytes.onComplete();
+      }
+    }
+  }
+
+  /**
+   * Reads lines ended by {@code \n} (an {@code \r} before it is dropped), refusing any line longer
+   * than a limit before it is read whole; {@link java.io.BufferedReader#readLine()} has no limit.
+   */
+  static final class LineReader {
+    private final Reader in;
+    private final int maxChars;
+    private final char[] buffer = new char[8192];
+    private int position;
+    private int end;
+
+    LineReader(Reader in, int maxChars) {
+      this.in = in;
+      this.maxChars = maxChars;
+    }
+
+    /** The next line, or null at the end of the stream. */
+    String next() throws IOException {
+      StringBuilder line = null;
+      while (true) {
+        if (position == end) {
+          end = in.read(buffer);
+          position = 0;
+          if (end <= 0) {
+            end = 0;
+            return line == null ? null : strip(line);
+          }
+        }
+        int start = position;
+        while (position < end && buffer[position] != '\n') {
+          position++;
+        }
+        if (line == null) {
+          line = new StringBuilder(Math.min(maxChars, Math.max(64, position - start)));
+        }
+        if (line.length() + (position - start) > maxChars + 1) {
+          throw new EngineException(ErrorCode.OUTPUT_INVALID, "stream event is too long");
+        }
+        line.append(buffer, start, position - start);
+        if (position < end) {
+          position++;
+          return strip(line);
+        }
+      }
+    }
+
+    private String strip(StringBuilder line) {
+      int length = line.length();
+      if (length > 0 && line.charAt(length - 1) == '\r') {
+        length--;
+      }
+      if (length > maxChars) {
+        throw new EngineException(ErrorCode.OUTPUT_INVALID, "stream event is too long");
+      }
+      return line.substring(0, length);
+    }
   }
 
   private static void closeQuietly(InputStream body) {

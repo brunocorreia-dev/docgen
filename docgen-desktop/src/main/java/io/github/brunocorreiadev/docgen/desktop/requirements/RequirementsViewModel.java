@@ -20,11 +20,14 @@ import io.github.brunocorreiadev.docgen.desktop.ui.Formats;
 import io.github.brunocorreiadev.docgen.desktop.ui.Latest;
 import io.github.brunocorreiadev.docgen.desktop.ui.UiTaskRunner;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 import javafx.beans.property.ObjectProperty;
 import javafx.beans.property.ReadOnlyObjectProperty;
 import javafx.beans.property.SimpleObjectProperty;
@@ -263,9 +266,9 @@ public final class RequirementsViewModel extends AsyncViewModel {
     return call(
         () -> backend.accept(project.id(), finding.suggestedRequirement()),
         added -> {
-          load();
           suggestions.remove(finding);
           showInfo(messages.format("requirements.suggestion.added", added.code()));
+          load();
         });
   }
 
@@ -284,14 +287,27 @@ public final class RequirementsViewModel extends AsyncViewModel {
                     .orElseGet(() -> messages.get("requirements.document.unchanged"))));
   }
 
+  /**
+   * Shows a review. A suggestion whose title is already the title of a requirement is not offered
+   * again: the review is stored as the model wrote it, so without this a suggestion the user
+   * accepted would come back with every reload of the area.
+   */
   private void showReview(RequirementReviewInfo review) {
+    Set<String> titles =
+        requirements.stream().map(r -> titleKey(r.title())).collect(Collectors.toSet());
     suggestions.setAll(
         review == null || review.result().findings() == null
             ? List.of()
             : review.result().findings().stream()
                 .filter(finding -> finding.suggestedRequirement() != null)
+                .filter(
+                    finding -> !titles.contains(titleKey(finding.suggestedRequirement().title())))
                 .toList());
     reviewMarkdown.set(review == null ? "" : markdown(review));
+  }
+
+  private static String titleKey(String title) {
+    return title == null ? "" : title.strip().toLowerCase(Locale.ROOT);
   }
 
   /** The review as Markdown, shown by the safe view; nothing in it is loaded or executed. */

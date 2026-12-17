@@ -6,10 +6,10 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.FileAttribute;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
@@ -26,7 +26,8 @@ import java.util.Set;
  * in {@code keys/database.key}, sealed by the platform's {@link KeyProtector}.
  *
  * <p>The user never types it, so encryption costs nothing in ease of use. An existing key file is
- * never overwritten: a damaged or foreign one stops the start with {@link DatabaseKeyException}.
+ * never overwritten, not even by two starts racing: a damaged or foreign one stops the start with
+ * {@link DatabaseKeyException}.
  */
 public final class DatabaseKeyStore {
 
@@ -53,6 +54,11 @@ public final class DatabaseKeyStore {
     return new DatabaseKeyStore(
         dataDirectory.keysDirectory(),
         KeyProtector.forCurrentPlatform(OperatingSystem.current() == OperatingSystem.WINDOWS));
+  }
+
+  /** Whether a key file is there, readable or not. */
+  public boolean exists() {
+    return Files.exists(keysDirectory.resolve(FILE_NAME), LinkOption.NOFOLLOW_LINKS);
   }
 
   /** The key as 64 lowercase hex characters; created and stored if there is none yet. */
@@ -106,7 +112,8 @@ public final class DatabaseKeyStore {
     }
   }
 
-  private String create(Path file) throws IOException {
+  /** Stores a new key in {@code file}, unless a key is already there: then that one is read. */
+  String create(Path file) throws IOException {
     createPrivateDirectory(keysDirectory);
     byte[] key = new byte[KEY_BYTES];
     random.nextBytes(key);
@@ -124,8 +131,7 @@ public final class DatabaseKeyStore {
       createPrivateFile(partial);
       Files.writeString(partial, content, StandardCharsets.US_ASCII);
       try {
-        // No REPLACE_EXISTING: a key that appeared in the meantime is never overwritten.
-        Files.move(partial, file, StandardCopyOption.ATOMIC_MOVE);
+        publish(partial, file);
       } catch (FileAlreadyExistsException e) {
         Files.deleteIfExists(partial);
         return read(file);
@@ -138,6 +144,25 @@ public final class DatabaseKeyStore {
     } finally {
       Arrays.fill(key, (byte) 0);
     }
+  }
+
+  /**
+   * Puts the complete key file in place without ever replacing one that is there. A move cannot
+   * promise that: an atomic move replaces the target on every system (rename on POSIX, MoveFileEx
+   * on Windows). A hard link is created whole or not at all and fails when the name is taken; where
+   * links are not supported, a plain move refuses an existing target too.
+   */
+  private static void publish(Path partial, Path file) throws IOException {
+    try {
+      Files.createLink(file, partial);
+    } catch (FileAlreadyExistsException e) {
+      throw e;
+    } catch (UnsupportedOperationException | FileSystemException e) {
+      // No hard links on this file system (FAT, some network shares).
+      Files.move(partial, file);
+      return;
+    }
+    Files.deleteIfExists(partial);
   }
 
   private static boolean posix(Path path) throws IOException {

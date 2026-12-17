@@ -43,6 +43,7 @@ public class AiOperations implements AutoCloseable {
   static final String ENGINE_UNAVAILABLE = "ENGINE_UNAVAILABLE";
   private static final Duration CANCEL_RETRY = Duration.ofMillis(100);
   private static final int CANCEL_ATTEMPTS = 50;
+  private static final Duration CLOSE_WAIT = Duration.ofSeconds(5);
   private static final Logger log = LoggerFactory.getLogger(AiOperations.class);
 
   private final EngineProcessManager engine;
@@ -50,6 +51,7 @@ public class AiOperations implements AutoCloseable {
   private final BackgroundTaskExecutor background;
   private final Map<Lane, Worker> workers = new EnumMap<>(Lane.class);
   private final List<Runnable> listeners = new CopyOnWriteArrayList<>();
+  private volatile boolean closed;
 
   AiOperations(
       EngineProcessManager engine, OperationService operations, BackgroundTaskExecutor background) {
@@ -79,13 +81,19 @@ public class AiOperations implements AutoCloseable {
       Consumer<StreamEvent> onEvent) {
     ThreadGuard.requireNotUiThread("queue AI operation");
     Objects.requireNonNull(call, "call");
+    if (closed) {
+      throw new IllegalStateException("DocGen is closing");
+    }
     OperationInfo operation = operations.create(projectId, type, model, parameters);
     Job<T> job =
         new Job<>(
             new QueuedOperation(operation.id(), lane, projectId, type, model, false),
             call,
             onEvent == null ? event -> {} : onEvent);
-    workers.get(lane).add(job);
+    if (!workers.get(lane).add(job)) {
+      operations.cancel(operation.id());
+      throw new IllegalStateException("DocGen is closing");
+    }
     notifyListeners();
     return new AiTicket<>(operation.id(), job.future);
   }
@@ -166,10 +174,51 @@ public class AiOperations implements AutoCloseable {
     return new EngineException(ErrorCode.CANCELLED, message);
   }
 
+  /**
+   * Stops the lanes before the database closes: queued operations are cancelled and recorded as
+   * such, the engine is asked to stop the running ones, and each lane's thread is given a few
+   * seconds, in all, to record how its operation ended. One still running after that is left to
+   * {@link io.github.brunocorreiadev.docgen.backend.operations.InterruptedOperationsRecovery} at
+   * the next start.
+   */
   @Override
   public void close() {
+    closed = true;
     for (Worker worker : workers.values()) {
-      worker.thread.interrupt();
+      for (Job<?> job : worker.close()) {
+        try {
+          operations.cancel(job.id());
+        } catch (RuntimeException e) {
+          log.debug("Could not record the cancellation of operation {}", job.id(), e);
+        }
+        job.future.completeExceptionally(cancelled("DocGen closed before it started"));
+      }
+      worker
+          .runningId()
+          .ifPresent(id -> {
+            try {
+              engine.client().cancel(id);
+            } catch (RuntimeException e) {
+              log.debug("Could not ask the engine to cancel operation {}", id, e);
+            }
+          });
+    }
+    // No interrupt: a lane thread interrupted while it writes to H2 would make the database close
+    // its file. A closed lane ends by itself once its operation is over.
+    long deadline = System.nanoTime() + CLOSE_WAIT.toNanos();
+    for (Worker worker : workers.values()) {
+      try {
+        long left = Math.max(1, (deadline - System.nanoTime()) / 1_000_000);
+        worker.thread.join(left);
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        return;
+      }
+      if (worker.thread.isAlive()) {
+        log.warn(
+            "AI lane {} still busy at close; its operation is recovered at the next start",
+            worker.lane);
+      }
     }
   }
 
@@ -240,6 +289,7 @@ public class AiOperations implements AutoCloseable {
     final Thread thread;
     final Deque<Job<?>> pending = new ArrayDeque<>();
     Job<?> running;
+    boolean stopped;
 
     Worker(Lane lane) {
       this.lane = lane;
@@ -250,9 +300,31 @@ public class AiOperations implements AutoCloseable {
               .unstarted(this::loop);
     }
 
-    synchronized void add(Job<?> job) {
+    /** False when the lane is closed: the job was not queued. */
+    synchronized boolean add(Job<?> job) {
+      if (stopped) {
+        return false;
+      }
       pending.addLast(job);
       notifyAll();
+      return true;
+    }
+
+    /** Takes no more jobs, and hands back the ones that were waiting. */
+    synchronized List<Job<?>> close() {
+      stopped = true;
+      List<Job<?>> waiting = List.copyOf(pending);
+      pending.clear();
+      notifyAll();
+      return waiting;
+    }
+
+    synchronized Optional<UUID> runningId() {
+      if (running != null) {
+        running.cancelRequested = true;
+        return Optional.of(running.id());
+      }
+      return Optional.empty();
     }
 
     synchronized Optional<Job<?>> removePending(UUID id) {
@@ -291,9 +363,13 @@ public class AiOperations implements AutoCloseable {
       return List.copyOf(list);
     }
 
+    /** The next job, or null once the lane is closed. */
     private synchronized Job<?> next() throws InterruptedException {
-      while (pending.isEmpty()) {
+      while (pending.isEmpty() && !stopped) {
         wait();
+      }
+      if (stopped) {
+        return null;
       }
       running = pending.removeFirst();
       return running;
@@ -303,6 +379,9 @@ public class AiOperations implements AutoCloseable {
       try {
         while (!Thread.currentThread().isInterrupted()) {
           Job<?> job = next();
+          if (job == null) {
+            return;
+          }
           notifyListeners();
           try {
             job.execute();

@@ -65,6 +65,7 @@ Arquivos:
 | `generic-api-key` em `contracts/engine-api/v1/examples/handshake-input-ollama.json:1` | Mesmo token de exemplo inventado, no exemplo do handshake com `ollama_url` (contrato 1.2). | 2026-12-11 |
 | `generic-api-key`, `github-pat`, `gcp-api-key`, `stripe-access-token`, `jwt` e `private-key` em `docgen-backend/src/test/.../files/SecretRedactorTest.java` | Segredos inventados, plantados de propósito: o teste prova que o filtro de segredos do guardião de arquivos os substitui antes de qualquer envio à engine. Nenhum é credencial real. | 2026-12-11 |
 | `generic-api-key` em `docgen-backend/src/test/.../files/AdversarialRepositoryTest.java:43` | Token do GitHub inventado (escrito em duas partes), plantado de propósito no repositório adversarial da Fase 07: o teste prova que ele não chega ao pacote de contexto como foi escrito. Não é credencial real. | 2026-12-11 |
+| `private-key` em `docgen-backend/src/test/.../files/SecretRedactorTest.java:87` e `:89` (commit `daa514d`) | Blocos PEM inventados (`AAAA`, `BBBB`), plantados de propósito: o teste prova que cada bloco é substituído e que um cabeçalho sem rodapé fica como está. Nenhum é chave real. | 2026-12-17 |
 - **Exposição:** nenhum canal público nomeia um achado (veja "Onde ficam os resultados").
   Vulnerabilidades relatadas por terceiros seguem o [`SECURITY.md`](../../SECURITY.md).
 

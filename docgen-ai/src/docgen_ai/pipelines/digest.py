@@ -65,7 +65,10 @@ async def build(
         return Digest(context.render(pieces, marker), 1, paths, marker)
 
     groups = context.group(pieces, budget)
+    # Each summary remembers the files it was made from, so that ``Digest.files`` names only the
+    # files that still contribute if summaries have to be left out at the end (T-20).
     summaries: list[context.Piece] = []
+    sources: list[set[str]] = []
     for index, group in enumerate(groups, start=1):
         emitter.progress("summarizing", (index - 1) * 100 / len(groups))
         summary = await _summarize(
@@ -73,11 +76,14 @@ async def build(
         )
         label = ", ".join(dict.fromkeys(piece.path for piece in group))
         summaries.append(context.Piece(f"summary {index}: {label[:300]}", _summary_text(summary)))
+        sources.append({piece.path for piece in group})
 
     rounds = 0
     while not context.fits(summaries, budget) and rounds < MAX_REDUCE_ROUNDS:
         rounds += 1
         reduced: list[context.Piece] = []
+        reduced_sources: list[set[str]] = []
+        position = 0
         batches = context.group(summaries, budget)
         for index, batch in enumerate(batches, start=1):
             emitter.progress("combining_summaries", (index - 1) * 100 / len(batches))
@@ -87,17 +93,21 @@ async def build(
             reduced.append(
                 context.Piece(f"combined summary {rounds}.{index}", _summary_text(summary))
             )
-        summaries = reduced
+            reduced_sources.append(set().union(*sources[position : position + len(batch)]))
+            position += len(batch)
+        summaries, sources = reduced, reduced_sources
     if not context.fits(summaries, budget):
         # Several reduce rounds could not shrink the text enough: keep what fits, in order.
-        kept: list[context.Piece] = []
+        kept = 0
         used = 0
         for piece in summaries:
             if used + piece.tokens() > budget:
                 break
-            kept.append(piece)
+            kept += 1
             used += piece.tokens()
-        summaries = kept
+        summaries, sources = summaries[:kept], sources[:kept]
+        contributing = set().union(*sources)
+        paths = [path for path in paths if path in contributing]
     return Digest(context.render(summaries, marker), len(groups), paths, marker)
 
 

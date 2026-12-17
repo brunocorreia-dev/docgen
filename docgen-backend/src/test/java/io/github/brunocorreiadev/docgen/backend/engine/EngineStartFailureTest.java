@@ -115,7 +115,7 @@ class EngineStartFailureTest {
   }
 
   @Test
-  void engineDoesNotInheritInterpreterOrTelemetryVariables() {
+  void engineDoesNotInheritInterpreterLoaderProxyOrTelemetryVariables() {
     assertThat(
             List.of(
                 "PYTHONPATH",
@@ -123,9 +123,15 @@ class EngineStartFailureTest {
                 "pythonhome",
                 "OTEL_EXPORTER_OTLP_ENDPOINT",
                 "OTEL_TRACES_EXPORTER",
-                "FASTAPI_OTEL_AUTO_CONFIGURE"))
+                "FASTAPI_OTEL_AUTO_CONFIGURE",
+                "LD_PRELOAD",
+                "LD_AUDIT",
+                "DYLD_INSERT_LIBRARIES",
+                "https_proxy",
+                "HTTP_PROXY",
+                "ALL_PROXY"))
         .allMatch(EngineProcessManager::isRemovedFromEngineEnvironment);
-    assertThat(List.of("PATH", "HOME", "SystemRoot", "TEMP", "LANG", "HOTEL"))
+    assertThat(List.of("PATH", "HOME", "SystemRoot", "TEMP", "LANG", "HOTEL", "NO_PROXY"))
         .noneMatch(EngineProcessManager::isRemovedFromEngineEnvironment);
   }
 }

@@ -32,7 +32,9 @@ log = logging.getLogger(__name__)
 NAME = "ollama"
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 STATUS_TIMEOUT = httpx2.Timeout(2.0)
-REQUEST_TIMEOUT = httpx2.Timeout(30.0, connect=2.0)
+# Below the Java application's request timeout (engine.request-timeout, 10 s): a slow Ollama is
+# reported by the engine as TIMEOUT before the Java side gives up on the engine itself.
+REQUEST_TIMEOUT = httpx2.Timeout(8.0, connect=2.0)
 # Loading a large model can take minutes before the first token; the pipelines send heartbeats
 # meanwhile, and cancellation closes the connection, so the read limit is generous.
 STREAM_TIMEOUT = httpx2.Timeout(connect=2.0, read=600.0, write=30.0, pool=5.0)
@@ -117,7 +119,14 @@ class OllamaProvider:
             return ProviderStatus(
                 status="unavailable", detail=f"HTTP {response.status_code} from {self._address}"
             )
-        version = self._json(response).get("version")
+        try:
+            version = self._json(response).get("version")
+        except ProviderError:
+            # Something else answers on this port (not JSON): the provider is not usable, but the
+            # engine itself is healthy, so /v1/health reports it instead of failing.
+            return ProviderStatus(
+                status="unavailable", detail=f"unexpected answer from {self._address}"
+            )
         return ProviderStatus(
             status="available", version=version if isinstance(version, str) else None
         )
@@ -205,7 +214,7 @@ class OllamaProvider:
             "model": model,
             "messages": [{"role": m.role, "content": m.content} for m in messages],
             "stream": True,
-            "options": options.as_dict(),
+            "options": options.provider_options(),
         }
         if json_schema is not None:
             body["format"] = dict(json_schema)

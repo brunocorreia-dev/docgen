@@ -2,6 +2,7 @@ package io.github.brunocorreiadev.docgen.backend.files;
 
 import io.github.brunocorreiadev.docgen.backend.files.WriteRefusedException.Problem;
 import io.github.brunocorreiadev.docgen.backend.platform.DataDirectory;
+import io.github.brunocorreiadev.docgen.backend.platform.OperatingSystem;
 import io.github.brunocorreiadev.docgen.backend.tasks.ThreadGuard;
 import io.github.brunocorreiadev.docgen.backend.workspace.ProjectInfo;
 import java.io.IOException;
@@ -24,11 +25,13 @@ import java.time.Clock;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 /**
@@ -54,10 +57,25 @@ public class AuthorizedWriter {
 
   private final DataDirectory dataDirectory;
   private final Clock clock;
+  private final List<Path> refusedExportTrees;
 
+  @Autowired
   AuthorizedWriter(DataDirectory dataDirectory, Clock clock) {
+    this(
+        dataDirectory,
+        clock,
+        RepositoryPathPolicy.sensitiveTrees(
+            OperatingSystem.current(), Path.of(System.getProperty("user.home"))));
+  }
+
+  /**
+   * @param refusedExportTrees system and credential folders an export never goes into
+   */
+  AuthorizedWriter(DataDirectory dataDirectory, Clock clock, List<Path> refusedExportTrees) {
     this.dataDirectory = dataDirectory;
     this.clock = clock;
+    this.refusedExportTrees =
+        refusedExportTrees.stream().map(AuthorizedWriter::realOrNormalized).toList();
   }
 
   /**
@@ -147,7 +165,11 @@ public class AuthorizedWriter {
   /**
    * Exports {@code content} as {@code fileName} into a directory the user chose (EP07-T07).
    *
-   * @param directory absolute path of an existing directory, not a link
+   * <p>A link in {@code directory} is followed, as the folder picker does (a documents folder kept
+   * elsewhere is common), and the checks apply to the folder it really leads to: never the DocGen
+   * data folder, nor a system or credential folder (the same list that is refused as a repository).
+   *
+   * @param directory absolute path of an existing directory
    */
   public WriteResult export(
       Path directory, String fileName, String content, String expectedSha256, boolean confirmed) {
@@ -173,6 +195,9 @@ public class AuthorizedWriter {
     if (real.startsWith(data) || data.startsWith(real)) {
       throw new WriteRefusedException(Problem.INVALID_EXPORT_DIRECTORY, "overlaps the data folder");
     }
+    if (real.getParent() == null || refusedExportTrees.stream().anyMatch(real::startsWith)) {
+      throw new WriteRefusedException(Problem.INVALID_EXPORT_DIRECTORY, "system folder");
+    }
     if (fileName.contains("/") || fileName.contains("\\")) {
       throw new WriteRefusedException(Problem.OUTSIDE_ROOT, "file name with a separator");
     }
@@ -184,10 +209,11 @@ public class AuthorizedWriter {
    * is {@code /private/var}; Windows short names expand).
    */
   private static Path realOrNormalized(Path path) {
+    Path absolute = path.toAbsolutePath().normalize();
     try {
-      return path.toRealPath();
+      return absolute.toRealPath();
     } catch (IOException e) {
-      return path.toAbsolutePath().normalize();
+      return absolute;
     }
   }
 
@@ -222,10 +248,16 @@ public class AuthorizedWriter {
       try (FileChannel channel =
           FileChannel.open(
               temporary, StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING)) {
-        channel.write(java.nio.ByteBuffer.wrap(bytes));
+        // One write may take only part of the buffer: write until all of it is on disk.
+        ByteBuffer buffer = ByteBuffer.wrap(bytes);
+        while (buffer.hasRemaining()) {
+          channel.write(buffer);
+        }
         channel.force(true);
       }
-      // Last check right before the move: the file must still be what the user reviewed.
+      // Last checks right before the move: no folder on the way has become a link, and the file
+      // is still what the user reviewed.
+      requireNoLink(root, target, relativePath);
       boolean stillExists = Files.exists(target, LinkOption.NOFOLLOW_LINKS);
       String latest = stillExists ? hashOf(target) : null;
       if (expectedSha256 == null ? stillExists : !expectedSha256.equals(latest)) {
@@ -298,6 +330,17 @@ public class AuthorizedWriter {
     if (!target.startsWith(root) || target.equals(root)) {
       throw new WriteRefusedException(Problem.OUTSIDE_ROOT, relativePath);
     }
+    requireNoLink(root, target, relativePath);
+    return target;
+  }
+
+  /**
+   * Refuses a link anywhere between {@code root} and {@code target}, and a parent folder whose real
+   * place is not inside the root (a link that a check of each element could miss, such as a Windows
+   * junction). Run when the path is resolved and again right before the write lands: the system
+   * follows links in folders even when the file itself is opened without following one.
+   */
+  private static void requireNoLink(Path root, Path target, String relativePath) {
     Path current = root;
     for (Path element : root.relativize(target)) {
       current = current.resolve(element);
@@ -305,7 +348,17 @@ public class AuthorizedWriter {
         throw new WriteRefusedException(Problem.SYMBOLIC_LINK, relativePath);
       }
     }
-    return target;
+    Path parent = target.getParent();
+    if (!Files.isDirectory(parent, LinkOption.NOFOLLOW_LINKS)) {
+      return; // reported as a missing directory by the caller
+    }
+    try {
+      if (!parent.toRealPath().startsWith(root.toRealPath())) {
+        throw new WriteRefusedException(Problem.SYMBOLIC_LINK, relativePath);
+      }
+    } catch (IOException e) {
+      throw new WriteRefusedException(Problem.SYMBOLIC_LINK, relativePath);
+    }
   }
 
   private Path backup(Path target, UUID projectId) {
@@ -316,7 +369,10 @@ public class AuthorizedWriter {
             .resolve(projectId == null ? "exports" : projectId.toString());
     try {
       Files.createDirectories(folder);
-      Path copy = folder.resolve(STAMP.format(clock.instant()) + "-" + target.getFileName());
+      // The random part keeps two backups of the same file in the same millisecond apart.
+      String unique = UUID.randomUUID().toString().substring(0, 8);
+      Path copy =
+          folder.resolve(STAMP.format(clock.instant()) + "-" + unique + "-" + target.getFileName());
       Files.copy(target, copy, LinkOption.NOFOLLOW_LINKS);
       return copy;
     } catch (IOException e) {
