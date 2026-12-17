@@ -19,7 +19,7 @@ from docgen_ai.contract import (
     ReviewFinding,
 )
 from docgen_ai.pipelines import context
-from docgen_ai.pipelines.generation import options_for, structured
+from docgen_ai.pipelines.generation import MetricsCollector, options_for, structured
 from docgen_ai.pipelines.runner import Emitter, InputTooLargeError
 from docgen_ai.prompts import REQUIREMENTS_REVIEW
 from docgen_ai.providers.base import Message, ModelProvider
@@ -65,8 +65,15 @@ async def run(
             f"Boundary marker: {marker}\n\n{rendered}",
         ),
     ]
+    collector = MetricsCollector()
     review = await structured(
-        provider, request.model, messages, RequirementsReviewResult, options, emitter
+        provider,
+        request.model,
+        messages,
+        RequirementsReviewResult,
+        options,
+        emitter,
+        collector=collector,
     )
     known = {item.code for item in request.requirements}
     findings = [
@@ -85,5 +92,6 @@ async def run(
         parameters=options.as_dict() or None,
         prompt_version=REQUIREMENTS_REVIEW.id,
         result_schema_version="1",
+        metrics=collector.to_inference_metrics(),
     )
     return result, provenance

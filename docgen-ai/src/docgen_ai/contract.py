@@ -374,6 +374,7 @@ class Provenance(_Model):
     parameters: dict[str, Any] | None = None
     prompt_version: str
     result_schema_version: str
+    metrics: InferenceMetrics | None = None
 
 
 class _Event(_Model):

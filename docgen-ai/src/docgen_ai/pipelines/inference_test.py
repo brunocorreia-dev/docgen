@@ -33,15 +33,15 @@ async def run(
         provider, request.model, messages, options, emitter, stream_tokens=True
     )
     elapsed_ms = (time.perf_counter() - started) * 1000
-    result = InferenceTestResult(
-        text=generated.text, metrics=metrics(generated.completion, elapsed_ms)
-    )
+    measured = metrics(generated.completion, elapsed_ms)
+    result = InferenceTestResult(text=generated.text, metrics=measured)
     provenance = Provenance(
         provider=provider.name,
         model=request.model,
         parameters=options.as_dict() or None,
         prompt_version=INFERENCE_TEST.id,
         result_schema_version="1",
+        metrics=measured,
     )
     return result, provenance
 
