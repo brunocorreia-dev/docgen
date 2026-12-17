@@ -50,16 +50,21 @@ public abstract class ViewModelTestSupport {
   /**
    * Waits until {@code condition} holds, for work that chains further background calls.
    *
-   * <p>The test UI runner applies changes on a background thread, so a condition can read a list
-   * while {@code setAll} has emptied it and not yet filled it again. An exception from the
-   * condition therefore means "not yet"; the last one is the cause if time runs out.
+   * <p>The condition is checked while holding the test UI thread, as a real UI would read the
+   * properties: never in the middle of a UI action. Otherwise a test could see the first property
+   * an action sets and assert on the next one before the action sets it. An exception from the
+   * condition still means "not yet"; the last one is the cause if time runs out.
    */
-  protected static void eventually(BooleanSupplier condition) {
+  protected void eventually(BooleanSupplier condition) {
     long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
     RuntimeException last = null;
     while (true) {
       try {
-        if (condition.getAsBoolean()) {
+        boolean met;
+        synchronized (uiThread) {
+          met = condition.getAsBoolean();
+        }
+        if (met) {
           return;
         }
         last = null;
