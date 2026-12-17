@@ -12,6 +12,7 @@ on:
       - "docgen-backend/**"
       - "docgen-desktop/**"
       - "infrastructure/packaging/desktop/**"
+      - "infrastructure/scripts/with-test-vault.sh"
       - ".github/workflows/java.yml"
       # The Java tests run the real engine and read the contract examples.
       - "docgen-ai/**"
@@ -27,6 +28,7 @@ on:
       - "docgen-backend/**"
       - "docgen-desktop/**"
       - "infrastructure/packaging/desktop/**"
+      - "infrastructure/scripts/with-test-vault.sh"
       - ".github/workflows/java.yml"
       # The Java tests run the real engine and read the contract examples.
       - "docgen-ai/**"
@@ -68,6 +70,13 @@ jobs:
         shell: bash
         working-directory: docgen-ai
         run: uv sync --locked --no-dev
+      # SystemVaultTest runs against a real Secret Service on Linux (ADR 0009).
+      - name: Secret Service for the vault tests (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends gnome-keyring dbus-bin libsecret-1-0
       - name: Build and test
         shell: bash
         env:
@@ -75,11 +84,13 @@ jobs:
           DOCGEN_REQUIRE_ENGINE: "true"
         # Windows uses the native mvnw.cmd, like package.sh: Git Bash has no unzip, so the shell
         # wrapper falls back to the .tar.gz and then fails the check against the .zip checksum.
+        # On Linux and macOS the build runs with a throwaway keyring or keychain, so
+        # SystemVaultTest tests the real vault (ADR 0009); the other tests never use it.
         run: |
           if [[ "$RUNNER_OS" == Windows ]]; then
             ./mvnw.cmd -B -ntp verify
           else
-            ./mvnw -B -ntp verify
+            infrastructure/scripts/with-test-vault.sh ./mvnw -B -ntp verify
           fi
 
   package:
@@ -91,12 +102,19 @@ jobs:
         include:
           - os: ubuntu-latest
             installer: deb
+            key: secret-service
           - os: windows-latest
             installer: msi
+            key: dpapi
           - os: macos-latest
             installer: dmg
+            key: keychain
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    env:
+      # The smoke tests check that the packaged app protects the database key with the system
+      # vault (ADR 0009); they run with a throwaway keyring or keychain.
+      DOCGEN_SMOKE_KEY_PROTECTION: ${{ matrix.key }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -113,15 +131,33 @@ jobs:
       - name: Build app-image and installer
         shell: bash
         run: infrastructure/packaging/desktop/package.sh --installer ${{ matrix.installer }}
+      # Without a session bus there is no Secret Service: the key falls back to a file that only
+      # its owner reads, and the app still opens (ADR 0009, item 5).
+      - name: Smoke test without a keyring (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          DOCGEN_SMOKE_KEY_PROTECTION: file
+        run: |
+          env -u DBUS_SESSION_BUS_ADDRESS -u XDG_RUNTIME_DIR \
+            xvfb-run -a infrastructure/packaging/desktop/smoke-test.sh
+      - name: Secret Service for the smoke tests (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends gnome-keyring dbus-bin libsecret-1-0
       - name: Smoke test (Linux)
         if: runner.os == 'Linux'
         shell: bash
-        run: xvfb-run -a infrastructure/packaging/desktop/smoke-test.sh
+        run: |
+          xvfb-run -a infrastructure/scripts/with-test-vault.sh \
+            infrastructure/packaging/desktop/smoke-test.sh
       - name: Smoke test
         if: runner.os != 'Linux'
         shell: bash
         timeout-minutes: 5
-        run: infrastructure/packaging/desktop/smoke-test.sh
+        run: infrastructure/scripts/with-test-vault.sh infrastructure/packaging/desktop/smoke-test.sh
       # Criterion 6 of Phase 02: the installer itself must install an app that opens.
       - name: Install and smoke test (Linux deb)
         if: runner.os == 'Linux'
@@ -132,8 +168,14 @@ jobs:
           # menu directory found". Desktop distributions ship these directories; create them so
           # the runner matches the target environment (see the packaging spike report).
           sudo mkdir -p /etc/xdg/menus /usr/share/desktop-directories
-          sudo apt-get install -y ./docgen-desktop/target/package/installer/*.deb
-          xvfb-run -a infrastructure/packaging/desktop/smoke-test.sh /opt/docgen/bin/DocGen
+          deb="$(ls docgen-desktop/target/package/installer/*.deb)"
+          # DocGen loads libsecret at run time, so the package must declare it (ADR 0009).
+          depends="$(dpkg-deb -f "$deb" Depends)"
+          echo "Depends: $depends"
+          [[ "$depends" == *libsecret-1-0* ]]
+          sudo apt-get install -y "./$deb"
+          xvfb-run -a infrastructure/scripts/with-test-vault.sh \
+            infrastructure/packaging/desktop/smoke-test.sh /opt/docgen/bin/DocGen
           sudo apt-get remove -y docgen
       - name: Install (Windows msi)
         if: runner.os == 'Windows'
@@ -162,7 +204,7 @@ jobs:
             *\\DocGen) echo "installed into the data directory: $dir" >&2; exit 1 ;;
           esac
           launcher="$(cygpath -u "$dir")/DocGen.exe"
-          infrastructure/packaging/desktop/smoke-test.sh "$launcher"
+          infrastructure/scripts/with-test-vault.sh infrastructure/packaging/desktop/smoke-test.sh "$launcher"
       - name: Install and smoke test (macOS dmg)
         if: runner.os == 'macOS'
         shell: bash
@@ -173,7 +215,8 @@ jobs:
           mkdir -p "$HOME/Applications"
           cp -R "$mount/DocGen.app" "$HOME/Applications/"
           hdiutil detach "$mount"
-          infrastructure/packaging/desktop/smoke-test.sh "$HOME/Applications/DocGen.app/Contents/MacOS/DocGen"
+          infrastructure/scripts/with-test-vault.sh infrastructure/packaging/desktop/smoke-test.sh \
+            "$HOME/Applications/DocGen.app/Contents/MacOS/DocGen"
       - name: Upload installer
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

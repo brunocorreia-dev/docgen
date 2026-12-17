@@ -2,7 +2,8 @@
 # Starts the packaged DocGen app-image in smoke-test mode and checks that:
 #   - the main window opened;
 #   - the bundled engine started, and one echo went through it (EP03-T11);
-#   - the engine process is gone once the application has exited (no orphan).
+#   - the engine process is gone once the application has exited (no orphan);
+#   - with DOCGEN_SMOKE_KEY_PROTECTION set, that the database key is protected that way.
 #
 # Usage: infrastructure/packaging/desktop/smoke-test.sh [APP_IMAGE_DIR | LAUNCHER]
 #   default: docgen-desktop/target/package/app-image
@@ -61,6 +62,13 @@ engine_line="$(grep "DOCGEN_SMOKE_ENGINE_OK" "$log" 2>/dev/null | tail -n 1 || t
 [[ -n "$engine_line" ]] || fail "engine did not answer"
 pid="$(echo "$engine_line" | sed -n 's/.*pid=\([0-9][0-9]*\).*/\1/p')"
 [[ -n "$pid" ]] || fail "engine pid not logged"
+# With DOCGEN_SMOKE_KEY_PROTECTION=dpapi|keychain|secret-service|file, the database key must be
+# protected that way (ADR 0009): this checks that the packaged runtime reaches the system vault.
+if [[ -n "${DOCGEN_SMOKE_KEY_PROTECTION:-}" ]]; then
+  key_file="$data_dir/keys/database.key"
+  grep -qx "protector=$DOCGEN_SMOKE_KEY_PROTECTION" "$key_file" 2>/dev/null \
+    || fail "database key not protected by $DOCGEN_SMOKE_KEY_PROTECTION ($(sed -n 2p "$key_file" 2>/dev/null || echo "no key file"))"
+fi
 
 engine_alive() {
   if command -v tasklist >/dev/null 2>&1; then
