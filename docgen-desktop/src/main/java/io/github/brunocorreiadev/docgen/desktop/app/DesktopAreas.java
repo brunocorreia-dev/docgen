@@ -29,6 +29,7 @@ import io.github.brunocorreiadev.docgen.backend.files.FileGuardian;
 import io.github.brunocorreiadev.docgen.backend.files.Inventory;
 import io.github.brunocorreiadev.docgen.backend.operations.OperationInfo;
 import io.github.brunocorreiadev.docgen.backend.operations.OperationService;
+import io.github.brunocorreiadev.docgen.backend.persistence.KeyProtection;
 import io.github.brunocorreiadev.docgen.backend.requirements.RequirementInfo;
 import io.github.brunocorreiadev.docgen.backend.requirements.RequirementInput;
 import io.github.brunocorreiadev.docgen.backend.requirements.RequirementReviewInfo;
@@ -101,6 +102,7 @@ final class DesktopAreas {
     RequirementService requirements = context.getBean(RequirementService.class);
     OperationService operations = context.getBean(OperationService.class);
     FileGuardian guardian = context.getBean(FileGuardian.class);
+    KeyProtection keyProtection = context.getBean(KeyProtection.class);
 
     ProjectsViewModel projects =
         new ProjectsViewModel(projectsBackend(projectService, settings), shell, runner, messages);
@@ -194,7 +196,7 @@ final class DesktopAreas {
     areas.put(NavigationSection.HISTORY, () -> HistoryView.build(history, messages));
     areas.put(
         NavigationSection.SETTINGS,
-        () -> SettingsView.build(settingsArea, messages, shell.dataDirectory()));
+        () -> SettingsView.build(settingsArea, messages, shell.dataDirectory(), keyProtection));
     return areas;
   }
 
