@@ -140,7 +140,15 @@ cp -R "$engine_build" "$app_dir/engine"
 if [[ -n "$installer_type" ]]; then
   extra=()
   case "$os" in
-    linux) extra=(--linux-shortcut --linux-menu-group Development) ;;
+    linux)
+      extra=(--linux-shortcut --linux-menu-group Development)
+      # The Secret Service keeps the key that protects the database key (ADR 0009). DocGen loads
+      # libsecret through JNA at run time, so jpackage cannot find it on its own.
+      case "$installer_type" in
+        deb) extra+=(--linux-package-deps libsecret-1-0) ;;
+        rpm) extra+=(--linux-package-deps libsecret) ;;
+      esac
+      ;;
     # jpackage's default per-user folder, %LOCALAPPDATA%\DocGen, is DocGen's own data directory
     # (DataDirectory), so the app goes next to it. One level only: a nested folder such as
     # Programs\DocGen fails WiX validation, because the MSI never removes the parent folder.
