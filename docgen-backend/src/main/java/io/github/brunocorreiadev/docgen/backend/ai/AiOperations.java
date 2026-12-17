@@ -117,8 +117,8 @@ public class AiOperations implements AutoCloseable {
       Optional<Job<?>> removed = worker.removePending(operationId);
       if (removed.isPresent()) {
         operations.cancel(operationId);
-        removed.get().future.completeExceptionally(cancelled("cancelled before it started"));
         notifyListeners();
+        removed.get().future.completeExceptionally(cancelled("cancelled before it started"));
         return true;
       }
       if (worker.markCancelRequested(operationId)) {
@@ -247,14 +247,13 @@ public class AiOperations implements AutoCloseable {
       return info.operationId();
     }
 
-    void execute() {
+    Runnable execute() {
       UUID id = id();
       try {
         if (cancelRequested) {
           operations.cancel(id);
           metrics.recordOperationMetric(collector.finish());
-          future.completeExceptionally(cancelled("cancelled before it started"));
-          return;
+          return () -> future.completeExceptionally(cancelled("cancelled before it started"));
         }
         operations.start(id);
         collector.markStarted();
@@ -263,36 +262,34 @@ public class AiOperations implements AutoCloseable {
           // The engine finished before the cancel reached it; the user still asked to stop.
           operations.cancel(id);
           metrics.recordOperationMetric(collector.finish());
-          future.completeExceptionally(cancelled("cancelled"));
-          return;
+          return () -> future.completeExceptionally(cancelled("cancelled"));
         }
         operations.succeed(id);
         metrics.recordOperationMetric(collector.finish());
-        future.complete(value);
+        return () -> future.complete(value);
       } catch (EngineUnavailableException e) {
-        finish(id, ENGINE_UNAVAILABLE, e.getMessage(), e);
+        return finish(id, ENGINE_UNAVAILABLE, e.getMessage(), e);
       } catch (EngineException e) {
         if (e.code() == ErrorCode.CANCELLED) {
           operations.cancel(id);
           metrics.recordOperationMetric(collector.finish());
-          future.completeExceptionally(e);
-        } else {
-          finish(id, e.code().name(), e.getMessage(), e);
+          return () -> future.completeExceptionally(e);
         }
+        return finish(id, e.code().name(), e.getMessage(), e);
       } catch (RuntimeException e) {
         log.error("AI operation {} failed inside DocGen", id, e);
-        finish(id, INTERNAL_ERROR, "Unexpected error: " + e.getClass().getSimpleName(), e);
+        return finish(id, INTERNAL_ERROR, "Unexpected error: " + e.getClass().getSimpleName(), e);
       }
     }
 
-    private void finish(UUID id, String code, String message, RuntimeException failure) {
+    private Runnable finish(UUID id, String code, String message, RuntimeException failure) {
       try {
         operations.fail(id, code, message);
       } catch (RuntimeException e) {
         log.warn("Could not record the failure of operation {}", id, e);
       }
       metrics.recordOperationMetric(collector.finish());
-      future.completeExceptionally(failure);
+      return () -> future.completeExceptionally(failure);
     }
   }
 
@@ -396,13 +393,17 @@ public class AiOperations implements AutoCloseable {
             return;
           }
           notifyListeners();
+          Runnable complete = null;
           try {
-            job.execute();
+            complete = job.execute();
           } finally {
             synchronized (this) {
               running = null;
             }
             notifyListeners();
+            if (complete != null) {
+              complete.run();
+            }
           }
         }
       } catch (InterruptedException e) {
