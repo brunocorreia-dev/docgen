@@ -50,6 +50,7 @@
 | [Padrões de desenvolvimento](desenvolvimento/padroes.md) | Branches, commits, PRs, padrões Java/Python, ferramentas de qualidade, dependências, versionamento. |
 | [Spike de empacotamento desktop](desenvolvimento/spike-empacotamento-desktop.md) | Resultado do `jlink`/`jpackage` nos três SOs (EP01-T08), problemas encontrados e pendências. |
 | [Spike do Ollama](desenvolvimento/spike-ollama.md) | API do Ollama verificada para a Fase 05: rotas, saída estruturada, cancelamento e ausência de catálogo. |
+| [Roteiro de usabilidade](desenvolvimento/roteiro-usabilidade.md) | Roteiro de validação pré-release (5–8 devs) e coleta voluntária do relatório anônimo. |
 | [Contrato engine-api v1](../contracts/engine-api/v1/) | OpenAPI, handshake e exemplos da comunicação Java–Python. |
 
 ## Planejamento
