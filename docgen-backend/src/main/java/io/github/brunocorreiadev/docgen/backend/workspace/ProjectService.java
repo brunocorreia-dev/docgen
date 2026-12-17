@@ -1,6 +1,8 @@
 package io.github.brunocorreiadev.docgen.backend.workspace;
 
+import io.github.brunocorreiadev.docgen.backend.files.RepositoryPathException;
 import io.github.brunocorreiadev.docgen.backend.files.RepositoryPathPolicy;
+import io.github.brunocorreiadev.docgen.backend.metrics.MetricsService;
 import io.github.brunocorreiadev.docgen.backend.tasks.ThreadGuard;
 import io.github.brunocorreiadev.docgen.backend.workspace.WorkspaceException.Reason;
 import java.nio.file.Files;
@@ -26,11 +28,17 @@ public class ProjectService {
 
   private final ProjectRepository projects;
   private final RepositoryPathPolicy pathPolicy;
+  private final MetricsService metrics;
   private final Clock clock;
 
-  ProjectService(ProjectRepository projects, RepositoryPathPolicy pathPolicy, Clock clock) {
+  ProjectService(
+      ProjectRepository projects,
+      RepositoryPathPolicy pathPolicy,
+      MetricsService metrics,
+      Clock clock) {
     this.projects = projects;
     this.pathPolicy = pathPolicy;
+    this.metrics = metrics;
     this.clock = clock;
   }
 
@@ -45,12 +53,20 @@ public class ProjectService {
   public ProjectInfo create(String name, String repositoryPath) {
     ThreadGuard.requireNotUiThread("create project");
     String validName = validName(name);
-    String realPath = pathPolicy.validate(repositoryPath).toString();
+    String realPath;
+    try {
+      realPath = pathPolicy.validate(repositoryPath).toString();
+    } catch (RepositoryPathException e) {
+      metrics.recordFriction("PATH_" + e.problem().name());
+      throw e;
+    }
     if (projects.existsByRepositoryPath(realPath)) {
       throw new WorkspaceException(Reason.REPOSITORY_ALREADY_REGISTERED, realPath);
     }
     Project project = new Project(UUID.randomUUID(), validName, realPath, clock.instant());
-    return projects.save(project).toInfo();
+    ProjectInfo saved = projects.save(project).toInfo();
+    metrics.recordMilestoneOnce(MetricsService.MILESTONE_PROJECT_CREATED);
+    return saved;
   }
 
   /** All projects, by name. */

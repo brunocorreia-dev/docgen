@@ -11,6 +11,7 @@ import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ChatResult
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ResultEvent;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.StreamEvent;
 import io.github.brunocorreiadev.docgen.backend.engine.RequestSize;
+import io.github.brunocorreiadev.docgen.backend.metrics.MetricsService;
 import io.github.brunocorreiadev.docgen.backend.tasks.ThreadGuard;
 import io.github.brunocorreiadev.docgen.backend.workspace.ProjectService;
 import java.time.Clock;
@@ -48,6 +49,7 @@ public class ChatService {
   private final ConversationRepository conversations;
   private final ChatMessageRepository messages;
   private final TransactionTemplate transactions;
+  private final MetricsService metrics;
   private final Clock clock;
 
   /** Conversations whose last message is still waiting for its answer. */
@@ -60,6 +62,7 @@ public class ChatService {
       ConversationRepository conversations,
       ChatMessageRepository messages,
       TransactionTemplate transactions,
+      MetricsService metrics,
       Clock clock) {
     this.ai = ai;
     this.context = context;
@@ -67,6 +70,7 @@ public class ChatService {
     this.conversations = conversations;
     this.messages = messages;
     this.transactions = transactions;
+    this.metrics = metrics;
     this.clock = clock;
   }
 
@@ -148,6 +152,7 @@ public class ChatService {
               prepared.model(),
               null,
               (client, operationId, events) -> {
+                metrics.recordOperationContext(operationId, prepared.report());
                 ResultEvent result =
                     client.chat(
                         new ChatRequest(

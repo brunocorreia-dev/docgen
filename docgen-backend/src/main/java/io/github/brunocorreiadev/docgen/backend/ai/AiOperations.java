@@ -5,6 +5,8 @@ import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.StreamEven
 import io.github.brunocorreiadev.docgen.backend.engine.EngineException;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineProcessManager;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineUnavailableException;
+import io.github.brunocorreiadev.docgen.backend.metrics.MetricsService;
+import io.github.brunocorreiadev.docgen.backend.metrics.OperationMetricCollector;
 import io.github.brunocorreiadev.docgen.backend.operations.OperationInfo;
 import io.github.brunocorreiadev.docgen.backend.operations.OperationService;
 import io.github.brunocorreiadev.docgen.backend.tasks.BackgroundTaskExecutor;
@@ -49,15 +51,20 @@ public class AiOperations implements AutoCloseable {
   private final EngineProcessManager engine;
   private final OperationService operations;
   private final BackgroundTaskExecutor background;
+  private final MetricsService metrics;
   private final Map<Lane, Worker> workers = new EnumMap<>(Lane.class);
   private final List<Runnable> listeners = new CopyOnWriteArrayList<>();
   private volatile boolean closed;
 
   AiOperations(
-      EngineProcessManager engine, OperationService operations, BackgroundTaskExecutor background) {
+      EngineProcessManager engine,
+      OperationService operations,
+      BackgroundTaskExecutor background,
+      MetricsService metrics) {
     this.engine = engine;
     this.operations = operations;
     this.background = background;
+    this.metrics = metrics;
     for (Lane lane : Lane.values()) {
       Worker worker = new Worker(lane);
       workers.put(lane, worker);
@@ -89,7 +96,7 @@ public class AiOperations implements AutoCloseable {
         new Job<>(
             new QueuedOperation(operation.id(), lane, projectId, type, model, false),
             call,
-            onEvent == null ? event -> {} : onEvent);
+            new OperationMetricCollector(operation.id(), onEvent == null ? event -> {} : onEvent));
     if (!workers.get(lane).add(job)) {
       operations.cancel(operation.id());
       throw new IllegalStateException("DocGen is closing");
@@ -226,14 +233,14 @@ public class AiOperations implements AutoCloseable {
   private final class Job<T> {
     final QueuedOperation info;
     final EngineCall<T> call;
-    final Consumer<StreamEvent> onEvent;
+    final OperationMetricCollector collector;
     final CompletableFuture<T> future = new CompletableFuture<>();
     volatile boolean cancelRequested;
 
-    Job(QueuedOperation info, EngineCall<T> call, Consumer<StreamEvent> onEvent) {
+    Job(QueuedOperation info, EngineCall<T> call, OperationMetricCollector collector) {
       this.info = info;
       this.call = call;
-      this.onEvent = onEvent;
+      this.collector = collector;
     }
 
     UUID id() {
@@ -245,24 +252,29 @@ public class AiOperations implements AutoCloseable {
       try {
         if (cancelRequested) {
           operations.cancel(id);
+          metrics.recordOperationMetric(collector.finish());
           future.completeExceptionally(cancelled("cancelled before it started"));
           return;
         }
         operations.start(id);
-        T value = call.run(engine.client(), id, onEvent);
+        collector.markStarted();
+        T value = call.run(engine.client(), id, collector);
         if (cancelRequested) {
           // The engine finished before the cancel reached it; the user still asked to stop.
           operations.cancel(id);
+          metrics.recordOperationMetric(collector.finish());
           future.completeExceptionally(cancelled("cancelled"));
           return;
         }
         operations.succeed(id);
+        metrics.recordOperationMetric(collector.finish());
         future.complete(value);
       } catch (EngineUnavailableException e) {
         finish(id, ENGINE_UNAVAILABLE, e.getMessage(), e);
       } catch (EngineException e) {
         if (e.code() == ErrorCode.CANCELLED) {
           operations.cancel(id);
+          metrics.recordOperationMetric(collector.finish());
           future.completeExceptionally(e);
         } else {
           finish(id, e.code().name(), e.getMessage(), e);
@@ -279,6 +291,7 @@ public class AiOperations implements AutoCloseable {
       } catch (RuntimeException e) {
         log.warn("Could not record the failure of operation {}", id, e);
       }
+      metrics.recordOperationMetric(collector.finish());
       future.completeExceptionally(failure);
     }
   }

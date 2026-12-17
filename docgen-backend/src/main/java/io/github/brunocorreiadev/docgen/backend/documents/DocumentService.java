@@ -12,6 +12,10 @@ import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.StreamEven
 import io.github.brunocorreiadev.docgen.backend.files.AuthorizedWriter;
 import io.github.brunocorreiadev.docgen.backend.files.AuthorizedWriter.ExistingFile;
 import io.github.brunocorreiadev.docgen.backend.files.AuthorizedWriter.WriteResult;
+import io.github.brunocorreiadev.docgen.backend.files.WriteRefusedException;
+import io.github.brunocorreiadev.docgen.backend.metrics.MetricsService;
+import io.github.brunocorreiadev.docgen.backend.metrics.UsageEventCategory;
+import io.github.brunocorreiadev.docgen.backend.metrics.UsageEventType;
 import io.github.brunocorreiadev.docgen.backend.tasks.ThreadGuard;
 import io.github.brunocorreiadev.docgen.backend.workspace.ProjectInfo;
 import io.github.brunocorreiadev.docgen.backend.workspace.ProjectService;
@@ -47,6 +51,7 @@ public class DocumentService {
   private final DocumentRepository documents;
   private final DocumentVersionRepository versions;
   private final TransactionTemplate transactions;
+  private final MetricsService metrics;
   private final Clock clock;
 
   DocumentService(
@@ -57,6 +62,7 @@ public class DocumentService {
       DocumentRepository documents,
       DocumentVersionRepository versions,
       TransactionTemplate transactions,
+      MetricsService metrics,
       Clock clock) {
     this.ai = ai;
     this.context = context;
@@ -65,6 +71,7 @@ public class DocumentService {
     this.documents = documents;
     this.versions = versions;
     this.transactions = transactions;
+    this.metrics = metrics;
     this.clock = clock;
   }
 
@@ -86,6 +93,7 @@ public class DocumentService {
         prepared.model(),
         "{\"kind\":\"" + kind.name() + "\"}",
         (client, operationId, events) -> {
+          metrics.recordOperationContext(operationId, prepared.report());
           ResultEvent result =
               client.document(
                   new DocumentRequest(
@@ -98,14 +106,24 @@ public class DocumentService {
                       null),
                   events);
           DocumentResult document = EngineContract.payload(result, DocumentResult.class);
-          return addVersion(
-              projectId,
-              kind,
-              VersionSource.GENERATED,
-              document.markdown(),
-              operationId,
+          DocumentVersionInfo saved =
+              addVersion(
+                  projectId,
+                  kind,
+                  VersionSource.GENERATED,
+                  document.markdown(),
+                  operationId,
+                  result.provenance().model(),
+                  result.provenance().promptVersion());
+          metrics.recordEvent(
+              UsageEventCategory.QUALITY,
+              UsageEventType.DOC_GENERATED,
+              kind.name(),
               result.provenance().model(),
-              result.provenance().promptVersion());
+              (long) document.markdown().length(),
+              null);
+          metrics.recordMilestoneOnce(MetricsService.MILESTONE_FIRST_DOC);
+          return saved;
         },
         onEvent);
   }
@@ -147,15 +165,33 @@ public class DocumentService {
   public DocumentVersionInfo edit(UUID documentId, int basedOn, String content) {
     ThreadGuard.requireNotUiThread("edit document");
     requireContent(content);
-    return transactions.execute(status -> {
-      Document document = find(documentId);
-      int latest = latestNumber(documentId);
-      if (latest != basedOn) {
-        throw new IllegalStateException(
-            "Version " + latest + " was saved after version " + basedOn + "; reload it first");
-      }
-      return save(document, VersionSource.EDITED, content, null, null, null);
-    });
+    record EditOutcome(DocumentVersionInfo saved, DocumentKind kind, String previousContent) {}
+    EditOutcome outcome =
+        transactions.execute(status -> {
+          Document document = find(documentId);
+          Optional<DocumentVersion> latestVersion =
+              versions.findFirstByDocumentIdOrderByNumberDesc(documentId);
+          int latest = latestVersion.map(DocumentVersion::number).orElse(0);
+          if (latest != basedOn) {
+            throw new IllegalStateException(
+                "Version " + latest + " was saved after version " + basedOn + "; reload it first");
+          }
+          DocumentVersionInfo saved =
+              save(document, VersionSource.EDITED, content, null, null, null);
+          return new EditOutcome(
+              saved, document.kind(), latestVersion.map(DocumentVersion::content).orElse(""));
+        });
+    List<LineDiff.Line> diff = LineDiff.of(outcome.previousContent(), content);
+    long changedLines = diff.stream().filter(line -> line.kind() != LineDiff.Kind.SAME).count();
+    long totalLines = Math.max(1L, diff.size());
+    metrics.recordEvent(
+        UsageEventCategory.QUALITY,
+        UsageEventType.DOC_EDITED,
+        outcome.kind().name(),
+        null,
+        changedLines,
+        totalLines);
+    return outcome.saved();
   }
 
   /** The project's documents, by target path. */
@@ -222,15 +258,29 @@ public class DocumentService {
    */
   public WriteResult apply(UUID versionId, String expectedSha256, boolean confirmed) {
     Target target = target(versionId);
-    WriteResult result =
-        writer.writeToRepository(
-            target.project(),
-            target.document().targetPath(),
-            target.version().content(),
-            expectedSha256,
-            confirmed);
+    WriteResult result;
+    try {
+      result =
+          writer.writeToRepository(
+              target.project(),
+              target.document().targetPath(),
+              target.version().content(),
+              expectedSha256,
+              confirmed);
+    } catch (WriteRefusedException e) {
+      metrics.recordFriction(e.problem().name());
+      throw e;
+    }
     transactions.executeWithoutResult(
         status -> findVersion(versionId).markApplied(clock.instant()));
+    metrics.recordEvent(
+        UsageEventCategory.QUALITY,
+        UsageEventType.DOC_APPLIED,
+        target.document().kind().name(),
+        target.version().model(),
+        (long) target.version().number(),
+        null);
+    metrics.recordMilestoneOnce(MetricsService.MILESTONE_FIRST_APPLY);
     return result;
   }
 
@@ -243,12 +293,21 @@ public class DocumentService {
   public WriteResult export(
       UUID versionId, Path directory, String expectedSha256, boolean confirmed) {
     Target target = target(versionId);
-    return writer.export(
-        directory,
-        target.document().kind().fileName(),
-        target.version().content(),
-        expectedSha256,
-        confirmed);
+    WriteResult result =
+        writer.export(
+            directory,
+            target.document().kind().fileName(),
+            target.version().content(),
+            expectedSha256,
+            confirmed);
+    metrics.recordEvent(
+        UsageEventCategory.QUALITY,
+        UsageEventType.DOC_EXPORTED,
+        target.document().kind().name(),
+        target.version().model(),
+        (long) target.version().number(),
+        null);
+    return result;
   }
 
   /**
