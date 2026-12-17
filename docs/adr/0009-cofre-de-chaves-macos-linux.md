@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Status | Proposto |
+| Status | **Aceito** (2026-12-17) |
 | Data | 2026-12-17 |
 | Autor | Bruno Correia |
 | Decisões pendentes relacionadas | D-26, D-22 |
@@ -75,7 +75,8 @@ Fatos e restrições que limitam a solução:
       chave antiga para a nova com `ChangeFileEncryption`;
    4. conferir que o banco abre com a chave nova;
    5. só então `database.key.next` substitui `database.key` (a única substituição permitida do
-      arquivo de chave) e a cópia é apagada.
+      arquivo de chave) e a cópia é apagada. As cópias de segurança de migração feitas com a chave
+      antiga também são apagadas: nenhuma chave guardada as abre mais.
 
    Uma interrupção em qualquer passo é concluída ou desfeita na partida seguinte, como a conversão
    do ADR 0008 (`DatabaseEncryption`). A chave muda porque a antiga, em claro, pode já estar em
