@@ -93,7 +93,8 @@ class RequirementsViewModelTest extends ViewModelTestSupport {
 
             @Override
             public Optional<RequirementReviewInfo> latestReview(UUID projectId) {
-              return Optional.empty();
+              // As the backend: the stored review, as the model wrote it.
+              return Optional.ofNullable(reviewResult.getNow(null));
             }
 
             @Override
@@ -228,6 +229,11 @@ class RequirementsViewModelTest extends ViewModelTestSupport {
     eventually(() -> vm.requirements().size() == 2);
     assertThat(accepted).containsExactly(suggestion);
     assertThat(vm.suggestions()).isEmpty();
+
+    // The stored review still holds the suggestion; reloading the area does not offer it again.
+    vm.load().get(5, TimeUnit.SECONDS);
+    assertThat(vm.suggestions()).isEmpty();
+    assertThat(vm.reviewMarkdownProperty().get()).contains("_Password recovery_");
   }
 
   @Test

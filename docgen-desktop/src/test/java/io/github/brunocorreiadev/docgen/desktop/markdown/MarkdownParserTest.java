@@ -142,4 +142,25 @@ class MarkdownParserTest {
     assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(5));
     assertThat(blocks).hasSize(1);
   }
+
+  @Test
+  void linksNestedInLabelsStopRecursingAtTheLimit() {
+    int levels = 500; // within MAX_SPAN, far beyond MAX_INLINE_DEPTH
+    String nested = "[".repeat(levels) + "x" + "](u)".repeat(levels);
+
+    List<Block> blocks = MarkdownParser.parse(nested);
+
+    Link outer = (Link) ((Paragraph) blocks.getFirst()).content().getFirst();
+    assertThat(outer.destination()).isEqualTo("u");
+    // Below the limit the label is kept as written, brackets included.
+    assertThat(outer.text()).contains("[").endsWith("](u)");
+  }
+
+  @Test
+  void aFewNestedLinksStillShowOnlyTheirText() {
+    List<Block> blocks = MarkdownParser.parse("[[inner](a) outer](b)");
+
+    assertThat(((Paragraph) blocks.getFirst()).content())
+        .containsExactly(new Link("inner outer", "b"));
+  }
 }
