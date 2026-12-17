@@ -14,16 +14,23 @@ cd "$repo_root/docgen-ai"
 
 out="target/engine"
 rm -rf "$out"
-uv sync --locked --group package
+# A build environment of its own, with the runtime dependencies and PyInstaller only: the
+# development tools in .venv (mypy, PyYAML, pytest) would otherwise end up in the bundle, and
+# .venv keeps its development tools.
+export UV_PROJECT_ENVIRONMENT="$repo_root/docgen-ai/target/engine-venv"
+uv sync --locked --no-dev --group package
 
 # uvicorn loads its protocol, loop and lifespan classes by name, which PyInstaller cannot see.
-uv run --locked --group package pyinstaller \
+# setuptools (PyInstaller's own dependency) and pydantic's mypy plugin are never used at run time.
+uv run --locked --no-dev --group package pyinstaller \
   --noconfirm --clean --log-level WARN \
   --onedir --console --name docgen-engine \
   --distpath "$out" --workpath "$out/build" --specpath "$out/build" \
   --hidden-import uvicorn.protocols.http.h11_impl \
   --hidden-import uvicorn.loops.asyncio \
   --hidden-import uvicorn.lifespan.off \
+  --exclude-module setuptools --exclude-module _distutils_hack --exclude-module pkg_resources \
+  --exclude-module pydantic.mypy \
   "$repo_root/infrastructure/packaging/engine/entry.py"
 
 case "$(uname -s)" in
