@@ -25,7 +25,12 @@ public class WriteRefusedException extends RuntimeException {
     /** The file changed since the user reviewed it (or appeared, or disappeared). */
     CONFLICT,
     /** The target directory for an export is not acceptable. */
-    INVALID_EXPORT_DIRECTORY
+    INVALID_EXPORT_DIRECTORY,
+    /**
+     * The file a document would replace cannot be kept as a version of the document: it is not
+     * UTF-8 text, or it is too long (ADR 0010).
+     */
+    PREVIOUS_NOT_KEPT
   }
 
   private final Problem problem;
