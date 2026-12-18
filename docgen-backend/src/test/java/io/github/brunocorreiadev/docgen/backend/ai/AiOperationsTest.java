@@ -14,11 +14,11 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -250,7 +250,6 @@ class AiOperationsTest {
       AiOperations ai = backend.bean(AiOperations.class);
       CountDownLatch running = new CountDownLatch(1);
       CountDownLatch release = new CountDownLatch(1);
-      AtomicReference<List<QueuedOperation>> queueOnComplete = new AtomicReference<>();
 
       AiTicket<String> ticket =
           ai.submit(
@@ -270,14 +269,16 @@ class AiOperationsTest {
               },
               null);
       assertThat(running.await(10, TimeUnit.SECONDS)).isTrue();
-      // Runs synchronously on the lane thread as soon as the future completes.
-      ticket
-          .result()
-          .whenComplete((value, failure) -> queueOnComplete.set(ai.queue(Lane.INFERENCE)));
+      // Registered while the job is still running, so it runs right after the future completes:
+      // the first moment a caller of result() could look at the queue.
+      CompletableFuture<List<QueuedOperation>> queueOnComplete =
+          ticket.result().handle((value, failure) -> ai.queue(Lane.INFERENCE));
       release.countDown();
 
       assertThat(await(ticket)).isEqualTo("done");
-      assertThat(queueOnComplete.get()).isEmpty();
+      // Wait for the callback itself: the lane thread and a thread waiting in join() share the
+      // future's callbacks, so join() can return while the lane thread is still running this one.
+      assertThat(queueOnComplete.get(10, TimeUnit.SECONDS)).isEmpty();
     }
   }
 
