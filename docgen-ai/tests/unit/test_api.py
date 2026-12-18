@@ -1,4 +1,5 @@
 import json
+import logging
 import uuid
 
 import pytest
@@ -54,16 +55,18 @@ def test_shutdown_cancels_operations_and_requests_the_stop(
 
 
 def test_cancel_signals_a_running_operation(
-    client: TestClient, registry: OperationRegistry
+    client: TestClient, registry: OperationRegistry, caplog: pytest.LogCaptureFixture
 ) -> None:
     running = uuid.uuid4()
     cancelled = registry.start(running)
 
-    response = client.post(f"/v1/operations/{running}/cancel")
+    with caplog.at_level(logging.INFO, logger="docgen_ai.api"):
+        response = client.post(f"/v1/operations/{running}/cancel")
 
     assert response.status_code == 202
     assert response.json() == {"operation_id": str(running), "status": "cancelling"}
     assert cancelled.is_set()
+    assert caplog.messages == [f"operation {running}: cancellation requested"]
 
 
 def test_cancel_of_an_unknown_operation_is_not_found(client: TestClient) -> None:
@@ -81,11 +84,15 @@ def test_cancel_of_an_unknown_operation_is_not_found(client: TestClient) -> None
     }
 
 
-def test_cancel_with_a_non_uuid_id_is_a_validation_error(client: TestClient) -> None:
-    response = client.post("/v1/operations/not-a-uuid/cancel")
+def test_cancel_with_a_non_uuid_id_is_a_validation_error(
+    client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.INFO, logger="docgen_ai.api"):
+        response = client.post("/v1/operations/not-a-uuid%0D%0Aforged-entry/cancel")
 
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "VALIDATION_ERROR"
+    assert caplog.messages == []
 
 
 def test_echo_streams_the_text_back(client: TestClient, registry: OperationRegistry) -> None:

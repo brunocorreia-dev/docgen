@@ -181,7 +181,8 @@ def build_api(
                 "no running operation with this id",
                 operation_id,
             )
-        log.info("operation %s: cancellation requested", operation_id)
+        safe_operation_id = str(operation_id).replace("\r", "").replace("\n", "")
+        log.info("operation %s: cancellation requested", safe_operation_id)
         return CancelResponse(operation_id=operation_id)
 
     @api.post(
