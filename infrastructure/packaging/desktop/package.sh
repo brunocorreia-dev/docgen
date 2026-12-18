@@ -5,7 +5,9 @@
 #   1. a jlink runtime that contains the JDK modules DocGen needs plus JavaFX;
 #   2. the engine (docgen-ai) as a PyInstaller folder, through infrastructure/packaging/engine;
 #   3. a jpackage app-image (DocGen launcher + runtime + application jars + engine);
-#   4. optionally a native installer (deb/rpm, msi/exe, dmg/pkg).
+#   4. the legal/ folder of the app: DocGen's license and the third-party notices of every jar
+#      and Python distribution in the package (infrastructure/packaging/legal);
+#   5. optionally a native installer (deb/rpm, msi/exe, dmg/pkg).
 #
 # The engine goes into the application directory as engine/; the launcher passes its location
 # with -Ddocgen.engine.directory=$APPDIR/engine, so the installed app starts it (EP03-T11).
@@ -18,7 +20,8 @@
 #   --skip-build      reuse docgen-desktop/target from an earlier ./mvnw install and
 #                     docgen-ai/target/engine from an earlier engine build
 #
-# Output: docgen-desktop/target/package/{runtime,app-image,installer}
+# Output: docgen-desktop/target/package/{runtime,app-image,installer} and app-version, the
+# version the installer carries.
 # Requires: JDK 21 with jlink and jpackage on PATH or in JAVA_HOME, and uv for the engine build.
 # Runs under bash 3.2+ on Linux, macOS and Windows (Git Bash).
 set -euo pipefail
@@ -73,10 +76,11 @@ project_version="$("$mvnw" -B -ntp -q -pl docgen-desktop help:evaluate \
   -Dexpression=project.version -DforceStdout | tail -n 1 | tr -d '\r')"
 # jpackage accepts only numeric versions (1 to 3 parts on Linux/Windows); drop "-SNAPSHOT".
 app_version="${project_version%%-*}"
+jpackage_version="$app_version"
 if [[ "$os" == mac && "$app_version" == 0.* ]]; then
-  # macOS bundles reject a version whose first number is 0. Spike-only workaround, recorded in
-  # the spike report; the real scheme is decided before the first release.
-  app_version="1.${app_version#0.}"
+  # jpackage on macOS refuses a version whose first number is 0, which macOS itself accepts. It
+  # gets a stand-in; the app's Info.plist and the .dmg name get the real version below.
+  jpackage_version="1.${app_version#0.}"
 fi
 
 out="docgen-desktop/target/package"
@@ -117,7 +121,7 @@ echo "runtime modules: $modules"
 
 identity=(
   --name DocGen
-  --app-version "$app_version"
+  --app-version "$jpackage_version"
   --vendor "Bruno Correia"
   --description "Local-first software engineering assistant"
 )
@@ -136,6 +140,36 @@ case "$os" in
 esac
 [[ -d "$app_dir" ]] || { echo "application directory not found: $app_dir" >&2; exit 1; }
 cp -R "$engine_build" "$app_dir/engine"
+
+# Third-party notices: the licenses of every jar (from a CycloneDX SBOM of the runtime
+# dependencies) and of every Python distribution PyInstaller bundled (read in the engine build
+# environment). The script fails if a component's license is unknown. The CycloneDX version is
+# the one the security workflow uses.
+cyclonedx_version="2.9.3"
+"$mvnw" -B -ntp -q -pl docgen-desktop \
+  "org.cyclonedx:cyclonedx-maven-plugin:${cyclonedx_version}:makeBom" \
+  -DoutputFormat=json -DoutputName=bom-runtime -DincludeTestScope=false \
+  -DincludeProvidedScope=false -DincludeSystemScope=false
+UV_PROJECT_ENVIRONMENT="$repo_root/docgen-ai/target/engine-venv" \
+  uv run --project docgen-ai --locked --no-dev --group package python -I \
+  infrastructure/packaging/legal/third_party.py \
+  --out "$app_dir/legal" --project-root . --version "$app_version" \
+  --sbom docgen-desktop/target/bom-runtime.json --jars "$out/lib" "$out/fx" \
+  --runtime "$out/runtime" --engine-build docgen-ai/target/engine/build/docgen-engine
+[[ -f "$app_dir/legal/THIRD-PARTY-NOTICES.md" ]] || { echo "no third-party notices" >&2; exit 1; }
+
+if [[ "$os" == mac ]]; then
+  # The real version for Finder and "About", then a new ad hoc signature over the whole bundle:
+  # the engine, the legal folder and the edited Info.plist came in after jpackage signed it, and
+  # macOS reports a downloaded app whose signature no longer matches as damaged, with no way to
+  # open it. PyInstaller signed the engine's binaries when it built them.
+  plist="$image/Contents/Info.plist"
+  /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $app_version" \
+    -c "Set :CFBundleVersion $app_version" "$plist"
+  codesign --force --sign - --preserve-metadata=identifier,entitlements,flags,runtime "$image"
+  codesign --verify --deep --strict --verbose=2 "$image"
+fi
+echo "$app_version" >"$out/app-version"
 
 if [[ -n "$installer_type" ]]; then
   extra=()
@@ -158,6 +192,11 @@ if [[ -n "$installer_type" ]]; then
   esac
   "$JPACKAGE" --type "$installer_type" --dest "$out/installer" "${identity[@]}" \
     --app-image "$image" ${extra[@]+"${extra[@]}"}
+  if [[ "$jpackage_version" != "$app_version" ]]; then
+    for file in "$out/installer"/*"$jpackage_version"*; do
+      mv "$file" "${file/$jpackage_version/$app_version}"
+    done
+  fi
   # Installers are not signed yet (D-22): a SHA-256 list lets users check what they downloaded.
   (
     cd "$out/installer"

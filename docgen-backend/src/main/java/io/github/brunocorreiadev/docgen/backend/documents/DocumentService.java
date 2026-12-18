@@ -250,16 +250,25 @@ public class DocumentService {
   }
 
   /**
-   * Writes the version into the repository, at the document's target path.
+   * Writes the version into the repository, at the document's target path. The file it replaces is
+   * first kept as a version of the document, when no version has its content yet, so that the user
+   * can go back to it the same way, with the difference shown first (ADR 0010).
    *
    * @param expectedSha256 {@link ApplyPreview#currentSha256()} of the preview the user confirmed,
    *     or null if the file did not exist
    * @param confirmed the user confirmed after seeing the difference
+   * @throws WriteRefusedException with {@link WriteRefusedException.Problem#PREVIOUS_NOT_KEPT} when
+   *     the file to replace cannot be kept as a version; nothing is written then
    */
-  public WriteResult apply(UUID versionId, String expectedSha256, boolean confirmed) {
+  public ApplyResult apply(UUID versionId, String expectedSha256, boolean confirmed) {
     Target target = target(versionId);
     WriteResult result;
+    Optional<DocumentVersionInfo> kept;
     try {
+      kept =
+          confirmed && target.project().repositoryWriteAllowed() && expectedSha256 != null
+              ? keepCurrentFile(target, expectedSha256)
+              : Optional.empty();
       result =
           writer.writeToRepository(
               target.project(),
@@ -281,7 +290,37 @@ public class DocumentService {
         (long) target.version().number(),
         null);
     metrics.recordMilestoneOnce(MetricsService.MILESTONE_FIRST_APPLY);
-    return result;
+    return new ApplyResult(result.path(), kept);
+  }
+
+  /**
+   * Keeps the repository file the user reviewed as a new version of the document, unless a version
+   * already has its content. A file that changed since the review is not kept: the write that
+   * follows refuses it as a conflict.
+   */
+  private Optional<DocumentVersionInfo> keepCurrentFile(Target target, String expectedSha256) {
+    String path = target.document().targetPath();
+    Optional<ExistingFile> current = writer.current(target.project().repositoryPath(), path);
+    if (current.isEmpty() || !current.get().sha256().equals(expectedSha256)) {
+      return Optional.empty();
+    }
+    UUID documentId = target.document().id();
+    if (versions.existsByDocumentIdAndSha256(documentId, expectedSha256)) {
+      return Optional.empty();
+    }
+    String text =
+        current
+            .get()
+            .text()
+            .filter(content -> content.length() <= MAX_CONTENT_LENGTH)
+            .orElseThrow(() ->
+                new WriteRefusedException(WriteRefusedException.Problem.PREVIOUS_NOT_KEPT, path));
+    if (text.isBlank()) {
+      return Optional.empty(); // nothing to lose
+    }
+    return Optional.of(
+        transactions.execute(
+            status -> save(find(documentId), VersionSource.IMPORTED, text, null, null, null)));
   }
 
   /**
@@ -324,7 +363,8 @@ public class DocumentService {
    * Reads the document's file in the repository back as a new version, when the user changed it
    * there (D-19).
    *
-   * @return the new version, or empty when the file is missing, not text, or equal to the latest
+   * @return the new version, or empty when the file is missing, not text, or equal to a version
+   *     already saved
    */
   public Optional<DocumentVersionInfo> importFromRepository(UUID documentId) {
     ThreadGuard.requireNotUiThread("import document");
@@ -338,10 +378,11 @@ public class DocumentService {
     if (text.isEmpty()) {
       return Optional.empty();
     }
+    String sha256 = AuthorizedWriter.sha256(text.get());
     return transactions.execute(status -> {
-      Optional<DocumentVersion> latest =
-          versions.findFirstByDocumentIdOrderByNumberDesc(documentId);
-      if (latest.isPresent() && latest.get().content().equals(text.get())) {
+      // Any version, not only the latest: after an apply, the newest version can be the file the
+      // apply replaced (ADR 0010), while the repository holds an older one.
+      if (versions.existsByDocumentIdAndSha256(documentId, sha256)) {
         return Optional.<DocumentVersionInfo>empty();
       }
       return Optional.of(

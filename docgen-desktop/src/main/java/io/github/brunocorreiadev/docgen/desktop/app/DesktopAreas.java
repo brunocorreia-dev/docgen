@@ -455,8 +455,9 @@ final class DesktopAreas {
       }
 
       @Override
-      public void apply(UUID versionId, String expectedSha256, boolean confirmed) {
-        documents.apply(versionId, expectedSha256, confirmed);
+      public Optional<DocumentVersionInfo> apply(
+          UUID versionId, String expectedSha256, boolean confirmed) {
+        return documents.apply(versionId, expectedSha256, confirmed).kept();
       }
 
       @Override

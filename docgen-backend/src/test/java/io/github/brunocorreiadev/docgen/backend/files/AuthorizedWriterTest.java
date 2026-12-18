@@ -10,9 +10,7 @@ import io.github.brunocorreiadev.docgen.backend.workspace.ProjectInfo;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Clock;
 import java.time.Instant;
-import java.time.ZoneOffset;
 import java.util.UUID;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
@@ -27,15 +25,14 @@ class AuthorizedWriterTest {
   private Path root;
   private ProjectInfo writable;
   private AuthorizedWriter writer;
+  private Path data;
 
   @BeforeEach
   void setUp() throws IOException {
     root = Files.createDirectories(temp.resolve("repo")).toRealPath();
     writable = project(true);
-    DataDirectory data = DataDirectory.ensureCreated(temp.resolve("data"));
-    writer =
-        new AuthorizedWriter(
-            data, Clock.fixed(Instant.parse("2026-12-11T00:00:00Z"), ZoneOffset.UTC));
+    data = temp.resolve("data");
+    writer = new AuthorizedWriter(DataDirectory.ensureCreated(data));
   }
 
   private ProjectInfo project(boolean writeAllowed) {
@@ -59,13 +56,12 @@ class AuthorizedWriterTest {
 
     assertThat(Files.readString(root.resolve("README.md"))).isEqualTo("# New\n");
     assertThat(result.sha256()).isEqualTo(AuthorizedWriter.sha256("# New\n"));
-    assertThat(result.backup()).isEmpty();
     assertThat(problemOf(() -> writer.writeToRepository(writable, "README.md", "x", null, true)))
         .isEqualTo(Problem.CONFLICT);
   }
 
   @Test
-  void replacesAFileWithTheReviewedHashAndKeepsABackup() throws IOException {
+  void replacesAFileWithTheReviewedHashAndLeavesNoPlainCopyBehind() throws IOException {
     Files.writeString(root.resolve("README.md"), "old");
     String reviewed = writer.currentHash(root, "README.md").orElseThrow();
 
@@ -73,11 +69,13 @@ class AuthorizedWriterTest {
         writer.writeToRepository(writable, "README.md", "new", reviewed, true);
 
     assertThat(Files.readString(root.resolve("README.md"))).isEqualTo("new");
-    assertThat(result.backup()).isPresent();
-    assertThat(Files.readString(result.backup().orElseThrow())).isEqualTo("old");
+    assertThat(result.sha256()).isEqualTo(AuthorizedWriter.sha256("new"));
     try (Stream<Path> leftovers = Files.list(root)) {
       assertThat(leftovers.map(p -> p.getFileName().toString())).containsExactly("README.md");
     }
+    // ADR 0010: the replaced file is kept as a version in the encrypted database, never as a
+    // plain-text copy in the data folder.
+    assertThat(data.resolve("backups")).doesNotExist();
   }
 
   @Test
@@ -178,8 +176,11 @@ class AuthorizedWriterTest {
     Path exports = Files.createDirectories(temp.resolve("exports"));
 
     writer.export(exports, "README.md", "# Exported", null, true);
+    String exported = writer.currentHash(exports.toRealPath(), "README.md").orElseThrow();
+    writer.export(exports, "README.md", "# Again", exported, true);
 
-    assertThat(Files.readString(exports.resolve("README.md"))).isEqualTo("# Exported");
+    assertThat(Files.readString(exports.resolve("README.md"))).isEqualTo("# Again");
+    assertThat(data.resolve("backups")).doesNotExist();
     assertThatThrownBy(() -> writer.export(temp.resolve("data"), "README.md", "x", null, true))
         .isInstanceOf(WriteRefusedException.class);
     assertThatThrownBy(() -> writer.export(Path.of("relative"), "README.md", "x", null, true))
@@ -194,9 +195,7 @@ class AuthorizedWriterTest {
     Path documents = Files.createDirectories(temp.resolve("elsewhere/documents"));
     AuthorizedWriter guarded =
         new AuthorizedWriter(
-            DataDirectory.ensureCreated(temp.resolve("data")),
-            Clock.fixed(Instant.parse("2026-12-11T00:00:00Z"), ZoneOffset.UTC),
-            java.util.List.of(temp.resolve("home/.ssh")));
+            DataDirectory.ensureCreated(data), java.util.List.of(temp.resolve("home/.ssh")));
     Path linkToDocuments = temp.resolve("documents-link");
     Path linkToSecrets = temp.resolve("secrets-link");
     try {

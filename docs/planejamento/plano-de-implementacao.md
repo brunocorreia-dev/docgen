@@ -334,13 +334,15 @@ testes em máquinas/VMs limpas; documentação de instalação; checksums; decis
 **Critérios de aceitação:** em ambiente limpo de cada SO, instalar → configurar Ollama → baixar
 modelo → criar projeto → gerar README revisado, sem instalar Java ou Python; desinstalação documentada.
 
-### Situação da Fase 08 (2026-12-11)
+### Situação da Fase 08 (2026-12-17)
 
 | Entrega ou critério | Situação | Evidência |
 |---|---|---|
 | Pipeline de instaladores no CI, com a engine embutida | Feito (desde a Fase 04) | Job `package` de `java.yml`: `.deb`, `.msi` e `.dmg` com Java, JavaFX e engine; instalação e teste de fumaça nos três SOs |
 | Checksums | Feito (aguarda revisão) | `package.sh` grava `SHA256SUMS` ao lado do instalador; `release.yml` (tag `v*`) reúne os três instaladores numa release em rascunho com um `SHA256SUMS` único. O workflow só roda com uma tag e ainda não foi exercitado |
 | Assinatura (D-22) | Sem assinatura, adotado provisoriamente | Decisão aberta; o guia explica como abrir o aplicativo não assinado no Windows e no macOS |
+| Versão e notas da release | Feito (aguarda revisão) | Versão `0.1.0` no código; `release.yml` confere a tag contra `pom.xml`, `pyproject.toml`, `ENGINE_VERSION` e o [`CHANGELOG.md`](../../CHANGELOG.md), e usa a entrada do changelog como texto da release. Tag com sufixo (`v0.1.0-rc.1`) vira pré-release |
+| Avisos de terceiros | Feito (aguarda revisão) | Pasta `legal/` em todo instalador ([`infrastructure/packaging/legal`](../../infrastructure/packaging/legal/README.md)); o CI confere nos três SOs |
 | Fluxo de primeira execução (D-17) | Feito (aguarda revisão) | "Primeiros passos" no Painel (`FirstSteps`, `FirstStepsTest`): Ollama → modelo (com origem e espaço livre na confirmação) → modelo padrão → projeto → análise → documento. Instruções do Ollama na área Modelos de IA |
 | Documentação de instalação e desinstalação | Feito (aguarda revisão) | [Guia de instalação](../usuario/instalacao.md) |
 | Critério: em ambiente limpo de cada SO, instalar → Ollama → modelo → projeto → README revisado | **Pendente** | O CI instala e abre o app em máquinas limpas dos três SOs, sem Java nem Python, mas sem Ollama. O caminho completo precisa de uma máquina (ou VM) com Ollama em cada SO |

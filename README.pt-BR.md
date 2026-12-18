@@ -39,6 +39,7 @@ A documentação do projeto é escrita em português do Brasil:
 
 - [Índice da documentação](docs/README.md)
 - [Instalação, primeiros passos e desinstalação](docs/usuario/instalacao.md)
+- [Changelog](CHANGELOG.md)
 - [Visão e escopo](docs/produto/visao-e-escopo.md)
 - [Arquitetura](docs/arquitetura/arquitetura-geral.md)
 - [Registros de decisão de arquitetura (ADRs)](docs/adr/README.md)

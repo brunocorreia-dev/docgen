@@ -130,7 +130,8 @@ sequenceDiagram
     UI->>DC: confirmar(documento, versão N, H0)
     DC->>FG: escrever(destino, conteúdo, hashEsperado=H0)
     FG->>FG: valida: projeto permite escrita · destino dentro da raiz ·<br/>sem symlink no caminho · hash atual == H0
-    FG->>FG: backup do arquivo existente · escrita atômica (temp + move)
+    DC->>DC: guarda o arquivo existente como versão (banco cifrado, ADR 0010)
+    FG->>FG: escrita atômica (temp + move)
     FG-->>DC: ok / conflito (arquivo mudou) / negado
     DC-->>UI: resultado
 ```

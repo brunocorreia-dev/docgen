@@ -120,9 +120,10 @@ algum limite cortou arquivos; ele é mostrado ao usuário e guardado com a anál
 **Escrita autorizada** (`AuthorizedWriter`): a única forma de escrever numa pasta do usuário
 (EP05-T07). Exige confirmação explícita e, no repositório, a permissão de escrita do projeto;
 recusa caminhos absolutos, `..`, nomes inválidos e qualquer link no caminho; confere o SHA-256
-do arquivo que o usuário revisou (um arquivo mudado no meio do caminho não é sobrescrito); guarda
-uma cópia do anterior em `<pasta de dados>/backups/files/`; escreve num temporário e troca de
-forma atômica. A exportação recusa pastas que contêm a pasta de dados ou estão dentro dela.
+do arquivo que o usuário revisou (um arquivo mudado no meio do caminho não é sobrescrito); escreve
+num temporário e troca de forma atômica. Não copia nada para a pasta de dados: antes de aplicar uma
+versão, o `DocumentService` guarda o arquivo que vai ser substituído como versão `IMPORTED` do
+documento, no banco cifrado, e recusa substituir um arquivo que não pode guardar (ADR 0010). A exportação recusa pastas que contêm a pasta de dados ou estão dentro dela.
 
 ## Configurações
 

@@ -1,9 +1,10 @@
 # Instalação, primeiros passos e desinstalação
 
-> Situação: **ainda não há versão publicada.** Este guia descreve os instaladores que o CI gera
-> a cada mudança e que o workflow de release anexa a uma versão em rascunho. Os instaladores
-> **não são assinados** (decisão D-22 em aberto); a seção 2 explica como conferir o download e
-> abrir o aplicativo assim mesmo.
+> Situação: **a primeira versão (0.1.0) está em preparação.** Os instaladores ficam na página
+> [Releases](https://github.com/brunocorreia-dev/docgen/releases) do repositório, com as novidades
+> e as limitações conhecidas de cada versão (também no [`CHANGELOG.md`](../../CHANGELOG.md)). Os
+> instaladores **não são assinados** (decisão D-22 em aberto); a seção 2 explica como conferir o
+> download e abrir o aplicativo assim mesmo.
 
 ## 1. O que é instalado
 
@@ -17,8 +18,14 @@ O instalador já traz o Java, o JavaFX e a engine Python do DocGen: **não é pr
 Python.** O que fica de fora, de propósito, é o **Ollama**, que roda os modelos de IA neste
 computador (D-17). Sem ele, o DocGen abre e gerencia projetos e documentos, mas não gera nada com IA.
 
-No macOS, a versão do aplicativo começa em `1.` mesmo quando o projeto está em `0.x`: o macOS não
-aceita versão de aplicativo iniciada em zero. O número que vale é o do nome da release.
+As licenças do DocGen e de todo software de terceiros que vem no instalador ficam na pasta `legal`
+do aplicativo (`THIRD-PARTY-NOTICES.md` lista cada componente):
+
+| Sistema | Pasta |
+|---|---|
+| Linux | `/opt/docgen/lib/app/legal` |
+| Windows | `%LOCALAPPDATA%\DocGen-App\app\legal` (ou a pasta escolhida na instalação) |
+| macOS | `/Applications/DocGen.app/Contents/app/legal` (clique com o botão direito no app → **Mostrar Conteúdo do Pacote**) |
 
 ## 2. Conferir o download (instaladores não assinados)
 
@@ -92,6 +99,18 @@ pode falhar com "No writable system menu directory found". Criar as pastas
    versão enquanto os instaladores não forem assinados (D-22). Se negar, o DocGen não abre os dados
    até você permitir.
 
+Se o macOS disser que o DocGen **"está danificado e não pode ser aberto"**, sem a opção de abrir
+mesmo assim, a assinatura do aplicativo não confere com o arquivo baixado. Isso é um defeito do
+instalador: abra uma [issue](https://github.com/brunocorreia-dev/docgen/issues). Só se o hash
+conferiu na seção 2, dá para abrir assim mesmo tirando a marca de download do aplicativo:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/DocGen.app
+```
+
+Esse comando desliga a verificação do Gatekeeper para o DocGen; não use com aplicativos de origem
+desconhecida.
+
 ## 4. Instalar o Ollama
 
 Baixe o Ollama pelo site oficial (`ollama.com`) e abra-o. O DocGen procura o Ollama apenas no
@@ -116,12 +135,14 @@ O DocGen não instala o Ollama nem baixa modelos por conta própria.
    motivo. A aba "Arquivos do projeto" mostra o repositório como o DocGen o enxerga.
 5. **Documentos → Gerar nova versão:** gera um rascunho de `README.md` ou `ARCHITECTURE.md`. Revise,
    edite e compare versões. Para gravar no repositório, permita a escrita na área Projetos e use
-   **Aplicar no repositório…**: o DocGen mostra a diferença e só escreve depois da sua confirmação,
-   guardando o arquivo anterior na pasta de dados.
+   **Aplicar no repositório…**: o DocGen mostra a diferença e só escreve depois da sua confirmação.
+   O arquivo anterior fica guardado como versão do documento; para voltar a ele, selecione essa
+   versão e aplique de novo. Ao exportar para uma pasta, o DocGen não guarda cópia do arquivo que
+   substitui.
 
 ## 6. Onde ficam os dados
 
-Projetos, versões de documentos, conversas, configurações, logs e cópias de segurança ficam numa
+Projetos, versões de documentos, conversas, configurações, logs e cópias de segurança do banco ficam numa
 pasta só do seu usuário (permissões restritas ao dono onde o sistema permite):
 
 | Sistema | Pasta de dados |

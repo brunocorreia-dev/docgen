@@ -129,7 +129,7 @@ não são aceitas (P2, R-25).
 
 | Item | Esquema |
 |---|---|
-| Aplicação | [SemVer](https://semver.org/lang/pt-BR/): `0.y.z` até a primeira versão estável. |
+| Aplicação | [SemVer](https://semver.org/lang/pt-BR/): `0.y.z` até a primeira versão estável. A versão fica no `pom.xml` (raiz e módulos), no `pyproject.toml` e em `ENGINE_VERSION`; uma release é a tag `vX.Y.Z` (ou `vX.Y.Z-rc.N` para uma versão candidata), e o workflow `release.yml` recusa a tag se algum desses números for outro ou se o `CHANGELOG.md` não tiver a entrada da versão (`infrastructure/scripts/release.py`). No macOS, o `jpackage` recusa versão iniciada em 0 e recebe `1.y.z` no lugar; o `package.sh` grava a versão real no `Info.plist` e no nome do `.dmg`. Passo a passo em [`release.md`](release.md). |
 | Contrato Java ↔ Python | `MAJOR.MINOR`: MAJOR muda o prefixo da rota (`/v1` → `/v2`) e quebra compatibilidade; MINOR só acrescenta campos opcionais ou rotas. Toda mudança é registrada no `CHANGELOG.md` do contrato. |
 | Migrações Flyway | `V<n>__descricao.sql`, nunca alteradas depois de mescladas. |
 

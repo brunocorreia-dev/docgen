@@ -45,6 +45,7 @@ Legenda de **Status**: *Aberta* (aguarda decisão) ou *Decidida* (data e resulta
 | [D-24](#d-24) | Concorrência de inferência | Uma inferência por vez (fila) | F05 | Não | Aberta — recomendação adotada provisoriamente no PR #21 |
 | [D-25](#d-25) | Versão do Python da engine | Migrar de 3.13 para 3.14 | Nada (pode ser feita a qualquer momento) | Não | Aberta |
 | [D-26](#d-26) | Cofre de chaves no macOS e no Linux | Keychain e Secret Service guardando uma chave que cifra a chave do banco; arquivo só sem cofre | Nada (pode ser feita a qualquer momento) | Não | **Decidida (2026-12-17)** — [ADR 0009](../adr/0009-cofre-de-chaves-macos-linux.md) |
+| [D-27](#d-27) | Cópia do arquivo substituído | Guardar como versão do documento, no banco cifrado; exportação sem cópia | Nada | Não | **Decidida (2026-12-17)** — [ADR 0010](../adr/0010-arquivo-substituido-como-versao.md) |
 
 ---
 
@@ -295,6 +296,8 @@ Legenda de **Status**: *Aberta* (aguarda decisão) ou *Decidida* (data e resulta
   arquivos por `AuthorizedWriter` (aplicação com diferença e confirmação, ou exportação), e um
   arquivo alterado lá pode ser reimportado como nova versão (`IMPORTED`). Se o autor preferir
   arquivos na pasta de dados, a troca fica restrita ao `DocumentService`.
+- **Complemento (2026-12-17):** o arquivo que uma aplicação substitui também vira versão
+  (`IMPORTED`), em vez de cópia em `backups/files/` ([ADR 0010](../adr/0010-arquivo-substituido-como-versao.md), D-27).
 
 ### D-20
 **Ferramentas de qualidade**
@@ -370,3 +373,12 @@ Legenda de **Status**: *Aberta* (aguarda decisão) ou *Decidida* (data e resulta
 - **Opções:** Keychain (Security.framework, via JNA) no macOS; Secret Service (libsecret, via D-Bus) no Linux, com o arquivo como alternativa quando não houver serviço de segredos ativo.
 - **Pontos de atenção:** no macOS, um executável não assinado (D-22) faz o Keychain pedir autorização de novo a cada atualização; no Linux, ambientes sem sessão gráfica não têm serviço de segredos.
 - **Recomendação:** não esperar a assinatura (D-22). O [ADR 0009](../adr/0009-cofre-de-chaves-macos-linux.md) propõe o Keychain e o Secret Service já, aceitando no macOS um novo pedido de autorização a cada atualização até o D-22 ser resolvido.
+
+### D-27
+**Cópia do arquivo substituído**
+
+- **Status:** **Decidida em 2026-12-17** pelo autor — [ADR 0010](../adr/0010-arquivo-substituido-como-versao.md): o arquivo que uma aplicação substitui fica como versão do documento, no banco cifrado.
+
+- **Contexto:** o `AuthorizedWriter` copiava o arquivo substituído para `<dados>/backups/files/`, em texto puro, sem tela para restaurar e sem retenção. Com o banco cifrado (ADR 0008, ADR 0009), essas cópias eram o único conteúdo do usuário legível numa cópia da pasta de dados (auditoria técnica, S-01).
+- **Opções:** cifrar as cópias em arquivo; definir só uma política de retenção; guardar o arquivo como versão do documento; tabela própria no banco com tela de restauração.
+- **Recomendação:** guardar como versão `IMPORTED` e restaurar aplicando essa versão; recusar a substituição de um arquivo que não pode ser guardado; exportação sem cópia, com aviso.

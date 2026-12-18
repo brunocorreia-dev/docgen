@@ -31,3 +31,4 @@ Regras:
 | [0007](0007-versoes-da-engine-python.md) | Versões fixadas da engine Python (Fase 04) | Proposto |
 | [0008](0008-criptografia-em-repouso.md) | Criptografia dos dados em repouso | Proposto |
 | [0009](0009-cofre-de-chaves-macos-linux.md) | Chave do banco no cofre do sistema no macOS e no Linux | Aceito (2026-12-17) |
+| [0010](0010-arquivo-substituido-como-versao.md) | Arquivo substituído guardado como versão do documento | Aceito (2026-12-17) |

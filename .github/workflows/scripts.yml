@@ -1,0 +1,77 @@
+# Release and packaging scripts: lint, types and unit tests of infrastructure/scripts/release.py
+# (checks a release tag, writes the release notes) and infrastructure/packaging/legal (the
+# installers' third-party notices). java.yml runs the notices script for real on every package
+# build; this workflow checks its rules in seconds on any change to them. Actions are pinned to
+# commit SHAs; the tag is in the comment.
+name: scripts
+
+on:
+  pull_request:
+    paths:
+      - "infrastructure/scripts/release.py"
+      - "infrastructure/scripts/tests/**"
+      - "infrastructure/packaging/legal/**"
+      # The engine's ruff and mypy: their settings and locked versions.
+      - "docgen-ai/pyproject.toml"
+      - "docgen-ai/uv.lock"
+      - ".github/workflows/scripts.yml"
+  push:
+    branches: [main]
+    paths:
+      - "infrastructure/scripts/release.py"
+      - "infrastructure/scripts/tests/**"
+      - "infrastructure/packaging/legal/**"
+      - "docgen-ai/pyproject.toml"
+      - "docgen-ai/uv.lock"
+      - ".github/workflows/scripts.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scripts-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+    working-directory: docgen-ai
+
+env:
+  UV_VERSION: "0.11.32"
+  # Python itself comes from docgen-ai/.python-version (3.13), installed by uv.
+  UV_PYTHON_DOWNLOADS: automatic
+
+jobs:
+  check:
+    name: lint, types and tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: docgen-ai/uv.lock
+      - name: Install the engine's development tools
+        run: uv sync --locked
+      - name: Lint, format and types
+        # The tests use unittest, as infrastructure/security/tests does, so a plain python3 runs
+        # them: PT009 and PT027, which ask for pytest's style, do not apply.
+        run: |
+          files=(
+            ../infrastructure/scripts/release.py ../infrastructure/scripts/tests
+            ../infrastructure/packaging/legal/third_party.py ../infrastructure/packaging/legal/tests
+          )
+          uv run --locked ruff check --extend-ignore PT009,PT027 "${files[@]}"
+          uv run --locked ruff format --check "${files[@]}"
+          uv run --locked mypy --strict "${files[@]}"
+      - name: Tests
+        # Each script with the Python that runs it: release.py with the runner's python3
+        # (release.yml), third_party.py with the engine's Python (package.sh).
+        run: |
+          python3 -m unittest discover -s ../infrastructure/scripts/tests
+          uv run --locked python -m unittest discover -s ../infrastructure/packaging/legal/tests

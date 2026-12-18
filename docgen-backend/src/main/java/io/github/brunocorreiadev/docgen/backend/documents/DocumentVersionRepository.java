@@ -22,6 +22,9 @@ interface DocumentVersionRepository extends JpaRepository<DocumentVersion, UUID>
       """)
   List<DocumentVersionInfo> findInfoByDocumentId(UUID documentId);
 
+  /** Whether a version has exactly this content, by its hash, without reading any content. */
+  boolean existsByDocumentIdAndSha256(UUID documentId, String sha256);
+
   /** Number of the newest version, without reading any content. */
   @Query("select max(v.number) from DocumentVersion v where v.documentId = :documentId")
   Optional<Integer> findLatestNumber(UUID documentId);

@@ -79,7 +79,7 @@ flowchart LR
 | B2 | Java ↔ engine | Loopback, porta dinâmica, token, `Host`, contrato validado. |
 | B3 | Engine ↔ Ollama | Endereço restrito a loopback (D-23). |
 | B4 | Saída do modelo → dados estruturados | Validação Pydantic + validação no Java; nunca executada. |
-| B5 | Aplicação → arquivos do usuário | Confirmação com diferença, raiz autorizada, hash esperado, backup, escrita atômica. |
+| B5 | Aplicação → arquivos do usuário | Confirmação com diferença, raiz autorizada, hash esperado, arquivo anterior guardado como versão no banco cifrado (ADR 0010), escrita atômica. |
 | B6 | Terceiros → engine | Token de 256 bits, sem CORS, validação de `Host`. |
 
 A engine é **semiconfiável**: é código do DocGen, mas processa conteúdo não confiável e
@@ -98,7 +98,7 @@ informação, **D** negação de serviço, **E** elevação de privilégio.
 | T-02 | I, T | Link simbólico aponta para fora da raiz (ex.: `~/.ssh`) | Varredura com `NOFOLLOW_LINKS`; links ignorados e relatados | EP05-T01 | R-12 |
 | T-03 | I | Segredos (`.env`, chaves, tokens) enviados ao modelo ou guardados em resultados | Exclusão por nome + redação por conteúdo + relatório ao usuário | EP05-T03, EP05-T04 | R-11 |
 | T-04 | D | Arquivos gigantes, milhares de arquivos ou loops travam a análise | Limites de quantidade, profundidade, tamanho por arquivo e total; detecção de binários | EP05-T01, EP05-T05 | R-23 |
-| T-05 | T | Escrita sobrescreve arquivo do usuário sem autorização ou após alteração concorrente | Confirmação com diferença; hash esperado; backup; escrita atômica | EP05-T07, EP07-T06 | R-13 |
+| T-05 | T | Escrita sobrescreve arquivo do usuário sem autorização ou após alteração concorrente | Confirmação com diferença; hash esperado; arquivo anterior guardado como versão do documento, e recusa de substituir o que não pode ser guardado (ADR 0010); escrita atômica | EP05-T07, EP07-T06 | R-13 |
 | T-06 | T | Nome de arquivo malicioso (caracteres de controle, nomes reservados do Windows) quebra a UI ou a escrita | Normalização e exibição escapada; rejeição de nomes inválidos na escrita | EP11-T02 | R-12 |
 
 ### 5.2. Comunicação Java ↔ engine (B2, B6)
@@ -166,7 +166,7 @@ Os testes Java ficam em `docgen-backend/src/test` e `docgen-desktop/src/test`; o
 | T-02 | Coberto | Varredura sem seguir links; arquivo trocado por link entre inventário e leitura não é lido | `FileGuardianTest` (links dentro e fora da raiz, laço, troca por link), `AdversarialRepositoryTest` |
 | T-03 | Coberto (melhor esforço, seção 6) | Arquivos sensíveis por nome, redação por conteúdo, relatório de incluídos e excluídos na interface | `SensitiveFilesTest`, `SecretRedactorTest`, `FileGuardianTest`, `AdversarialRepositoryTest` (chaves de nuvem, token do GitHub, chave privada e `.env` plantados) |
 | T-04 | Coberto | Limites de entradas, profundidade, tamanho por arquivo e total; binários; tipos especiais (FIFO) não abertos | `FileGuardianTest.respectsDepthAndEntryLimits`, `AdversarialRepositoryTest` (FIFO, arquivo esparso de 8 GB, aninhamento além do limite, com prazo de 20 s) |
-| T-05 | Coberto | Confirmação, hash revisado, cópia de segurança, escrita atômica | `AuthorizedWriterTest`, `DocumentServiceTest`, `DocumentsViewModelTest` |
+| T-05 | Coberto | Confirmação, hash revisado, arquivo anterior guardado como versão, escrita atômica | `AuthorizedWriterTest`, `DocumentServiceTest`, `DocumentsViewModelTest` |
 | T-06 | Coberto (corrigido na F07) | Exibição: `SafeText` mostra caracteres de controle, quebras de linha e marcas bidirecionais como escapes nos nomes, caminhos e no relatório. Escrita: nome com esses caracteres, terminado em ponto ou espaço, ou reservado no Windows é recusado (`INVALID_NAME`). Na engine, o cabeçalho de cada arquivo troca todo caractere não imprimível | `SafeTextTest`, `AuthorizedWriterTest.refusesNamesThatAreInvalidOrMisleading`, `test_prompt_injection.py::test_a_path_cannot_end_or_forge_the_header_line` |
 | T-07 | Coberto | Token de 256 bits por sessão, comparação em tempo constante, todas as rotas autenticadas | `test_security.py`, `test_engine_process.py::test_requests_without_the_token_are_refused`, `EngineLifecycleTest` |
 | T-08 | Coberto | Cabeçalho `Host` validado antes do token; sem CORS; sem rotas de documentação | `test_security.py`, `test_engine_process.py::test_requests_with_another_host_are_refused` |

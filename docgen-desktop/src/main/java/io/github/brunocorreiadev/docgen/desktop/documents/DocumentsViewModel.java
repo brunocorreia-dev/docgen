@@ -55,7 +55,12 @@ public final class DocumentsViewModel extends AsyncViewModel {
 
     ApplyPreview previewApply(UUID versionId);
 
-    void apply(UUID versionId, String expectedSha256, boolean confirmed);
+    /**
+     * Writes the version into the repository.
+     *
+     * @return the version that now holds the file it replaced, if one was made (ADR 0010)
+     */
+    Optional<DocumentVersionInfo> apply(UUID versionId, String expectedSha256, boolean confirmed);
 
     Optional<String> existingExport(UUID versionId, Path directory);
 
@@ -281,12 +286,16 @@ public final class DocumentsViewModel extends AsyncViewModel {
           }
           String expected = preview.currentSha256().orElse(null);
           call(
-              () -> {
-                backend.apply(version.id(), expected, true);
-                return preview.targetPath();
-              },
-              path -> {
-                showInfo(messages.format("documents.apply.done", path));
+              () -> backend.apply(version.id(), expected, true),
+              kept -> {
+                showInfo(
+                    kept.map(previous ->
+                            messages.format(
+                                "documents.apply.done.kept",
+                                preview.targetPath(),
+                                previous.number()))
+                        .orElseGet(
+                            () -> messages.format("documents.apply.done", preview.targetPath())));
                 load(version.id());
               });
         });

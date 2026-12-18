@@ -1,0 +1,9 @@
+DocGen
+Copyright 2026 Bruno Correia
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The installers bundle third-party software under its own licenses: the Java runtime
+(OpenJDK), OpenJFX, Java libraries, the Python interpreter and Python libraries. The installed
+application lists each component, its license and the license texts in
+legal/THIRD-PARTY-NOTICES.md.

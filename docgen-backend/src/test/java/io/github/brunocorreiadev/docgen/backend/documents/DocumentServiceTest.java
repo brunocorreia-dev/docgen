@@ -12,6 +12,7 @@ import io.github.brunocorreiadev.docgen.backend.workspace.ProjectService;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -89,18 +90,39 @@ class DocumentServiceTest {
       Files.writeString(repo.resolve("README.md"), "# Changed meanwhile\n");
       assertThat(problemOf(() -> documents.apply(edited.id(), reviewed, true)))
           .isEqualTo(Problem.CONFLICT);
+      // A refused write keeps nothing: the file the user did not review is not a version.
+      assertThat(documents.versions(document.id()))
+          .extracting(DocumentVersionInfo::number)
+          .containsExactly(2, 1);
 
       ApplyPreview fresh = documents.previewApply(edited.id());
-      documents.apply(edited.id(), fresh.currentSha256().orElseThrow(), true);
+      ApplyResult applied = documents.apply(edited.id(), fresh.currentSha256().orElseThrow(), true);
       assertThat(Files.readString(repo.resolve("README.md"))).isEqualTo("# Sample\n\nEdited.\n");
       assertThat(documents.previewApply(edited.id()).unchanged()).isTrue();
-      assertThat(documents.versions(document.id()).getFirst().appliedAt()).isNotNull();
+      // ADR 0010: the replaced file is kept as a version, in the encrypted database.
+      DocumentVersionInfo kept = applied.kept().orElseThrow();
+      assertThat(kept.number()).isEqualTo(3);
+      assertThat(kept.source()).isEqualTo(VersionSource.IMPORTED);
+      assertThat(documents.content(kept.id())).isEqualTo("# Changed meanwhile\n");
+      assertThat(temp.resolve("data/backups")).doesNotExist();
+      assertThat(documents.versions(document.id()))
+          .filteredOn(version -> version.number() == 2)
+          .extracting(DocumentVersionInfo::appliedAt)
+          .doesNotContainNull();
+
+      // Going back is the same flow: apply the kept version. The file it replaces is already
+      // version 2, so nothing more is kept.
+      ApplyPreview back = documents.previewApply(kept.id());
+      assertThat(documents.apply(kept.id(), back.currentSha256().orElseThrow(), true).kept())
+          .isEmpty();
+      assertThat(Files.readString(repo.resolve("README.md"))).isEqualTo("# Changed meanwhile\n");
+      assertThat(documents.versions(document.id())).hasSize(3);
 
       assertThat(documents.importFromRepository(document.id())).isEmpty();
       Files.writeString(repo.resolve("README.md"), "# Sample\n\nEdited in the repository.\n");
       DocumentVersionInfo imported = documents.importFromRepository(document.id()).orElseThrow();
       assertThat(imported.source()).isEqualTo(VersionSource.IMPORTED);
-      assertThat(imported.number()).isEqualTo(3);
+      assertThat(imported.number()).isEqualTo(4);
 
       assertThat(documents.existingExport(imported.id(), exports)).isEmpty();
       documents.export(imported.id(), exports, null, true);
@@ -111,6 +133,40 @@ class DocumentServiceTest {
       String existing = documents.existingExport(imported.id(), exports).orElseThrow();
       documents.export(edited.id(), exports, existing, true);
       assertThat(Files.readString(exports.resolve("README.md"))).isEqualTo("# Sample\n\nEdited.\n");
+    }
+  }
+
+  @Test
+  void refusesToReplaceAFileItCannotKeep() throws IOException {
+    Path repo = Files.createDirectories(temp.resolve("repo"));
+    Files.writeString(
+        repo.resolve("pom.xml"), "<project><artifactId>sample</artifactId></project>");
+    byte[] notText = {(byte) 0xC3, (byte) 0x28, 0x0A};
+    Files.write(repo.resolve("README.md"), notText);
+    try (BackendContext backend = AiTestBackend.start(temp.resolve("data"))) {
+      ProjectService projects = backend.bean(ProjectService.class);
+      ProjectInfo project = projects.create("Sample", repo.toString());
+      projects.setRepositoryWriteAllowed(project.id(), true);
+      DocumentService documents = backend.bean(DocumentService.class);
+      DocumentVersionInfo generated =
+          documents
+              .generate(project.id(), DocumentKind.README, null, null)
+              .result()
+              .orTimeout(30, TimeUnit.SECONDS)
+              .join();
+      UUID documentId = documents.documents(project.id()).getFirst().id();
+
+      String reviewed = documents.previewApply(generated.id()).currentSha256().orElseThrow();
+      assertThat(problemOf(() -> documents.apply(generated.id(), reviewed, true)))
+          .isEqualTo(Problem.PREVIOUS_NOT_KEPT);
+      assertThat(Files.readAllBytes(repo.resolve("README.md"))).isEqualTo(notText);
+      assertThat(documents.versions(documentId)).hasSize(1);
+
+      // An empty file has nothing to lose: it is replaced without keeping a version.
+      Files.writeString(repo.resolve("README.md"), "  \n");
+      String empty = documents.previewApply(generated.id()).currentSha256().orElseThrow();
+      assertThat(documents.apply(generated.id(), empty, true).kept()).isEmpty();
+      assertThat(documents.versions(documentId)).hasSize(1);
     }
   }
 }

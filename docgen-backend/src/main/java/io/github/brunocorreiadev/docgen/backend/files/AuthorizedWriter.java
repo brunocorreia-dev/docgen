@@ -21,13 +21,9 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.time.Clock;
-import java.time.ZoneOffset;
-import java.time.format.DateTimeFormatter;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -41,8 +37,12 @@ import org.springframework.stereotype.Service;
  * project's write permission; a relative target without {@code ..} that stays under the allowed
  * root; no symbolic link on the way; the existing directory; and the hash the user reviewed (absent
  * when the file must not exist yet), so that a file changed in the meantime is never overwritten.
- * The previous content is copied to the data directory first, and the new content is written to a
- * temporary file in the same directory and moved over the target atomically.
+ * The new content is written to a temporary file in the same directory and moved over the target
+ * atomically.
+ *
+ * <p>No copy of the replaced file is made here: a copy in the data directory would be plain text
+ * outside the encrypted database. A document applied to the repository keeps the file it replaces
+ * as a version of the document, in the database, before calling this class (ADR 0010).
  */
 @Service
 public class AuthorizedWriter {
@@ -52,18 +52,13 @@ public class AuthorizedWriter {
   private static final Pattern WINDOWS_RESERVED =
       Pattern.compile(
           "(?i)(?:CON|PRN|AUX|NUL|COM[0-9\u00B9\u00B2\u00B3]|LPT[0-9\u00B9\u00B2\u00B3])(?:\\..*)?");
-  private static final DateTimeFormatter STAMP =
-      DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS").withZone(ZoneOffset.UTC);
-
   private final DataDirectory dataDirectory;
-  private final Clock clock;
   private final List<Path> refusedExportTrees;
 
   @Autowired
-  AuthorizedWriter(DataDirectory dataDirectory, Clock clock) {
+  AuthorizedWriter(DataDirectory dataDirectory) {
     this(
         dataDirectory,
-        clock,
         RepositoryPathPolicy.sensitiveTrees(
             OperatingSystem.current(), Path.of(System.getProperty("user.home"))));
   }
@@ -71,9 +66,8 @@ public class AuthorizedWriter {
   /**
    * @param refusedExportTrees system and credential folders an export never goes into
    */
-  AuthorizedWriter(DataDirectory dataDirectory, Clock clock, List<Path> refusedExportTrees) {
+  AuthorizedWriter(DataDirectory dataDirectory, List<Path> refusedExportTrees) {
     this.dataDirectory = dataDirectory;
-    this.clock = clock;
     this.refusedExportTrees =
         refusedExportTrees.stream().map(AuthorizedWriter::realOrNormalized).toList();
   }
@@ -81,9 +75,8 @@ public class AuthorizedWriter {
   /**
    * @param path the file written
    * @param sha256 hash of the new content
-   * @param backup copy of the previous content, if the file existed
    */
-  public record WriteResult(Path path, String sha256, Optional<Path> backup) {}
+  public record WriteResult(Path path, String sha256) {}
 
   /** Largest existing file read as text to show a difference before a write. */
   public static final int MAX_PREVIEW_BYTES = 2 * 1024 * 1024;
@@ -159,7 +152,7 @@ public class AuthorizedWriter {
     if (!project.repositoryWriteAllowed()) {
       throw new WriteRefusedException(Problem.WRITE_NOT_ALLOWED, project.name());
     }
-    return write(project.repositoryPath(), relativePath, content, expectedSha256, project.id());
+    return write(project.repositoryPath(), relativePath, content, expectedSha256);
   }
 
   /**
@@ -201,7 +194,7 @@ public class AuthorizedWriter {
     if (fileName.contains("/") || fileName.contains("\\")) {
       throw new WriteRefusedException(Problem.OUTSIDE_ROOT, "file name with a separator");
     }
-    return write(real, fileName, content, expectedSha256, null);
+    return write(real, fileName, content, expectedSha256);
   }
 
   /**
@@ -224,8 +217,7 @@ public class AuthorizedWriter {
     }
   }
 
-  private WriteResult write(
-      Path root, String relativePath, String content, String expectedSha256, UUID projectId) {
+  private WriteResult write(Path root, String relativePath, String content, String expectedSha256) {
     Path target = resolve(root, relativePath);
     Path parent = target.getParent();
     if (!Files.isDirectory(parent, LinkOption.NOFOLLOW_LINKS)) {
@@ -240,7 +232,6 @@ public class AuthorizedWriter {
       throw new WriteRefusedException(Problem.CONFLICT, relativePath);
     }
 
-    Optional<Path> backup = exists ? Optional.of(backup(target, projectId)) : Optional.empty();
     byte[] bytes = content.getBytes(StandardCharsets.UTF_8);
     Path temporary = null;
     try {
@@ -282,7 +273,7 @@ public class AuthorizedWriter {
       }
     }
     log.info("wrote {} ({} bytes) after confirmation", relativePath, bytes.length);
-    return new WriteResult(target, sha256(bytes), backup);
+    return new WriteResult(target, sha256(bytes));
   }
 
   /**
@@ -358,25 +349,6 @@ public class AuthorizedWriter {
       }
     } catch (IOException e) {
       throw new WriteRefusedException(Problem.SYMBOLIC_LINK, relativePath);
-    }
-  }
-
-  private Path backup(Path target, UUID projectId) {
-    Path folder =
-        dataDirectory
-            .backupsDirectory()
-            .resolve("files")
-            .resolve(projectId == null ? "exports" : projectId.toString());
-    try {
-      Files.createDirectories(folder);
-      // The random part keeps two backups of the same file in the same millisecond apart.
-      String unique = UUID.randomUUID().toString().substring(0, 8);
-      Path copy =
-          folder.resolve(STAMP.format(clock.instant()) + "-" + unique + "-" + target.getFileName());
-      Files.copy(target, copy, LinkOption.NOFOLLOW_LINKS);
-      return copy;
-    } catch (IOException e) {
-      throw new UncheckedIOException("Could not back up " + target.getFileName(), e);
     }
   }
 

@@ -110,15 +110,21 @@ Regra derivada: scripts que rodam no macOS devem funcionar no bash 3.2.
    runner x64. Recomendação: adicionar o alvo Intel na Fase 08 se houver demanda.
 4. **Versão do pacote no macOS.** O `jpackage` no macOS rejeita versão cujo primeiro número é 0;
    o script usa `1.1.0` no lugar de `0.1.0` só para o spike. Recomendação: definir o esquema de
-   versões antes da primeira release.
+   versões antes da primeira release. **Resolvido (2026-12-17):** o `jpackage` continua recebendo
+   `1.y.z` no macOS, mas o `package.sh` grava a versão real no `Info.plist` e no nome do `.dmg`
+   ([padrões, seção 9](padroes.md#9-versionamento)).
 5. **Tamanho.** Com a engine: 178–204 MB instalado e 82–96 MB de instalador. Aceitável para um
    aplicativo desktop com Java e Python embutidos. Os modelos de IA continuam fora do instalador.
 6. **Avisos de terceiros.** O instalador ainda não inclui `NOTICE` nem as licenças das
    dependências (OpenJFX, Spring). Obrigatório antes da primeira release (Fase 08).
+   **Resolvido (2026-12-17):** todo instalador traz a pasta `legal/`, gerada a partir dos jars e
+   da engine realmente empacotados ([`infrastructure/packaging/legal`](../../infrastructure/packaging/legal/README.md)).
 7. **Instalação `.deb` frágil fora de um desktop completo.** Se o registro do atalho no menu falhar,
    o pacote inteiro fica sem configurar. Recomendação: na Fase 08, substituir o `postinst` padrão
    (opção `--resource-dir` do `jpackage`) por um que trate a falha do menu como aviso.
 8. **Assinatura do pacote no macOS não cobre a engine.** Como a engine entra depois do
    `jpackage`, a assinatura ad hoc do `.app` não cobre a pasta `engine/`. O app roda (testado no
    CI), mas a assinatura e notarização da Fase 08 (item 1) terão de assinar a engine também,
-   de dentro para fora.
+   de dentro para fora. **Resolvido para a assinatura ad hoc (2026-12-17):** o `package.sh`
+   assina de novo o `.app` inteiro depois de incluir a engine e a pasta `legal/`, e o CI confere
+   com `codesign --verify --deep --strict`. A assinatura com certificado continua no item 1.

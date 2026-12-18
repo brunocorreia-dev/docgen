@@ -84,6 +84,11 @@ class DocumentsViewModelTest extends ViewModelTestSupport {
     vm.apply(preview -> true).get(5, TimeUnit.SECONDS);
     eventually(() -> !backend.applied.isEmpty());
     assertThat(backend.applied).containsExactly("sha-old");
+    // ADR 0010: the user is told where the replaced file went, and can apply it back.
+    eventually(() -> vm.messageProperty().get().contains("version 2"));
+    assertThat(vm.messageProperty().get())
+        .isEqualTo(
+            "README.md written to the repository. The previous content is kept as version 2.");
   }
 
   @Test
@@ -223,8 +228,10 @@ class DocumentsViewModelTest extends ViewModelTestSupport {
     }
 
     @Override
-    public synchronized void apply(UUID versionId, String expectedSha256, boolean confirmed) {
+    public synchronized Optional<DocumentVersionInfo> apply(
+        UUID versionId, String expectedSha256, boolean confirmed) {
       applied.add(expectedSha256);
+      return Optional.of(add(VersionSource.IMPORTED, "old\n"));
     }
 
     @Override

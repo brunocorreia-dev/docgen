@@ -38,6 +38,7 @@ Project documentation is written in Brazilian Portuguese (pt-BR):
 
 - [Documentation index](docs/README.md)
 - [Installation, first steps and uninstall](docs/usuario/instalacao.md) (Portuguese)
+- [Changelog](CHANGELOG.md) (Portuguese)
 - [Vision and scope](docs/produto/visao-e-escopo.md)
 - [Architecture](docs/arquitetura/arquitetura-geral.md)
 - [Architecture decision records](docs/adr/README.md)
