@@ -16,6 +16,7 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
@@ -189,6 +190,36 @@ class TaskServiceTest {
     refused(() -> tasks.get(UUID.randomUUID()), Reason.TASK_NOT_FOUND);
     refused(() -> tasks.cancel(UUID.randomUUID()), Reason.TASK_NOT_FOUND);
     refused(() -> tasks.plan(task), Reason.PLAN_NOT_FOUND);
+  }
+
+  @Test
+  void aShortIdFindsItsTaskInAnyCaseAndNeverActsAsAWildcard() throws IOException {
+    UUID project = newProject();
+    TaskInfo task = tasks.create(project, "find me by my short id");
+    String id = task.id().toString();
+
+    assertThat(tasks.findByIdPrefix(id.substring(0, 8), 10)).containsExactly(task);
+    assertThat(tasks.findByIdPrefix(id.substring(0, 8).toUpperCase(Locale.ROOT), 10))
+        .containsExactly(task);
+    assertThat(tasks.findByIdPrefix(id, 10)).containsExactly(task);
+    // Every task id starts with one of 16 hex digits: a one-character prefix matches them all,
+    // and max caps the answer.
+    tasks.create(project, "a second task");
+    tasks.create(project, "a third task");
+    long all = jdbc.queryForObject("SELECT COUNT(*) FROM task", Long.class);
+    long matches =
+        "0123456789abcdef"
+            .chars()
+            .mapToLong(c -> tasks.findByIdPrefix(Character.toString(c), 100).size())
+            .sum();
+    assertThat(matches).isEqualTo(all);
+    assertThat(tasks.findByIdPrefix(id.substring(0, 1), 1)).hasSize(1);
+    // LIKE wildcards and other text are refused, not passed to the query.
+    refused(() -> tasks.findByIdPrefix("%", 10), Reason.INVALID_INPUT);
+    refused(() -> tasks.findByIdPrefix("_", 10), Reason.INVALID_INPUT);
+    refused(() -> tasks.findByIdPrefix("", 10), Reason.INVALID_INPUT);
+    refused(() -> tasks.findByIdPrefix("not-an-id", 10), Reason.INVALID_INPUT);
+    refused(() -> tasks.findByIdPrefix(id + "0", 10), Reason.INVALID_INPUT);
   }
 
   @Test
