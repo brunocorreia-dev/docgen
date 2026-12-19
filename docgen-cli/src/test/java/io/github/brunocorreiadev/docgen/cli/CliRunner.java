@@ -43,6 +43,14 @@ final class CliRunner {
     return this;
   }
 
+  /**
+   * A person at a terminal who answers through {@code prompter}, which may record the questions.
+   */
+  CliRunner terminal(Prompter prompter) {
+    this.prompter = prompter;
+    return this;
+  }
+
   CliRunner core(Function<Path, CoreAccess> coreOpener) {
     this.coreOpener = coreOpener;
     return this;

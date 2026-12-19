@@ -217,6 +217,27 @@ public final class CliContext implements AutoCloseable {
   }
 
   /**
+   * Whether {@link #ask} can reach a person: a terminal, without {@code --non-interactive}, and
+   * with text output, because the question follows what it is about on standard output.
+   */
+  public boolean canAsk() {
+    return prompter != null && !options.nonInteractive() && !options.json();
+  }
+
+  /**
+   * Asks a question that {@code --yes} never answers: the approval of a plan is given while reading
+   * it, not in advance (D-35). Check {@link #canAsk} first.
+   *
+   * @throws IllegalStateException when nobody can answer
+   */
+  public boolean ask(String question) {
+    if (!canAsk()) {
+      throw new IllegalStateException("No one to ask: " + question);
+    }
+    return prompter.confirm(question);
+  }
+
+  /**
    * Colors only on a terminal, and only when allowed by the options and the NO_COLOR convention
    * (no-color.org): output piped to a file or another program never carries escape sequences.
    */

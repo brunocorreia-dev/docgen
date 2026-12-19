@@ -6,9 +6,11 @@ import io.github.brunocorreiadev.docgen.backend.engine.EngineException;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineUnavailableException;
 import io.github.brunocorreiadev.docgen.backend.files.RepositoryPathException;
 import io.github.brunocorreiadev.docgen.backend.persistence.DatabaseKeyException;
+import io.github.brunocorreiadev.docgen.backend.tasks.TaskException;
 import io.github.brunocorreiadev.docgen.backend.workspace.WorkspaceException;
 import io.github.brunocorreiadev.docgen.cli.output.Output;
 import java.io.PrintWriter;
+import java.util.List;
 import java.util.Objects;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -81,6 +83,7 @@ final class ErrorReporter implements IExecutionExceptionHandler, IParameterExcep
     return switch (ex) {
       case CliException e -> new Failure(e.exitCode(), e.code(), e.getMessage(), e.hint());
       case WorkspaceException e -> workspace(e);
+      case TaskException e -> task(e);
       case RepositoryPathException e -> repositoryPath(e);
       case EngineUnavailableException e ->
           new Failure(
@@ -138,6 +141,63 @@ final class ErrorReporter implements IExecutionExceptionHandler, IParameterExcep
               "This repository is already a project: " + detail(e),
               "Run 'docgen project list' to find it.");
     };
+  }
+
+  /**
+   * Task refusals keep the contract's codes (404 NOT_FOUND, 409 INVALID_STATE, ...) so a script
+   * reads the same code from the CLI and from the API.
+   */
+  private static Failure task(TaskException e) {
+    return switch (e.reason()) {
+      case TASK_NOT_FOUND ->
+          new Failure(
+              ExitCodes.NOT_FOUND,
+              "NOT_FOUND",
+              "No such task.",
+              "Run 'docgen task list' to see the tasks.");
+      case PLAN_NOT_FOUND ->
+          new Failure(
+              ExitCodes.NOT_FOUND,
+              "NOT_FOUND",
+              "The task has no plan yet.",
+              "Run 'docgen task show <task>' to see its state.");
+      case INVALID_STATE ->
+          new Failure(
+              ExitCodes.CONFLICT,
+              "INVALID_STATE",
+              "Not allowed in the task's current state: " + detail(e) + ".",
+              "Run 'docgen task show <task>' to see its state.");
+      case APPROVAL_OUTDATED ->
+          new Failure(
+              ExitCodes.CONFLICT,
+              "APPROVAL_OUTDATED",
+              "That is not the version waiting for a decision: " + detail(e) + ".",
+              "Read the current plan with 'docgen plan show <task>' and use its version.");
+      case RESUME_CONFLICT ->
+          new Failure(
+              ExitCodes.CONFLICT,
+              "RESUME_CONFLICT",
+              "Files changed since the task stopped, so it was not resumed: "
+                  + conflictPaths(e.paths())
+                  + ".",
+              "Restore those files and resume again, or cancel the task.");
+      case REPOSITORY_UNAVAILABLE ->
+          new Failure(
+              ExitCodes.CONFLICT,
+              "REPOSITORY_UNAVAILABLE",
+              "The project's repository is not available: " + detail(e) + ".",
+              "Put the repository back where it was registered and run the command again.");
+      case INVALID_INPUT ->
+          new Failure(
+              ExitCodes.USAGE, "VALIDATION_FAILED", "Invalid input: " + detail(e) + ".", null);
+    };
+  }
+
+  /** A conflict can list up to a thousand files; ten tell the user where to look. */
+  private static String conflictPaths(List<String> paths) {
+    int shown = Math.min(paths.size(), 10);
+    String list = String.join(", ", paths.subList(0, shown));
+    return paths.size() > shown ? list + " and " + (paths.size() - shown) + " more" : list;
   }
 
   private static Failure repositoryPath(RepositoryPathException e) {

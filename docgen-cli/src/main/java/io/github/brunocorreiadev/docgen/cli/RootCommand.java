@@ -2,8 +2,10 @@ package io.github.brunocorreiadev.docgen.cli;
 
 import io.github.brunocorreiadev.docgen.cli.command.AnalyzeCommand;
 import io.github.brunocorreiadev.docgen.cli.command.InitCommand;
+import io.github.brunocorreiadev.docgen.cli.command.PlanCommand;
 import io.github.brunocorreiadev.docgen.cli.command.ProjectCommand;
 import io.github.brunocorreiadev.docgen.cli.command.StatusCommand;
+import io.github.brunocorreiadev.docgen.cli.command.TaskCommand;
 import java.util.concurrent.Callable;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.HelpCommand;
@@ -32,6 +34,8 @@ import picocli.CommandLine.Spec;
       InitCommand.class,
       ProjectCommand.class,
       AnalyzeCommand.class,
+      TaskCommand.class,
+      PlanCommand.class,
       StatusCommand.class,
       HelpCommand.class
     },
@@ -43,7 +47,7 @@ import picocli.CommandLine.Spec;
       "  3    not found (project, task, note)",
       "  4    invalid state or conflict (for example, DocGen already open)",
       "  5    dependency unavailable (engine, Ollama, vault)",
-      "  6    confirmation needed in non-interactive mode",
+      "  6    confirmation needed in non-interactive mode, or refused",
       "  130  interrupted (Ctrl+C)",
       "",
       "Documentation: docs/cli/README.md"
