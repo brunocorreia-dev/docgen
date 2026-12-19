@@ -126,8 +126,8 @@ describe('DocGen GUI Stage 1 — AppShell, Navigation, Overview and States', () 
     await user.click(screen.getByRole('link', { name: 'Memory' }));
 
     expect(await screen.findByRole('heading', { name: 'Memory', level: 1 })).toBeInTheDocument();
-    expect(screen.getByText(/Roadmap Stage 5/i)).toBeInTheDocument();
-    expect(screen.getByText('GET /api/v1/memory/status')).toBeInTheDocument();
+    expect(await screen.findByText('Operational Memory (H2)')).toBeInTheDocument();
+    expect(screen.getByText(/External Markdown Vault \(Obsidian · Optional\)/i)).toBeInTheDocument();
   });
 
   it('requires explicit confirmation in ConfirmDialog before invoking onConfirm', async () => {

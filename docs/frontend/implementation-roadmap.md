@@ -86,6 +86,6 @@ A construção do Frontend segue entregas incrementais pequenas, verificáveis e
 | Reviews | Etapa 4 | Concluído | `live` pronto para contrato (proposta REST) / `demo` explícito em dev |
 | Architecture | Etapa 4 | Concluído | `live` pronto para contrato (proposta REST, sem dados fabricados) / `demo` explícito em dev |
 | Documentation | Etapa 4 | Concluído | `SafeMarkdown` (D-13) + `live` pronto para contrato / `demo` explícito em dev |
-| Memory (H2 + Obsidian) | Etapa 5 | Planejado | Aguardando `docs/api/openapi.yaml` |
-| Models (Ollama via Backend) | Etapa 5 | Planejado | Aguardando `docs/api/openapi.yaml` |
-| Settings | Etapa 5 | Planejado | Aguardando `docs/api/openapi.yaml` |
+| Memory (H2 + Obsidian) | Etapa 5 | Concluído | H2 operacional + Obsidian opcional + `SafeMarkdown` / `live` pronto para contrato / `demo` explícito em dev |
+| Models (Ollama via Backend) | Etapa 5 | Concluído | Provedor local exclusivamente via Backend / `live` pronto para contrato / `demo` explícito em dev |
+| Settings | Etapa 5 | Concluído | 7 categorias, sem armazenamento de segredos no browser / `live` pronto para contrato / `demo` explícito em dev |

@@ -1,10 +1,8 @@
 import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { AppShell } from '@/app/layout/AppShell';
-import { ALL_NAV_ITEMS } from '@/app/router/navigation';
 import { LoadingState } from '@/components/feedback/StateViews';
 import { OverviewPage } from '@/features/overview/OverviewPage';
-import { PlannedSectionPage } from '@/features/shared/PlannedSectionPage';
 
 // Lazy-load secondary feature routes to keep the initial local console bundle compact.
 const ProjectsPage = lazy(() =>
@@ -44,21 +42,17 @@ const DocumentationPage = lazy(() =>
     default: m.DocumentationPage,
   })),
 );
-
-const IMPLEMENTED_PATHS = new Set([
-  '/overview',
-  '/projects',
-  '/tasks',
-  '/executions',
-  '/agents',
-  '/reviews',
-  '/architecture',
-  '/documentation',
-]);
+const MemoryPage = lazy(() =>
+  import('@/features/memory/MemoryPage').then((m) => ({ default: m.MemoryPage })),
+);
+const ModelsPage = lazy(() =>
+  import('@/features/models/ModelsPage').then((m) => ({ default: m.ModelsPage })),
+);
+const SettingsPage = lazy(() =>
+  import('@/features/settings/SettingsPage').then((m) => ({ default: m.SettingsPage })),
+);
 
 export function AppRoutes() {
-  const plannedSections = ALL_NAV_ITEMS.filter((item) => !IMPLEMENTED_PATHS.has(item.path));
-
   return (
     <AppShell>
       <Suspense fallback={<LoadingState label="Loading view…" />}>
@@ -77,13 +71,9 @@ export function AppRoutes() {
           <Route path="/architecture" element={<ArchitecturePage />} />
           <Route path="/documentation" element={<DocumentationPage />} />
           <Route path="/documentation/:documentId" element={<DocumentationPage />} />
-          {plannedSections.map((section) => (
-            <Route
-              key={section.path}
-              path={`${section.path}/*`}
-              element={<PlannedSectionPage section={section} />}
-            />
-          ))}
+          <Route path="/memory" element={<MemoryPage />} />
+          <Route path="/models" element={<ModelsPage />} />
+          <Route path="/settings" element={<SettingsPage />} />
           <Route path="*" element={<Navigate to="/overview" replace />} />
         </Routes>
       </Suspense>
