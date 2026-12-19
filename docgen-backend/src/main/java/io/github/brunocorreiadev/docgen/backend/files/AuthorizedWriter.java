@@ -28,6 +28,7 @@ import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 
 /**
@@ -54,22 +55,38 @@ public class AuthorizedWriter {
           "(?i)(?:CON|PRN|AUX|NUL|COM[0-9\u00B9\u00B2\u00B3]|LPT[0-9\u00B9\u00B2\u00B3])(?:\\..*)?");
   private final DataDirectory dataDirectory;
   private final List<Path> refusedExportTrees;
+  private final ApplicationEventPublisher events;
 
   @Autowired
+  AuthorizedWriter(DataDirectory dataDirectory, ApplicationEventPublisher events) {
+    this(
+        dataDirectory,
+        RepositoryPathPolicy.sensitiveTrees(
+            OperatingSystem.current(), Path.of(System.getProperty("user.home"))),
+        events);
+  }
+
+  /** For tests without an application context: writes are not reported to an audit trail. */
   AuthorizedWriter(DataDirectory dataDirectory) {
     this(
         dataDirectory,
         RepositoryPathPolicy.sensitiveTrees(
-            OperatingSystem.current(), Path.of(System.getProperty("user.home"))));
+            OperatingSystem.current(), Path.of(System.getProperty("user.home"))),
+        event -> {});
   }
 
   /**
    * @param refusedExportTrees system and credential folders an export never goes into
+   * @param events receives a {@link FileWritten} after each write, for the audit trail
    */
-  AuthorizedWriter(DataDirectory dataDirectory, List<Path> refusedExportTrees) {
+  AuthorizedWriter(
+      DataDirectory dataDirectory,
+      List<Path> refusedExportTrees,
+      ApplicationEventPublisher events) {
     this.dataDirectory = dataDirectory;
     this.refusedExportTrees =
         refusedExportTrees.stream().map(AuthorizedWriter::realOrNormalized).toList();
+    this.events = events;
   }
 
   /**
@@ -152,7 +169,10 @@ public class AuthorizedWriter {
     if (!project.repositoryWriteAllowed()) {
       throw new WriteRefusedException(Problem.WRITE_NOT_ALLOWED, project.name());
     }
-    return write(project.repositoryPath(), relativePath, content, expectedSha256);
+    WriteResult result = write(project.repositoryPath(), relativePath, content, expectedSha256);
+    events.publishEvent(
+        FileWritten.toRepository(project.id(), relativePath, result.sha256(), bytes(content)));
+    return result;
   }
 
   /**
@@ -194,7 +214,13 @@ public class AuthorizedWriter {
     if (fileName.contains("/") || fileName.contains("\\")) {
       throw new WriteRefusedException(Problem.OUTSIDE_ROOT, "file name with a separator");
     }
-    return write(real, fileName, content, expectedSha256);
+    WriteResult result = write(real, fileName, content, expectedSha256);
+    events.publishEvent(FileWritten.export(result.path(), result.sha256(), bytes(content)));
+    return result;
+  }
+
+  private static long bytes(String content) {
+    return content.getBytes(StandardCharsets.UTF_8).length;
   }
 
   /**
@@ -274,6 +300,33 @@ public class AuthorizedWriter {
     }
     log.info("wrote {} ({} bytes) after confirmation", relativePath, bytes.length);
     return new WriteResult(target, sha256(bytes));
+  }
+
+  /** Longest repository-relative path accepted, the size of {@code document.target_path}. */
+  public static final int MAX_RELATIVE_PATH_LENGTH = 1000;
+
+  /**
+   * Whether {@code relativePath} has the shape every write and hash of this class accepts:
+   * relative, without {@code .} or {@code ..} segments, each name valid on every supported system.
+   * Checks the text only, without touching the disk: for paths that arrive as data (a plan, a
+   * checkpoint) before anything is read or written. Both separators are accepted, as for a write.
+   */
+  public static boolean isValidRelativePath(String relativePath) {
+    if (relativePath == null
+        || relativePath.isBlank()
+        || relativePath.length() > MAX_RELATIVE_PATH_LENGTH) {
+      return false;
+    }
+    String normalized = relativePath.replace('\\', '/');
+    if (normalized.startsWith("/") || normalized.matches("^[A-Za-z]:.*")) {
+      return false;
+    }
+    for (String segment : normalized.split("/", -1)) {
+      if (segment.isEmpty() || segment.equals(".") || segment.equals("..") || !validName(segment)) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /**

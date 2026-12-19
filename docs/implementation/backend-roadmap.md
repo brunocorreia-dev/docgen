@@ -5,7 +5,7 @@
 | Documento | Roadmap de implementação do backend |
 | Status | **Aprovado** (2026-12-19) |
 | Data | 2026-12-19 |
-| Branch | `feat/backend-core` |
+| Branch | `backend` (antes `feat/backend-core`); PR para a `main` ao fim de cada entrega |
 | Relacionados | [Arquitetura de destino](../architecture/target-architecture.md), [Decisões propostas](../architecture/architecture-decisions.md), [Plano de migração](migration-plan.md) |
 
 ## 1. Regras
@@ -121,7 +121,7 @@ SOs no CI. **Aceite:** comandos da B2 funcionando no Linux, Windows e macOS; des
 | B2-T1 | **Parcial.** `docgen-cli` no reactor, enforcer sem JavaFX, `tasks` → `concurrency`. O `docgen-api` foi para a B4, junto com o primeiro endpoint: criá-lo agora só traria Spring Web e Tomcat sem nada para servir |
 | B2-T2 | **Parcial.** Modos `CLI` e `DESKTOP`. O modo `SERVER` entra na B4, pelo mesmo motivo |
 | B2-T3 a B2-T10 | **Feito.** Comandos e opções no [guia da CLI](../cli/README.md) |
-| B2-T11 | **Parcial.** O lançador `docgen-cli` está nos três pacotes, com teste de fumaça no app-image e no app instalado. No Linux e no macOS, o usuário cria o link `docgen`. No Windows, ainda não há comando `docgen` no `PATH`: a pasta do app no `PATH` acharia `DocGen.exe`, porque o Windows não diferencia maiúsculas de minúsculas. A saída é um `docgen.cmd` numa pasta própria, registrada no `PATH` pelo MSI (recursos WiX do `jpackage`); isso fica para a B10, com o resto do empacotamento da CLI. Os comandos que abrem o Core levam 4–5 s, acima da meta de ~2 s ([D-44](../architecture/architecture-decisions.md#d-44), proposta) |
+| B2-T11 | **Parcial.** O lançador `docgen-cli` está nos três pacotes, com teste de fumaça no app-image e no app instalado. No Linux e no macOS, o usuário cria o link `docgen`. No Windows, ainda não há comando `docgen` no `PATH`: a pasta do app no `PATH` acharia `DocGen.exe`, porque o Windows não diferencia maiúsculas de minúsculas. A saída é um `docgen.cmd` numa pasta própria, registrada no `PATH` pelo MSI (recursos WiX do `jpackage`); isso fica para a B10, com o resto do empacotamento da CLI. Os comandos que abrem o Core levam 4–5 s, acima da meta de ~2 s ([D-44](../architecture/architecture-decisions.md#d-44), aceita: a B4 mede de novo com o servidor ativo) |
 
 Testes: 105 na CLI, com Picocli e o Core real num banco temporário, e um processo real para
 `Ctrl+C`. Os testes de fumaça do pacote cobrem os comandos nos três sistemas. O JSON tem asserções
@@ -141,6 +141,40 @@ contrato entra na B4 (D-33).
 
 **Aceite:** tarefa sobrevive a reinício; transição proibida devolve erro estável; nenhuma entidade
 JPA sai do Core.
+
+**Situação em 2026-12-19:**
+
+| Tarefa | Situação |
+|---|---|
+| B3-T1 | **Feito.** `V5__tasks.sql` cria as sete tabelas. `audit_event` não tem chave estrangeira, para sobreviver à remoção de um projeto ou tarefa |
+| B3-T2 | **Feito.** `TaskState` com os 11 estados; o teste cobre os 121 pares origem → destino. Inclui `WAITING_APPROVAL → EXECUTING`, a volta depois de uma aprovação de operação, que faltava no diagrama da arquitetura |
+| B3-T3 | **Feito.** `TaskService` (pedidos do usuário) e `TaskWorkflow` (passos dos agentes, usado a partir da B7). Aprovação e recusa exigem a versão pendente (`APPROVAL_OUTDATED`); correções acima do limite falham com `ITERATION_LIMIT` |
+| B3-T4 | **Feito.** Na partida, tarefas em estado de trabalho viram `FAILED(INTERRUPTED, recoverable)`. `resume` volta ao último checkpoint (ou `CREATED`) depois de conferir os hashes; um conflito lista os arquivos e não muda a tarefa |
+| B3-T5 | **Feito.** `audit_event` registra decisões e escritas; o `AuthorizedWriter` publica cada escrita, e a trilha a grava numa transação própria, para que um rollback não apague o registro de algo que já está no disco |
+| B3-T6 | **Feito.** `task list/show/history/cancel/resume` e `plan show/approve/reject`, no [guia da CLI](../cli/README.md). `--yes` nunca aprova um plano; a aprovação diz a versão lida. Nenhum comando cria tarefa antes da B7 |
+
+Aceite: a tarefa sobrevive a um reinício (o teste abre o Core duas vezes sobre a mesma pasta de
+dados); uma transição proibida devolve `INVALID_STATE` (código 4 na CLI, `409` no contrato); as
+entidades JPA são privadas do pacote, então o compilador impede que saiam do Core.
+
+Fica para depois:
+
+- o cancelamento assíncrono de uma etapa em andamento, o ator `AGENT` e o `taskId` nas escritas,
+  porque só existem quando os agentes rodam (B7);
+- o replanejamento depois de um `RESUME_CONFLICT` (B7);
+- a recusa de remover um projeto com tarefa ativa (`TASK_ACTIVE`), que pertence ao endpoint de
+  remoção (B4);
+- a publicação das transições como eventos SSE (B4);
+- as aprovações de operação na CLI, que só aparecem quando o Executor pede uma (B7).
+
+Testes: 350 no backend e 121 na CLI, com o Core real num banco temporário. Os 5 ignorados no
+backend dependem do sistema: testes só para Windows (cofre de chaves), um de permissão que não vale
+para o usuário `root` e um de link simbólico. Dos novos, 56 são das tarefas: máquina de estados
+(8), esquema (6), serviço (11), passos dos agentes (9), recuperação com reinício (3), trilha de
+auditoria (3) e os comandos `task` (9) e `plan` (7). A CLI testa os códigos de erro pela saída JSON
+e as mensagens pela saída de texto.
+
+O contrato passou para `0.1.2-draft`, só com descrições ([changelog](../api/CHANGELOG.md)).
 
 ### B4 — Contrato OpenAPI e API REST
 
@@ -224,7 +258,8 @@ no meio da execução e retomada.
 | `docgen project add/list/inspect` | B2 | `ProjectService`, `FileGuardian` |
 | `docgen status` | B2 | `EngineProcessManager`, `ModelService` |
 | `docgen analyze` | B2 | `AnalysisService` |
-| `docgen plan show/approve` | B3 | — |
+| `docgen task list/show/history/cancel/resume` | B3 | `OperationState` e `InterruptedOperationsRecovery` (modelo) |
+| `docgen plan show/approve/reject` | B3 | — |
 | `docgen memory status/connect/search` | B5 | — |
 | `docgen architecture` | B6 | `AnalysisService` + snapshot novo |
 | `docgen plan "<pedido>"` | B7 | — |

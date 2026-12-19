@@ -50,6 +50,63 @@ class AuthorizedWriterTest {
   }
 
   @Test
+  void reportsEachWriteAfterItIsOnDiskAndNothingForARefusal() throws IOException {
+    java.util.List<Object> published = new java.util.ArrayList<>();
+    Path exports = Files.createDirectories(temp.resolve("exports")).toRealPath();
+    Files.createDirectories(root.resolve("docs"));
+    AuthorizedWriter reporting =
+        new AuthorizedWriter(
+            DataDirectory.ensureCreated(data), java.util.List.of(), published::add);
+
+    reporting.writeToRepository(writable, "docs\\guide.md", "ção\n", null, true);
+    reporting.export(exports, "guide.md", "x", null, true);
+    problemOf(() -> reporting.writeToRepository(writable, "docs/guide.md", "y", null, true));
+
+    assertThat(published)
+        .containsExactly(
+            new FileWritten(
+                FileWritten.Kind.REPOSITORY,
+                writable.id(),
+                "docs/guide.md",
+                AuthorizedWriter.sha256("ção\n"),
+                6),
+            new FileWritten(
+                FileWritten.Kind.EXPORT,
+                null,
+                exports.resolve("guide.md").toString(),
+                AuthorizedWriter.sha256("x"),
+                1));
+  }
+
+  @Test
+  void aPathThatArrivesAsDataIsCheckedWithoutTheDisk() {
+    assertThat(AuthorizedWriter.isValidRelativePath("src/main/App.java")).isTrue();
+    assertThat(AuthorizedWriter.isValidRelativePath("src\\main\\App.java")).isTrue();
+    for (String bad :
+        new String[] {
+          null,
+          "",
+          " ",
+          "/etc/passwd",
+          "\\\\server\\share",
+          "C:\\x",
+          "c:x",
+          "../a",
+          "a/../b",
+          "a/./b",
+          "a//b",
+          "a/",
+          "CON",
+          "a/nul.txt",
+          "a\u0000b",
+          "a\u202eb",
+          "x".repeat(1001)
+        }) {
+      assertThat(AuthorizedWriter.isValidRelativePath(bad)).as(String.valueOf(bad)).isFalse();
+    }
+  }
+
+  @Test
   void createsANewFileOnlyWhenItMustNotExist() throws IOException {
     AuthorizedWriter.WriteResult result =
         writer.writeToRepository(writable, "README.md", "# New\n", null, true);
@@ -195,7 +252,9 @@ class AuthorizedWriterTest {
     Path documents = Files.createDirectories(temp.resolve("elsewhere/documents"));
     AuthorizedWriter guarded =
         new AuthorizedWriter(
-            DataDirectory.ensureCreated(data), java.util.List.of(temp.resolve("home/.ssh")));
+            DataDirectory.ensureCreated(data),
+            java.util.List.of(temp.resolve("home/.ssh")),
+            event -> {});
     Path linkToDocuments = temp.resolve("documents-link");
     Path linkToSecrets = temp.resolve("secrets-link");
     try {

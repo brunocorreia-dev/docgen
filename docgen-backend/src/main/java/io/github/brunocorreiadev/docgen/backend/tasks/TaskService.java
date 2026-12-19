@@ -1,0 +1,330 @@
+package io.github.brunocorreiadev.docgen.backend.tasks;
+
+import io.github.brunocorreiadev.docgen.backend.audit.Actor;
+import io.github.brunocorreiadev.docgen.backend.audit.AuditService;
+import io.github.brunocorreiadev.docgen.backend.files.AuthorizedWriter;
+import io.github.brunocorreiadev.docgen.backend.files.WriteRefusedException;
+import io.github.brunocorreiadev.docgen.backend.tasks.TaskException.Reason;
+import io.github.brunocorreiadev.docgen.backend.workspace.OpenedProject;
+import io.github.brunocorreiadev.docgen.backend.workspace.ProjectService;
+import io.github.brunocorreiadev.docgen.backend.workspace.RepositoryStatus;
+import java.io.UncheckedIOException;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.regex.Pattern;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * What a user can do with tasks: create, list, read, approve, reject, cancel and resume. The CLI
+ * and, from B4, the REST API call this class; the agents use {@link TaskWorkflow}. Every change is
+ * one transaction holding the new state, its {@code task_transition} row and its audit record.
+ */
+@Service
+public class TaskService {
+
+  /** Longest request, as in the contract's {@code TaskCreate.request}. */
+  public static final int MAX_REQUEST_LENGTH = 8000;
+
+  /** Longest rejection comment, as in the contract's {@code RejectionDecision.comment}. */
+  public static final int MAX_COMMENT_LENGTH = 4000;
+
+  /** The start of an id as people type it: hex digits and the dashes of the canonical form. */
+  private static final Pattern ID_PREFIX = Pattern.compile("[0-9a-f-]{1,36}");
+
+  private final TaskRepository tasks;
+  private final TaskTransitionRepository history;
+  private final TaskCheckpointRepository checkpoints;
+  private final PlanRepository plans;
+  private final ApprovalRepository approvals;
+  private final TaskSearch search;
+  private final TaskTransitions transitions;
+  private final TaskViews views;
+  private final ProjectService projects;
+  private final AuthorizedWriter files;
+  private final AuditService audit;
+
+  TaskService(
+      TaskRepository tasks,
+      TaskTransitionRepository history,
+      TaskCheckpointRepository checkpoints,
+      PlanRepository plans,
+      ApprovalRepository approvals,
+      TaskSearch search,
+      TaskTransitions transitions,
+      TaskViews views,
+      ProjectService projects,
+      AuthorizedWriter files,
+      AuditService audit) {
+    this.tasks = tasks;
+    this.history = history;
+    this.checkpoints = checkpoints;
+    this.plans = plans;
+    this.approvals = approvals;
+    this.search = search;
+    this.transitions = transitions;
+    this.views = views;
+    this.projects = projects;
+    this.files = files;
+    this.audit = audit;
+  }
+
+  /**
+   * Records a new task in {@code CREATED}. Nothing runs yet: from B7 the Orchestrator picks the
+   * task up.
+   *
+   * @throws io.github.brunocorreiadev.docgen.backend.workspace.WorkspaceException {@code
+   *     PROJECT_NOT_FOUND} for an unknown project
+   */
+  @Transactional
+  public TaskInfo create(UUID projectId, String request) {
+    Objects.requireNonNull(projectId, "projectId");
+    TaskText.multiline(request, MAX_REQUEST_LENGTH, "request");
+    projects.open(projectId);
+    Task task = tasks.save(new Task(UUID.randomUUID(), projectId, request, transitions.now()));
+    transitions.created(task, Actor.USER);
+    // The request itself stays in the task row; the audit keeps only its size, so the trail
+    // does not hold a second copy of what the user wrote.
+    audit.record(
+        Actor.USER,
+        "TASK_CREATED",
+        projectId,
+        task.id(),
+        Map.of("requestLength", request.length()));
+    return views.info(task);
+  }
+
+  @Transactional(readOnly = true)
+  public TaskPage list(TaskQuery query) {
+    TaskCursor.Position after =
+        query.cursor() == null ? null : TaskCursor.decode(query, query.cursor());
+    List<Task> rows = search.page(query, after);
+    boolean more = rows.size() > query.limit();
+    List<Task> page = more ? rows.subList(0, query.limit()) : rows;
+    String next = null;
+    if (more) {
+      Task last = page.get(page.size() - 1);
+      Instant key = query.sort() == TaskQuery.Sort.CREATED_AT ? last.createdAt() : last.updatedAt();
+      next = TaskCursor.encode(query, key, last.id());
+    }
+    return new TaskPage(views.infos(page), next);
+  }
+
+  @Transactional(readOnly = true)
+  public TaskInfo get(UUID id) {
+    return views.info(load(id));
+  }
+
+  /**
+   * Tasks whose id starts with {@code prefix}, for the short ids the CLI prints (B3-T6).
+   *
+   * <p>The prefix is case-insensitive and may hold only hex digits and dashes, so it never carries
+   * a LIKE wildcard into the query. At most {@code max} tasks come back, in id order: the caller
+   * only needs to tell "one" from "several".
+   */
+  @Transactional(readOnly = true)
+  public List<TaskInfo> findByIdPrefix(String prefix, int max) {
+    String text = prefix == null ? "" : prefix.strip().toLowerCase(Locale.ROOT);
+    if (!ID_PREFIX.matcher(text).matches()) {
+      throw new TaskException(Reason.INVALID_INPUT, "not the start of a task id: " + prefix);
+    }
+    if (max < 1 || max > TaskQuery.MAX_LIMIT) {
+      throw new IllegalArgumentException("max must be between 1 and " + TaskQuery.MAX_LIMIT);
+    }
+    return views.infos(tasks.findByIdLike(text + "%", PageRequest.of(0, max)));
+  }
+
+  /** The state history of a task, oldest first. */
+  @Transactional(readOnly = true)
+  public List<TaskTransitionInfo> transitions(UUID id) {
+    load(id);
+    return history.findByTaskIdOrderBySequenceAsc(id).stream().map(TaskTransition::toInfo).toList();
+  }
+
+  /** The latest plan of a task, or {@code PLAN_NOT_FOUND} before the first plan. */
+  @Transactional(readOnly = true)
+  public PlanInfo plan(UUID id) {
+    load(id);
+    return plans
+        .findTopByTaskIdOrderByVersionDesc(id)
+        .map(views::plan)
+        .orElseThrow(() -> new TaskException(Reason.PLAN_NOT_FOUND, "task " + id + " has no plan"));
+  }
+
+  /**
+   * Approves the pending plan or operation. The user names the kind and version they saw: if the
+   * pending approval is another one (a newer plan arrived meanwhile), the call fails with {@code
+   * APPROVAL_OUTDATED} instead of approving something the user did not read.
+   */
+  @Transactional
+  public TaskInfo approve(UUID id, ApprovalKind kind, int version) {
+    Task task = load(id);
+    Approval pending = pending(task, kind, version);
+    pending.decide(ApprovalState.APPROVED, Actor.USER, null, transitions.now());
+    TaskState next = kind == ApprovalKind.PLAN ? TaskState.APPROVED : TaskState.EXECUTING;
+    transitions.move(task, next, Actor.USER, "approved " + kind + " v" + version);
+    audit.record(
+        Actor.USER,
+        "APPROVAL_GRANTED",
+        task.projectId(),
+        id,
+        Map.of("kind", kind.name(), "version", version));
+    return views.info(task);
+  }
+
+  /**
+   * Rejects the pending plan or operation. A rejected plan sends the task back to {@code PLANNING}
+   * with the comment as input; a rejected operation sends it back to {@code EXECUTING}, where the
+   * Executor goes on without that operation.
+   */
+  @Transactional
+  public TaskInfo reject(UUID id, ApprovalKind kind, int version, String comment) {
+    TaskText.multiline(comment, MAX_COMMENT_LENGTH, "comment");
+    Task task = load(id);
+    Approval pending = pending(task, kind, version);
+    pending.decide(ApprovalState.REJECTED, Actor.USER, comment, transitions.now());
+    TaskState next = kind == ApprovalKind.PLAN ? TaskState.PLANNING : TaskState.EXECUTING;
+    transitions.move(task, next, Actor.USER, comment);
+    audit.record(
+        Actor.USER,
+        "APPROVAL_REJECTED",
+        task.projectId(),
+        id,
+        Map.of("kind", kind.name(), "version", version));
+    return views.info(task);
+  }
+
+  /**
+   * Cancels a task that is not final. No step runs in the background before B7, so the task is
+   * {@code CANCELLED} when this returns; from B7 a running step sees the final state at its next
+   * check and stops.
+   */
+  @Transactional
+  public TaskInfo cancel(UUID id) {
+    Task task = load(id);
+    if (task.state().isFinal()) {
+      throw TaskException.invalidState(id, task.state(), "already final");
+    }
+    TaskState from = task.state();
+    withdrawPending(approvals, task, Actor.USER, transitions.now());
+    transitions.move(task, TaskState.CANCELLED, Actor.USER, "cancelled by the user");
+    audit.record(Actor.USER, "TASK_CANCELLED", task.projectId(), id, Map.of("from", from.name()));
+    return views.info(task);
+  }
+
+  /**
+   * Resumes a task that failed with {@code recoverable = true} (D-42): back to the state and step
+   * count of its last checkpoint, or to {@code CREATED} if it has none. Every file the task touched
+   * must still have the hash its checkpoints recorded; otherwise someone changed the repository
+   * meanwhile and the call fails with {@code RESUME_CONFLICT}, listing the files, without changing
+   * the task.
+   */
+  @Transactional
+  public TaskInfo resume(UUID id) {
+    Task task = load(id);
+    if (task.state() != TaskState.FAILED || !Boolean.TRUE.equals(task.failureRecoverable())) {
+      throw TaskException.invalidState(id, task.state(), "only a recoverable failure resumes");
+    }
+    List<TaskCheckpoint> all = checkpoints.findByTaskIdOrderBySequenceAsc(id);
+    TaskState target = TaskState.CREATED;
+    int completed = 0;
+    int sequence = 0;
+    // The last hash of each file wins: a later step may have changed a file an earlier one wrote.
+    Map<String, String> touched = new LinkedHashMap<>();
+    for (TaskCheckpoint checkpoint : all) {
+      touched.putAll(TaskJson.files(checkpoint.touchedFiles()));
+      target = checkpoint.state();
+      completed = checkpoint.completedSteps();
+      sequence = checkpoint.sequence();
+    }
+    List<String> conflicts = changedFiles(task, touched);
+    if (!conflicts.isEmpty()) {
+      throw new TaskException(
+          Reason.RESUME_CONFLICT,
+          conflicts.size() + " file(s) changed since the last checkpoint",
+          conflicts);
+    }
+    String failure = task.failureCode();
+    task.resumeTo(target, completed, transitions.now());
+    transitions.resumed(task, Actor.USER, "resumed after " + failure);
+    audit.record(
+        Actor.USER,
+        "TASK_RESUMED",
+        task.projectId(),
+        id,
+        Map.of("failure", failure, "to", target.name(), "checkpoint", sequence));
+    return views.info(task);
+  }
+
+  Task load(UUID id) {
+    Objects.requireNonNull(id, "id");
+    return tasks.findById(id).orElseThrow(() -> TaskException.notFound(id));
+  }
+
+  /** Withdraws the pending approval of {@code task}, if any (cancel and failure). */
+  static void withdrawPending(ApprovalRepository approvals, Task task, Actor actor, Instant now) {
+    approvals
+        .findByTaskIdAndState(task.id(), ApprovalState.PENDING)
+        .ifPresent(approval -> approval.decide(ApprovalState.WITHDRAWN, actor, null, now));
+  }
+
+  private Approval pending(Task task, ApprovalKind kind, int version) {
+    Objects.requireNonNull(kind, "kind");
+    if (task.state() != TaskState.WAITING_APPROVAL) {
+      throw TaskException.invalidState(task.id(), task.state(), "nothing to decide");
+    }
+    Approval pending =
+        approvals
+            .findByTaskIdAndState(task.id(), ApprovalState.PENDING)
+            .orElseThrow(() ->
+                TaskException.invalidState(task.id(), task.state(), "but no approval is pending"));
+    if (!pending.matches(kind, version)) {
+      throw new TaskException(
+          Reason.APPROVAL_OUTDATED,
+          "pending is "
+              + pending.kind()
+              + " v"
+              + pending.subjectVersion()
+              + ", not "
+              + kind
+              + " v"
+              + version);
+    }
+    return pending;
+  }
+
+  /** Files whose current hash differs from the one recorded, or that can no longer be read. */
+  private List<String> changedFiles(Task task, Map<String, String> touched) {
+    if (touched.isEmpty()) {
+      return List.of();
+    }
+    OpenedProject opened = projects.open(task.projectId());
+    if (opened.repositoryStatus() != RepositoryStatus.AVAILABLE) {
+      throw new TaskException(
+          Reason.REPOSITORY_UNAVAILABLE, "repository is " + opened.repositoryStatus());
+    }
+    Path root = opened.project().repositoryPath();
+    List<String> conflicts = new ArrayList<>();
+    for (Map.Entry<String, String> file : touched.entrySet()) {
+      try {
+        Optional<String> now = files.currentHash(root, file.getKey());
+        if (!Objects.equals(now.orElse(null), file.getValue())) {
+          conflicts.add(file.getKey());
+        }
+      } catch (WriteRefusedException | UncheckedIOException e) {
+        // Replaced by a link, or unreadable: either way not the file the task left behind.
+        conflicts.add(file.getKey());
+      }
+    }
+    return conflicts;
+  }
+}

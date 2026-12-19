@@ -1,0 +1,113 @@
+package io.github.brunocorreiadev.docgen.cli.command;
+
+import io.github.brunocorreiadev.docgen.backend.tasks.ApprovalKind;
+import io.github.brunocorreiadev.docgen.backend.tasks.TaskInfo;
+import io.github.brunocorreiadev.docgen.backend.tasks.TaskState;
+import io.github.brunocorreiadev.docgen.cli.output.Output;
+import io.github.brunocorreiadev.docgen.cli.output.Output.Style;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.Locale;
+
+/**
+ * Text of tasks shared by {@code docgen task} and {@code docgen plan}. Every value goes through
+ * {@link Output}, which escapes control characters: a request or a plan is text from a person or a
+ * model and must not drive the terminal.
+ */
+final class TaskFormats {
+
+  private TaskFormats() {}
+
+  /** The state, with what it waits for or why it failed: {@code WAITING_APPROVAL (plan v2)}. */
+  static String state(TaskInfo task) {
+    String state = task.state().name();
+    if (task.pendingApproval() != null) {
+      TaskInfo.PendingApproval pending = task.pendingApproval();
+      return state
+          + " ("
+          + pending.kind().name().toLowerCase(Locale.ROOT)
+          + " v"
+          + pending.version()
+          + ")";
+    }
+    if (task.failure() != null) {
+      return state + " (" + task.failure().code() + ")";
+    }
+    return state;
+  }
+
+  /** {@code 2 of 5 steps}, or {@code no plan yet} before the first plan. */
+  static String progress(TaskInfo.Progress progress) {
+    if (progress.totalSteps() == null) {
+      return "no plan yet";
+    }
+    return progress.completedSteps() + " of " + Formats.count(progress.totalSteps(), "step");
+  }
+
+  /** A UTC instant to the second, as in the JSON output but shorter. */
+  static String time(Instant instant) {
+    return instant.truncatedTo(ChronoUnit.SECONDS).toString();
+  }
+
+  /** The first line of a text, cut to {@code max} characters, for a table cell. */
+  static String firstLine(String text, int max) {
+    String line = text.lines().findFirst().orElse("").strip();
+    boolean cut = line.length() > max || text.strip().lines().count() > 1;
+    if (line.length() > max) {
+      int end = max - 1;
+      // Never split a surrogate pair: half an emoji is not a character.
+      if (Character.isHighSurrogate(line.charAt(end - 1))) {
+        end--;
+      }
+      line = line.substring(0, end);
+    }
+    return cut ? line + "…" : line;
+  }
+
+  /** The fields of {@code docgen task show}, also printed after a command changes a task. */
+  static void details(Output output, TaskInfo task, String projectName) {
+    output.field("Task", task.id().toString());
+    output.field("Project", projectName + " (" + task.projectId() + ")");
+    output.field("State", state(task));
+    output.field("Progress", progress(task.progress()));
+    if (task.progress().currentStep() != null) {
+      output.field("Current step", task.progress().currentStep());
+    }
+    if (task.failure() != null) {
+      TaskInfo.Failure failure = task.failure();
+      output.field("Failure", failure.message());
+      output.field("Recoverable", failure.recoverable() ? "yes" : "no");
+    }
+    output.field("Created", time(task.createdAt()));
+    output.field("Updated", time(task.updatedAt()));
+    output.line();
+    output.line(Style.BOLD, "Request");
+    output.block(indent(task.request()));
+  }
+
+  /** What the user can do next with the task, as commands to copy. */
+  static void next(Output output, TaskInfo task) {
+    String id = Formats.shortId(task.id());
+    TaskInfo.PendingApproval pending = task.pendingApproval();
+    output.line();
+    if (pending != null && pending.kind() == ApprovalKind.PLAN) {
+      output.line(
+          "Next: read the plan with 'docgen plan show " + id + "', then approve or reject it");
+    } else if (task.state() == TaskState.FAILED
+        && task.failure() != null
+        && task.failure().recoverable()) {
+      output.line("Next: docgen task resume " + id);
+    } else if (!task.state().isFinal()) {
+      output.line("History: docgen task history " + id + "    Cancel: docgen task cancel " + id);
+    } else {
+      output.line("History: docgen task history " + id);
+    }
+  }
+
+  /** Two spaces before every line, so text from the task stands apart from the labels. */
+  static String indent(String text) {
+    StringBuilder indented = new StringBuilder();
+    text.lines().forEach(line -> indented.append("  ").append(line).append('\n'));
+    return indented.toString();
+  }
+}

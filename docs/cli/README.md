@@ -3,7 +3,7 @@
 | Campo | Valor |
 |---|---|
 | Documento | Guia da CLI `docgen` |
-| Status | Fase B2: os comandos desta página funcionam; os demais ainda não existem |
+| Status | Fase B3: os comandos desta página funcionam; os demais ainda não existem |
 | Relacionados | [ADR 0011](../adr/0011-plataforma-cli-first-com-gui-web.md), [Decisões D-28 a D-44](../architecture/architecture-decisions.md), [Roadmap do backend](../implementation/backend-roadmap.md), [Contrato da API](../api/openapi.yaml) |
 
 A CLI usa os mesmos serviços do Core que a API local e a interface gráfica. Os nomes de campo do JSON
@@ -21,12 +21,28 @@ para a API sem mudar o mapeamento.
 | `docgen project list` | Lista os projetos registrados | Sim | Não |
 | `docgen project inspect [<projeto>]` | Mostra o que o DocGen pode ler no projeto, o que fica de fora e por quê. Lê só nomes e tamanhos de arquivo | Sim | Não |
 | `docgen analyze [<projeto>] [--model=<nome>]` | Analisa o projeto com o modelo: resumo, arquitetura, componentes e observações. O relatório fica no histórico do projeto | Sim | Sim |
+| `docgen task list [--project=<projeto>] [--state=<estados>] [--sort=created\|updated] [--order=asc\|desc] [--limit=<n>] [--cursor=<c>]` | Lista as tarefas, uma página por vez (padrão: 25, as mais novas primeiro) | Sim | Não |
+| `docgen task show <tarefa>` | Estado, progresso, falha e pedido de uma tarefa, com o próximo passo possível | Sim | Não |
+| `docgen task history <tarefa>` | Todas as mudanças de estado da tarefa, da mais antiga para a mais nova | Sim | Não |
+| `docgen task cancel <tarefa>` | Cancela a tarefa. Pede confirmação, porque não tem volta | Sim | Não |
+| `docgen task resume <tarefa>` | Retoma uma tarefa interrompida a partir do último ponto salvo | Sim | Não |
+| `docgen plan show <tarefa>` | Mostra a versão mais recente do plano: resumo, etapas, riscos e critérios de aceitação | Sim | Não |
+| `docgen plan approve <tarefa> [--version=<n>]` | Aprova a versão do plano que você leu (seção 2.1) | Sim | Não |
+| `docgen plan reject <tarefa> --comment=<texto> [--version=<n>]` | Recusa o plano e diz o que mudar; a tarefa volta para `PLANNING` | Sim | Não |
 
 `<projeto>` aceita o id, o começo do id, o nome ou a pasta do projeto. Sem ele, vale o projeto da
 pasta atual.
 
-Os outros comandos da visão (`plan`, `execute`, `review`, `debug`, `memory`, `agent`, `architecture`,
-`ui`) só aparecem na ajuda quando funcionarem. A fase de cada um está no
+`<tarefa>` aceita o id completo ou o começo dele, com pelo menos 4 caracteres (as tabelas mostram os
+8 primeiros). Um começo que serve para mais de uma tarefa é recusado com o código 2 e a lista das
+candidatas. Só letras de `a` a `f`, dígitos e hífen são aceitos.
+
+**Nenhum comando cria tarefas ainda.** Os comandos `task` e `plan` funcionam sobre o estado salvo no
+banco, mas a tarefa nasce de `docgen plan "<pedido>"`, que chega na fase B7 com o Planner. Até lá, os
+testes criam tarefas pelo serviço do Core.
+
+Os outros comandos da visão (`plan "<pedido>"`, `execute`, `review`, `debug`, `memory`, `agent`,
+`architecture`, `ui`) só aparecem na ajuda quando funcionarem. A fase de cada um está no
 [roadmap](../implementation/backend-roadmap.md).
 
 `docgen help <comando>` ou `docgen <comando> --help` mostra as opções de cada comando.
@@ -43,6 +59,20 @@ Valem para todos os comandos:
 | `--non-interactive` | Nunca pergunta nada: um comando que precisa de confirmação sai com o código 6 |
 | `--data-dir=<pasta>` | Usa outra pasta de dados (também `DOCGEN_DATA_DIR`) |
 | `--debug` | Mostra o stack trace dos erros inesperados na saída de erro |
+
+### 2.1. Confirmações e aprovação de plano
+
+- `task cancel` pede confirmação. `--yes` responde "sim" antes; `--non-interactive` sem `--yes` sai
+  com o código 6 sem mudar nada. Uma resposta "não" também sai com 6 ("Not confirmed: nothing
+  changed.").
+- **`--yes` nunca aprova um plano** (decisão D-35). A aprovação precisa dizer qual versão foi lida:
+  - `plan approve <tarefa> --version <n>` aprova a versão `n`. Se o plano mudou desde a leitura, sai
+    com o código 4 e `APPROVAL_OUTDATED`, e nada é aprovado.
+  - Sem `--version`, num terminal, o comando mostra o plano e pergunta. Aprova exatamente a versão
+    mostrada.
+  - Sem `--version`, em modo não interativo ou com `-o json`, sai com o código 6 e não aprova nada.
+- `plan reject` não pede confirmação, porque não destrói nada: a tarefa volta para `PLANNING` e o
+  comentário fica no histórico. Sem `--version`, recusa a versão que espera decisão.
 
 ## 3. Saída e códigos de saída
 
@@ -62,7 +92,8 @@ Valem para todos os comandos:
   ```
 
   `code` usa o vocabulário de erros da API (`VALIDATION_FAILED`, `NOT_FOUND`, `PROJECT_EXISTS`,
-  `INVALID_STATE`, `DEPENDENCY_UNAVAILABLE`, `INTERNAL_ERROR`). Três códigos são só da CLI:
+  `INVALID_STATE`, `APPROVAL_OUTDATED`, `RESUME_CONFLICT`, `REPOSITORY_UNAVAILABLE`,
+  `DEPENDENCY_UNAVAILABLE`, `INTERNAL_ERROR`). Três códigos são só da CLI:
   `INSTANCE_BUSY`, `APPROVAL_REQUIRED` e `CANCELLED`.
 - Texto vindo de nomes de arquivo ou do modelo passa por um filtro: caracteres de controle não chegam
   ao terminal (ameaça T-06 do [modelo de ameaças](../arquitetura/modelo-de-ameacas.md)).
@@ -75,7 +106,7 @@ Valem para todos os comandos:
 | 3 | Não encontrado (projeto, tarefa, nota) |
 | 4 | Estado inválido ou conflito (por exemplo, o DocGen já está aberto) |
 | 5 | Dependência indisponível (engine, Ollama, vault) |
-| 6 | Confirmação necessária em modo não interativo |
+| 6 | Confirmação necessária em modo não interativo, ou recusada no terminal |
 | 130 | Interrompido (`Ctrl+C`) |
 
 `docgen status` e `docgen init` saem com 0 quando o estado geral é `UP` ou `DEGRADED`, e com 5
@@ -142,6 +173,37 @@ contrato.
 `bytes` e `redactions` de cada arquivo enviado ao modelo, e `context.excluded` traz `path` e
 `reason` de cada arquivo deixado de fora. **Este formato é provisório:** o relatório de análise
 entra no contrato na fase B4, e pode mudar até lá.
+
+`task show`, `task cancel` e `task resume` devolvem uma tarefa (schema `Task`). `pendingApproval`,
+`failure`, `totalSteps` e `currentStep` saem como `null` quando não se aplicam:
+
+```json
+{
+  "id": "4f0c8a1e-6b1d-4c39-9d7e-1f2a3b4c5d6e",
+  "projectId": "1e2aedd8-fea7-48a5-8a47-8b591f1d82aa",
+  "request": "Add a health endpoint",
+  "state": "WAITING_APPROVAL",
+  "pendingApproval": { "kind": "PLAN", "version": 1, "requestedAt": "2026-12-19T13:02:10.118204Z" },
+  "progress": { "completedSteps": 0, "totalSteps": 2, "currentStep": null },
+  "failure": null,
+  "createdAt": "2026-12-19T13:01:58.400311Z",
+  "updatedAt": "2026-12-19T13:02:10.118204Z"
+}
+```
+
+`task list` devolve uma página com `items` (tarefas) e `nextCursor` (schema `TaskPage`). `task
+history` devolve uma lista de transições (schema `TaskTransition`), da mais antiga para a mais nova:
+
+```json
+[
+  { "from": null, "to": "CREATED", "reason": null, "actor": "USER", "at": "2026-12-19T13:01:58.400311Z" },
+  { "from": "CREATED", "to": "ANALYZING", "reason": null, "actor": "SYSTEM", "at": "2026-12-19T13:01:59.012744Z" }
+]
+```
+
+`plan show` devolve o plano (schema `Plan`): `taskId`, `version`, `summary`, `steps` (cada uma com
+`index`, `title`, `description` e `files`), `risks`, `acceptanceCriteria` e `createdAt`. `plan
+approve` e `plan reject` devolvem a tarefa depois da decisão.
 
 ## 4. Engine e modelo
 
@@ -232,6 +294,6 @@ com mediana de 5 a 7 execuções:
 | `status` (inclui partida e parada da engine) | 4,8 s |
 
 Os comandos que abrem o Core passam da meta de ~2 s da D-43. A avaliação de CDS e as opções para
-reduzir esse tempo estão na [D-44](../architecture/architecture-decisions.md#d-44), que aguarda
-decisão. Um computador de desenvolvimento comum costuma ser mais rápido que esse contêiner, mas isso
+reduzir esse tempo estão na [D-44](../architecture/architecture-decisions.md#d-44), aceita: o
+tempo atual fica até a B4, quando a CLI passa a usar o servidor local se ele estiver rodando. Um computador de desenvolvimento comum costuma ser mais rápido que esse contêiner, mas isso
 ainda não foi medido.

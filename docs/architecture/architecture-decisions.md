@@ -3,7 +3,7 @@
 | Campo | Valor |
 |---|---|
 | Documento | Decisões propostas para o backend CLI-first |
-| Status | **Decidido** — D-28 a D-43 aprovadas pelo autor em 2026-12-19, sem alterações. **D-44 proposta**, aguarda decisão |
+| Status | **Decidido** — D-28 a D-43 aprovadas pelo autor em 2026-12-19, sem alterações. D-44 aceita como recomendada em 2026-12-19 |
 | Data | 2026-12-19 |
 | Relacionados | [Arquitetura de destino](target-architecture.md), [Decisões pendentes da v0.1](../arquitetura/decisoes-pendentes.md), [ADRs](../adr/README.md), [Plano de migração](../implementation/migration-plan.md) |
 
@@ -35,7 +35,7 @@ Este documento continua a numeração do [registro de decisões](../arquitetura/
 | [D-41](#d-41) | Índice lexical | BM25 próprio sobre tabelas do H2 | Não | Fase B5 | **Decidida (2026-12-19)** — ADR 0016 |
 | [D-42](#d-42) | Recuperação de tarefas | Checkpoint por etapa; retomada explícita | Não (estende EP02-T07) | Fase B3 | **Decidida (2026-12-19)** — ADR 0013 |
 | [D-43](#d-43) | Distribuição da CLI | `jpackage` com lançador `docgen` no `PATH`; medir partida | Não | Fase B2 | **Decidida (2026-12-19)** — ADR 0011 |
-| [D-44](#d-44) | Tempo de partida da CLI | Aceitar ~4–5 s na B2; reaproveitar o servidor local (D-30) na B4; medir de novo | Não | Nada agora; B4 | **Proposta** — aguarda decisão |
+| [D-44](#d-44) | Tempo de partida da CLI | Aceitar ~4–5 s na B2; reaproveitar o servidor local (D-30) na B4; medir de novo | Não | Nada agora; B4 | **Aceita** (2026-12-19) |
 
 ---
 
@@ -288,6 +288,8 @@ Este documento continua a numeração do [registro de decisões](../arquitetura/
   partida sem servidor atrapalhar o uso real. A 3 depende de decidir antes sobre sair do Java 21.
 - **Impacto:** nenhum código na B2. A meta de ~2 s da D-43 passa a valer para os comandos com o
   servidor ativo, a partir da B4.
+- **Decisão (2026-12-19):** aceita como recomendada. O tempo atual fica na B2 e na B3; a B4 mede de
+  novo com o servidor ativo.
 
 ---
 
@@ -300,4 +302,4 @@ Este documento continua a numeração do [registro de decisões](../arquitetura/
 | Ollama como provedor inicial, com abstração | Já atendido pelo `ModelProvider` (ADR 0005). |
 | Contrato em `docs/api/openapi.yaml`, OpenAPI 3.1, prefixo `/api/v1` | Ver D-33. |
 | Estados da tarefa (11) | Ver [arquitetura de destino §5](target-architecture.md#5-fluxo-de-engenharia-e-máquina-de-estados). |
-| Branch `feat/backend-core`; nada direto na `main` | Ver [plano de migração](../implementation/migration-plan.md). |
+| Branch `backend` (antes `feat/backend-core`); nada direto na `main` | Ver [plano de migração](../implementation/migration-plan.md). |

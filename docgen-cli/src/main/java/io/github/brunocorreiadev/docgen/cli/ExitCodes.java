@@ -26,7 +26,10 @@ public final class ExitCodes {
   /** A dependency is unavailable: engine, Ollama or vault. */
   public static final int UNAVAILABLE = 5;
 
-  /** The command needs a confirmation and runs non-interactively without {@code --yes}. */
+  /**
+   * The command needs a confirmation and runs non-interactively without {@code --yes}, or the
+   * person at the terminal answered no. Nothing changed in either case.
+   */
   public static final int APPROVAL_REQUIRED = 6;
 
   /** Interrupted by the user (Ctrl+C): 128 + SIGINT, as shells report it. */

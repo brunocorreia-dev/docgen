@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: DocGen local API
-  version: 0.1.1-draft
+  version: 0.1.2-draft
   summary: Local REST API of the DocGen core, consumed by the Web GUI and by the CLI in client mode.
   description: |
     Source of truth for the communication between the DocGen backend and its frontends
@@ -506,6 +506,8 @@ paths:
       description: |
         Valid only in `WAITING_APPROVAL`. `version` must be the version shown to the user; if the
         plan or change set changed since, the call fails with `409 APPROVAL_OUTDATED`.
+        An approved plan moves the task to `APPROVED`; an approved operation moves it back to
+        `EXECUTING`, which carries on with that operation.
       x-status: draft
       requestBody:
         required: true
@@ -539,7 +541,10 @@ paths:
       tags: [Tasks]
       operationId: rejectTask
       summary: Reject a plan or an operation, with a comment
-      description: A rejected plan sends the task back to `PLANNING` with the comment as input.
+      description: |
+        A rejected plan sends the task back to `PLANNING` with the comment as input. A rejected
+        operation sends it back to `EXECUTING`, which carries on without that operation. Rejecting
+        a version that is not the one waiting fails with `409 APPROVAL_OUTDATED`.
       x-status: draft
       requestBody:
         required: true
@@ -570,7 +575,11 @@ paths:
       tags: [Tasks]
       operationId: cancelTask
       summary: Cancel a task
-      description: The step in progress is asked to stop; the task moves to `CANCELLED` when it does. Cancelling a final task fails with `409 INVALID_STATE`.
+      description: |
+        The step in progress is asked to stop; the task moves to `CANCELLED` when it does. When no
+        step is running, the response already shows `CANCELLED`: until the agents exist (backend
+        phase B7) that is always the case. A pending approval is withdrawn. Cancelling a final task
+        fails with `409 INVALID_STATE`.
       x-status: draft
       responses:
         "202":
@@ -593,7 +602,13 @@ paths:
       tags: [Tasks]
       operationId: resumeTask
       summary: Resume a task interrupted by a crash or shutdown
-      description: Valid only for `FAILED` tasks with `failure.recoverable = true`. Files touched before the interruption are checked by hash first; a mismatch fails with `409 RESUME_CONFLICT`.
+      description: |
+        Valid only for `FAILED` tasks with `failure.recoverable = true`. Files touched before the
+        interruption are checked by hash first; a mismatch fails with `409 RESUME_CONFLICT`, names
+        the changed files in `detail`, and leaves the task as it was. Otherwise the task returns to the
+        state and step count of its last checkpoint, or to `CREATED` when it has none. Nothing is
+        resumed automatically: a task found working at startup becomes `FAILED` with code
+        `INTERRUPTED` and waits for this call.
       x-status: draft
       responses:
         "200":
@@ -1025,7 +1040,11 @@ components:
 
     TaskState:
       type: string
-      description: See the state machine in `docs/architecture/target-architecture.md` §5.2.
+      description: |
+        See the state machine in `docs/architecture/target-architecture.md` §5.2. From
+        `WAITING_APPROVAL`, an approved plan goes to `APPROVED`, a rejected plan to `PLANNING`, and
+        an operation, approved or rejected, back to `EXECUTING`. `COMPLETED` and `CANCELLED` are
+        final; `FAILED` is final unless the task is resumed.
       enum:
         - CREATED
         - ANALYZING

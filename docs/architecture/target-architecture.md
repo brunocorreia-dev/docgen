@@ -184,6 +184,7 @@ stateDiagram-v2
     PLANNING --> WAITING_APPROVAL
     WAITING_APPROVAL --> APPROVED: aprovar
     WAITING_APPROVAL --> PLANNING: rejeitar com observação
+    WAITING_APPROVAL --> EXECUTING: operação aprovada ou recusada
     APPROVED --> EXECUTING
     EXECUTING --> WAITING_APPROVAL: operação exige aprovação
     EXECUTING --> VALIDATING
@@ -200,22 +201,27 @@ Regras (implementadas em código, como o `OperationState` da v0.1):
 
 | Regra | Detalhe |
 |---|---|
-| Cancelamento | Qualquer estado não final → `CANCELLED`. A etapa em andamento recebe pedido de cancelamento (engine e comandos) antes da transição. |
+| Cancelamento | Qualquer estado não final → `CANCELLED`, e a aprovação pendente é retirada. A etapa em andamento recebe pedido de cancelamento (engine e comandos) antes da transição. Na B3 nenhuma etapa roda em segundo plano, então a transição é imediata; a partir da B7, a etapa vê o estado final na próxima verificação e para. |
 | Falha | Qualquer estado não final → `FAILED`, com `failure_code` estável (`ENGINE_UNAVAILABLE`, `INTERRUPTED`, `VALIDATION_ERROR`, `ITERATION_LIMIT`…) e `recoverable`. |
-| Aprovação | `WAITING_APPROVAL` guarda o **tipo** da aprovação (`PLAN` ou `OPERATION`) e o objeto aprovado (versão do plano, conjunto de alterações, comando). Aprovar uma versão desatualizada é recusado. |
+| Aprovação | `WAITING_APPROVAL` guarda o **tipo** da aprovação (`PLAN` ou `OPERATION`) e o objeto aprovado (versão do plano, conjunto de alterações, comando). Aprovar ou recusar uma versão que não é a pendente é recusado (`APPROVAL_OUTDATED`). Plano aprovado → `APPROVED`; plano recusado → `PLANNING`, com o comentário como entrada; operação aprovada ou recusada → `EXECUTING`, que segue com a resposta. A aprovação de plano nunca é dada por `--yes` (D-35). |
 | Correção | `VALIDATING → EXECUTING` e `REVIEWING → EXECUTING` contam iterações; acima do limite configurado → `FAILED(ITERATION_LIMIT)`. |
 | Finais | `COMPLETED` e `CANCELLED` são finais. `FAILED` é final, exceto por **retomada** explícita quando `recoverable = true` [D-42]. |
-| Auditoria | Toda transição grava `task_transition` (de, para, motivo, ator, instante) e publica um evento. |
+| Auditoria | Toda transição grava `task_transition` (de, para, motivo, ator, instante): é o histórico de estados da tarefa. As decisões e os efeitos fora do banco (tarefa criada, plano enviado, aprovação pedida, concedida ou recusada, cancelamento, falha, retomada, arquivo escrito) vão para `audit_event`, sem conteúdo de arquivo, prompt ou segredo. A publicação de cada transição como evento (SSE) entra na B4. |
 
 ### 5.3. Persistência e recuperação [D-42]
 
-- Cada etapa concluída grava um **checkpoint** (resultado estruturado + hashes dos arquivos tocados).
-- Na inicialização, tarefas em estado transitório (`ANALYZING`, `PLANNING`, `EXECUTING`,
-  `VALIDATING`, `REVIEWING`) viram `FAILED(INTERRUPTED, recoverable)`, como as operações da v0.1.
-  Nada é retomado automaticamente.
-- `docgen task resume <id>` (e `POST /api/v1/tasks/{id}/resume`) volta ao estado do último
-  checkpoint, depois de conferir que os arquivos tocados não mudaram (hash); se mudaram, a
-  retomada exige novo plano.
+- Cada etapa concluída grava um **checkpoint** (estado, etapas concluídas, resultado estruturado e
+  hashes dos arquivos tocados). Checkpoints só existem nos estados de trabalho (`ANALYZING`,
+  `PLANNING`, `EXECUTING`, `VALIDATING`, `REVIEWING`).
+- Na inicialização, tarefas nesses estados viram `FAILED(INTERRUPTED, recoverable)`, como as
+  operações da v0.1. Nada é retomado automaticamente.
+- `docgen task resume <id>` (e `POST /api/v1/tasks/{id}/resume`) volta ao estado e à contagem de
+  etapas do último checkpoint, ou a `CREATED` se não houver nenhum. Antes, confere o hash de cada
+  arquivo tocado (vale o hash mais recente de cada arquivo). Se algum mudou, a retomada é recusada
+  com `RESUME_CONFLICT`, a lista dos arquivos e a tarefa intacta; restaurar os arquivos ou cancelar
+  são as saídas na B3, e o replanejamento a partir do conflito entra na B7.
+- A retomada é uma volta a um checkpoint, não uma transição da tabela acima: o histórico registra
+  `FAILED → <estado do checkpoint>` com o ator `USER`.
 
 ## 6. Agent Engine
 
@@ -383,7 +389,7 @@ nunca altera políticas internas: políticas são código, não prompt.
   que não diferenciam maiúsculas de minúsculas (macOS e Windows). Enquanto o desktop JavaFX estiver
   no pacote, os dois lançadores dividem a mesma pasta de jars e o mesmo class path [D-43].
 - Tempo de partida: `--version` e `--help` não iniciam o Spring; os demais comandos levam 4–5 s
-  sem o servidor local [D-44, proposta].
+  sem o servidor local [D-44].
 - A GUI Web, quando existir, é empacotada como arquivos estáticos servidos pelo Java Core em
   `docgen ui`; o build do frontend é responsabilidade do Antigravity.
 - O executável desktop JavaFX sai dos instaladores quando a GUI Web atingir paridade [D-28].
