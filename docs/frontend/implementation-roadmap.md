@@ -77,15 +77,17 @@ A construção do Frontend segue entregas incrementais pequenas, verificáveis e
 
 | Domínio | Etapa alvo | Estado atual | Origem de dados atual |
 |---|---|---|---|
-| Design System & Shell | Etapa 1 | Concluído | Local (UI) |
-| Overview | Etapa 1 | Concluído | `live` pronto para contrato / `demo` explícito em dev |
-| Projects | Etapa 2 | Concluído | `live` pronto para contrato / `demo` explícito em dev |
-| Tasks & Task Details | Etapa 2 | Concluído | `live` pronto para contrato / `demo` explícito em dev |
-| Executions & SSE | Etapa 3 | Concluído | SSE alinhado a `0.1.0-draft` (eventos nomeados + `stream.reset`); REST Executions aguardando fases B5–B8 / `demo` explícito em dev |
-| Agents | Etapa 3 | Concluído | `GET /api/v1/agents` alinhado ao rascunho `0.1.0-draft` (`IDLE`/`BUSY`, `capabilities`) / `demo` explícito em dev |
-| Reviews | Etapa 4 | Concluído | `live` pronto para contrato (proposta REST) / `demo` explícito em dev |
-| Architecture | Etapa 4 | Concluído | `live` pronto para contrato (proposta REST, sem dados fabricados) / `demo` explícito em dev |
-| Documentation | Etapa 4 | Concluído | `SafeMarkdown` (D-13) + `live` pronto para contrato / `demo` explícito em dev |
-| Memory (H2 + Obsidian) | Etapa 5 | Concluído | H2 operacional + Obsidian opcional + `SafeMarkdown` / `live` pronto para contrato / `demo` explícito em dev |
-| Models (Ollama via Backend) | Etapa 5 | Concluído | Provedor local exclusivamente via Backend / `live` pronto para contrato / `demo` explícito em dev |
-| Settings | Etapa 5 | Concluído | 7 categorias, sem armazenamento de segredos no browser / `live` pronto para contrato / `demo` explícito em dev |
+| Design System, Shell & Acessibilidade | Etapas 1 / 6 | Concluído | Local (UI), skip-link, Escape drawer, modais responsivos, validado em Playwright |
+| Session Auth (`#code=...` + cookie `HttpOnly`) | Etapa 6 | Concluído | **Alinhado a `0.1.1-draft`** (`POST/DELETE /api/v1/session`, `SessionExpiredState` `docgen ui`) + proxy Vite `/api` |
+| Overview & System Status | Etapas 1 / 6 | Concluído | **Alinhado a `0.1.1-draft`** (`GET /system/status` + `/system/version` + `/projects` + `/tasks` + `/agents`; `DISABLED` não é falha) / `demo` explícito em dev |
+| Projects & Project Inspection | Etapas 2 / 6 | Concluído | **Alinhado a `0.1.1-draft`** (`ProjectPage`, `ProjectCreate { path, name }`, `ProjectInspection` com contagem de caminhos excluídos) / `demo` explícito em dev |
+| Tasks, Approvals & Rejections | Etapas 2 / 6 | Concluído | **Alinhado a `0.1.1-draft`** (`TaskPage`, `state=`, `/plan`, `/transitions`, `ApprovalDecision`, `RejectionDecision`, `cancel` 202, `resume` 200) / `demo` explícito em dev |
+| Executions & SSE | Etapas 3 / 6 | Concluído | SSE **alinhado a `0.1.1-draft`** (eventos nomeados + `stream.reset`, validado em E2E live); REST Executions aguardando fases B5–B8 / `demo` explícito em dev |
+| Agents | Etapas 3 / 6 | Concluído | **Alinhado a `0.1.1-draft`** (`GET /api/v1/agents`, `IDLE`/`BUSY`, `capabilities`) / `demo` explícito em dev |
+| Reviews | Etapa 4 | Concluído | Cliente `live` pronto sobre proposta REST (aguardando publicação no OpenAPI) / `demo` explícito em dev |
+| Architecture | Etapa 4 | Concluído | Cliente `live` pronto sobre proposta REST (sem dados fabricados; aguardando fases B5–B8) / `demo` explícito em dev |
+| Documentation | Etapa 4 | Concluído | `SafeMarkdown` (D-13, validado em Vitest + Playwright) + cliente `live` pronto sobre proposta REST / `demo` explícito em dev |
+| Memory (H2 + Obsidian) | Etapa 5 | Concluído | H2 operacional + Obsidian opcional + `SafeMarkdown`; cliente `live` pronto sobre proposta REST (aguardando fases B5–B8) / `demo` explícito em dev |
+| Models (Ollama via Backend) | Etapa 5 | Concluído | Provedor local exclusivamente via Backend; cliente `live` pronto sobre proposta REST (aguardando fases B5–B8) / `demo` explícito em dev |
+| Settings | Etapa 5 | Concluído | 7 categorias, zero segredos no browser; cliente `live` pronto sobre proposta REST / `demo` explícito em dev |
+| Suíte E2E (Playwright) & Contrato | Etapa 6 | Concluído | 45 testes Vitest/RTL (incl. contrato `0.1.1-draft` e sessão) + 9 testes Playwright E2E (demo + bundle `live` de produção) |
