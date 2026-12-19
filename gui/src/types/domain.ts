@@ -1,0 +1,599 @@
+import { z } from 'zod';
+
+/**
+ * Exact task lifecycle states expected from the DocGen Backend.
+ * Never introduce frontend-only states incompatible with the Backend contract.
+ */
+export const TASK_STATUSES = [
+  'CREATED',
+  'ANALYZING',
+  'PLANNING',
+  'WAITING_APPROVAL',
+  'APPROVED',
+  'EXECUTING',
+  'VALIDATING',
+  'REVIEWING',
+  'COMPLETED',
+  'FAILED',
+  'CANCELLED',
+] as const;
+
+export const TaskStatusSchema = z.enum(TASK_STATUSES);
+export type TaskStatus = z.infer<typeof TaskStatusSchema>;
+
+export const AGENT_ROLES = [
+  'Orchestrator',
+  'Planner',
+  'Executor',
+  'Reviewer',
+  'Debugger',
+  'Documenter',
+  'Memory Agent',
+] as const;
+
+export const AgentRoleSchema = z.enum(AGENT_ROLES);
+export type AgentRole = z.infer<typeof AgentRoleSchema>;
+
+export const AgentRuntimeStateSchema = z.enum(['IDLE', 'WORKING', 'UNAVAILABLE', 'ERROR']);
+export type AgentRuntimeState = z.infer<typeof AgentRuntimeStateSchema>;
+
+export const RepositoryStatusSchema = z.enum(['AVAILABLE', 'MISSING', 'NOT_READABLE']);
+export type RepositoryStatus = z.infer<typeof RepositoryStatusSchema>;
+
+export const AnalysisStatusSchema = z.enum(['NOT_ANALYZED', 'ANALYZING', 'ANALYZED', 'FAILED']);
+export type AnalysisStatus = z.infer<typeof AnalysisStatusSchema>;
+
+export const ExecutionStatusSchema = z.enum([
+  'PENDING',
+  'RUNNING',
+  'COMPLETED',
+  'FAILED',
+  'CANCELLED',
+]);
+export type ExecutionStatus = z.infer<typeof ExecutionStatusSchema>;
+
+export const DataModeSchema = z.enum(['live', 'demo']);
+export type DataMode = z.infer<typeof DataModeSchema>;
+
+export const ProjectSummarySchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  repositoryPath: z.string(),
+  repositoryStatus: RepositoryStatusSchema,
+  analysisStatus: AnalysisStatusSchema,
+  detectedStack: z.array(z.string()),
+  updatedAt: z.string(),
+});
+export type ProjectSummary = z.infer<typeof ProjectSummarySchema>;
+
+export const ProjectStructureNodeSchema = z.object({
+  path: z.string(),
+  kind: z.enum(['DIRECTORY', 'FILE']),
+  summary: z.string().nullable().optional(),
+});
+export type ProjectStructureNode = z.infer<typeof ProjectStructureNodeSchema>;
+
+export const ProjectArchitectureComponentSchema = z.object({
+  name: z.string(),
+  kind: z.string(),
+  responsibility: z.string(),
+  modulePath: z.string().nullable().optional(),
+});
+export type ProjectArchitectureComponent = z.infer<typeof ProjectArchitectureComponentSchema>;
+
+export const ProjectArchitectureInfoSchema = z.object({
+  summary: z.string(),
+  components: z.array(ProjectArchitectureComponentSchema),
+  updatedAt: z.string(),
+});
+export type ProjectArchitectureInfo = z.infer<typeof ProjectArchitectureInfoSchema>;
+
+export const ActivityItemSchema = z.object({
+  id: z.string(),
+  timestamp: z.string(),
+  projectId: z.string().nullable(),
+  projectName: z.string().nullable(),
+  category: z.enum(['TASK', 'EXECUTION', 'REVIEW', 'MEMORY', 'SYSTEM']),
+  actor: z.string(),
+  message: z.string(),
+});
+export type ActivityItem = z.infer<typeof ActivityItemSchema>;
+
+export const ProjectDetailSchema = ProjectSummarySchema.extend({
+  description: z.string().nullable(),
+  repositoryWriteAllowed: z.boolean(),
+  createdAt: z.string(),
+  structure: z.array(ProjectStructureNodeSchema),
+  architecture: ProjectArchitectureInfoSchema.nullable(),
+  recentActivity: z.array(ActivityItemSchema),
+  taskCount: z.number(),
+  activeTaskCount: z.number(),
+});
+export type ProjectDetail = z.infer<typeof ProjectDetailSchema>;
+
+/**
+ * Client-side pre-validation for project registration.
+ * Mirrors DocGen's core repository path safety checks (absolute path, no parent traversal)
+ * while leaving canonical filesystem validation strictly to the Backend.
+ */
+export const RegisterProjectInputSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(1, 'Project name is required.')
+    .max(100, 'Project name must be at most 100 characters.'),
+  repositoryPath: z
+    .string()
+    .trim()
+    .min(1, 'Repository path is required.')
+    .refine(
+      (value) => value.startsWith('/') || /^[A-Za-z]:[\\/]/.test(value),
+      'Provide an absolute repository path (e.g. /path/to/repo or C:\\path\\to\\repo).',
+    )
+    .refine(
+      (value) => !value.split(/[\\/]/).includes('..'),
+      'Repository path cannot contain parent traversal segments ("..").',
+    ),
+});
+export type RegisterProjectInput = z.infer<typeof RegisterProjectInputSchema>;
+
+export const TaskSummarySchema = z.object({
+  id: z.string(),
+  projectId: z.string(),
+  projectName: z.string(),
+  title: z.string(),
+  status: TaskStatusSchema,
+  activeAgent: AgentRoleSchema.nullable(),
+  updatedAt: z.string(),
+});
+export type TaskSummary = z.infer<typeof TaskSummarySchema>;
+
+export const TaskStepStatusSchema = z.enum([
+  'PENDING',
+  'RUNNING',
+  'COMPLETED',
+  'FAILED',
+  'SKIPPED',
+]);
+export type TaskStepStatus = z.infer<typeof TaskStepStatusSchema>;
+
+export const TaskStepSchema = z.object({
+  id: z.string(),
+  order: z.number(),
+  title: z.string(),
+  description: z.string(),
+  agent: AgentRoleSchema,
+  status: TaskStepStatusSchema,
+  durationMs: z.number().nullable().optional(),
+});
+export type TaskStep = z.infer<typeof TaskStepSchema>;
+
+export const AcceptanceCriterionSchema = z.object({
+  id: z.string(),
+  description: z.string(),
+  satisfied: z.boolean(),
+});
+export type AcceptanceCriterion = z.infer<typeof AcceptanceCriterionSchema>;
+
+export const AffectedFileSchema = z.object({
+  path: z.string(),
+  operation: z.enum(['READ', 'CREATE', 'MODIFY', 'DELETE']),
+  summary: z.string().nullable().optional(),
+});
+export type AffectedFile = z.infer<typeof AffectedFileSchema>;
+
+export const TaskIssueSeveritySchema = z.enum(['CRITICAL', 'WARNING', 'OBSERVATION']);
+export type TaskIssueSeverity = z.infer<typeof TaskIssueSeveritySchema>;
+
+export const TaskIssueSchema = z.object({
+  id: z.string(),
+  severity: TaskIssueSeveritySchema,
+  title: z.string(),
+  description: z.string(),
+  filePath: z.string().nullable().optional(),
+});
+export type TaskIssue = z.infer<typeof TaskIssueSchema>;
+
+export const TaskApprovalRecordSchema = z.object({
+  id: z.string(),
+  decision: z.enum(['APPROVED', 'CANCELLED', 'RESUMED']),
+  decidedBy: z.string(),
+  decidedAt: z.string(),
+  note: z.string().nullable().optional(),
+});
+export type TaskApprovalRecord = z.infer<typeof TaskApprovalRecordSchema>;
+
+export const TaskHistoryEventSchema = z.object({
+  id: z.string(),
+  timestamp: z.string(),
+  actor: z.string(),
+  fromStatus: TaskStatusSchema.nullable().optional(),
+  toStatus: TaskStatusSchema.nullable().optional(),
+  summary: z.string(),
+});
+export type TaskHistoryEvent = z.infer<typeof TaskHistoryEventSchema>;
+
+/**
+ * Capability flags advertised by the Backend for a specific task.
+ * The GUI must never hardcode business transition rules independently of the API.
+ */
+export const TaskAllowedActionsSchema = z.object({
+  canApprove: z.boolean(),
+  canCancel: z.boolean(),
+  canResume: z.boolean(),
+});
+export type TaskAllowedActions = z.infer<typeof TaskAllowedActionsSchema>;
+
+export const TaskPlanSchema = z.object({
+  summary: z.string(),
+  approach: z.string(),
+  generatedBy: AgentRoleSchema,
+  generatedAt: z.string(),
+});
+export type TaskPlan = z.infer<typeof TaskPlanSchema>;
+
+export const TaskDetailSchema = TaskSummarySchema.extend({
+  objective: z.string(),
+  context: z.string(),
+  createdAt: z.string(),
+  plan: TaskPlanSchema.nullable(),
+  acceptanceCriteria: z.array(AcceptanceCriterionSchema),
+  steps: z.array(TaskStepSchema),
+  involvedAgents: z.array(AgentRoleSchema),
+  affectedFiles: z.array(AffectedFileSchema),
+  results: z.array(z.string()),
+  issues: z.array(TaskIssueSchema),
+  approvals: z.array(TaskApprovalRecordSchema),
+  history: z.array(TaskHistoryEventSchema),
+  allowedActions: TaskAllowedActionsSchema,
+});
+export type TaskDetail = z.infer<typeof TaskDetailSchema>;
+
+export interface TaskFilterParams {
+  projectId?: string | null;
+  status?: TaskStatus | 'ALL';
+  query?: string;
+}
+
+export interface TaskActionInput {
+  note?: string;
+}
+
+export const ExecutionLogLevelSchema = z.enum(['DEBUG', 'INFO', 'WARN', 'ERROR']);
+export type ExecutionLogLevel = z.infer<typeof ExecutionLogLevelSchema>;
+
+export const ExecutionLogEntrySchema = z.object({
+  id: z.string(),
+  timestamp: z.string(),
+  level: ExecutionLogLevelSchema,
+  message: z.string(),
+  source: z.string().nullable().optional(),
+});
+export type ExecutionLogEntry = z.infer<typeof ExecutionLogEntrySchema>;
+
+export const ExecutionStepSchema = z.object({
+  id: z.string(),
+  order: z.number(),
+  title: z.string(),
+  status: TaskStepStatusSchema,
+  startedAt: z.string().nullable().optional(),
+  finishedAt: z.string().nullable().optional(),
+  durationMs: z.number().nullable().optional(),
+  detail: z.string().nullable().optional(),
+});
+export type ExecutionStep = z.infer<typeof ExecutionStepSchema>;
+
+export const ExecutionSummarySchema = z.object({
+  id: z.string(),
+  taskId: z.string(),
+  taskTitle: z.string(),
+  projectId: z.string(),
+  projectName: z.string().optional(),
+  agent: AgentRoleSchema,
+  status: ExecutionStatusSchema,
+  startedAt: z.string(),
+  durationMs: z.number().nullable(),
+  summary: z.string().nullable(),
+});
+export type ExecutionSummary = z.infer<typeof ExecutionSummarySchema>;
+
+export const ExecutionDetailSchema = ExecutionSummarySchema.extend({
+  projectName: z.string(),
+  finishedAt: z.string().nullable(),
+  result: z.string().nullable(),
+  errorMessage: z.string().nullable(),
+  steps: z.array(ExecutionStepSchema),
+  logs: z.array(ExecutionLogEntrySchema),
+});
+export type ExecutionDetail = z.infer<typeof ExecutionDetailSchema>;
+
+export interface ExecutionFilterParams {
+  projectId?: string | null;
+  status?: ExecutionStatus | 'ALL';
+  agent?: AgentRole | 'ALL';
+  query?: string;
+}
+
+export const AgentActivityEntrySchema = z.object({
+  id: z.string(),
+  timestamp: z.string(),
+  taskId: z.string().nullable(),
+  executionId: z.string().nullable(),
+  summary: z.string(),
+  outcome: z.enum(['SUCCEEDED', 'FAILED', 'RUNNING', 'CANCELLED']),
+});
+export type AgentActivityEntry = z.infer<typeof AgentActivityEntrySchema>;
+
+export const AgentSummarySchema = z.object({
+  role: AgentRoleSchema,
+  responsibility: z.string(),
+  available: z.boolean(),
+  state: AgentRuntimeStateSchema,
+  currentActivity: z.string().nullable(),
+  lastResult: z.string().nullable(),
+  lastActiveAt: z.string().nullable(),
+});
+export type AgentSummary = z.infer<typeof AgentSummarySchema>;
+
+/**
+ * Full agent operational view combining the OpenAPI 0.1.0-draft Agent schema
+ * (id, name, description, capabilities, status: IDLE|BUSY, currentTaskId)
+ * with extended runtime activity details when supplied by the Backend.
+ */
+export const AgentDetailSchema = AgentSummarySchema.extend({
+  id: z.string(),
+  capabilities: z.array(z.string()),
+  currentTaskId: z.string().nullable(),
+  currentExecutionId: z.string().nullable(),
+  activityHistory: z.array(AgentActivityEntrySchema),
+});
+export type AgentDetail = z.infer<typeof AgentDetailSchema>;
+
+/**
+ * Schema matching the published OpenAPI 0.1.0-draft `GET /api/v1/agents` response
+ * (with optional extended fields so future minor contract additions parse cleanly).
+ */
+export const OpenApiAgentItemSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  description: z.string(),
+  capabilities: z.array(z.string()).default([]),
+  status: z.enum(['IDLE', 'BUSY', 'WORKING', 'UNAVAILABLE', 'ERROR']),
+  currentTaskId: z.string().nullable().optional(),
+  currentExecutionId: z.string().nullable().optional(),
+  available: z.boolean().optional(),
+  currentActivity: z.string().nullable().optional(),
+  lastResult: z.string().nullable().optional(),
+  lastActiveAt: z.string().nullable().optional(),
+  activityHistory: z.array(AgentActivityEntrySchema).optional(),
+});
+export type OpenApiAgentItem = z.infer<typeof OpenApiAgentItemSchema>;
+
+export const ReviewVerdictSchema = z.enum(['APPROVED', 'CHANGES_REQUESTED', 'FAILED']);
+export type ReviewVerdict = z.infer<typeof ReviewVerdictSchema>;
+
+export const ReviewCriterionSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  passed: z.boolean(),
+  notes: z.string().nullable().optional(),
+});
+export type ReviewCriterion = z.infer<typeof ReviewCriterionSchema>;
+
+export const ReviewFindingSchema = z.object({
+  id: z.string(),
+  severity: TaskIssueSeveritySchema,
+  title: z.string(),
+  description: z.string(),
+  filePath: z.string().nullable().optional(),
+  line: z.number().nullable().optional(),
+  recommendation: z.string().nullable().optional(),
+});
+export type ReviewFinding = z.infer<typeof ReviewFindingSchema>;
+
+export const ReviewSummarySchema = z.object({
+  id: z.string(),
+  projectId: z.string(),
+  projectName: z.string(),
+  taskId: z.string(),
+  taskTitle: z.string(),
+  reviewerAgent: AgentRoleSchema,
+  verdict: ReviewVerdictSchema,
+  summary: z.string(),
+  criticalCount: z.number(),
+  warningCount: z.number(),
+  observationCount: z.number(),
+  createdAt: z.string(),
+});
+export type ReviewSummary = z.infer<typeof ReviewSummarySchema>;
+
+export const ReviewDetailSchema = ReviewSummarySchema.extend({
+  evaluatedCriteria: z.array(ReviewCriterionSchema),
+  findings: z.array(ReviewFindingSchema),
+  relatedFiles: z.array(z.string()),
+  recommendations: z.array(z.string()),
+});
+export type ReviewDetail = z.infer<typeof ReviewDetailSchema>;
+
+export interface ReviewFilterParams {
+  projectId?: string | null;
+  taskId?: string | null;
+  verdict?: ReviewVerdict | 'ALL';
+  query?: string;
+}
+
+export const ArchitectureComponentSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  kind: z.string(),
+  modulePath: z.string(),
+  responsibility: z.string(),
+  technologies: z.array(z.string()),
+});
+export type ArchitectureComponent = z.infer<typeof ArchitectureComponentSchema>;
+
+export const ArchitectureModuleSchema = z.object({
+  path: z.string(),
+  layer: z.string(),
+  description: z.string(),
+  fileCount: z.number().nullable().optional(),
+});
+export type ArchitectureModule = z.infer<typeof ArchitectureModuleSchema>;
+
+export const ArchitectureDependencySchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  version: z.string().nullable(),
+  scope: z.string(),
+  ecosystem: z.string(),
+});
+export type ArchitectureDependency = z.infer<typeof ArchitectureDependencySchema>;
+
+export const ArchitectureRelationshipSchema = z.object({
+  id: z.string(),
+  fromComponentId: z.string(),
+  toComponentId: z.string(),
+  kind: z.string(),
+  protocol: z.string().nullable().optional(),
+  description: z.string(),
+});
+export type ArchitectureRelationship = z.infer<typeof ArchitectureRelationshipSchema>;
+
+export const ProjectArchitectureViewSchema = z.object({
+  projectId: z.string(),
+  projectName: z.string(),
+  analysisStatus: AnalysisStatusSchema,
+  analyzedAt: z.string().nullable(),
+  summary: z.string().nullable(),
+  components: z.array(ArchitectureComponentSchema),
+  modules: z.array(ArchitectureModuleSchema),
+  dependencies: z.array(ArchitectureDependencySchema),
+  relationships: z.array(ArchitectureRelationshipSchema),
+  technologies: z.array(z.string()),
+  structure: z.array(ProjectStructureNodeSchema),
+});
+export type ProjectArchitectureView = z.infer<typeof ProjectArchitectureViewSchema>;
+
+export const DocumentKindSchema = z.enum([
+  'README',
+  'ARCHITECTURE',
+  'ADR',
+  'GUIDE',
+  'API',
+  'OTHER',
+]);
+export type DocumentKind = z.infer<typeof DocumentKindSchema>;
+
+export const DocumentReferenceSchema = z.object({
+  label: z.string(),
+  targetPath: z.string(),
+  kind: z.enum(['FILE', 'ADR', 'CONTRACT', 'DOC']),
+});
+export type DocumentReference = z.infer<typeof DocumentReferenceSchema>;
+
+export const DocumentSummarySchema = z.object({
+  id: z.string(),
+  projectId: z.string(),
+  projectName: z.string(),
+  title: z.string(),
+  kind: DocumentKindSchema,
+  path: z.string(),
+  source: z.enum(['GENERATED', 'REPOSITORY', 'EDITED']),
+  generatedBy: z.string().nullable(),
+  updatedAt: z.string(),
+  writable: z.boolean().default(false),
+});
+export type DocumentSummary = z.infer<typeof DocumentSummarySchema>;
+
+export const DocumentDetailSchema = DocumentSummarySchema.extend({
+  content: z.string(),
+  references: z.array(DocumentReferenceSchema),
+});
+export type DocumentDetail = z.infer<typeof DocumentDetailSchema>;
+
+export interface DocumentFilterParams {
+  projectId?: string | null;
+  kind?: DocumentKind | 'ALL';
+  query?: string;
+}
+
+export const MemoryStatusSchema = z.object({
+  operationalH2: z.object({
+    status: z.enum(['HEALTHY', 'DEGRADED', 'UNAVAILABLE']),
+    entryCount: z.number(),
+    lastUpdatedAt: z.string().nullable(),
+  }),
+  obsidianVault: z.object({
+    connected: z.boolean(),
+    optional: z.literal(true),
+    vaultPath: z.string().nullable(),
+    indexStatus: z.enum(['IDLE', 'INDEXING', 'INDEXED', 'ERROR', 'DISCONNECTED']),
+    noteCount: z.number().nullable(),
+  }),
+});
+export type MemoryStatus = z.infer<typeof MemoryStatusSchema>;
+
+export const ProviderStatusSchema = z.object({
+  provider: z.string(),
+  status: z.enum(['AVAILABLE', 'UNAVAILABLE', 'DEGRADED']),
+  selectedModel: z.string().nullable(),
+  installedModelsCount: z.number(),
+  message: z.string().nullable(),
+});
+export type ProviderStatus = z.infer<typeof ProviderStatusSchema>;
+
+export const SystemHealthSchema = z.object({
+  status: z.enum(['UP', 'DEGRADED']),
+  backendVersion: z.string(),
+  provider: ProviderStatusSchema,
+  memory: MemoryStatusSchema,
+});
+export type SystemHealth = z.infer<typeof SystemHealthSchema>;
+
+export const OverviewSnapshotSchema = z.object({
+  health: SystemHealthSchema,
+  projects: z.array(ProjectSummarySchema),
+  recentTasks: z.array(TaskSummarySchema),
+  activeExecutions: z.array(ExecutionSummarySchema),
+  agents: z.array(AgentSummarySchema),
+  recentActivity: z.array(ActivityItemSchema),
+});
+export type OverviewSnapshot = z.infer<typeof OverviewSnapshotSchema>;
+
+/**
+ * Known SSE event names from docs/api/openapi.yaml (0.1.0-draft) plus logical aliases.
+ * RealtimeEventSchema intentionally accepts extensible string types per api-conventions.md §1
+ * so new backend event types never break an older GUI client.
+ */
+export const KNOWN_REALTIME_EVENT_TYPES = [
+  'stream.reset',
+  'task.created',
+  'task.state_changed',
+  'task.step_started',
+  'task.step_completed',
+  'task.progress',
+  'task.failed',
+  'task.completed',
+  'agent.activity',
+  'tool.result',
+  'execution.log',
+  // Logical aliases from initial roadmap specification
+  'task.updated',
+  'execution.started',
+  'execution.progress',
+  'step.completed',
+  'review.completed',
+  'execution.failed',
+  'execution.completed',
+] as const;
+
+export const RealtimeEventSchema = z.object({
+  id: z.string(),
+  type: z.string().min(1),
+  timestamp: z.string(),
+  projectId: z.string().nullable().optional(),
+  taskId: z.string().nullable().optional(),
+  executionId: z.string().nullable().optional(),
+  payload: z.record(z.unknown()).default({}),
+});
+export type RealtimeEvent = z.infer<typeof RealtimeEventSchema>;
