@@ -77,10 +77,10 @@ A construção do Frontend segue entregas incrementais pequenas, verificáveis e
 
 | Domínio | Etapa alvo | Estado atual | Origem de dados atual |
 |---|---|---|---|
-| Design System & Shell | Etapa 1 | Em andamento | Local (UI) |
-| Overview | Etapa 1 | Em andamento | `live` pronto para contrato / `demo` em dev |
-| Projects | Etapa 2 | Planejado | Aguardando `docs/api/openapi.yaml` |
-| Tasks & Task Details | Etapa 2 | Planejado | Aguardando `docs/api/openapi.yaml` |
+| Design System & Shell | Etapa 1 | Concluído | Local (UI) |
+| Overview | Etapa 1 | Concluído | `live` pronto para contrato / `demo` explícito em dev |
+| Projects | Etapa 2 | Concluído | `live` pronto para contrato / `demo` explícito em dev |
+| Tasks & Task Details | Etapa 2 | Concluído | `live` pronto para contrato / `demo` explícito em dev |
 | Executions & SSE | Etapa 3 | Planejado | Aguardando `docs/api/openapi.yaml` |
 | Agents | Etapa 3 | Planejado | Aguardando `docs/api/openapi.yaml` |
 | Reviews | Etapa 4 | Planejado | Aguardando `docs/api/openapi.yaml` |
