@@ -70,6 +70,9 @@ SOURCE_LABELS = {"source", "sourcecode", "repository", "code", "github"}
 # Licenses whose terms ask for the component's own copyright notice to be reproduced.
 NOTICE_LICENSES = {"MIT", "BSD-2-Clause", "BSD-3-Clause", "0BSD", "ISC"}
 
+# DocGen's own launcher jars, renamed by package.sh; DocGen's LICENSE covers them.
+APPLICATION_JARS = {"docgen-desktop.jar", "docgen-cli.jar"}
+
 # Exceptions without an SPDX text file: the license text of the distribution carries them.
 TEXT_IN_COMPONENT = {"Bootloader-exception"}
 
@@ -195,19 +198,36 @@ def source_url(url: str) -> str:
     return url
 
 
-def java_components(sbom: Path, jar_dirs: list[Path], own_group: str, out: Path) -> list[Component]:
-    bom = json.loads(sbom.read_text(encoding="utf-8"))
-    by_file = {jar_file_name(c): c for c in bom.get("components", [])}
+def sbom_components(sboms: list[Path]) -> dict[str, dict[str, Any]]:
+    """The components of several CycloneDX SBOMs, by jar file name.
+
+    package.sh passes one SBOM per application module (desktop and CLI): they share most of their
+    dependencies, and the shared jar is the same file in both, so the first entry is kept.
+    """
+    by_file: dict[str, dict[str, Any]] = {}
+    for sbom in sboms:
+        bom = json.loads(sbom.read_text(encoding="utf-8"))
+        for component in bom.get("components", []):
+            by_file.setdefault(jar_file_name(component), component)
+    return by_file
+
+
+def java_components(
+    sboms: list[Path], jar_dirs: list[Path], own_group: str, out: Path
+) -> list[Component]:
+    by_file = sbom_components(sboms)
     components = []
     jars = sorted(p for d in jar_dirs for p in d.glob("*.jar"))
     if not jars:
         raise LegalError(f"no jars in {', '.join(map(str, jar_dirs))}")
     for jar in jars:
-        if jar.name == "docgen-desktop.jar":
+        if jar.name in APPLICATION_JARS:
             continue
         entry = by_file.get(jar.name)
         if entry is None:
-            raise LegalError(f"{jar.name} is packaged but not in the SBOM {sbom}")
+            raise LegalError(
+                f"{jar.name} is packaged but in none of the SBOMs {', '.join(map(str, sboms))}"
+            )
         if entry.get("group") == own_group:
             continue
         component = Component(
@@ -513,8 +533,9 @@ def main() -> int:
     parser.add_argument(
         "--sbom",
         type=Path,
+        nargs="+",
         required=True,
-        help="CycloneDX JSON of the desktop module's runtime dependencies",
+        help="CycloneDX JSON of the runtime dependencies of each packaged module",
     )
     parser.add_argument(
         "--jars", type=Path, nargs="+", required=True, help="folders with the packaged jars"

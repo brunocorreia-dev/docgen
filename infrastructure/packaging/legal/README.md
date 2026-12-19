@@ -18,8 +18,10 @@ gerados pelo `jlink`.
 
 ## De onde vem a lista
 
-- **Java:** um SBOM CycloneDX das dependências de runtime do `docgen-desktop`, casado com os jars
-  realmente copiados para `lib/` e `fx/`. Um jar fora do SBOM é erro.
+- **Java:** um SBOM CycloneDX das dependências de runtime de cada módulo empacotado
+  (`docgen-desktop` e `docgen-cli`), casado com os jars realmente copiados para `lib/` e `fx/`.
+  Um jar que aparece nos dois SBOMs é o mesmo arquivo e vale a primeira entrada. Um jar fora de
+  todos os SBOMs é erro.
 - **Python:** os índices (`*.toc`) do PyInstaller, que listam cada arquivo embutido na engine.
   Cada arquivo de `site-packages` é atribuído à distribuição que o instalou (pelos `RECORD`). Um
   arquivo sem dono é erro. Bibliotecas do sistema conhecidas (`libgcc_s`, runtime do Visual C++)
