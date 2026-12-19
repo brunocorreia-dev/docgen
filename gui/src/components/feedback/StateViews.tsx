@@ -62,6 +62,7 @@ export function ErrorState({ title = 'Unable to load data', error, onRetry }: Er
   const message =
     error instanceof Error ? error.message : 'An unexpected error occurred while contacting the backend.';
   const code = isApiError(error) ? error.code : undefined;
+  const traceId = isApiError(error) ? error.traceId : undefined;
 
   return (
     <div
@@ -73,8 +74,12 @@ export function ErrorState({ title = 'Unable to load data', error, onRetry }: Er
         <div className="min-w-0 flex-1">
           <h3 className="text-[13px] font-semibold text-[var(--dg-text-primary)]">{title}</h3>
           <p className="mt-1 text-[12px] text-[var(--dg-text-secondary)]">{message}</p>
-          {code && (
-            <p className="mt-1 font-mono text-[11px] text-[var(--dg-text-muted)]">Code: {code}</p>
+          {(code || traceId) && (
+            <p className="mt-1 font-mono text-[11px] text-[var(--dg-text-muted)]">
+              {code ? `Code: ${code}` : ''}
+              {code && traceId ? ' · ' : ''}
+              {traceId ? `Trace: ${traceId}` : ''}
+            </p>
           )}
           {onRetry && (
             <div className="mt-3">

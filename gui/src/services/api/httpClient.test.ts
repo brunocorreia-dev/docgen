@@ -104,6 +104,64 @@ describe('HttpClient', () => {
     });
   });
 
+  it('parses RFC 9457 Problem Details envelopes including traceId, fieldErrors, and 503 classification', async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            type: 'https://docgen.local/problems/validation-failed',
+            title: 'Invalid request',
+            status: 400,
+            detail: 'One or more fields are invalid.',
+            code: 'VALIDATION_FAILED',
+            traceId: '6f1c2a9e0b7d4e33',
+            errors: [{ field: 'path', message: 'must be an existing directory' }],
+          }),
+          {
+            status: 400,
+            headers: { 'Content-Type': 'application/problem+json' },
+          },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            type: 'https://docgen.local/problems/dependency-unavailable',
+            title: 'Dependency unavailable',
+            status: 503,
+            detail: 'Ollama is not running on 127.0.0.1:11434.',
+            code: 'DEPENDENCY_UNAVAILABLE',
+            traceId: 'ab12cd34',
+          }),
+          { status: 503, headers: { 'Content-Type': 'application/problem+json' } },
+        ),
+      );
+
+    const client = new HttpClient({
+      baseUrl: 'http://127.0.0.1:8080',
+      fetchImpl: fetchMock,
+    });
+
+    await expect(client.request('/api/v1/projects', { method: 'POST', body: {} })).rejects.toMatchObject({
+      kind: 'VALIDATION_ERROR',
+      status: 400,
+      code: 'VALIDATION_FAILED',
+      traceId: '6f1c2a9e0b7d4e33',
+      message: 'One or more fields are invalid.',
+      fieldErrors: [{ field: 'path', message: 'must be an existing directory' }],
+      retryable: false,
+    });
+
+    await expect(client.request('/api/v1/agents')).rejects.toMatchObject({
+      kind: 'DEPENDENCY_UNAVAILABLE',
+      status: 503,
+      code: 'DEPENDENCY_UNAVAILABLE',
+      traceId: 'ab12cd34',
+      retryable: true,
+    });
+  });
+
   it('classifies schema mismatches as CONTRACT_MISMATCH', async () => {
     const schema = z.object({ status: z.literal('UP') });
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(

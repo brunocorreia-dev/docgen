@@ -1,4 +1,8 @@
-import { RealtimeEventSchema, type RealtimeEvent } from '@/types/domain';
+import {
+  KNOWN_REALTIME_EVENT_TYPES,
+  RealtimeEventSchema,
+  type RealtimeEvent,
+} from '@/types/domain';
 
 export type SseConnectionState =
   | 'idle'
@@ -11,6 +15,7 @@ export type SseConnectionState =
 
 export interface SseClientOptions {
   url: string;
+  eventTypes?: readonly string[];
   maxSeenIds?: number;
   baseReconnectDelayMs?: number;
   maxReconnectDelayMs?: number;
@@ -20,11 +25,17 @@ export interface SseClientOptions {
 }
 
 /**
- * Resilient Server-Sent Events client with exponential backoff reconnection
- * and bounded event-id deduplication. Never simulates synthetic realtime events.
+ * Resilient Server-Sent Events client aligned with DocGen's local API SSE contract
+ * (docs/api/frontend-integration.md §5):
+ * - Subscribes to both unnamed `message` frames and named SSE events (`event: task.state_changed`,
+ *   `event: execution.log`, `event: stream.reset`, etc.).
+ * - Reconnects with bounded exponential backoff and supports manual `reconnectNow()`.
+ * - Deduplicates replayed frames by monotonic event `id` using a bounded ring buffer.
+ * - Never fabricates synthetic activity when disconnected or in demo mode.
  */
 export class SseClient {
   private readonly url: string;
+  private readonly eventTypes: readonly string[];
   private readonly maxSeenIds: number;
   private readonly baseReconnectDelayMs: number;
   private readonly maxReconnectDelayMs: number;
@@ -33,6 +44,7 @@ export class SseClient {
   private readonly onStateChange?: (state: SseConnectionState, attempt: number) => void;
 
   private source: EventSource | null = null;
+  private namedListeners: Array<{ type: string; listener: EventListener }> = [];
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private attempt = 0;
   private stopped = true;
@@ -42,6 +54,7 @@ export class SseClient {
 
   constructor(options: SseClientOptions) {
     this.url = options.url;
+    this.eventTypes = options.eventTypes ?? KNOWN_REALTIME_EVENT_TYPES;
     this.maxSeenIds = options.maxSeenIds ?? 500;
     this.baseReconnectDelayMs = options.baseReconnectDelayMs ?? 1_000;
     this.maxReconnectDelayMs = options.maxReconnectDelayMs ?? 30_000;
@@ -66,6 +79,16 @@ export class SseClient {
     this.stopped = false;
     this.attempt = 0;
     this.open('connecting');
+  }
+
+  /**
+   * Cancels any pending backoff timer and immediately attempts a fresh stream connection.
+   */
+  reconnectNow(): void {
+    this.clearReconnectTimer();
+    this.stopped = false;
+    this.attempt = 0;
+    this.open('reconnecting');
   }
 
   stop(): void {
@@ -100,6 +123,20 @@ export class SseClient {
       this.handleRawMessage(messageEvent.data, messageEvent.lastEventId);
     };
 
+    // Named SSE events (`event: task.state_changed`, `event: execution.log`, etc.) do not
+    // trigger `onmessage` in the browser EventSource specification; register explicit listeners.
+    if (typeof eventSource.addEventListener === 'function') {
+      for (const eventType of this.eventTypes) {
+        const listener: EventListener = (rawEvent) => {
+          if (this.stopped) return;
+          const messageEvent = rawEvent as MessageEvent;
+          this.handleRawMessage(messageEvent.data, messageEvent.lastEventId, eventType);
+        };
+        eventSource.addEventListener(eventType, listener);
+        this.namedListeners.push({ type: eventType, listener });
+      }
+    }
+
     eventSource.onerror = () => {
       if (this.stopped) return;
       this.closeSource();
@@ -107,7 +144,7 @@ export class SseClient {
     };
   }
 
-  private handleRawMessage(rawData: unknown, lastEventId?: string): void {
+  private handleRawMessage(rawData: unknown, lastEventId?: string, namedEventType?: string): void {
     if (typeof rawData !== 'string' || !rawData.trim()) {
       return;
     }
@@ -119,12 +156,19 @@ export class SseClient {
       return;
     }
 
-    const candidate =
-      typeof parsedJson === 'object' && parsedJson !== null && lastEventId && !('id' in parsedJson)
-        ? { ...(parsedJson as Record<string, unknown>), id: lastEventId }
-        : parsedJson;
+    if (typeof parsedJson !== 'object' || parsedJson === null) {
+      return;
+    }
 
-    const validated = RealtimeEventSchema.safeParse(candidate);
+    const record = { ...(parsedJson as Record<string, unknown>) };
+    if (lastEventId && !record.id) {
+      record.id = lastEventId;
+    }
+    if (namedEventType && !record.type) {
+      record.type = namedEventType;
+    }
+
+    const validated = RealtimeEventSchema.safeParse(record);
     if (!validated.success) {
       return;
     }
@@ -178,6 +222,12 @@ export class SseClient {
 
   private closeSource(): void {
     if (this.source) {
+      if (typeof this.source.removeEventListener === 'function') {
+        for (const { type, listener } of this.namedListeners) {
+          this.source.removeEventListener(type, listener);
+        }
+      }
+      this.namedListeners = [];
       this.source.onopen = null;
       this.source.onmessage = null;
       this.source.onerror = null;

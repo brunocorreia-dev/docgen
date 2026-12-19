@@ -1,5 +1,5 @@
 import type { ZodType, ZodTypeDef } from 'zod';
-import { ApiError, classifyHttpStatus } from './errors';
+import { ApiError, classifyHttpStatus, type ApiFieldError } from './errors';
 
 export interface HttpClientOptions {
   baseUrl: string;
@@ -16,8 +16,16 @@ export interface RequestOptions<TResponse> {
   schema?: ZodType<TResponse, ZodTypeDef, unknown>;
 }
 
-interface BackendErrorBody {
+/**
+ * Supports RFC 9457 Problem Details (application/problem+json) from docs/api/openapi.yaml
+ * as well as legacy/simple JSON error envelopes.
+ */
+interface BackendProblemBody {
+  title?: string;
+  detail?: string | null;
   code?: string;
+  traceId?: string | null;
+  errors?: Array<{ field?: unknown; message?: unknown }>;
   message?: string;
   error?: string;
 }
@@ -58,7 +66,7 @@ export class HttpClient {
 
     const url = `${this.baseUrl}${path.startsWith('/') ? path : `/${path}`}`;
     const headers: Record<string, string> = {
-      Accept: 'application/json',
+      Accept: 'application/json, application/problem+json',
       ...options.headers,
     };
 
@@ -74,6 +82,7 @@ export class HttpClient {
         method: options.method ?? 'GET',
         headers,
         body,
+        credentials: 'same-origin',
         signal: controller.signal,
       });
     } catch (error) {
@@ -100,18 +109,35 @@ export class HttpClient {
     options.signal?.removeEventListener('abort', onExternalAbort);
 
     if (!response.ok) {
-      const errorBody = await this.safeParseJson<BackendErrorBody>(response);
+      const problem = await this.safeParseJson<BackendProblemBody>(response);
       const kind = classifyHttpStatus(response.status);
       const message =
-        errorBody?.message ||
-        errorBody?.error ||
+        problem?.detail ||
+        problem?.message ||
+        problem?.title ||
+        problem?.error ||
         `Backend request failed with HTTP ${response.status}.`;
+
+      const fieldErrors: ApiFieldError[] = Array.isArray(problem?.errors)
+        ? problem.errors
+            .filter(
+              (item): item is { field: string; message: string } =>
+                typeof item?.field === 'string' && typeof item?.message === 'string',
+            )
+            .map((item) => ({ field: item.field, message: item.message }))
+        : [];
+
       throw new ApiError({
         kind,
         status: response.status,
-        code: errorBody?.code,
+        code: problem?.code,
+        traceId: typeof problem?.traceId === 'string' ? problem.traceId : undefined,
+        fieldErrors,
         message,
-        retryable: kind === 'SERVER_ERROR',
+        retryable:
+          kind === 'SERVER_ERROR' ||
+          kind === 'DEPENDENCY_UNAVAILABLE' ||
+          kind === 'RATE_LIMITED',
       });
     }
 
