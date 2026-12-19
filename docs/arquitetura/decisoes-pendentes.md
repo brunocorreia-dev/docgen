@@ -12,6 +12,10 @@ IDs em vez de assumir uma resposta. Quando uma decisão for aprovada:
 2. se for estrutural, vira um ADR (ou atualiza um existente);
 3. os documentos que citam o ID são revisados.
 
+> **Transformação CLI-first:** as decisões D-28 a D-43 estão propostas, com contexto e
+> recomendação, em [architecture-decisions.md](../architecture/architecture-decisions.md). Quando
+> aprovadas, entram neste registro.
+
 Legenda de **Bloqueia**: a primeira fase/tarefa que não pode começar sem a decisão.
 Legenda de **Status**: *Aberta* (aguarda decisão) ou *Decidida* (data e resultado na seção do item).
 

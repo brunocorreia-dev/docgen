@@ -30,6 +30,18 @@
 | [Modelo de ameaças](arquitetura/modelo-de-ameacas.md) | Ativos, fronteiras de confiança, ameaças STRIDE com controle e teste. |
 | [Decisões pendentes](arquitetura/decisoes-pendentes.md) | Registro único das decisões D-01 a D-25: abertas (com recomendação) e decididas. |
 
+## Transformação CLI-first (proposta, aguardando aprovação)
+
+Auditoria e plano para levar o DocGen de aplicativo desktop JavaFX a plataforma CLI-first com
+API local, agentes e memória. Nada aqui vale como decisão até ser aprovado.
+
+| Documento | Conteúdo |
+|---|---|
+| [Arquitetura de destino](architecture/target-architecture.md) | Processos, módulos, fluxo e máquina de estados, agentes, memória, conhecimento, API, segurança e distribuição. |
+| [Decisões propostas](architecture/architecture-decisions.md) | D-28 a D-43, cada uma com contexto, opções, recomendação e impacto. |
+| [Roadmap do backend](implementation/backend-roadmap.md) | Fases B0 a B10, tarefas, critérios de aceitação e mapa dos comandos. |
+| [Plano de migração](implementation/migration-plan.md) | Inventário do que se reaproveita, incompatibilidades, estratégia, dependências e riscos. |
+
 ## Decisões arquiteturais (ADRs)
 
 | ADR | Título |
