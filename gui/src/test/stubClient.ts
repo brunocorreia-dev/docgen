@@ -28,6 +28,17 @@ export function createStubLiveClient(
     getProjectArchitecture: unimplemented,
     listDocuments: unimplemented,
     getDocument: unimplemented,
+    getMemoryOverview: unimplemented,
+    listMemoryEntries: unimplemented,
+    getMemoryEntry: unimplemented,
+    connectObsidianVault: unimplemented,
+    disconnectObsidianVault: unimplemented,
+    updateMemoryEntry: unimplemented,
+    deleteMemoryEntry: unimplemented,
+    listModelProviders: unimplemented,
+    selectModel: unimplemented,
+    getSettings: unimplemented,
+    updateSettings: unimplemented,
     ...overrides,
   };
 }

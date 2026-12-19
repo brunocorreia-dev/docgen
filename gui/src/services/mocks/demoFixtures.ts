@@ -2,10 +2,14 @@ import type {
   AgentDetail,
   DocumentDetail,
   ExecutionDetail,
+  MemoryEntryDetail,
+  MemoryHistoryItem,
+  ModelProviderDetail,
   OverviewSnapshot,
   ProjectArchitectureView,
   ProjectDetail,
   ReviewDetail,
+  SettingsSnapshot,
   TaskDetail,
 } from '@/types/domain';
 
@@ -1491,4 +1495,345 @@ Never invoke Ollama directly from the browser; model management is mediated by t
 Local repository registered in DocGen. Run \`docgen analyze\` to generate architectural documentation and dependency maps.
 `,
   },
+};
+
+/**
+ * Static persistent memory fixtures for development demo mode.
+ * Clearly distinguishes operational H2 entries (always available) from external
+ * Obsidian Markdown notes (strictly optional).
+ */
+export const DEMO_MEMORY_ENTRIES: Record<string, MemoryEntryDetail> = {
+  'MEM-001': {
+    id: 'MEM-001',
+    title: 'Local-first REST API bound strictly to 127.0.0.1 with HttpOnly session cookie',
+    source: 'H2',
+    scope: 'PROJECT',
+    category: 'TECHNICAL_DECISION',
+    projectId: 'proj-docgen-core',
+    projectName: 'docgen-core',
+    summary: 'Backend serves REST/SSE on loopback only; GUI authenticates via one-time launch code exchanged for an HttpOnly SameSite=Strict cookie.',
+    tags: ['ADR-0012', 'security', 'loopback', 'session'],
+    createdAt: '2026-12-18T14:00:00Z',
+    updatedAt: '2026-12-18T21:40:00Z',
+    recordedBy: 'Memory Agent',
+    filePath: null,
+    writable: true,
+    deletable: true,
+    content: `# Technical Decision: Loopback Local API & Session Auth
+
+- **Storage origin:** Operational H2 database (does not depend on Obsidian).
+- **Decision:** The local API binds strictly to \`127.0.0.1\`, validates \`Host\` and \`Origin\`, and uses an \`HttpOnly; SameSite=Strict\` cookie (\`docgen_session\`).
+- **Consequence for GUI:** Never persist session tokens or secrets in \`localStorage\` or \`sessionStorage\`.
+`,
+  },
+  'MEM-002': {
+    id: 'MEM-002',
+    title: 'Untrusted AI output and repository Markdown rendering policy (D-13)',
+    source: 'H2',
+    scope: 'GLOBAL',
+    category: 'CONVENTION',
+    projectId: null,
+    projectName: null,
+    summary: 'All Markdown from AI drafts or repositories must render without raw HTML execution or external image requests.',
+    tags: ['D-13', 'markdown', 'prompt-injection', 'global'],
+    createdAt: '2026-12-12T10:30:00Z',
+    updatedAt: '2026-12-18T19:02:00Z',
+    recordedBy: 'Memory Agent',
+    filePath: null,
+    writable: false,
+    deletable: false,
+    content: `# Global Security Convention: Untrusted Markdown (D-13)
+
+1. Treat generated documents, logs, and repository Markdown as **untrusted text**.
+2. Never render raw HTML tags or execute inline scripts.
+3. Block remote image URLs so prompt-injected Markdown cannot exfiltrate local context.
+`,
+  },
+  'MEM-003': {
+    id: 'MEM-003',
+    title: 'Ollama stream inactivity timeout troubleshooting checklist',
+    source: 'H2',
+    scope: 'PROJECT',
+    category: 'TROUBLESHOOTING',
+    projectId: 'proj-docgen-core',
+    projectName: 'docgen-core',
+    summary: 'How to diagnose 60s stream inactivity timeouts on constrained local GPUs/CPUs.',
+    tags: ['ollama', 'timeout', 'engine'],
+    createdAt: '2026-12-18T20:25:00Z',
+    updatedAt: '2026-12-18T20:25:00Z',
+    recordedBy: 'Debugger',
+    filePath: null,
+    writable: true,
+    deletable: true,
+    content: `# Troubleshooting: Ollama Stream Inactivity Timeout
+
+- Verify \`waiting_for_model\` keep-alive progress events are emitted every 10 seconds by \`docgen-ai\`.
+- Prefer quantized 7B–14B models when running on CPU-only developer laptops.
+- Confirm single-inference serialization (D-24) is active so local RAM is not saturated.
+`,
+  },
+  'MEM-OBS-001': {
+    id: 'MEM-OBS-001',
+    title: 'Engineering Playbook — Code Review Escalation Notes',
+    source: 'OBSIDIAN',
+    scope: 'GLOBAL',
+    category: 'WORKFLOW',
+    projectId: null,
+    projectName: null,
+    summary: 'Personal Markdown note indexed from the connected Obsidian vault (read-only until Backend enables vault writes).',
+    tags: ['obsidian', 'reviews', 'playbook'],
+    createdAt: '2026-12-15T09:00:00Z',
+    updatedAt: '2026-12-18T16:10:00Z',
+    recordedBy: 'Obsidian Vault Indexer',
+    filePath: 'Engineering/DocGen/Code-Review-Playbook.md',
+    writable: false,
+    deletable: false,
+    content: `# Code Review Escalation Notes
+
+> Indexed externally from Markdown files inside the optional Obsidian vault.
+
+- Always triage **CRITICAL** findings before **WARNING** or **OBSERVATION** notes.
+- Require explicit human confirmation before applying approved repository changes.
+`,
+  },
+};
+
+export const DEMO_MEMORY_HISTORY: MemoryHistoryItem[] = [
+  {
+    id: 'MH-103',
+    timestamp: '2026-12-18T21:40:00Z',
+    source: 'H2',
+    action: 'RECORDED',
+    actor: 'Memory Agent',
+    summary: 'Recorded ADR-0012 loopback session decision in operational H2 store.',
+  },
+  {
+    id: 'MH-102',
+    timestamp: '2026-12-18T20:25:00Z',
+    source: 'H2',
+    action: 'RECORDED',
+    actor: 'Debugger',
+    summary: 'Stored Ollama timeout diagnostic note under docgen-core.',
+  },
+  {
+    id: 'MH-101',
+    timestamp: '2026-12-18T19:02:00Z',
+    source: 'H2',
+    action: 'UPDATED',
+    actor: 'Memory Agent',
+    summary: 'Verified global D-13 Markdown convention entry (42 operational entries indexed).',
+  },
+];
+
+/**
+ * Static AI provider fixtures for development demo mode.
+ * The GUI NEVER communicates directly with Ollama; all data comes via DocGen Backend.
+ */
+export const DEMO_MODEL_PROVIDERS: ModelProviderDetail[] = [
+  {
+    id: 'ollama',
+    provider: 'Ollama (via Backend)',
+    status: 'AVAILABLE',
+    connectionState: 'CONNECTED',
+    selectedModel: 'qwen2.5-coder:14b',
+    availableModels: [
+      {
+        name: 'qwen2.5-coder:14b',
+        family: 'qwen2',
+        parameterSize: '14.8B',
+        quantization: 'Q4_K_M',
+        sizeBytes: 9_000_000_000,
+        contextWindow: 32768,
+        modifiedAt: '2026-12-16T12:00:00Z',
+      },
+      {
+        name: 'llama3.1:8b',
+        family: 'llama',
+        parameterSize: '8.0B',
+        quantization: 'Q4_0',
+        sizeBytes: 4_700_000_000,
+        contextWindow: 16384,
+        modifiedAt: '2026-12-14T08:30:00Z',
+      },
+      {
+        name: 'deepseek-r1:7b',
+        family: 'qwen2',
+        parameterSize: '7.6B',
+        quantization: 'Q4_K_M',
+        sizeBytes: 4_680_000_000,
+        contextWindow: 16384,
+        modifiedAt: '2026-12-11T19:45:00Z',
+      },
+    ],
+    configuration: {
+      backendMediatedOnly: true,
+      runtimeEndpointDisplay: 'Managed by DocGen Backend -> Python Engine -> local Ollama',
+      contextWindow: 32768,
+      maxConcurrentInferences: 1,
+      requestTimeoutSeconds: 60,
+    },
+    message: 'Connected locally via DocGen Backend (single-inference queue active per D-24).',
+    checkedAt: '2026-12-18T21:40:00Z',
+  },
+];
+
+/**
+ * Static categorized Settings fixtures for development demo mode.
+ * Covers all 7 required categories without persisting sensitive data in the browser.
+ */
+export const DEMO_SETTINGS_SNAPSHOT: SettingsSnapshot = {
+  updatedAt: '2026-12-18T21:30:00Z',
+  browserSensitiveStorageAllowed: false,
+  items: [
+    // General
+    {
+      key: 'general.locale',
+      category: 'general',
+      label: 'Interface Language',
+      description: 'Default language used by DocGen CLI reports and local Web UI.',
+      valueType: 'SELECT',
+      value: 'en',
+      options: ['en', 'pt-BR'],
+      editable: true,
+      sensitive: false,
+    },
+    {
+      key: 'general.requireExplicitApproval',
+      category: 'general',
+      label: 'Require Explicit Plan Approval',
+      description: 'Pause every task in WAITING_APPROVAL before Executor applies changes.',
+      valueType: 'BOOLEAN',
+      value: true,
+      editable: true,
+      sensitive: false,
+    },
+    // Projects
+    {
+      key: 'projects.defaultWriteAllowed',
+      category: 'projects',
+      label: 'Allow Repository Writes by Default',
+      description: 'New projects default to read-only unless explicitly authorized (ADR 0010).',
+      valueType: 'BOOLEAN',
+      value: false,
+      editable: true,
+      sensitive: false,
+    },
+    {
+      key: 'projects.respectGitignore',
+      category: 'projects',
+      label: 'Respect .gitignore Rules',
+      description: 'Exclude ignored build artifacts and vendor folders during repository scans.',
+      valueType: 'BOOLEAN',
+      value: true,
+      editable: true,
+      sensitive: false,
+    },
+    // Memory
+    {
+      key: 'memory.operationalStore',
+      category: 'memory',
+      label: 'Operational Memory Store',
+      description: 'Authoritative embedded H2 database managed locally by DocGen Backend.',
+      valueType: 'STRING',
+      value: 'H2 Embedded (encrypted at rest via OS Key Vault)',
+      editable: false,
+      sensitive: false,
+    },
+    {
+      key: 'memory.autoRecordDecisions',
+      category: 'memory',
+      label: 'Auto-Record Approved Technical Decisions',
+      description: 'Allow Memory Agent to record approved task outcomes in H2 operational memory.',
+      valueType: 'BOOLEAN',
+      value: true,
+      editable: true,
+      sensitive: false,
+    },
+    // Models
+    {
+      key: 'models.defaultProvider',
+      category: 'models',
+      label: 'Active Local Provider',
+      description: 'AI runtime orchestrated exclusively by the Backend Python engine.',
+      valueType: 'SELECT',
+      value: 'ollama',
+      options: ['ollama'],
+      editable: false,
+      sensitive: false,
+    },
+    {
+      key: 'models.streamTimeoutSeconds',
+      category: 'models',
+      label: 'Stream Inactivity Timeout (seconds)',
+      description: 'Maximum idle wait before marking a stalled model stream as TIMEOUT.',
+      valueType: 'NUMBER',
+      value: 60,
+      editable: true,
+      sensitive: false,
+    },
+    // Agents
+    {
+      key: 'agents.maxPlanIterations',
+      category: 'agents',
+      label: 'Maximum Review/Fix Iterations',
+      description: 'Upper bound on automated Planner/Executor/Reviewer cycles per task.',
+      valueType: 'NUMBER',
+      value: 3,
+      editable: true,
+      sensitive: false,
+    },
+    {
+      key: 'agents.showCapabilitiesInRoster',
+      category: 'agents',
+      label: 'Display Declared Agent Capabilities',
+      description: 'Show read/write capability flags reported by GET /api/v1/agents.',
+      valueType: 'BOOLEAN',
+      value: true,
+      editable: true,
+      sensitive: false,
+    },
+    // Interface
+    {
+      key: 'interface.theme',
+      category: 'interface',
+      label: 'Color Theme',
+      description: 'DocGen ships dark-first for sustained engineering readability.',
+      valueType: 'SELECT',
+      value: 'dark',
+      options: ['dark'],
+      editable: false,
+      sensitive: false,
+    },
+    {
+      key: 'interface.compactTables',
+      category: 'interface',
+      label: 'Dense Operational Tables',
+      description: 'Keep tabular data compact for high information clarity.',
+      valueType: 'BOOLEAN',
+      value: true,
+      editable: true,
+      sensitive: false,
+    },
+    // System
+    {
+      key: 'system.bindAddress',
+      category: 'system',
+      label: 'Local API Bind Address',
+      description: 'Fixed loopback binding enforced by ADR 0012 (never exposed to LAN).',
+      valueType: 'STRING',
+      value: '127.0.0.1',
+      editable: false,
+      sensitive: false,
+    },
+    {
+      key: 'system.telemetryEnabled',
+      category: 'system',
+      label: 'External Telemetry / Analytics',
+      description: 'Strict local-first policy: zero external telemetry or analytics.',
+      valueType: 'BOOLEAN',
+      value: false,
+      editable: false,
+      sensitive: false,
+    },
+  ],
 };
