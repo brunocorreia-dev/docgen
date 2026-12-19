@@ -1,4 +1,4 @@
-package io.github.brunocorreiadev.docgen.cli.view;
+package io.github.brunocorreiadev.docgen.api.model;
 
 import io.github.brunocorreiadev.docgen.backend.workspace.ProjectInfo;
 

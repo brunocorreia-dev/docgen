@@ -1,11 +1,11 @@
 package io.github.brunocorreiadev.docgen.cli.command;
 
+import io.github.brunocorreiadev.docgen.api.model.StatusView;
 import io.github.brunocorreiadev.docgen.backend.persistence.KeyProtection;
 import io.github.brunocorreiadev.docgen.backend.system.SystemStatus;
 import io.github.brunocorreiadev.docgen.cli.CliContext;
 import io.github.brunocorreiadev.docgen.cli.core.CoreAccess;
 import io.github.brunocorreiadev.docgen.cli.output.Output;
-import io.github.brunocorreiadev.docgen.cli.view.StatusView;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;

@@ -1,5 +1,8 @@
 package io.github.brunocorreiadev.docgen.cli.command;
 
+import io.github.brunocorreiadev.docgen.api.model.InspectionView;
+import io.github.brunocorreiadev.docgen.api.model.ProjectPageView;
+import io.github.brunocorreiadev.docgen.api.model.ProjectView;
 import io.github.brunocorreiadev.docgen.backend.workspace.ProjectInfo;
 import io.github.brunocorreiadev.docgen.backend.workspace.ProjectInspection;
 import io.github.brunocorreiadev.docgen.backend.workspace.ProjectInspectionService;
@@ -10,9 +13,6 @@ import io.github.brunocorreiadev.docgen.cli.CliException;
 import io.github.brunocorreiadev.docgen.cli.ExitCodes;
 import io.github.brunocorreiadev.docgen.cli.output.Output;
 import io.github.brunocorreiadev.docgen.cli.output.Output.Style;
-import io.github.brunocorreiadev.docgen.cli.view.InspectionView;
-import io.github.brunocorreiadev.docgen.cli.view.ProjectPageView;
-import io.github.brunocorreiadev.docgen.cli.view.ProjectView;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.List;

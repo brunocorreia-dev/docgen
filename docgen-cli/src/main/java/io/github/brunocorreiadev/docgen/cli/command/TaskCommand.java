@@ -1,5 +1,8 @@
 package io.github.brunocorreiadev.docgen.cli.command;
 
+import io.github.brunocorreiadev.docgen.api.model.TaskPageView;
+import io.github.brunocorreiadev.docgen.api.model.TaskTransitionView;
+import io.github.brunocorreiadev.docgen.api.model.TaskView;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskInfo;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskPage;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskQuery;
@@ -13,9 +16,6 @@ import io.github.brunocorreiadev.docgen.cli.CliException;
 import io.github.brunocorreiadev.docgen.cli.ExitCodes;
 import io.github.brunocorreiadev.docgen.cli.output.Output;
 import io.github.brunocorreiadev.docgen.cli.output.Output.Style;
-import io.github.brunocorreiadev.docgen.cli.view.TaskPageView;
-import io.github.brunocorreiadev.docgen.cli.view.TaskTransitionView;
-import io.github.brunocorreiadev.docgen.cli.view.TaskView;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;

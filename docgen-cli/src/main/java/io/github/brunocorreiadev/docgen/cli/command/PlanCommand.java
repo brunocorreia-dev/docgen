@@ -1,5 +1,7 @@
 package io.github.brunocorreiadev.docgen.cli.command;
 
+import io.github.brunocorreiadev.docgen.api.model.PlanView;
+import io.github.brunocorreiadev.docgen.api.model.TaskView;
 import io.github.brunocorreiadev.docgen.backend.tasks.ApprovalKind;
 import io.github.brunocorreiadev.docgen.backend.tasks.PlanInfo;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskInfo;
@@ -9,8 +11,6 @@ import io.github.brunocorreiadev.docgen.cli.CliException;
 import io.github.brunocorreiadev.docgen.cli.ExitCodes;
 import io.github.brunocorreiadev.docgen.cli.output.Output;
 import io.github.brunocorreiadev.docgen.cli.output.Output.Style;
-import io.github.brunocorreiadev.docgen.cli.view.PlanView;
-import io.github.brunocorreiadev.docgen.cli.view.TaskView;
 import java.util.List;
 import java.util.concurrent.Callable;
 import picocli.CommandLine.Command;
