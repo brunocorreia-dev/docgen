@@ -5,6 +5,11 @@ import {
   DocumentSummarySchema,
   ExecutionDetailSchema,
   ExecutionSummarySchema,
+  MEMORY_CATEGORIES,
+  MemoryEntryDetailSchema,
+  MemoryEntrySummarySchema,
+  MemoryOverviewSchema,
+  ModelProviderDetailSchema,
   OpenApiAgentItemSchema,
   OverviewSnapshotSchema,
   ProjectArchitectureViewSchema,
@@ -12,11 +17,13 @@ import {
   ProjectSummarySchema,
   ReviewDetailSchema,
   ReviewSummarySchema,
+  SettingsSnapshotSchema,
   TaskDetailSchema,
   TaskSummarySchema,
   type AgentDetail,
   type AgentRole,
   type AgentRuntimeState,
+  type ConnectObsidianVaultInput,
   type DataMode,
   type DocumentDetail,
   type DocumentFilterParams,
@@ -24,6 +31,13 @@ import {
   type ExecutionDetail,
   type ExecutionFilterParams,
   type ExecutionSummary,
+  type MemoryEntryDetail,
+  type MemoryEntrySummary,
+  type MemoryFilterParams,
+  type MemoryHistoryItem,
+  type MemoryOverview,
+  type MemoryStatus,
+  type ModelProviderDetail,
   type OpenApiAgentItem,
   type OverviewSnapshot,
   type ProjectArchitectureView,
@@ -33,6 +47,7 @@ import {
   type ReviewDetail,
   type ReviewFilterParams,
   type ReviewSummary,
+  type SettingsSnapshot,
   type TaskActionInput,
   type TaskDetail,
   type TaskFilterParams,
@@ -42,10 +57,14 @@ import {
   DEMO_AGENT_DETAILS,
   DEMO_DOCUMENT_DETAILS,
   DEMO_EXECUTION_DETAILS,
+  DEMO_MEMORY_ENTRIES,
+  DEMO_MEMORY_HISTORY,
+  DEMO_MODEL_PROVIDERS,
   DEMO_OVERVIEW_SNAPSHOT,
   DEMO_PROJECT_ARCHITECTURES,
   DEMO_PROJECT_DETAILS,
   DEMO_REVIEW_DETAILS,
+  DEMO_SETTINGS_SNAPSHOT,
   DEMO_TASK_DETAILS,
 } from '@/services/mocks/demoFixtures';
 import type { ApiRuntimeConfig } from './config';
@@ -89,6 +108,25 @@ export interface DocGenApiClient {
     signal?: AbortSignal,
   ): Promise<DataEnvelope<DocumentSummary[]>>;
   getDocument(documentId: string, signal?: AbortSignal): Promise<DataEnvelope<DocumentDetail>>;
+  getMemoryOverview(signal?: AbortSignal): Promise<DataEnvelope<MemoryOverview>>;
+  listMemoryEntries(
+    filters?: MemoryFilterParams,
+    signal?: AbortSignal,
+  ): Promise<DataEnvelope<MemoryEntrySummary[]>>;
+  getMemoryEntry(entryId: string, signal?: AbortSignal): Promise<DataEnvelope<MemoryEntryDetail>>;
+  connectObsidianVault(input: ConnectObsidianVaultInput): Promise<DataEnvelope<MemoryOverview>>;
+  disconnectObsidianVault(): Promise<DataEnvelope<MemoryOverview>>;
+  updateMemoryEntry(
+    entryId: string,
+    input: { content: string },
+  ): Promise<DataEnvelope<MemoryEntryDetail>>;
+  deleteMemoryEntry(entryId: string): Promise<void>;
+  listModelProviders(signal?: AbortSignal): Promise<DataEnvelope<ModelProviderDetail[]>>;
+  selectModel(providerId: string, modelName: string): Promise<DataEnvelope<ModelProviderDetail>>;
+  getSettings(signal?: AbortSignal): Promise<DataEnvelope<SettingsSnapshot>>;
+  updateSettings(
+    updates: Record<string, boolean | string | number>,
+  ): Promise<DataEnvelope<SettingsSnapshot>>;
 }
 
 const AGENT_ID_TO_ROLE: Record<string, AgentRole> = {
@@ -147,10 +185,8 @@ export function normalizeOpenApiAgent(item: OpenApiAgentItem): AgentDetail {
 }
 
 /**
- * Live HTTP implementation targeting the local DocGen REST API.
- * Endpoints not yet published in docs/api/openapi.yaml (Reviews, Architecture,
- * Documentation, Executions) follow the proposals tracked in docs/frontend/api-integration.md
- * and will be aligned verbatim once Backend phases B5-B8 publish them.
+ * Live HTTP implementation targeting the local DocGen REST API exclusively.
+ * Never contacts Ollama or local filesystem/vault paths directly from the browser.
  */
 class HttpDocGenClient implements DocGenApiClient {
   readonly mode: DataMode = 'live';
@@ -395,6 +431,135 @@ class HttpDocGenClient implements DocGenApiClient {
     );
     return { data, source: 'live' };
   }
+
+  async getMemoryOverview(signal?: AbortSignal): Promise<DataEnvelope<MemoryOverview>> {
+    const data = await this.http.request<MemoryOverview>('/api/v1/memory/status', {
+      method: 'GET',
+      signal,
+      schema: MemoryOverviewSchema,
+    });
+    return { data, source: 'live' };
+  }
+
+  async listMemoryEntries(
+    filters?: MemoryFilterParams,
+    signal?: AbortSignal,
+  ): Promise<DataEnvelope<MemoryEntrySummary[]>> {
+    const params = new URLSearchParams();
+    if (filters?.source && filters.source !== 'ALL') params.set('source', filters.source);
+    if (filters?.scope && filters.scope !== 'ALL') params.set('scope', filters.scope);
+    if (filters?.category && filters.category !== 'ALL') params.set('category', filters.category);
+    if (filters?.projectId) params.set('projectId', filters.projectId);
+    if (filters?.query?.trim()) params.set('q', filters.query.trim());
+
+    const querySuffix = params.toString() ? `?${params.toString()}` : '';
+    const data = await this.http.request<MemoryEntrySummary[]>(
+      `/api/v1/memory/entries${querySuffix}`,
+      {
+        method: 'GET',
+        signal,
+        schema: z.array(MemoryEntrySummarySchema),
+      },
+    );
+    return { data, source: 'live' };
+  }
+
+  async getMemoryEntry(
+    entryId: string,
+    signal?: AbortSignal,
+  ): Promise<DataEnvelope<MemoryEntryDetail>> {
+    const data = await this.http.request<MemoryEntryDetail>(
+      `/api/v1/memory/entries/${encodeURIComponent(entryId)}`,
+      {
+        method: 'GET',
+        signal,
+        schema: MemoryEntryDetailSchema,
+      },
+    );
+    return { data, source: 'live' };
+  }
+
+  async connectObsidianVault(
+    input: ConnectObsidianVaultInput,
+  ): Promise<DataEnvelope<MemoryOverview>> {
+    const data = await this.http.request<MemoryOverview>('/api/v1/memory/obsidian/connect', {
+      method: 'POST',
+      body: input,
+      schema: MemoryOverviewSchema,
+    });
+    return { data, source: 'live' };
+  }
+
+  async disconnectObsidianVault(): Promise<DataEnvelope<MemoryOverview>> {
+    const data = await this.http.request<MemoryOverview>('/api/v1/memory/obsidian/disconnect', {
+      method: 'POST',
+      body: { confirmed: true },
+      schema: MemoryOverviewSchema,
+    });
+    return { data, source: 'live' };
+  }
+
+  async updateMemoryEntry(
+    entryId: string,
+    input: { content: string },
+  ): Promise<DataEnvelope<MemoryEntryDetail>> {
+    const data = await this.http.request<MemoryEntryDetail>(
+      `/api/v1/memory/entries/${encodeURIComponent(entryId)}`,
+      {
+        method: 'PATCH',
+        body: input,
+        schema: MemoryEntryDetailSchema,
+      },
+    );
+    return { data, source: 'live' };
+  }
+
+  async deleteMemoryEntry(entryId: string): Promise<void> {
+    await this.http.request<void>(`/api/v1/memory/entries/${encodeURIComponent(entryId)}`, {
+      method: 'DELETE',
+    });
+  }
+
+  async listModelProviders(signal?: AbortSignal): Promise<DataEnvelope<ModelProviderDetail[]>> {
+    const data = await this.http.request<ModelProviderDetail[]>('/api/v1/models/providers', {
+      method: 'GET',
+      signal,
+      schema: z.array(ModelProviderDetailSchema),
+    });
+    return { data, source: 'live' };
+  }
+
+  async selectModel(
+    providerId: string,
+    modelName: string,
+  ): Promise<DataEnvelope<ModelProviderDetail>> {
+    const data = await this.http.request<ModelProviderDetail>('/api/v1/models/selection', {
+      method: 'PATCH',
+      body: { providerId, model: modelName },
+      schema: ModelProviderDetailSchema,
+    });
+    return { data, source: 'live' };
+  }
+
+  async getSettings(signal?: AbortSignal): Promise<DataEnvelope<SettingsSnapshot>> {
+    const data = await this.http.request<SettingsSnapshot>('/api/v1/settings', {
+      method: 'GET',
+      signal,
+      schema: SettingsSnapshotSchema,
+    });
+    return { data, source: 'live' };
+  }
+
+  async updateSettings(
+    updates: Record<string, boolean | string | number>,
+  ): Promise<DataEnvelope<SettingsSnapshot>> {
+    const data = await this.http.request<SettingsSnapshot>('/api/v1/settings', {
+      method: 'PATCH',
+      body: { updates },
+      schema: SettingsSnapshotSchema,
+    });
+    return { data, source: 'live' };
+  }
 }
 
 /**
@@ -412,6 +577,11 @@ class DemoDocGenClient implements DocGenApiClient {
   private readonly reviews: Map<string, ReviewDetail>;
   private readonly architectures: Map<string, ProjectArchitectureView>;
   private readonly documents: Map<string, DocumentDetail>;
+  private readonly memoryEntries: Map<string, MemoryEntryDetail>;
+  private readonly memoryHistory: MemoryHistoryItem[];
+  private memoryStatus: MemoryStatus;
+  private readonly modelProviders: ModelProviderDetail[];
+  private settingsSnapshot: SettingsSnapshot;
   private readonly overviewBase: OverviewSnapshot;
 
   constructor(config: ApiRuntimeConfig) {
@@ -424,6 +594,11 @@ class DemoDocGenClient implements DocGenApiClient {
     this.reviews = new Map(Object.entries(structuredClone(DEMO_REVIEW_DETAILS)));
     this.architectures = new Map(Object.entries(structuredClone(DEMO_PROJECT_ARCHITECTURES)));
     this.documents = new Map(Object.entries(structuredClone(DEMO_DOCUMENT_DETAILS)));
+    this.memoryEntries = new Map(Object.entries(structuredClone(DEMO_MEMORY_ENTRIES)));
+    this.memoryHistory = structuredClone(DEMO_MEMORY_HISTORY);
+    this.memoryStatus = structuredClone(DEMO_OVERVIEW_SNAPSHOT.health.memory);
+    this.modelProviders = structuredClone(DEMO_MODEL_PROVIDERS);
+    this.settingsSnapshot = structuredClone(DEMO_SETTINGS_SNAPSHOT);
   }
 
   async getOverview(): Promise<DataEnvelope<OverviewSnapshot>> {
@@ -432,10 +607,24 @@ class DemoDocGenClient implements DocGenApiClient {
     const activeExecutions = Array.from(this.executions.values())
       .filter((exec) => exec.status === 'RUNNING' || exec.status === 'PENDING')
       .map(toExecutionSummary);
+    const primaryProvider = this.modelProviders[0];
 
     return {
       data: {
         ...this.overviewBase,
+        health: {
+          ...this.overviewBase.health,
+          memory: this.buildMemoryStatus(),
+          provider: primaryProvider
+            ? {
+                provider: primaryProvider.provider,
+                status: primaryProvider.status,
+                selectedModel: primaryProvider.selectedModel,
+                installedModelsCount: primaryProvider.availableModels.length,
+                message: primaryProvider.message,
+              }
+            : this.overviewBase.health.provider,
+        },
         projects: projectSummaries,
         recentTasks: taskSummaries,
         activeExecutions,
@@ -707,6 +896,315 @@ class DemoDocGenClient implements DocGenApiClient {
     return { data: structuredClone(doc), source: 'demo' };
   }
 
+  async getMemoryOverview(): Promise<DataEnvelope<MemoryOverview>> {
+    return {
+      data: this.buildMemoryOverview(),
+      source: 'demo',
+    };
+  }
+
+  async listMemoryEntries(
+    filters?: MemoryFilterParams,
+  ): Promise<DataEnvelope<MemoryEntrySummary[]>> {
+    const query = filters?.query?.trim().toLowerCase() ?? '';
+    const visibleEntries = this.getActiveMemoryEntries()
+      .filter(
+        (entry) => !filters?.source || filters.source === 'ALL' || entry.source === filters.source,
+      )
+      .filter(
+        (entry) => !filters?.scope || filters.scope === 'ALL' || entry.scope === filters.scope,
+      )
+      .filter(
+        (entry) =>
+          !filters?.category || filters.category === 'ALL' || entry.category === filters.category,
+      )
+      .filter(
+        (entry) =>
+          !filters?.projectId || entry.scope === 'GLOBAL' || entry.projectId === filters.projectId,
+      )
+      .filter(
+        (entry) =>
+          !query ||
+          entry.title.toLowerCase().includes(query) ||
+          entry.summary.toLowerCase().includes(query) ||
+          entry.content.toLowerCase().includes(query) ||
+          entry.tags.some((tag) => tag.toLowerCase().includes(query)),
+      )
+      .map(toMemoryEntrySummary);
+
+    return { data: visibleEntries, source: 'demo' };
+  }
+
+  async getMemoryEntry(entryId: string): Promise<DataEnvelope<MemoryEntryDetail>> {
+    const entry = this.memoryEntries.get(entryId);
+    if (!entry || (entry.source === 'OBSIDIAN' && !this.memoryStatus.obsidianVault.connected)) {
+      throw new ApiError({
+        kind: 'NOT_FOUND',
+        status: 404,
+        code: 'MEMORY_ENTRY_NOT_FOUND',
+        message: `Memory entry "${entryId}" was not found.`,
+        retryable: false,
+      });
+    }
+    return { data: structuredClone(entry), source: 'demo' };
+  }
+
+  async connectObsidianVault(
+    input: ConnectObsidianVaultInput,
+  ): Promise<DataEnvelope<MemoryOverview>> {
+    const normalizedPath = input.vaultPath.trim().replace(/[\\/]+$/, '') || input.vaultPath.trim();
+    const obsidianCount = Array.from(this.memoryEntries.values()).filter(
+      (entry) => entry.source === 'OBSIDIAN',
+    ).length;
+
+    this.memoryStatus = {
+      ...this.memoryStatus,
+      obsidianVault: {
+        connected: true,
+        optional: true,
+        vaultPath: normalizedPath,
+        indexStatus: 'INDEXED',
+        noteCount: obsidianCount,
+      },
+    };
+
+    this.memoryHistory.unshift({
+      id: `MH-DEMO-${Date.now()}`,
+      timestamp: new Date().toISOString(),
+      source: 'OBSIDIAN',
+      action: 'VAULT_CONNECTED',
+      actor: 'Local Engineer (Demo)',
+      summary: `Connected optional Obsidian vault at ${normalizedPath} (${obsidianCount} Markdown note indexed).`,
+    });
+
+    return { data: this.buildMemoryOverview(), source: 'demo' };
+  }
+
+  async disconnectObsidianVault(): Promise<DataEnvelope<MemoryOverview>> {
+    const previousPath = this.memoryStatus.obsidianVault.vaultPath;
+    this.memoryStatus = {
+      ...this.memoryStatus,
+      obsidianVault: {
+        connected: false,
+        optional: true,
+        vaultPath: null,
+        indexStatus: 'DISCONNECTED',
+        noteCount: null,
+      },
+    };
+
+    this.memoryHistory.unshift({
+      id: `MH-DEMO-${Date.now()}`,
+      timestamp: new Date().toISOString(),
+      source: 'OBSIDIAN',
+      action: 'VAULT_DISCONNECTED',
+      actor: 'Local Engineer (Demo)',
+      summary: previousPath
+        ? `Disconnected Obsidian vault (${previousPath}). Operational H2 memory remains active.`
+        : 'Disconnected Obsidian vault. Operational H2 memory remains active.',
+    });
+
+    return { data: this.buildMemoryOverview(), source: 'demo' };
+  }
+
+  async updateMemoryEntry(
+    entryId: string,
+    input: { content: string },
+  ): Promise<DataEnvelope<MemoryEntryDetail>> {
+    const entry = this.memoryEntries.get(entryId);
+    if (!entry) {
+      throw new ApiError({
+        kind: 'NOT_FOUND',
+        status: 404,
+        code: 'MEMORY_ENTRY_NOT_FOUND',
+        message: `Memory entry "${entryId}" was not found.`,
+        retryable: false,
+      });
+    }
+    if (!entry.writable) {
+      throw new ApiError({
+        kind: 'PERMISSION_DENIED',
+        status: 403,
+        code: 'MEMORY_READ_ONLY',
+        message: 'The Backend does not authorize editing this memory entry.',
+        retryable: false,
+      });
+    }
+
+    const now = new Date().toISOString();
+    const updated: MemoryEntryDetail = {
+      ...entry,
+      content: input.content,
+      updatedAt: now,
+    };
+    this.memoryEntries.set(entryId, updated);
+    this.memoryHistory.unshift({
+      id: `MH-DEMO-${Date.now()}`,
+      timestamp: now,
+      source: entry.source,
+      action: 'UPDATED',
+      actor: 'Local Engineer (Demo)',
+      summary: `Updated memory entry "${entry.title}".`,
+    });
+    return { data: structuredClone(updated), source: 'demo' };
+  }
+
+  async deleteMemoryEntry(entryId: string): Promise<void> {
+    const entry = this.memoryEntries.get(entryId);
+    if (!entry) {
+      throw new ApiError({
+        kind: 'NOT_FOUND',
+        status: 404,
+        code: 'MEMORY_ENTRY_NOT_FOUND',
+        message: `Memory entry "${entryId}" was not found.`,
+        retryable: false,
+      });
+    }
+    if (!entry.deletable) {
+      throw new ApiError({
+        kind: 'PERMISSION_DENIED',
+        status: 403,
+        code: 'MEMORY_DELETE_NOT_ALLOWED',
+        message: 'The Backend does not authorize deleting this memory entry.',
+        retryable: false,
+      });
+    }
+
+    this.memoryEntries.delete(entryId);
+    this.memoryHistory.unshift({
+      id: `MH-DEMO-${Date.now()}`,
+      timestamp: new Date().toISOString(),
+      source: entry.source,
+      action: 'DELETED',
+      actor: 'Local Engineer (Demo)',
+      summary: `Deleted operational memory entry "${entry.title}".`,
+    });
+  }
+
+  async listModelProviders(): Promise<DataEnvelope<ModelProviderDetail[]>> {
+    return {
+      data: structuredClone(this.modelProviders),
+      source: 'demo',
+    };
+  }
+
+  async selectModel(
+    providerId: string,
+    modelName: string,
+  ): Promise<DataEnvelope<ModelProviderDetail>> {
+    const provider = this.modelProviders.find((item) => item.id === providerId);
+    if (!provider) {
+      throw new ApiError({
+        kind: 'NOT_FOUND',
+        status: 404,
+        code: 'PROVIDER_NOT_FOUND',
+        message: `AI provider "${providerId}" was not found.`,
+        retryable: false,
+      });
+    }
+    const model = provider.availableModels.find((m) => m.name === modelName);
+    if (!model) {
+      throw new ApiError({
+        kind: 'NOT_FOUND',
+        status: 404,
+        code: 'MODEL_NOT_FOUND',
+        message: `Model "${modelName}" is not installed on provider ${provider.provider}.`,
+        retryable: false,
+      });
+    }
+
+    provider.selectedModel = model.name;
+    if (model.contextWindow) {
+      provider.configuration.contextWindow = model.contextWindow;
+    }
+    provider.checkedAt = new Date().toISOString();
+    return { data: structuredClone(provider), source: 'demo' };
+  }
+
+  async getSettings(): Promise<DataEnvelope<SettingsSnapshot>> {
+    return {
+      data: structuredClone(this.settingsSnapshot),
+      source: 'demo',
+    };
+  }
+
+  async updateSettings(
+    updates: Record<string, boolean | string | number>,
+  ): Promise<DataEnvelope<SettingsSnapshot>> {
+    const nextItems = this.settingsSnapshot.items.map((item) => {
+      if (!(item.key in updates)) {
+        return item;
+      }
+      if (!item.editable) {
+        throw new ApiError({
+          kind: 'PERMISSION_DENIED',
+          status: 403,
+          code: 'SETTING_READ_ONLY',
+          message: `Setting "${item.key}" is enforced by the Backend and cannot be changed.`,
+          retryable: false,
+        });
+      }
+      return {
+        ...item,
+        value: updates[item.key]!,
+      };
+    });
+
+    this.settingsSnapshot = {
+      ...this.settingsSnapshot,
+      updatedAt: new Date().toISOString(),
+      items: nextItems,
+    };
+
+    return {
+      data: structuredClone(this.settingsSnapshot),
+      source: 'demo',
+    };
+  }
+
+  private getActiveMemoryEntries(): MemoryEntryDetail[] {
+    const connected = this.memoryStatus.obsidianVault.connected;
+    return Array.from(this.memoryEntries.values()).filter(
+      (entry) => entry.source === 'H2' || connected,
+    );
+  }
+
+  private buildMemoryStatus(): MemoryStatus {
+    const h2Count = Array.from(this.memoryEntries.values()).filter(
+      (entry) => entry.source === 'H2',
+    ).length;
+    const obsidianCount = Array.from(this.memoryEntries.values()).filter(
+      (entry) => entry.source === 'OBSIDIAN',
+    ).length;
+
+    return {
+      operationalH2: {
+        ...this.memoryStatus.operationalH2,
+        entryCount: h2Count,
+      },
+      obsidianVault: this.memoryStatus.obsidianVault.connected
+        ? { ...this.memoryStatus.obsidianVault, noteCount: obsidianCount }
+        : this.memoryStatus.obsidianVault,
+    };
+  }
+
+  private buildMemoryOverview(): MemoryOverview {
+    const active = this.getActiveMemoryEntries();
+    const counts = new Map<string, number>();
+    for (const entry of active) {
+      counts.set(entry.category, (counts.get(entry.category) ?? 0) + 1);
+    }
+
+    return {
+      status: this.buildMemoryStatus(),
+      categories: MEMORY_CATEGORIES.map((category) => ({
+        category,
+        count: counts.get(category) ?? 0,
+      })),
+      history: structuredClone(this.memoryHistory),
+    };
+  }
+
   private applyDemoTransition(
     taskId: string,
     decision: 'APPROVED' | 'CANCELLED' | 'RESUMED',
@@ -854,6 +1352,23 @@ function toDocumentSummary(detail: DocumentDetail): DocumentSummary {
     generatedBy: detail.generatedBy,
     updatedAt: detail.updatedAt,
     writable: detail.writable,
+  };
+}
+
+function toMemoryEntrySummary(detail: MemoryEntryDetail): MemoryEntrySummary {
+  return {
+    id: detail.id,
+    title: detail.title,
+    source: detail.source,
+    scope: detail.scope,
+    category: detail.category,
+    projectId: detail.projectId,
+    projectName: detail.projectName,
+    summary: detail.summary,
+    tags: detail.tags,
+    updatedAt: detail.updatedAt,
+    writable: detail.writable,
+    deletable: detail.deletable,
   };
 }
 

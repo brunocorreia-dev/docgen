@@ -533,6 +533,161 @@ export const MemoryStatusSchema = z.object({
 });
 export type MemoryStatus = z.infer<typeof MemoryStatusSchema>;
 
+export const MEMORY_SOURCES = ['H2', 'OBSIDIAN'] as const;
+export const MemorySourceSchema = z.enum(MEMORY_SOURCES);
+export type MemorySource = z.infer<typeof MemorySourceSchema>;
+
+export const MEMORY_SCOPES = ['GLOBAL', 'PROJECT'] as const;
+export const MemoryScopeSchema = z.enum(MEMORY_SCOPES);
+export type MemoryScope = z.infer<typeof MemoryScopeSchema>;
+
+export const MEMORY_CATEGORIES = [
+  'TECHNICAL_DECISION',
+  'ARCHITECTURE',
+  'CONVENTION',
+  'TROUBLESHOOTING',
+  'CONTEXT',
+  'WORKFLOW',
+] as const;
+export const MemoryCategorySchema = z.enum(MEMORY_CATEGORIES);
+export type MemoryCategory = z.infer<typeof MemoryCategorySchema>;
+
+export const MemoryEntrySummarySchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  source: MemorySourceSchema,
+  scope: MemoryScopeSchema,
+  category: MemoryCategorySchema,
+  projectId: z.string().nullable(),
+  projectName: z.string().nullable(),
+  summary: z.string(),
+  tags: z.array(z.string()),
+  updatedAt: z.string(),
+  writable: z.boolean().default(false),
+  deletable: z.boolean().default(false),
+});
+export type MemoryEntrySummary = z.infer<typeof MemoryEntrySummarySchema>;
+
+export const MemoryEntryDetailSchema = MemoryEntrySummarySchema.extend({
+  content: z.string(),
+  filePath: z.string().nullable().optional(),
+  recordedBy: z.string(),
+  createdAt: z.string(),
+});
+export type MemoryEntryDetail = z.infer<typeof MemoryEntryDetailSchema>;
+
+export const MemoryHistoryItemSchema = z.object({
+  id: z.string(),
+  timestamp: z.string(),
+  source: MemorySourceSchema,
+  action: z.enum(['RECORDED', 'UPDATED', 'DELETED', 'INDEXED', 'VAULT_CONNECTED', 'VAULT_DISCONNECTED']),
+  actor: z.string(),
+  summary: z.string(),
+});
+export type MemoryHistoryItem = z.infer<typeof MemoryHistoryItemSchema>;
+
+export const MemoryOverviewSchema = z.object({
+  status: MemoryStatusSchema,
+  categories: z.array(
+    z.object({
+      category: MemoryCategorySchema,
+      count: z.number(),
+    }),
+  ),
+  history: z.array(MemoryHistoryItemSchema),
+});
+export type MemoryOverview = z.infer<typeof MemoryOverviewSchema>;
+
+export interface MemoryFilterParams {
+  source?: MemorySource | 'ALL';
+  scope?: MemoryScope | 'ALL';
+  category?: MemoryCategory | 'ALL';
+  projectId?: string | null;
+  query?: string;
+}
+
+/**
+ * Client-side pre-validation before sending an Obsidian vault path to the Backend.
+ * Canonical filesystem checks and symlink policies remain strictly in the Backend.
+ */
+export const ConnectObsidianVaultInputSchema = z.object({
+  vaultPath: z
+    .string()
+    .trim()
+    .min(1, 'Vault directory path is required.')
+    .refine(
+      (value) => value.startsWith('/') || /^[A-Za-z]:[\\/]/.test(value),
+      'Provide an absolute local path to the Obsidian vault directory.',
+    )
+    .refine(
+      (value) => !value.split(/[\\/]/).includes('..'),
+      'Vault path cannot contain parent traversal segments ("..").',
+    ),
+});
+export type ConnectObsidianVaultInput = z.infer<typeof ConnectObsidianVaultInputSchema>;
+
+export const InstalledModelSchema = z.object({
+  name: z.string(),
+  family: z.string().nullable().optional(),
+  parameterSize: z.string().nullable().optional(),
+  quantization: z.string().nullable().optional(),
+  sizeBytes: z.number().nullable().optional(),
+  contextWindow: z.number().nullable().optional(),
+  modifiedAt: z.string().nullable().optional(),
+});
+export type InstalledModel = z.infer<typeof InstalledModelSchema>;
+
+export const ModelProviderDetailSchema = z.object({
+  id: z.string(),
+  provider: z.string(),
+  status: z.enum(['AVAILABLE', 'UNAVAILABLE', 'DEGRADED']),
+  connectionState: z.enum(['CONNECTED', 'DISCONNECTED', 'ERROR']),
+  selectedModel: z.string().nullable(),
+  availableModels: z.array(InstalledModelSchema),
+  configuration: z.object({
+    backendMediatedOnly: z.literal(true),
+    runtimeEndpointDisplay: z.string(),
+    contextWindow: z.number(),
+    maxConcurrentInferences: z.number(),
+    requestTimeoutSeconds: z.number(),
+  }),
+  message: z.string().nullable(),
+  checkedAt: z.string(),
+});
+export type ModelProviderDetail = z.infer<typeof ModelProviderDetailSchema>;
+
+export const SETTING_CATEGORIES = [
+  'general',
+  'projects',
+  'memory',
+  'models',
+  'agents',
+  'interface',
+  'system',
+] as const;
+export const SettingCategorySchema = z.enum(SETTING_CATEGORIES);
+export type SettingCategory = z.infer<typeof SettingCategorySchema>;
+
+export const SettingItemSchema = z.object({
+  key: z.string(),
+  category: SettingCategorySchema,
+  label: z.string(),
+  description: z.string(),
+  valueType: z.enum(['BOOLEAN', 'STRING', 'NUMBER', 'SELECT']),
+  value: z.union([z.boolean(), z.string(), z.number()]),
+  options: z.array(z.string()).optional(),
+  editable: z.boolean(),
+  sensitive: z.boolean().default(false),
+});
+export type SettingItem = z.infer<typeof SettingItemSchema>;
+
+export const SettingsSnapshotSchema = z.object({
+  updatedAt: z.string(),
+  browserSensitiveStorageAllowed: z.literal(false),
+  items: z.array(SettingItemSchema),
+});
+export type SettingsSnapshot = z.infer<typeof SettingsSnapshotSchema>;
+
 export const ProviderStatusSchema = z.object({
   provider: z.string(),
   status: z.enum(['AVAILABLE', 'UNAVAILABLE', 'DEGRADED']),
