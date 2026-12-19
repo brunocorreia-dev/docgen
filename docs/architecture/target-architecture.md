@@ -1,0 +1,394 @@
+# DocGen — Arquitetura de Destino (Backend CLI-first)
+
+| Campo | Valor |
+|---|---|
+| Documento | Arquitetura de destino do backend |
+| Versão | 0.1 (rascunho para aprovação) |
+| Autor | Bruno Correia |
+| Status | **Proposto** — aguardando aprovação do autor |
+| Data | 2026-12-19 |
+| Relacionados | [Decisões propostas](architecture-decisions.md), [Roadmap do backend](../implementation/backend-roadmap.md), [Plano de migração](../implementation/migration-plan.md), [Arquitetura atual (v0.1)](../arquitetura/arquitetura-geral.md), [Modelo de ameaças](../arquitetura/modelo-de-ameacas.md) |
+
+> Convenção: itens marcados com **[D-xx]** dependem de uma decisão ainda não aprovada,
+> registrada em [architecture-decisions.md](architecture-decisions.md). O texto descreve a
+> **recomendação**; ela só passa a valer após aprovação. Até lá, valem os ADRs aceitos
+> (0001 a 0010) e a [arquitetura da v0.1](../arquitetura/arquitetura-geral.md).
+
+---
+
+## 1. Objetivo
+
+O DocGen deixa de ser um aplicativo desktop JavaFX e passa a ser um **ambiente local de
+engenharia de software assistida por IA**, operado primeiro pela linha de comando (`docgen`) e,
+de forma complementar, por uma GUI Web que consome a API REST do Java Core.
+
+Este documento descreve o destino do **backend**: Java Core, CLI, API REST, Agent Engine,
+Memory Engine, Knowledge Engine, serviços Python, persistência e segurança. A GUI Web é
+responsabilidade de outro agente (Antigravity) e aparece aqui só como consumidora da API.
+
+## 2. Princípios e consequências verificáveis
+
+| Princípio | Consequência verificável |
+|---|---|
+| CLI-first | Toda funcionalidade existe primeiro como serviço de aplicação e comando `docgen`; a API expõe os mesmos serviços. Nenhuma regra de negócio vive na CLI, na API ou na GUI. |
+| Local-first | Processamento na máquina do usuário; serviços só em `127.0.0.1`; única saída de rede é o download de modelos autorizado (mantém P1/P2 da v0.1). |
+| Multiplataforma | Linux, Windows e macOS no CI; caminhos tratados com `java.nio.file`; nenhum comando de shell no código. |
+| Independência de interface | O módulo do Core não depende de Picocli, Spring Web nem JavaFX — regra verificada pelo `maven-enforcer-plugin`, como já ocorre com o JavaFX hoje. |
+| Modularidade e extensibilidade | Agentes, provedores de memória e provedores de modelo entram por interfaces (SPI); um agente novo não altera o Orchestrator. |
+| Segurança por padrão | Controles em código (caminhos, limites, autenticação, aprovação), nunca só em instruções ao modelo. Arquivos, documentos, memória e respostas de modelo são **dados não confiáveis**. |
+| Persistência e rastreabilidade | Tarefas, planos, execuções, aprovações e transições ficam no H2 cifrado; toda operação relevante gera evento de auditoria. |
+| Execução controlada | Nenhuma escrita sem aprovação; nenhum comando sugerido pelo modelo é executado; comandos só de lista permitida pelo usuário **[D-35]**. |
+
+## 3. Visão de processos
+
+```
+                    ┌──────────────── usuário ────────────────┐
+                    │                                         │
+              terminal: docgen …                      navegador (GUI Web, Antigravity)
+                    │                                         │
+                    │ (in-process, ou cliente HTTP            │ HTTP + SSE
+                    │  quando há servidor ativo [D-30])       │ 127.0.0.1, sessão autenticada [D-31]
+┌───────────────────▼─────────────────────────────────────────▼────────────────┐
+│ Java Core — uma JVM (Java 21 + Spring Boot)                                  │
+│  docgen-cli (Picocli) ─┐                       ┌─ docgen-api (Spring Web)    │
+│                        └──► serviços de aplicação ◄──┘   /api/v1 + SSE       │
+│        Orchestrator · Agentes · Tarefas · Memória · Conhecimento · Modelos   │
+│        Guardião de arquivos · Política de comandos · Auditoria · H2 cifrado  │
+└───────────────┬───────────────────────────────┬──────────────────────────────┘
+                │ HTTP NDJSON, 127.0.0.1,       │ leitura/escrita controlada
+                │ porta dinâmica, token (ADR 0004)                     
+┌───────────────▼───────────────┐   ┌───────────▼───────────┐  ┌──────────────────┐
+│ docgen-ai (Python, FastAPI)   │   │ Repositórios do       │  │ Vault Obsidian   │
+│ pipelines, prompts, agentes   │   │ usuário (projetos)    │  │ <vault>/DocGen/  │
+│ sem estado, sem disco, sem H2 │   └───────────────────────┘  └──────────────────┘
+└───────────────┬───────────────┘
+                │ HTTP 127.0.0.1:11434 (D-23)
+          ┌─────▼─────┐
+          │  Ollama   │ ── apenas download de modelos autorizado ──► internet
+          └───────────┘
+```
+
+| Processo | Tecnologia | Papel | Quem inicia |
+|---|---|---|---|
+| **Java Core** | Java 21, Spring Boot, Picocli, Spring Web (só no modo servidor), H2 + Flyway | Autoridade sobre estado, arquivos, memória, agentes e segurança. | O usuário (`docgen …`, `docgen serve`, `docgen ui`). |
+| **docgen-ai** | Python 3.13, FastAPI, Pydantic, httpx2 | Especialista sem estado: prompts, pipelines, validação de saída estruturada, provedores de modelo. | O Java Core, sob demanda (ciclo de vida da v0.1 reaproveitado). |
+| **Ollama** | Externo | Executa os modelos locais. | O usuário. |
+| **GUI Web** | Definida pelo Antigravity | Apresentação e interação. Sem regra de negócio. | Servida pelo Java Core em `docgen ui` (produção) ou pelo servidor de desenvolvimento do frontend com proxy para a API. |
+
+### 3.1. Modos de execução e coordenação de instância [D-30]
+
+O H2 em modo arquivo só aceita **um processo**, e a v0.1 já usa um bloqueio de instância
+(`SingleInstanceLock`). A CLI e o servidor precisam conviver com isso sem abrir o banco em dois
+processos:
+
+| Situação | Comportamento recomendado |
+|---|---|
+| Nenhum DocGen ativo | A CLI executa **em processo**: adquire o bloqueio, inicia o contexto Spring sem servidor web, executa o comando e encerra. |
+| `docgen serve` / `docgen ui` ativo | O servidor detém o bloqueio e publica um **arquivo de descoberta** (`<dados>/runtime/server.json`, permissão `0600`, com porta, PID e token). A CLI detecta o servidor e passa a ser **cliente HTTP** da mesma API `/api/v1`. |
+| Arquivo de descoberta órfão (processo morto) | A CLI confere o PID e o bloqueio; arquivo inválido é removido e a execução segue em processo. |
+
+Comandos que não precisam do Core — `--version`, `--help` e erros de uso — respondem **sem
+iniciar o Spring**, para manter a CLI rápida e utilizável em scripts.
+
+Comandos longos (`execute`, `analyze`) no modo em processo rodam em primeiro plano com
+progresso; `Ctrl+C` pede cancelamento seguro (mesmo caminho do `cancel` da API) e aguarda um
+ponto de parada antes de encerrar.
+
+## 4. Organização do Java Core
+
+### 4.1. Módulos Maven [D-32]
+
+| Módulo | Conteúdo | Pode depender de | Não pode depender de |
+|---|---|---|---|
+| `docgen-backend` (Core) | Domínio, serviços de aplicação, persistência, guardião de arquivos, cliente da engine, agentes, memória, conhecimento, políticas, eventos. | Spring Boot (core, data-jpa, flyway, validation), H2, JGit, OSHI, JNA, Jackson | Picocli, Spring Web/servidor, JavaFX |
+| `docgen-api` (novo) | Controladores REST, DTOs, mapeadores, SSE, tratamento de erros (Problem Details), filtro de segurança da API. | `docgen-backend`, Spring Web MVC | Picocli, JavaFX |
+| `docgen-cli` (novo) | Ponto de entrada `main`, comandos Picocli, formatação de saída, cliente HTTP para o modo cliente, composição da aplicação. | `docgen-backend`, `docgen-api`, Picocli | JavaFX |
+| `docgen-desktop` (legado) | Interface JavaFX da v0.1. Congelado; removido após a paridade da GUI Web **[D-28]**. | `docgen-backend` | — |
+
+O nome `docgen-backend` é mantido para não quebrar empacotamento, CI e histórico; renomear
+para `docgen-core` é opcional e pode ser feito depois, isoladamente.
+
+### 4.2. Camadas dentro do Core
+
+```
+ entradas (adaptadores)      docgen-cli  ·  docgen-api
+                                   │ chamam apenas ▼
+ aplicação                   serviços de aplicação (casos de uso, transações, autorização)
+                                   │ usam ▼
+ domínio                     Task + máquina de estados · Plan · Execution · Approval ·
+                             AgentDefinition · MemoryNote · ProjectKnowledge · políticas
+                                   │ portas implementadas por ▼
+ infraestrutura (saídas)     JPA/H2/Flyway · EngineClient (Python) · FileGuardian/
+                             AuthorizedWriter · MarkdownVaultProvider · CommandRunner ·
+                             EventBus/EventStore · relógio
+```
+
+Regras:
+
+1. CLI e API chamam somente serviços de aplicação e recebem **DTOs/records de leitura** — nunca
+   entidades JPA. Isso já é o padrão da v0.1 (`ProjectInfo`, `OperationInfo`…).
+2. A API tem DTOs próprios em `docgen-api`, versionados com o contrato; o Frontend nunca depende
+   da estrutura interna dos módulos Java.
+3. Pacotes por funcionalidade (como na v0.1). Um teste de varredura de fontes, no mesmo estilo do
+   `NoProcessExecutionTest`, impede que pacotes de domínio importem adaptadores.
+
+### 4.3. Pacotes por funcionalidade
+
+| Pacote | Situação | Responsabilidade |
+|---|---|---|
+| `workspace` | Reaproveitado | Projetos: registrar, listar, inspecionar, configurar, remover registro. |
+| `files` | Reaproveitado e estendido | Guardião de arquivos (caminhos, symlinks, `.gitignore`, sensíveis, segredos, limites), inventário, escrita autorizada; passa a aplicar **conjuntos de alterações** de várias arquivos [D-36]. |
+| `operations` | Reaproveitado | Registro de cada chamada de IA (5 estados). Uma etapa de tarefa gera operações. |
+| `engine` | Reaproveitado | Processo Python, handshake, token, NDJSON, cancelamento, reinício. |
+| `ai` → `models` | Adaptado | Estado do Ollama, modelos, hardware, fila de inferência (D-24). |
+| `analysis`, `documents`, `requirements`, `chat` | Reaproveitados | Viram capacidades usadas pelos agentes e expostas pela API quando houver caso de uso. |
+| `tasks` (novo) | Novo | Tarefa de engenharia, máquina de estados, plano, aprovações, checkpoints. O pacote `tasks` atual (`BackgroundTaskExecutor`, `ThreadGuard`) é renomeado para `concurrency`. |
+| `executions` (novo) | Novo | Execução de um plano aprovado: etapas, logs, resultados. |
+| `agents` (novo) | Novo | SPI de agentes, registro, Orchestrator, ferramentas, contexto compartilhado. |
+| `memory` (novo) | Novo | SPI de provedores, provedor Markdown/Obsidian, índice lexical, busca, escrita controlada. |
+| `knowledge` (novo) | Novo | Descoberta, tecnologias, módulos, dependências, mapa arquitetural, recuperação de trechos. |
+| `commands` (novo) | Novo, depende de [D-35] | Política de comandos permitidos, execução sem shell com timeout e auditoria. |
+| `events` (novo) | Novo | Eventos de domínio, armazenamento limitado para replay e publicação (SSE, CLI). |
+| `audit` (novo) | Novo | Trilha de auditoria de operações sensíveis. |
+| `system` (novo) | Novo | Versão, saúde, estado agregado, configuração efetiva. |
+| `persistence`, `platform`, `logging`, `settings`, `metrics`, `bootstrap`, `shared` | Reaproveitados | Banco cifrado e cofre do sistema, pasta de dados, logs com máscara, configurações, métricas locais, inicialização. `bootstrap` ganha modos CLI/servidor. |
+
+## 5. Fluxo de engenharia e máquina de estados
+
+### 5.1. Do pedido ao relatório
+
+| # | Passo | Quem | Estado da tarefa |
+|---|---|---|---|
+| 1 | Recebimento da solicitação | CLI/API → `TaskService.create` | `CREATED` |
+| 2 | Análise | Orchestrator + Planner (classificação, escopo) | `ANALYZING` |
+| 3 | Recuperação de memória | Ferramenta de memória (determinística) | `ANALYZING` |
+| 4 | Inspeção do projeto | Knowledge Engine (determinístico) | `ANALYZING` |
+| 5 | Planejamento | Planner | `PLANNING` |
+| 6 | Avaliação de riscos | Planner + regras determinísticas (arquivos sensíveis, escrita, comandos) | `PLANNING` |
+| 7 | Aprovação | Usuário (CLI `plan approve` ou GUI) | `WAITING_APPROVAL` → `APPROVED` |
+| 8 | Execução por etapas | Executor (alterações propostas → aprovadas → aplicadas) | `EXECUTING` |
+| 9 | Testes | Comandos permitidos [D-35] | `VALIDATING` |
+| 10 | Revisão | Reviewer | `REVIEWING` |
+| 11 | Correção | Debugger + Executor (iterações limitadas) | `EXECUTING` |
+| 12 | Documentação | Documenter (alterações de documentação entram no plano como etapas) | `EXECUTING` |
+| 13 | Registro de memória | Memory Agent (propostas de notas; escrita controlada) | na conclusão |
+| 14 | Relatório | Orchestrator (determinístico, a partir do histórico) | `COMPLETED` |
+
+### 5.2. Estados e transições
+
+```mermaid
+stateDiagram-v2
+    [*] --> CREATED
+    CREATED --> ANALYZING
+    ANALYZING --> PLANNING
+    PLANNING --> WAITING_APPROVAL
+    WAITING_APPROVAL --> APPROVED: aprovar
+    WAITING_APPROVAL --> PLANNING: rejeitar com observação
+    APPROVED --> EXECUTING
+    EXECUTING --> WAITING_APPROVAL: operação exige aprovação
+    EXECUTING --> VALIDATING
+    VALIDATING --> REVIEWING
+    VALIDATING --> EXECUTING: falha de teste (correção)
+    REVIEWING --> EXECUTING: alterações pedidas (correção)
+    REVIEWING --> COMPLETED
+    COMPLETED --> [*]
+    CANCELLED --> [*]
+    FAILED --> [*]
+```
+
+Regras (implementadas em código, como o `OperationState` da v0.1):
+
+| Regra | Detalhe |
+|---|---|
+| Cancelamento | Qualquer estado não final → `CANCELLED`. A etapa em andamento recebe pedido de cancelamento (engine e comandos) antes da transição. |
+| Falha | Qualquer estado não final → `FAILED`, com `failure_code` estável (`ENGINE_UNAVAILABLE`, `INTERRUPTED`, `VALIDATION_ERROR`, `ITERATION_LIMIT`…) e `recoverable`. |
+| Aprovação | `WAITING_APPROVAL` guarda o **tipo** da aprovação (`PLAN` ou `OPERATION`) e o objeto aprovado (versão do plano, conjunto de alterações, comando). Aprovar uma versão desatualizada é recusado. |
+| Correção | `VALIDATING → EXECUTING` e `REVIEWING → EXECUTING` contam iterações; acima do limite configurado → `FAILED(ITERATION_LIMIT)`. |
+| Finais | `COMPLETED` e `CANCELLED` são finais. `FAILED` é final, exceto por **retomada** explícita quando `recoverable = true` [D-42]. |
+| Auditoria | Toda transição grava `task_transition` (de, para, motivo, ator, instante) e publica um evento. |
+
+### 5.3. Persistência e recuperação [D-42]
+
+- Cada etapa concluída grava um **checkpoint** (resultado estruturado + hashes dos arquivos tocados).
+- Na inicialização, tarefas em estado transitório (`ANALYZING`, `PLANNING`, `EXECUTING`,
+  `VALIDATING`, `REVIEWING`) viram `FAILED(INTERRUPTED, recoverable)`, como as operações da v0.1.
+  Nada é retomado automaticamente.
+- `docgen task resume <id>` (e `POST /api/v1/tasks/{id}/resume`) volta ao estado do último
+  checkpoint, depois de conferir que os arquivos tocados não mudaram (hash); se mudaram, a
+  retomada exige novo plano.
+
+## 6. Agent Engine
+
+### 6.1. Princípios
+
+1. **O laço dos agentes roda no Java** [D-37]. A engine Python continua sem estado e nunca chama o
+   Java (regra da v0.1). Em cada passo, o Java monta o contexto, chama a pipeline do agente na
+   engine e recebe uma saída estruturada validada: resposta final **ou** pedidos de ferramenta.
+   O Java valida cada pedido contra a política, executa a ferramenta e devolve o resultado no
+   passo seguinte, até o limite de passos.
+2. **Ferramentas não são agentes.** Ler arquivo, buscar na memória, listar arquivos, calcular
+   diff, inventariar, rodar um comando permitido e propor uma alteração são ferramentas
+   determinísticas do Java.
+3. **O modelo só propõe.** Escrita, comando e registro de memória passam por política e, quando
+   exigido, por aprovação do usuário.
+4. **Desacoplamento do provedor.** Agentes dependem de uma porta `AgentModelGateway`; a
+   implementação usa a engine, que usa `ModelProvider` (Ollama hoje). Nenhum agente conhece o Ollama.
+
+### 6.2. Papéis
+
+| Agente | Tipo | Entrada | Saída |
+|---|---|---|---|
+| **Orchestrator** | **Determinístico** (serviço Java, sem LLM) [D-38] | Tarefa, estado, resultados | Próximo agente, transições, checkpoints, relatório final. |
+| **Planner** | LLM + regras | Pedido, contexto do projeto, memória | Plano: etapas, arquivos afetados, riscos, critérios de aceitação. |
+| **Executor** | LLM + ferramentas | Plano aprovado, etapa | Conjunto de alterações proposto (diff) e registro das operações. |
+| **Reviewer** | LLM + regras | Alterações, plano, critérios | Achados (segurança, qualidade, arquitetura, testes) e veredito. |
+| **Debugger** | LLM + ferramentas | Falha (saída de teste, erro) | Causa provável, correção proposta, validação. |
+| **Documenter** | LLM | Alterações aplicadas, documentos | Alterações de documentação (entram como etapas do plano). |
+| **Memory Agent** | Busca determinística + LLM só para resumir [D-38] | Tarefa concluída, decisões | Propostas de notas (decisões, progresso, problemas). |
+
+### 6.3. Contexto compartilhado e extensibilidade
+
+- `TaskContext` (persistido como JSON versionado): pedido, referências do projeto e da memória,
+  plano vigente, resultados por etapa, achados de revisão, decisões. Agentes recebem **visões**
+  desse contexto, limitadas ao necessário.
+- Um agente é um bean `AgentDefinition` (id, papel, capacidades, ferramentas permitidas, limite de
+  passos, pipeline da engine). O registro descobre os beans; adicionar um agente não altera o
+  Orchestrator nem o banco.
+- Atividades de agente (`agent_activity`) e chamadas de ferramenta são persistidas e publicadas
+  como eventos.
+
+## 7. Memory Engine
+
+### 7.1. Provedores
+
+| Provedor | Uso | Observação |
+|---|---|---|
+| `MarkdownVaultProvider` | Primeiro provedor; vault Obsidian conectado | Lê e escreve Markdown no namespace `<vault>/DocGen/`; não depende do Obsidian estar aberto. |
+| Memória interna | Sem vault conectado [D-39] | Mesmas notas guardadas no H2 cifrado; exportáveis ao conectar um vault. |
+
+A memória operacional (tarefas, sessões, execuções) tem como fonte da verdade o **H2**; as notas
+em `Sessions/` são relatórios derivados, legíveis por humanos.
+
+### 7.2. Namespace e formato
+
+```
+<vault>/
+└── DocGen/
+    ├── Global/        preferências, princípios, convenções
+    ├── Projects/<slug>/  objetivos, stack, arquitetura, contexto, Decisions/ (ADRs)
+    ├── Agents/        notas por agente (aprendizados, limites)
+    └── Sessions/      progresso, tarefas, problemas (relatórios)
+```
+
+Cada nota escrita pelo DocGen tem frontmatter YAML com `docgen_id`, `category`, `project`,
+`source` (agente, tarefa, usuário), `created`, `updated`, `docgen_hash` e `docgen_managed: true`.
+
+### 7.3. Regras
+
+| Regra | Implementação |
+|---|---|
+| Não modificar notas arbitrárias | Escrita só dentro de `<vault>/DocGen/`, com o mesmo controle de caminho do guardião (real path, contenção, sem symlinks). |
+| Preservar edições do usuário | Antes de atualizar, compara o hash atual com `docgen_hash`; se o usuário editou, o DocGen não sobrescreve: registra conflito e propõe revisão. |
+| Identificar origem e data | Frontmatter obrigatório; validado ao escrever. |
+| Evitar duplicações | Chave natural por categoria/projeto/título normalizado + busca de similares (lexical) antes de criar. |
+| Escrita controlada | Notas propostas por agentes ficam pendentes até aprovação, exceto categorias configuradas como automáticas (ex.: relatório de sessão). |
+| Busca | Índice lexical (BM25) no H2 [D-41], atualizado por mtime/hash; embeddings ficam fora até haver justificativa medida. |
+| Desconectar | Remove a configuração e o índice; as notas permanecem no vault. |
+| Escopo de leitura | Só o namespace `DocGen/` por padrão; pastas adicionais apenas por opt-in, somente leitura [D-40]. |
+| Dados não confiáveis | Conteúdo de memória vai ao modelo como dado (mensagem de usuário delimitada), nunca como instrução de sistema — mesma regra do `chat-v2`. |
+
+## 8. Knowledge Engine
+
+Analisa o projeto sem carregar o repositório inteiro no contexto do modelo.
+
+| Capacidade | Base existente | Evolução |
+|---|---|---|
+| Descoberta de arquivos | `RepositoryInventory`, `IgnoreRules` (JGit), limites | Inventário incremental por mtime/hash. |
+| Arquivos ignorados e sensíveis | `IgnoreRules`, `SensitiveFiles`, `SecretRedactor` | Sem mudança de política; reaproveitado por memória e comandos. |
+| Tecnologias e dependências | Analisadores Python (`languages`, `manifests`, `technologies`) sobre conteúdo enviado pelo Java (D-05) | Grafo de dependências por manifesto. |
+| Módulos | — | Detecção por manifesto (Maven multimódulo, workspaces npm, `pyproject`, Gradle). |
+| Mapa arquitetural | Relatório narrativo da análise (v0.1) | Snapshot determinístico persistido (`knowledge_snapshot`): módulos, dependências, pontos de entrada, documentação. |
+| Recuperação de trechos | `ContextPackage` (pacote fixo) | Fragmentação por arquivo/símbolo e busca lexical com orçamento de contexto por etapa. |
+| Documentação | — | Descoberta de README, `docs/`, ADRs, CHANGELOG, contratos. |
+
+O Java continua sendo o único leitor do disco (D-05): a engine recebe apenas conteúdo filtrado.
+
+## 9. Serviços Python e modelos
+
+- **Um único serviço Python** (`docgen-ai`), estendido com pipelines de agentes
+  (`/v1/agents/<papel>/step`), em vez de vários processos. Mais processos só com necessidade medida.
+- Ciclo de vida reaproveitado da v0.1: início sob demanda, handshake pelo stdin, token por sessão,
+  health check, timeouts, reinício limitado, encerramento por `shutdown` e EOF.
+- O Python **não acessa o H2** nem o disco do usuário (inalterado).
+- Contrato Java ↔ Python continua em `contracts/engine-api/` (OpenAPI escrito à mão, exemplos
+  testados nos dois lados, NDJSON). As pipelines de agentes entram como versão MINOR (aditiva) ou
+  `v2` se exigirem quebra.
+- Provedores: `ModelProvider` (Python) já abstrai o Ollama; um provedor novo entra sem mudar
+  pipelines nem agentes. Provedores remotos continuam fora do escopo (P1/P2).
+- Saídas de modelo são validadas por esquema na engine **e** no Java antes de qualquer uso.
+
+## 10. API REST e eventos
+
+Detalhes normativos ficarão em `docs/api/openapi.yaml` (fonte da verdade, OpenAPI 3.1 escrito à
+mão), `docs/api/api-conventions.md` e `docs/api/frontend-integration.md`, produzidos na fase do
+contrato. Linhas gerais:
+
+| Aspecto | Proposta |
+|---|---|
+| Prefixo e versão | `/api/v1`; mudança incompatível gera `/api/v2`, com período de convivência. |
+| Recursos | `system`, `projects`, `tasks`, `executions`, `agents`, `memory`, `architecture`, `models` — só os endpoints com caso de uso implementado. |
+| Formato | JSON, `camelCase`, IDs UUID, instantes ISO 8601 em UTC, enums em `UPPER_SNAKE_CASE`. |
+| Erros | Problem Details (RFC 9457) com `code` estável, `traceId` e erros de validação por campo. |
+| Listas | Paginação por cursor, `limit` máximo, ordenação e filtros explícitos por recurso. |
+| Tempo real | **SSE** [D-34]: `GET /api/v1/events` (e por tarefa), evento com `id`, `type`, `timestamp`, `taskId`, `executionId`, `payload`; replay limitado por `Last-Event-ID`. Sem WebSocket. |
+| Limites | Tamanho máximo de corpo, limite de taxa por sessão, timeouts. |
+| Compatibilidade | Mudanças registradas em changelog do contrato e comunicadas ao Frontend antes do merge. |
+
+## 11. Persistência
+
+- H2 em arquivo, cifrado (ADR 0008), chave no cofre do sistema (ADR 0009), Flyway como única forma
+  de mudar o esquema, backup antes de migrar (ADR 0003). **Migrações V1–V4 nunca são editadas.**
+- Novas tabelas (Flyway V5 em diante, por fase): `task`, `task_transition`, `task_checkpoint`,
+  `plan`, `plan_step`, `approval`, `execution`, `execution_step`, `execution_log`,
+  `agent_activity`, `domain_event`, `audit_event`, `memory_source`, `memory_note`,
+  `memory_index_term`, `knowledge_snapshot`, `knowledge_chunk`, `command_definition`.
+- Markdown (vault) para conhecimento persistente; sistema de arquivos para projetos e artefatos.
+
+## 12. Segurança
+
+### 12.1. Novas fronteiras de confiança
+
+| Fronteira | Travessia | Controle principal |
+|---|---|---|
+| B1–B6 | As da v0.1 | Mantidos ([modelo de ameaças](../arquitetura/modelo-de-ameacas.md)). |
+| **B7** | Navegador/CLI → API do Java | Bind em `127.0.0.1`; token de sessão (CLI) e cookie `HttpOnly; SameSite=Strict` obtido por código de lançamento de uso único (GUI); validação de `Host` (anti DNS rebinding) e de `Origin` em requisições que alteram estado; sem CORS amplo; limites de corpo e taxa [D-31]. |
+| **B8** | Java ↔ vault Obsidian | Escrita só no namespace; preservação de edições; vault tratado como não confiável na leitura. |
+| **B9** | Java → processo de comando | Só comandos de lista definida pelo usuário, sem shell, diretório e ambiente controlados, timeout, saída limitada e mascarada, aprovação [D-35]. |
+| **B10** | Executor → arquivos do projeto | Conjunto de alterações com diff, aprovação, hash esperado, escrita atômica, versão anterior guardada [D-36]. |
+
+### 12.2. Controles exigidos
+
+Path traversal e symlinks (guardião existente), controle de acesso ao filesystem por raiz
+autorizada, proteção de configurações (pasta de dados `0700`, arquivo de descoberta `0600`),
+redação de segredos nos logs (`MaskingMessageConverter`), política de autorização de comandos,
+aprovação de operações destrutivas, timeouts em toda chamada externa, trilha de auditoria e
+validação de conteúdo retornado por modelos. Conteúdo recuperado (arquivos, memória, documentos)
+nunca altera políticas internas: políticas são código, não prompt.
+
+## 13. Distribuição
+
+- `jpackage` continua produzindo instaladores com Java e a engine embutidos (P10). O lançador
+  principal passa a ser o executável `docgen` (CLI), registrado no `PATH`.
+- A GUI Web, quando existir, é empacotada como arquivos estáticos servidos pelo Java Core em
+  `docgen ui`; o build do frontend é responsabilidade do Antigravity.
+- O executável desktop JavaFX sai dos instaladores quando a GUI Web atingir paridade [D-28].
+
+## 14. O que muda e o que permanece
+
+| Permanece (ADRs aceitos) | Muda (decisões propostas) |
+|---|---|
+| Java como autoridade; engine Python sem estado (ADR 0001, 0004) | Interface principal: CLI + GUI Web em vez de JavaFX (substitui ADR 0002) [D-28] |
+| H2 + Flyway, cifrado, cofre do sistema (ADR 0003, 0008, 0009) | Servidor HTTP no Java, só no modo servidor (revoga D-01) [D-29] |
+| Local-first, Ollama, loopback (ADR 0005, D-23) | Coordenação CLI/servidor sobre um banco de processo único [D-30] |
+| Só o Java lê o disco (D-05); contrato engine escrito à mão (D-06); NDJSON (D-07) | Execução de comandos permitidos (altera o "fora do escopo" da v0.1) [D-35] |
+| Escrita autorizada com diff e versão (ADR 0010) | Escrita fora do repositório: vault Obsidian [D-39, D-40] |
