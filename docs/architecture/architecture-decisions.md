@@ -74,6 +74,10 @@ Este documento continua a numeração do [registro de decisões](../arquitetura/
   validação, serialização e tratamento de erros.
 - **Impacto:** o banimento do enforcer sai do `pom.xml` raiz e é reaplicado no `docgen-backend`
   (o Core continua sem servidor). ADR 0012.
+  - *Ajuste na B4 (2026-12-19):* o banimento ficou no `pom.xml` raiz, valendo por padrão para
+    todo módulo; só `docgen-api` e `docgen-cli` o desligam, porque a CLI depende da API para
+    `docgen serve`. Nos modos CLI e desktop, o bootstrap fixa "sem servidor web". Detalhes na
+    nota do ADR 0012.
 
 ### D-30
 **Modelo de processo e coordenação de instância**
