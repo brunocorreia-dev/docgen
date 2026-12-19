@@ -77,13 +77,11 @@ public final class ProjectCommand implements Callable<Integer> {
       } catch (InvalidPathException e) {
         throw CliException.usage("Not a valid path: " + path, null);
       }
-      // The Core validates the path (exists, readable, not a system or DocGen directory) and stores
-      // its real path; the CLI only turns "." into an absolute path first.
+      // The Core validates the path (exists, readable, not a system or DocGen directory), stores
+      // its real path and, without --name, names the project after it; the CLI only turns "." into
+      // an absolute path first.
       ProjectInfo project =
-          context
-              .core()
-              .service(ProjectService.class)
-              .create(name != null ? name : defaultName(directory), directory.toString());
+          context.core().service(ProjectService.class).create(name, directory.toString());
 
       Output output = context.output();
       if (output.json()) {
@@ -97,12 +95,6 @@ public final class ProjectCommand implements Callable<Integer> {
         output.line("Next: docgen project inspect " + Formats.shortId(project.id()));
       }
       return ExitCodes.OK;
-    }
-
-    /** The directory name; the root of a file system has none, so its path is the name. */
-    private static String defaultName(Path directory) {
-      Path fileName = directory.getFileName();
-      return fileName != null ? fileName.toString() : directory.toString();
     }
   }
 

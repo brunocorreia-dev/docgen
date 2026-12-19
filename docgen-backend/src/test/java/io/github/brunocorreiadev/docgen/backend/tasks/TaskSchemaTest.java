@@ -96,9 +96,10 @@ class TaskSchemaTest {
     ProjectService projects = backend.bean(ProjectService.class);
     UUID other = projects.create("other", repository.toString()).id();
     UUID task = UUID.randomUUID();
+    // A finished task: the project service refuses to remove a project whose task is not over.
     jdbc.update(
         "INSERT INTO task (id, project_id, request, state, completed_steps, correction_count,"
-            + " created_at, updated_at, version) VALUES (?, ?, 'r', 'CREATED', 0, 0,"
+            + " created_at, updated_at, version) VALUES (?, ?, 'r', 'COMPLETED', 0, 0,"
             + " CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 0)",
         task,
         other);
