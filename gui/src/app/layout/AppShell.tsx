@@ -212,9 +212,24 @@ export function AppShell({ children }: { children: ReactNode }) {
                   {currentNav?.group ?? 'Workspace'}
                 </span>
                 <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 text-[var(--dg-text-muted)]" />
-                <span className="truncate font-medium text-[var(--dg-text-primary)]">
-                  {currentNav?.label ?? 'Overview'}
-                </span>
+                {currentNav && location.pathname !== currentNav.path ? (
+                  <>
+                    <NavLink
+                      to={currentNav.path}
+                      className="text-[var(--dg-text-secondary)] hover:text-[var(--dg-text-primary)] hover:underline"
+                    >
+                      {currentNav.label}
+                    </NavLink>
+                    <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 text-[var(--dg-text-muted)]" />
+                    <span className="truncate font-mono font-medium text-[var(--dg-text-primary)]">
+                      {decodeURIComponent(location.pathname.slice(currentNav.path.length + 1))}
+                    </span>
+                  </>
+                ) : (
+                  <span className="truncate font-medium text-[var(--dg-text-primary)]">
+                    {currentNav?.label ?? 'Overview'}
+                  </span>
+                )}
               </nav>
             </div>
 

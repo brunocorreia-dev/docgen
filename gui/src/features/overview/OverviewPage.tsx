@@ -178,9 +178,11 @@ export function OverviewPage() {
                 registered project(s). Select a project in the sidebar or list below to scope this view.
               </p>
               {waitingApprovalCount > 0 && (
-                <Badge tone="warning" mono>
-                  {waitingApprovalCount} task(s) WAITING_APPROVAL
-                </Badge>
+                <Link to="/tasks?status=WAITING_APPROVAL" className="inline-block">
+                  <Badge tone="warning" mono>
+                    {waitingApprovalCount} task(s) WAITING_APPROVAL
+                  </Badge>
+                </Link>
               )}
             </div>
           )}
@@ -325,14 +327,27 @@ export function OverviewPage() {
                   {filteredTasks.map((task) => (
                     <tr key={task.id} className="hover:bg-[var(--dg-bg-subtle)]/50">
                       <td className="py-2.5 pr-3 font-mono text-[var(--dg-text-secondary)]">
-                        {task.id}
+                        <Link
+                          to={`/tasks/${task.id}`}
+                          className="hover:text-[var(--dg-accent)] hover:underline"
+                        >
+                          {task.id}
+                        </Link>
                       </td>
                       <td className="py-2.5 pr-3">
-                        <div className="font-medium text-[var(--dg-text-primary)]">
+                        <Link
+                          to={`/tasks/${task.id}`}
+                          className="font-medium text-[var(--dg-text-primary)] hover:text-[var(--dg-accent)] hover:underline"
+                        >
                           {task.title}
-                        </div>
+                        </Link>
                         <div className="font-mono text-[11px] text-[var(--dg-text-muted)]">
-                          {task.projectName}
+                          <Link
+                            to={`/projects/${task.projectId}`}
+                            className="hover:text-[var(--dg-text-secondary)] hover:underline"
+                          >
+                            {task.projectName}
+                          </Link>
                         </div>
                       </td>
                       <td className="py-2.5 pr-3">
