@@ -3,7 +3,7 @@
 | Campo | Valor |
 |---|---|
 | Documento | Como a GUI Web consome a API local |
-| Status | **Rascunho** (contrato `0.1.0-draft`) |
+| Status | **Rascunho** (contrato `0.1.2-draft`) |
 | Data | 2026-12-19 |
 | Público | Responsável pelo Frontend (Antigravity) |
 | Relacionados | [openapi.yaml](openapi.yaml), [Convenções](api-conventions.md), [Changelog do contrato](CHANGELOG.md), [Arquitetura de destino](../architecture/target-architecture.md) |
@@ -14,6 +14,7 @@
 |---|---|
 | Contrato `openapi.yaml` (System, Projects, Tasks, Agents, Events) | **Rascunho** publicado; pode mudar até ser marcado como estável |
 | Servidor (`docgen serve`, `docgen ui`) | Ainda não implementado (fase B4 do [roadmap](../implementation/backend-roadmap.md)) |
+| Regras das tarefas (estados, aprovação, cancelamento, retomada) | Implementadas no Core (B3) e usáveis pela CLI (`docgen task`, `docgen plan`). Os endpoints chegam na B4 com as mesmas regras e os mesmos códigos de erro. Nenhuma tarefa é criada por pedido antes da B7 |
 | Memory, Architecture, Executions, Models | Ainda não estão no contrato; entram nas fases B5 a B8 |
 
 Até o servidor existir, use **mocks gerados do contrato**. Os exemplos do `openapi.yaml` servem de
@@ -63,6 +64,7 @@ legível por JavaScript, de propósito.
 | `VALIDATION_FAILED` | Marca os campos de `errors[]` |
 | `INVALID_STATE` | Recarrega a tarefa: o estado mudou por outra via (CLI, evento perdido) |
 | `APPROVAL_OUTDATED` | Recarrega o plano e pede uma nova aprovação |
+| `RESUME_CONFLICT` | Mostra o `detail` (os arquivos que mudaram). A tarefa continua `FAILED`; a saída é restaurar os arquivos ou cancelar |
 | `DEPENDENCY_UNAVAILABLE` | Mostra qual componente está fora (`GET /system/status`) |
 | `RATE_LIMITED` | Espera o `Retry-After` |
 
@@ -110,12 +112,20 @@ Para a GUI:
 
 | Estado | Ações disponíveis |
 |---|---|
-| `WAITING_APPROVAL` | `approve` e `reject`, com o `kind` e a `version` de `pendingApproval` |
+| `WAITING_APPROVAL` | `approve` e `reject`, com o `kind` de `pendingApproval` e a `version` **do plano que o usuário leu** (`Plan.version`), nunca uma versão que ele não viu |
 | Qualquer estado não final | `cancel` |
 | `FAILED` com `failure.recoverable = true` | `resume` |
 | `COMPLETED`, `CANCELLED`, `FAILED` sem recuperação | Nenhuma |
 
 Não decida transições no cliente: chame a ação e use a resposta (ou `409 INVALID_STATE`).
+
+- `cancel` responde `202` com a tarefa. Até a B7 ela já vem `CANCELLED`; depois, pode vir ainda no
+  estado da etapa em andamento, e o estado final chega pelo evento `task.state_changed`. Use o
+  estado da resposta, não presuma `CANCELLED`.
+- `resume` devolve a tarefa no estado do último checkpoint (ou `CREATED`), não em `EXECUTING`.
+- Uma tarefa que estava trabalhando quando o DocGen fechou aparece como `FAILED` com
+  `failure.code = INTERRUPTED` e `recoverable = true`. Nada é retomado sozinho: mostre a ação
+  `resume`.
 
 ## 7. Como as mudanças chegam até você
 
