@@ -1,5 +1,6 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { AlertTriangle, X } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { Button } from './Button';
 
 export interface ConfirmDialogProps {
@@ -12,6 +13,7 @@ export interface ConfirmDialogProps {
   destructive?: boolean;
   pending?: boolean;
   onConfirm: () => void;
+  children?: ReactNode;
 }
 
 export function ConfirmDialog({
@@ -24,6 +26,7 @@ export function ConfirmDialog({
   destructive = false,
   pending = false,
   onConfirm,
+  children,
 }: ConfirmDialogProps) {
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
@@ -57,6 +60,7 @@ export function ConfirmDialog({
               </button>
             </Dialog.Close>
           </div>
+          {children && <div className="mt-4">{children}</div>}
           <div className="mt-5 flex justify-end gap-2">
             <Dialog.Close asChild>
               <Button variant="secondary" disabled={pending}>
