@@ -259,11 +259,36 @@ export interface TaskActionInput {
   note?: string;
 }
 
+export const ExecutionLogLevelSchema = z.enum(['DEBUG', 'INFO', 'WARN', 'ERROR']);
+export type ExecutionLogLevel = z.infer<typeof ExecutionLogLevelSchema>;
+
+export const ExecutionLogEntrySchema = z.object({
+  id: z.string(),
+  timestamp: z.string(),
+  level: ExecutionLogLevelSchema,
+  message: z.string(),
+  source: z.string().nullable().optional(),
+});
+export type ExecutionLogEntry = z.infer<typeof ExecutionLogEntrySchema>;
+
+export const ExecutionStepSchema = z.object({
+  id: z.string(),
+  order: z.number(),
+  title: z.string(),
+  status: TaskStepStatusSchema,
+  startedAt: z.string().nullable().optional(),
+  finishedAt: z.string().nullable().optional(),
+  durationMs: z.number().nullable().optional(),
+  detail: z.string().nullable().optional(),
+});
+export type ExecutionStep = z.infer<typeof ExecutionStepSchema>;
+
 export const ExecutionSummarySchema = z.object({
   id: z.string(),
   taskId: z.string(),
   taskTitle: z.string(),
   projectId: z.string(),
+  projectName: z.string().optional(),
   agent: AgentRoleSchema,
   status: ExecutionStatusSchema,
   startedAt: z.string(),
@@ -271,6 +296,33 @@ export const ExecutionSummarySchema = z.object({
   summary: z.string().nullable(),
 });
 export type ExecutionSummary = z.infer<typeof ExecutionSummarySchema>;
+
+export const ExecutionDetailSchema = ExecutionSummarySchema.extend({
+  projectName: z.string(),
+  finishedAt: z.string().nullable(),
+  result: z.string().nullable(),
+  errorMessage: z.string().nullable(),
+  steps: z.array(ExecutionStepSchema),
+  logs: z.array(ExecutionLogEntrySchema),
+});
+export type ExecutionDetail = z.infer<typeof ExecutionDetailSchema>;
+
+export interface ExecutionFilterParams {
+  projectId?: string | null;
+  status?: ExecutionStatus | 'ALL';
+  agent?: AgentRole | 'ALL';
+  query?: string;
+}
+
+export const AgentActivityEntrySchema = z.object({
+  id: z.string(),
+  timestamp: z.string(),
+  taskId: z.string().nullable(),
+  executionId: z.string().nullable(),
+  summary: z.string(),
+  outcome: z.enum(['SUCCEEDED', 'FAILED', 'RUNNING', 'CANCELLED']),
+});
+export type AgentActivityEntry = z.infer<typeof AgentActivityEntrySchema>;
 
 export const AgentSummarySchema = z.object({
   role: AgentRoleSchema,
@@ -282,6 +334,40 @@ export const AgentSummarySchema = z.object({
   lastActiveAt: z.string().nullable(),
 });
 export type AgentSummary = z.infer<typeof AgentSummarySchema>;
+
+/**
+ * Full agent operational view combining the OpenAPI 0.1.0-draft Agent schema
+ * (id, name, description, capabilities, status: IDLE|BUSY, currentTaskId)
+ * with extended runtime activity details when supplied by the Backend.
+ */
+export const AgentDetailSchema = AgentSummarySchema.extend({
+  id: z.string(),
+  capabilities: z.array(z.string()),
+  currentTaskId: z.string().nullable(),
+  currentExecutionId: z.string().nullable(),
+  activityHistory: z.array(AgentActivityEntrySchema),
+});
+export type AgentDetail = z.infer<typeof AgentDetailSchema>;
+
+/**
+ * Schema matching the published OpenAPI 0.1.0-draft `GET /api/v1/agents` response
+ * (with optional extended fields so future minor contract additions parse cleanly).
+ */
+export const OpenApiAgentItemSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  description: z.string(),
+  capabilities: z.array(z.string()).default([]),
+  status: z.enum(['IDLE', 'BUSY', 'WORKING', 'UNAVAILABLE', 'ERROR']),
+  currentTaskId: z.string().nullable().optional(),
+  currentExecutionId: z.string().nullable().optional(),
+  available: z.boolean().optional(),
+  currentActivity: z.string().nullable().optional(),
+  lastResult: z.string().nullable().optional(),
+  lastActiveAt: z.string().nullable().optional(),
+  activityHistory: z.array(AgentActivityEntrySchema).optional(),
+});
+export type OpenApiAgentItem = z.infer<typeof OpenApiAgentItemSchema>;
 
 export const MemoryStatusSchema = z.object({
   operationalH2: z.object({
@@ -326,12 +412,27 @@ export const OverviewSnapshotSchema = z.object({
 });
 export type OverviewSnapshot = z.infer<typeof OverviewSnapshotSchema>;
 
-export const REALTIME_EVENT_TYPES = [
+/**
+ * Known SSE event names from docs/api/openapi.yaml (0.1.0-draft) plus logical aliases.
+ * RealtimeEventSchema intentionally accepts extensible string types per api-conventions.md §1
+ * so new backend event types never break an older GUI client.
+ */
+export const KNOWN_REALTIME_EVENT_TYPES = [
+  'stream.reset',
   'task.created',
+  'task.state_changed',
+  'task.step_started',
+  'task.step_completed',
+  'task.progress',
+  'task.failed',
+  'task.completed',
+  'agent.activity',
+  'tool.result',
+  'execution.log',
+  // Logical aliases from initial roadmap specification
   'task.updated',
   'execution.started',
   'execution.progress',
-  'agent.activity',
   'step.completed',
   'review.completed',
   'execution.failed',
@@ -340,11 +441,11 @@ export const REALTIME_EVENT_TYPES = [
 
 export const RealtimeEventSchema = z.object({
   id: z.string(),
-  type: z.enum(REALTIME_EVENT_TYPES),
+  type: z.string().min(1),
   timestamp: z.string(),
-  projectId: z.string().optional(),
-  taskId: z.string().optional(),
-  executionId: z.string().optional(),
+  projectId: z.string().nullable().optional(),
+  taskId: z.string().nullable().optional(),
+  executionId: z.string().nullable().optional(),
   payload: z.record(z.unknown()).default({}),
 });
 export type RealtimeEvent = z.infer<typeof RealtimeEventSchema>;

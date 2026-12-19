@@ -94,6 +94,9 @@ function createStubLiveClient(
     approveTask: unimplemented,
     cancelTask: unimplemented,
     resumeTask: unimplemented,
+    listExecutions: unimplemented,
+    getExecution: unimplemented,
+    listAgents: unimplemented,
   };
 }
 

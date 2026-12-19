@@ -1,11 +1,22 @@
 import { z } from 'zod';
 import {
+  AGENT_ROLES,
+  ExecutionDetailSchema,
+  ExecutionSummarySchema,
+  OpenApiAgentItemSchema,
   OverviewSnapshotSchema,
   ProjectDetailSchema,
   ProjectSummarySchema,
   TaskDetailSchema,
   TaskSummarySchema,
+  type AgentDetail,
+  type AgentRole,
+  type AgentRuntimeState,
   type DataMode,
+  type ExecutionDetail,
+  type ExecutionFilterParams,
+  type ExecutionSummary,
+  type OpenApiAgentItem,
   type OverviewSnapshot,
   type ProjectDetail,
   type ProjectSummary,
@@ -16,6 +27,8 @@ import {
   type TaskSummary,
 } from '@/types/domain';
 import {
+  DEMO_AGENT_DETAILS,
+  DEMO_EXECUTION_DETAILS,
   DEMO_OVERVIEW_SNAPSHOT,
   DEMO_PROJECT_DETAILS,
   DEMO_TASK_DETAILS,
@@ -41,12 +54,73 @@ export interface DocGenApiClient {
   approveTask(taskId: string, input?: TaskActionInput): Promise<DataEnvelope<TaskDetail>>;
   cancelTask(taskId: string, input?: TaskActionInput): Promise<DataEnvelope<TaskDetail>>;
   resumeTask(taskId: string, input?: TaskActionInput): Promise<DataEnvelope<TaskDetail>>;
+  listExecutions(
+    filters?: ExecutionFilterParams,
+    signal?: AbortSignal,
+  ): Promise<DataEnvelope<ExecutionSummary[]>>;
+  getExecution(executionId: string, signal?: AbortSignal): Promise<DataEnvelope<ExecutionDetail>>;
+  listAgents(signal?: AbortSignal): Promise<DataEnvelope<AgentDetail[]>>;
+}
+
+const AGENT_ID_TO_ROLE: Record<string, AgentRole> = {
+  orchestrator: 'Orchestrator',
+  planner: 'Planner',
+  executor: 'Executor',
+  reviewer: 'Reviewer',
+  debugger: 'Debugger',
+  documenter: 'Documenter',
+  memory: 'Memory Agent',
+  'memory-agent': 'Memory Agent',
+  memory_agent: 'Memory Agent',
+};
+
+/**
+ * Adapts an OpenAPI 0.1.0-draft `GET /api/v1/agents` item into `AgentDetail`.
+ * Enforces the operational invariant that an IDLE agent is never presented as actively working.
+ */
+export function normalizeOpenApiAgent(item: OpenApiAgentItem): AgentDetail {
+  const matchedByName = AGENT_ROLES.find(
+    (role) => role.toLowerCase() === item.name.trim().toLowerCase(),
+  );
+  const role: AgentRole =
+    matchedByName ?? AGENT_ID_TO_ROLE[item.id.trim().toLowerCase()] ?? 'Orchestrator';
+
+  const state: AgentRuntimeState =
+    item.status === 'BUSY' || item.status === 'WORKING'
+      ? 'WORKING'
+      : item.status === 'ERROR'
+        ? 'ERROR'
+        : item.status === 'UNAVAILABLE'
+          ? 'UNAVAILABLE'
+          : 'IDLE';
+
+  const isActivelyWorking = state === 'WORKING';
+  const currentTaskId = isActivelyWorking ? (item.currentTaskId ?? null) : null;
+  const currentExecutionId = isActivelyWorking ? (item.currentExecutionId ?? null) : null;
+  const currentActivity = isActivelyWorking
+    ? (item.currentActivity ?? (currentTaskId ? `Active on task ${currentTaskId}` : null))
+    : null;
+
+  return {
+    id: item.id,
+    role,
+    responsibility: item.description,
+    capabilities: item.capabilities,
+    available: item.available ?? state !== 'UNAVAILABLE',
+    state,
+    currentTaskId,
+    currentExecutionId,
+    currentActivity,
+    lastResult: item.lastResult ?? null,
+    lastActiveAt: item.lastActiveAt ?? null,
+    activityHistory: item.activityHistory ?? [],
+  };
 }
 
 /**
- * Live HTTP implementation aligned with the proposed Backend REST paths
- * documented in docs/frontend/api-integration.md. Paths and response schemas
- * will be aligned verbatim once docs/api/openapi.yaml is published.
+ * Live HTTP implementation targeting the local DocGen REST API.
+ * `GET /api/v1/agents` already conforms to docs/api/openapi.yaml 0.1.0-draft.
+ * Executions endpoints remain proposed until Backend phases B5-B8 publish them.
  */
 class HttpDocGenClient implements DocGenApiClient {
   readonly mode: DataMode = 'live';
@@ -166,6 +240,52 @@ class HttpDocGenClient implements DocGenApiClient {
     );
     return { data, source: 'live' };
   }
+
+  async listExecutions(
+    filters?: ExecutionFilterParams,
+    signal?: AbortSignal,
+  ): Promise<DataEnvelope<ExecutionSummary[]>> {
+    const params = new URLSearchParams();
+    if (filters?.projectId) params.set('projectId', filters.projectId);
+    if (filters?.status && filters.status !== 'ALL') params.set('status', filters.status);
+    if (filters?.agent && filters.agent !== 'ALL') params.set('agent', filters.agent);
+    if (filters?.query?.trim()) params.set('q', filters.query.trim());
+
+    const querySuffix = params.toString() ? `?${params.toString()}` : '';
+    const data = await this.http.request<ExecutionSummary[]>(`/api/v1/executions${querySuffix}`, {
+      method: 'GET',
+      signal,
+      schema: z.array(ExecutionSummarySchema),
+    });
+    return { data, source: 'live' };
+  }
+
+  async getExecution(
+    executionId: string,
+    signal?: AbortSignal,
+  ): Promise<DataEnvelope<ExecutionDetail>> {
+    const data = await this.http.request<ExecutionDetail>(
+      `/api/v1/executions/${encodeURIComponent(executionId)}`,
+      {
+        method: 'GET',
+        signal,
+        schema: ExecutionDetailSchema,
+      },
+    );
+    return { data, source: 'live' };
+  }
+
+  async listAgents(signal?: AbortSignal): Promise<DataEnvelope<AgentDetail[]>> {
+    const rawAgents = await this.http.request<OpenApiAgentItem[]>('/api/v1/agents', {
+      method: 'GET',
+      signal,
+      schema: z.array(OpenApiAgentItemSchema),
+    });
+    return {
+      data: rawAgents.map(normalizeOpenApiAgent),
+      source: 'live',
+    };
+  }
 }
 
 /**
@@ -178,27 +298,32 @@ class DemoDocGenClient implements DocGenApiClient {
   readonly baseUrl: string;
   private readonly projects: Map<string, ProjectDetail>;
   private readonly tasks: Map<string, TaskDetail>;
+  private readonly executions: Map<string, ExecutionDetail>;
+  private readonly agents: AgentDetail[];
   private readonly overviewBase: OverviewSnapshot;
 
   constructor(config: ApiRuntimeConfig) {
     this.baseUrl = config.baseUrl;
     this.overviewBase = structuredClone(DEMO_OVERVIEW_SNAPSHOT);
-    this.projects = new Map(
-      Object.entries(structuredClone(DEMO_PROJECT_DETAILS)),
-    );
-    this.tasks = new Map(
-      Object.entries(structuredClone(DEMO_TASK_DETAILS)),
-    );
+    this.projects = new Map(Object.entries(structuredClone(DEMO_PROJECT_DETAILS)));
+    this.tasks = new Map(Object.entries(structuredClone(DEMO_TASK_DETAILS)));
+    this.executions = new Map(Object.entries(structuredClone(DEMO_EXECUTION_DETAILS)));
+    this.agents = structuredClone(DEMO_AGENT_DETAILS);
   }
 
   async getOverview(): Promise<DataEnvelope<OverviewSnapshot>> {
     const projectSummaries = Array.from(this.projects.values()).map(toProjectSummary);
     const taskSummaries = Array.from(this.tasks.values()).map(toTaskSummary);
+    const activeExecutions = Array.from(this.executions.values())
+      .filter((exec) => exec.status === 'RUNNING' || exec.status === 'PENDING')
+      .map(toExecutionSummary);
+
     return {
       data: {
         ...this.overviewBase,
         projects: projectSummaries,
         recentTasks: taskSummaries,
+        activeExecutions,
       },
       source: 'demo',
     };
@@ -226,7 +351,8 @@ class DemoDocGenClient implements DocGenApiClient {
   }
 
   async registerProject(input: RegisterProjectInput): Promise<DataEnvelope<ProjectDetail>> {
-    const normalizedPath = input.repositoryPath.trim().replace(/[\\/]+$/, '') || input.repositoryPath.trim();
+    const normalizedPath =
+      input.repositoryPath.trim().replace(/[\\/]+$/, '') || input.repositoryPath.trim();
     const duplicate = Array.from(this.projects.values()).find(
       (existing) => existing.repositoryPath === normalizedPath,
     );
@@ -323,6 +449,52 @@ class DemoDocGenClient implements DocGenApiClient {
 
   async resumeTask(taskId: string, input?: TaskActionInput): Promise<DataEnvelope<TaskDetail>> {
     return this.applyDemoTransition(taskId, 'RESUMED', input?.note);
+  }
+
+  async listExecutions(
+    filters?: ExecutionFilterParams,
+  ): Promise<DataEnvelope<ExecutionSummary[]>> {
+    const query = filters?.query?.trim().toLowerCase() ?? '';
+    const items = Array.from(this.executions.values())
+      .filter((exec) => !filters?.projectId || exec.projectId === filters.projectId)
+      .filter(
+        (exec) => !filters?.status || filters.status === 'ALL' || exec.status === filters.status,
+      )
+      .filter(
+        (exec) => !filters?.agent || filters.agent === 'ALL' || exec.agent === filters.agent,
+      )
+      .filter(
+        (exec) =>
+          !query ||
+          exec.id.toLowerCase().includes(query) ||
+          exec.taskId.toLowerCase().includes(query) ||
+          exec.taskTitle.toLowerCase().includes(query) ||
+          exec.agent.toLowerCase().includes(query),
+      )
+      .map(toExecutionSummary);
+
+    return { data: items, source: 'demo' };
+  }
+
+  async getExecution(executionId: string): Promise<DataEnvelope<ExecutionDetail>> {
+    const execution = this.executions.get(executionId);
+    if (!execution) {
+      throw new ApiError({
+        kind: 'NOT_FOUND',
+        status: 404,
+        code: 'EXECUTION_NOT_FOUND',
+        message: `Execution "${executionId}" was not found.`,
+        retryable: false,
+      });
+    }
+    return { data: structuredClone(execution), source: 'demo' };
+  }
+
+  async listAgents(): Promise<DataEnvelope<AgentDetail[]>> {
+    return {
+      data: structuredClone(this.agents),
+      source: 'demo',
+    };
   }
 
   private applyDemoTransition(
@@ -425,6 +597,21 @@ function toTaskSummary(detail: TaskDetail): TaskSummary {
     status: detail.status,
     activeAgent: detail.activeAgent,
     updatedAt: detail.updatedAt,
+  };
+}
+
+function toExecutionSummary(detail: ExecutionDetail): ExecutionSummary {
+  return {
+    id: detail.id,
+    taskId: detail.taskId,
+    taskTitle: detail.taskTitle,
+    projectId: detail.projectId,
+    projectName: detail.projectName,
+    agent: detail.agent,
+    status: detail.status,
+    startedAt: detail.startedAt,
+    durationMs: detail.durationMs,
+    summary: detail.summary,
   };
 }
 
