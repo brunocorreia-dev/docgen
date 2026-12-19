@@ -42,6 +42,10 @@ public enum TaskState {
   FAILED,
   CANCELLED;
 
+  private static final Set<TaskState> WORKING =
+      Collections.unmodifiableSet(
+          EnumSet.of(ANALYZING, PLANNING, EXECUTING, VALIDATING, REVIEWING));
+
   /** Whether a task in this state can move to {@code next}. */
   public boolean canMoveTo(TaskState next) {
     return successors().contains(next);
@@ -58,10 +62,12 @@ public enum TaskState {
    * only in these states, and a resume returns to one of them.
    */
   public boolean isWorking() {
-    return switch (this) {
-      case ANALYZING, PLANNING, EXECUTING, VALIDATING, REVIEWING -> true;
-      default -> false;
-    };
+    return WORKING.contains(this);
+  }
+
+  /** The states {@link #isWorking()} accepts. */
+  public static Set<TaskState> workingStates() {
+    return WORKING;
   }
 
   /** States that come after this one in the table (cancellation and failure included). */

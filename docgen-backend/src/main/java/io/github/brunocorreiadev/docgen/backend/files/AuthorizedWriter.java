@@ -276,6 +276,33 @@ public class AuthorizedWriter {
     return new WriteResult(target, sha256(bytes));
   }
 
+  /** Longest repository-relative path accepted, the size of {@code document.target_path}. */
+  public static final int MAX_RELATIVE_PATH_LENGTH = 1000;
+
+  /**
+   * Whether {@code relativePath} has the shape every write and hash of this class accepts:
+   * relative, without {@code .} or {@code ..} segments, each name valid on every supported system.
+   * Checks the text only, without touching the disk: for paths that arrive as data (a plan, a
+   * checkpoint) before anything is read or written. Both separators are accepted, as for a write.
+   */
+  public static boolean isValidRelativePath(String relativePath) {
+    if (relativePath == null
+        || relativePath.isBlank()
+        || relativePath.length() > MAX_RELATIVE_PATH_LENGTH) {
+      return false;
+    }
+    String normalized = relativePath.replace('\\', '/');
+    if (normalized.startsWith("/") || normalized.matches("^[A-Za-z]:.*")) {
+      return false;
+    }
+    for (String segment : normalized.split("/", -1)) {
+      if (segment.isEmpty() || segment.equals(".") || segment.equals("..") || !validName(segment)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   /**
    * A file or directory name every supported system accepts and shows as it is: no control or
    * invisible character, none of {@code <>:"|?*\\}, no dot or space at the end, and not a name
