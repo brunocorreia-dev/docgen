@@ -1,0 +1,225 @@
+import { expect, test } from '@playwright/test';
+
+const LIVE_ORIGIN = 'http://127.0.0.1:4175';
+
+const PROJECT_ID = '3f0c1f8e-2d4b-4c55-9a43-7f0b8f1d2a10';
+const TASK_ID = '9b2e4c11-5d0a-4f7e-8a3b-1c2d3e4f5a6b';
+
+test.describe('DocGen GUI strict live production bundle (OpenAPI 0.1.1-draft)', () => {
+  test('never simulates data in production live mode and shows BackendUnavailableState when API is unreachable', async ({
+    page,
+  }) => {
+    await page.route('**/api/v1/**', (route) => route.abort('connectionrefused'));
+
+    await page.goto(`${LIVE_ORIGIN}/overview`);
+
+    // Production builds must never show Demo Mode banner
+    await expect(page.getByRole('status', { name: 'Demonstration mode active' })).toHaveCount(0);
+    await expect(page.getByText('Local DocGen Backend Unavailable')).toBeVisible();
+    await expect(page.getByRole('button', { name: /reconnect/i })).toBeVisible();
+  });
+
+  test('exchanges #code=... for HttpOnly session cookie, strips hash, renders 0.1.1-draft Overview, and handles live SSE + End session', async ({
+    page,
+  }) => {
+    let taskState: 'WAITING_APPROVAL' | 'APPROVED' = 'WAITING_APPROVAL';
+    let sessionPostedCode: string | null = null;
+    let sessionDeleted = false;
+
+    await page.route('**/api/v1/session', async (route) => {
+      const method = route.request().method();
+      if (method === 'POST') {
+        const body = route.request().postDataJSON() as { code?: string };
+        sessionPostedCode = body.code ?? null;
+        await route.fulfill({ status: 204 });
+        return;
+      }
+      if (method === 'DELETE') {
+        sessionDeleted = true;
+        await route.fulfill({ status: 204 });
+        return;
+      }
+      await route.continue();
+    });
+
+    await page.route('**/api/v1/system/status', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          overall: 'UP',
+          components: [
+            { name: 'database', state: 'UP', detail: null },
+            { name: 'keyVault', state: 'UP', detail: null },
+            { name: 'engine', state: 'DISABLED', detail: 'No Python engine packaged' },
+            { name: 'modelProvider', state: 'UP', detail: null },
+            { name: 'memory', state: 'DISABLED', detail: 'Using operational H2 only' },
+          ],
+          projects: 1,
+          activeTasks: 1,
+          checkedAt: '2026-12-19T14:03:22Z',
+        }),
+      });
+    });
+
+    await page.route('**/api/v1/system/version', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          application: '0.2.0',
+          apiContract: '0.1.1-draft',
+          engineContract: '1.4',
+        }),
+      });
+    });
+
+    await page.route('**/api/v1/projects', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          items: [
+            {
+              id: PROJECT_ID,
+              name: 'docgen',
+              repositoryPath: '/home/ana/code/docgen',
+              repositoryWriteAllowed: false,
+              createdAt: '2026-12-18T10:15:00Z',
+              updatedAt: '2026-12-18T10:15:00Z',
+            },
+          ],
+          nextCursor: null,
+        }),
+      });
+    });
+
+    await page.route('**/api/v1/tasks*', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          items: [
+            {
+              id: TASK_ID,
+              projectId: PROJECT_ID,
+              request: 'Implement JWT authentication',
+              state: taskState,
+              pendingApproval:
+                taskState === 'WAITING_APPROVAL'
+                  ? { kind: 'PLAN', version: 2, requestedAt: '2026-12-19T14:10:41Z' }
+                  : null,
+              progress: { completedSteps: 0, totalSteps: 5, currentStep: null },
+              failure: null,
+              createdAt: '2026-12-19T14:09:02Z',
+              updatedAt: '2026-12-19T14:10:41Z',
+            },
+          ],
+          nextCursor: null,
+        }),
+      });
+    });
+
+    await page.route('**/api/v1/agents', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify([
+          {
+            id: 'planner',
+            name: 'Planner',
+            description: 'Turns a request into a plan with risks and acceptance criteria.',
+            capabilities: ['READ_SNIPPETS', 'SEARCH_MEMORY', 'PROPOSE_PLAN'],
+            status: 'IDLE',
+            currentTaskId: null,
+          },
+        ]),
+      });
+    });
+
+    // Deliver a real named OpenAPI 0.1.1-draft SSE event triggering task refresh
+    let sseServed = false;
+    await page.route('**/api/v1/events*', async (route) => {
+      if (!sseServed) {
+        sseServed = true;
+        taskState = 'APPROVED';
+        const payload = JSON.stringify({
+          id: '01JFQ3Z8K2M4N6P8R0S2T4V6X8',
+          type: 'task.state_changed',
+          timestamp: '2026-12-19T14:11:00Z',
+          taskId: TASK_ID,
+          executionId: null,
+          payload: { from: 'WAITING_APPROVAL', to: 'APPROVED', reason: 'Approved via CLI' },
+        });
+        await route.fulfill({
+          status: 200,
+          headers: {
+            'Content-Type': 'text/event-stream',
+            'Cache-Control': 'no-cache',
+          },
+          body: `id: 01JFQ3Z8K2M4N6P8R0S2T4V6X8\nevent: task.state_changed\ndata: ${payload}\n\n`,
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        headers: { 'Content-Type': 'text/event-stream' },
+        body: ': keep-alive\n\n',
+      });
+    });
+
+    // Open GUI with one-time launch code fragment (exact `docgen ui` flow)
+    await page.goto(`${LIVE_ORIGIN}/#code=8fQk2pX0bJt3Zr9wLmVn4A`);
+
+    await expect(page.getByRole('heading', { name: 'Overview', level: 1 })).toBeVisible();
+    await expect(page.getByRole('main')).toContainText('Implement JWT authentication');
+    await expect(page.getByRole('main')).toContainText('APPROVED');
+
+    // Launch code must be exchanged once, stripped from URL, and absent from browser storage
+    expect(sessionPostedCode).toBe('8fQk2pX0bJt3Zr9wLmVn4A');
+    expect(new URL(page.url()).hash).toBe('');
+    const storageCounts = await page.evaluate(() => ({
+      local: window.localStorage.length,
+      session: window.sessionStorage.length,
+    }));
+    expect(storageCounts).toEqual({ local: 0, session: 0 });
+
+    // Confirm no Demo Mode banner appears in production live build
+    await expect(page.getByRole('status', { name: 'Demonstration mode active' })).toHaveCount(0);
+
+    // End session via DELETE /api/v1/session
+    await page.getByRole('button', { name: /end session/i }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByText('End local GUI session?')).toBeVisible();
+    await dialog.getByRole('button', { name: /^end session$/i }).click();
+
+    await expect(page.getByText('Local Session Ended')).toBeVisible();
+    expect(sessionDeleted).toBe(true);
+  });
+
+  test('prompts `docgen ui` without password form when launch code fails with 401 UNAUTHENTICATED', async ({
+    page,
+  }) => {
+    await page.route('**/api/v1/session', async (route) => {
+      await route.fulfill({
+        status: 401,
+        contentType: 'application/problem+json',
+        body: JSON.stringify({
+          type: 'https://docgen.local/problems/unauthenticated',
+          title: 'Unauthenticated',
+          status: 401,
+          detail: 'Launch code expired after 60 seconds.',
+          code: 'UNAUTHENTICATED',
+          traceId: 'trace-e2e-401',
+        }),
+      });
+    });
+
+    await page.goto(`${LIVE_ORIGIN}/#code=expiredLaunchCode1234`);
+
+    await expect(page.getByText('Launch Code Rejected or Expired')).toBeVisible();
+    await expect(page.getByText('docgen ui')).toBeVisible();
+    await expect(page.getByText(/trace-e2e-401/)).toBeVisible();
+    await expect(page.locator('input[type="password"]')).toHaveCount(0);
+  });
+});
