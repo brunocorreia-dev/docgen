@@ -5,8 +5,9 @@ import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { AppProviders } from '@/app/providers/AppProviders';
 import { AppRoutes } from '@/app/router/AppRouter';
-import { createDocGenClient, type DocGenApiClient } from '@/services/api/docgenClient';
+import { createDocGenClient } from '@/services/api/docgenClient';
 import { DEMO_EXECUTION_DETAILS, DEMO_OVERVIEW_SNAPSHOT } from '@/services/mocks/demoFixtures';
+import { createStubLiveClient } from '@/test/stubClient';
 
 class ControlledEventSource {
   readonly url: string;
@@ -113,22 +114,14 @@ describe('Executions feature', () => {
     const sources: ControlledEventSource[] = [];
     const liveExecution = structuredClone(DEMO_EXECUTION_DETAILS['EXE-109']!);
 
-    const liveClient: DocGenApiClient = {
-      mode: 'live',
-      baseUrl: 'http://127.0.0.1:8080',
+    const liveClient = createStubLiveClient({
       getOverview: vi.fn().mockResolvedValue({ data: DEMO_OVERVIEW_SNAPSHOT, source: 'live' }),
       listProjects: vi.fn().mockResolvedValue({ data: DEMO_OVERVIEW_SNAPSHOT.projects, source: 'live' }),
-      getProject: vi.fn(),
-      registerProject: vi.fn(),
       listTasks: vi.fn().mockResolvedValue({ data: [], source: 'live' }),
-      getTask: vi.fn(),
-      approveTask: vi.fn(),
-      cancelTask: vi.fn(),
-      resumeTask: vi.fn(),
       listExecutions: vi.fn().mockResolvedValue({ data: [], source: 'live' }),
       getExecution: vi.fn().mockResolvedValue({ data: liveExecution, source: 'live' }),
       listAgents: vi.fn().mockResolvedValue({ data: [], source: 'live' }),
-    };
+    });
 
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },

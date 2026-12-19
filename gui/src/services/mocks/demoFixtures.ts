@@ -1,8 +1,11 @@
 import type {
   AgentDetail,
+  DocumentDetail,
   ExecutionDetail,
   OverviewSnapshot,
+  ProjectArchitectureView,
   ProjectDetail,
+  ReviewDetail,
   TaskDetail,
 } from '@/types/domain';
 
@@ -1127,3 +1130,365 @@ export const DEMO_AGENT_DETAILS: AgentDetail[] = [
     ],
   },
 ];
+
+/**
+ * Static review fixtures for development demo mode.
+ */
+export const DEMO_REVIEW_DETAILS: Record<string, ReviewDetail> = {
+  'REV-021': {
+    id: 'REV-021',
+    projectId: 'proj-docgen-core',
+    projectName: 'docgen-core',
+    taskId: 'TSK-040',
+    taskTitle: 'Validate Ollama fallback behavior on model timeout',
+    reviewerAgent: 'Reviewer',
+    verdict: 'CHANGES_REQUESTED',
+    summary:
+      'Cancellation lock teardown exhibits a race window under 60s timeout stress; critical fix required before release.',
+    criticalCount: 1,
+    warningCount: 1,
+    observationCount: 1,
+    createdAt: '2026-12-18T20:24:00Z',
+    evaluatedCriteria: [
+      {
+        id: 'RC-1',
+        label: 'Stalled stream transitions cleanly to FAILED(TIMEOUT)',
+        passed: true,
+        notes: 'Error envelope code TIMEOUT verified.',
+      },
+      {
+        id: 'RC-2',
+        label: 'Operation lock releases immediately after cancellation completes',
+        passed: false,
+        notes: '1.5s race window caused intermittent 409 OPERATION_ALREADY_RUNNING.',
+      },
+      {
+        id: 'RC-3',
+        label: 'Logs contain no session tokens or full file contents',
+        passed: true,
+        notes: 'Verified operation_id sanitization in cancellation log.',
+      },
+    ],
+    findings: [
+      {
+        id: 'FND-1',
+        severity: 'CRITICAL',
+        title: 'Operation lock held past cancellation acknowledgment',
+        description:
+          'Active operation registry entry is cleared in a background coroutine after returning HTTP 202, permitting immediate retry calls to collide with 409.',
+        filePath: 'docgen-ai/src/docgen_ai/runtime/operations.py',
+        line: 142,
+        recommendation:
+          'Await task cancellation cleanup or mark operation slot releasing atomically before releasing the caller gate.',
+      },
+      {
+        id: 'FND-2',
+        severity: 'WARNING',
+        title: 'Missing explicit timeout unit test with FakeProvider delay > 1000ms',
+        description:
+          'Existing unit suite covers normal cancellation but does not assert consecutive inference after timeout.',
+        filePath: 'docgen-ai/tests/unit/test_operations.py',
+        line: 88,
+        recommendation:
+          'Add a deterministic regression test running a second inference immediately after a timed-out stream.',
+      },
+      {
+        id: 'FND-3',
+        severity: 'OBSERVATION',
+        title: 'Consider emitting elapsed duration in cancellation audit log',
+        description:
+          'Including elapsed milliseconds helps engineers diagnose hardware-constrained local Ollama timeouts.',
+        filePath: 'docgen-ai/src/docgen_ai/api/routes.py',
+        line: 211,
+        recommendation: 'Append duration_ms structured field without user input content.',
+      },
+    ],
+    relatedFiles: [
+      'docgen-ai/src/docgen_ai/runtime/operations.py',
+      'docgen-ai/src/docgen_ai/api/routes.py',
+      'docgen-ai/tests/unit/test_operations.py',
+    ],
+    recommendations: [
+      'Serialize operation slot release before returning final error event on stream teardown.',
+      'Add automated regression test reproducing consecutive run after cancellation.',
+    ],
+  },
+  'REV-020': {
+    id: 'REV-020',
+    projectId: 'proj-docgen-core',
+    projectName: 'docgen-core',
+    taskId: 'TSK-039',
+    taskTitle: 'Refresh architecture overview documentation after engine v1.4',
+    reviewerAgent: 'Reviewer',
+    verdict: 'APPROVED',
+    summary:
+      'Architecture documentation matches engine contract v1.4 with accurate security boundaries and zero critical findings.',
+    criticalCount: 0,
+    warningCount: 0,
+    observationCount: 1,
+    createdAt: '2026-12-18T19:02:00Z',
+    evaluatedCriteria: [
+      {
+        id: 'RC-4',
+        label: 'All contract references updated to engine-api v1.4',
+        passed: true,
+        notes: null,
+      },
+      {
+        id: 'RC-5',
+        label: 'No planned features described as already implemented',
+        passed: true,
+        notes: null,
+      },
+    ],
+    findings: [
+      {
+        id: 'FND-4',
+        severity: 'OBSERVATION',
+        title: 'Cross-link ADR 0010 from document version retention paragraph',
+        description: 'Adding a direct relative link makes version retention rationale easier to locate.',
+        filePath: 'docs/arquitetura/arquitetura-geral.md',
+        line: 274,
+        recommendation: 'Keep link relative to docs/adr/0010-arquivo-substituido-como-versao.md.',
+      },
+    ],
+    relatedFiles: ['docs/arquitetura/arquitetura-geral.md'],
+    recommendations: ['Ready to merge; minor cross-link suggestion is optional.'],
+  },
+};
+
+/**
+ * Static project architecture fixtures for development demo mode.
+ * Notice `proj-billing-api` has analysisStatus = NOT_ANALYZED and empty arrays:
+ * DocGen must NEVER invent components or dependencies when analysis has not run.
+ */
+export const DEMO_PROJECT_ARCHITECTURES: Record<string, ProjectArchitectureView> = {
+  'proj-docgen-core': {
+    projectId: 'proj-docgen-core',
+    projectName: 'docgen-core',
+    analysisStatus: 'ANALYZED',
+    analyzedAt: '2026-12-18T19:02:00Z',
+    summary:
+      'Local-first multi-process architecture: Java Core owns authoritative state, H2 operational memory, file security policy, and local REST/SSE API; Python Engine runs stateless AI pipelines against local Ollama; Web GUI provides a visual console over loopback HTTP/SSE.',
+    technologies: ['Java 21', 'Spring Boot', 'H2 + Flyway', 'Python 3.12', 'FastAPI', 'Pydantic', 'React 19', 'TypeScript', 'Ollama (local)'],
+    components: [
+      {
+        id: 'comp-gui',
+        name: 'Local Web GUI',
+        kind: 'Frontend SPA',
+        modulePath: 'gui/',
+        responsibility: 'Visual console for projects, tasks, approvals, executions, agents, reviews, docs, and memory.',
+        technologies: ['React 19', 'TypeScript', 'Vite', 'TanStack Query'],
+      },
+      {
+        id: 'comp-backend',
+        name: 'DocGen Backend Core',
+        kind: 'Java Service',
+        modulePath: 'docgen-backend/',
+        responsibility: 'Authoritative state machine, file guardian, H2 persistence, agent orchestration, and loopback REST/SSE server.',
+        technologies: ['Java 21', 'Spring Boot', 'H2', 'Flyway'],
+      },
+      {
+        id: 'comp-engine',
+        name: 'DocGen AI Engine',
+        kind: 'Python Process',
+        modulePath: 'docgen-ai/',
+        responsibility: 'Stateless analysis pipelines, prompt templates, Pydantic output validation, and Ollama runtime adapter.',
+        technologies: ['Python 3.12', 'FastAPI', 'Pydantic'],
+      },
+      {
+        id: 'comp-memory',
+        name: 'Persistent Memory Layer',
+        kind: 'Storage Subsystem',
+        modulePath: 'docgen-backend/src/main/resources/db/migration/',
+        responsibility: 'Operational H2 database storage plus optional external Obsidian Markdown vault indexing.',
+        technologies: ['H2', 'Flyway', 'Markdown'],
+      },
+    ],
+    modules: [
+      {
+        path: 'docgen-backend/workspace',
+        layer: 'Core Domain',
+        description: 'Project registration, repository path validation, and workspace metadata.',
+        fileCount: 14,
+      },
+      {
+        path: 'docgen-backend/files',
+        layer: 'Security Boundary',
+        description: 'Canonical path checks, .gitignore rules, secret redaction, and atomic writes.',
+        fileCount: 19,
+      },
+      {
+        path: 'docgen-backend/engine',
+        layer: 'Process Integration',
+        description: 'Python process lifecycle, stdin bearer token handshake, and NDJSON client.',
+        fileCount: 12,
+      },
+      {
+        path: 'docgen-ai/pipelines',
+        layer: 'AI Execution',
+        description: 'Code analysis, documentation generation, and structured output validation.',
+        fileCount: 16,
+      },
+      {
+        path: 'gui/src',
+        layer: 'Presentation',
+        description: 'Local engineering UI, design tokens, HTTP/SSE service layer, and Vitest suite.',
+        fileCount: 44,
+      },
+    ],
+    dependencies: [
+      { id: 'dep-1', name: 'spring-boot', version: '3.4.x', scope: 'runtime', ecosystem: 'Maven / Java' },
+      { id: 'dep-2', name: 'h2', version: '2.3.x', scope: 'runtime', ecosystem: 'Maven / Java' },
+      { id: 'dep-3', name: 'flyway-core', version: '10.x', scope: 'runtime', ecosystem: 'Maven / Java' },
+      { id: 'dep-4', name: 'fastapi', version: '0.115.x', scope: 'runtime', ecosystem: 'Python / uv' },
+      { id: 'dep-5', name: 'pydantic', version: '2.x', scope: 'runtime', ecosystem: 'Python / uv' },
+      { id: 'dep-6', name: '@tanstack/react-query', version: '5.66.0', scope: 'runtime', ecosystem: 'npm / GUI' },
+    ],
+    relationships: [
+      {
+        id: 'rel-1',
+        fromComponentId: 'comp-gui',
+        toComponentId: 'comp-backend',
+        kind: 'CONSUMES_API',
+        protocol: 'HTTP REST + SSE (127.0.0.1)',
+        description: 'Reads workspace state, triggers human-approved transitions, and subscribes to /api/v1/events.',
+      },
+      {
+        id: 'rel-2',
+        fromComponentId: 'comp-backend',
+        toComponentId: 'comp-engine',
+        kind: 'ORCHESTRATES',
+        protocol: 'Loopback HTTP + NDJSON (Bearer stdin token)',
+        description: 'Sends filtered context packages and streams structured inference results from local models.',
+      },
+      {
+        id: 'rel-3',
+        fromComponentId: 'comp-backend',
+        toComponentId: 'comp-memory',
+        kind: 'PERSISTS',
+        protocol: 'Embedded JDBC (H2) / Optional Vault Adapter',
+        description: 'Persists projects, tasks, transitions, and operational memory entries locally.',
+      },
+    ],
+    structure: [
+      { path: 'docgen-backend/', kind: 'DIRECTORY', summary: 'Java 21 Spring Boot Core & H2/Flyway' },
+      { path: 'docgen-ai/', kind: 'DIRECTORY', summary: 'Python FastAPI local AI engine' },
+      { path: 'contracts/engine-api/v1/', kind: 'DIRECTORY', summary: 'Internal Java <-> Python OpenAPI 3.1 contract' },
+      { path: 'gui/', kind: 'DIRECTORY', summary: 'Local Web GUI (React + TypeScript + Vite)' },
+      { path: 'docs/', kind: 'DIRECTORY', summary: 'Architecture, ADRs, API specs, and frontend guides' },
+    ],
+  },
+  'proj-billing-api': {
+    projectId: 'proj-billing-api',
+    projectName: 'billing-service',
+    analysisStatus: 'NOT_ANALYZED',
+    analyzedAt: null,
+    summary: null,
+    technologies: ['TypeScript', 'Node.js', 'PostgreSQL'],
+    components: [],
+    modules: [],
+    dependencies: [],
+    relationships: [],
+    structure: [
+      { path: 'src/', kind: 'DIRECTORY', summary: 'Source tree (pending analysis)' },
+      { path: 'package.json', kind: 'FILE', summary: 'Node.js package manifest' },
+    ],
+  },
+};
+
+/**
+ * Static documentation fixtures for development demo mode.
+ * Documents are strictly read-only (`writable: false`) unless a Backend edit endpoint exists.
+ */
+export const DEMO_DOCUMENT_DETAILS: Record<string, DocumentDetail> = {
+  'DOC-001': {
+    id: 'DOC-001',
+    projectId: 'proj-docgen-core',
+    projectName: 'docgen-core',
+    title: 'DocGen Architecture Overview',
+    kind: 'ARCHITECTURE',
+    path: 'docs/arquitetura/arquitetura-geral.md',
+    source: 'GENERATED',
+    generatedBy: 'Documenter',
+    updatedAt: '2026-12-18T19:02:00Z',
+    writable: false,
+    references: [
+      { label: 'Engine API Contract v1.4', targetPath: 'contracts/engine-api/v1/openapi.yaml', kind: 'CONTRACT' },
+      { label: 'ADR 0003 — Local H2 + Flyway', targetPath: 'docs/adr/0003-persistencia-local-h2-flyway.md', kind: 'ADR' },
+      { label: 'ADR 0010 — Versioned File Writes', targetPath: 'docs/adr/0010-arquivo-substituido-como-versao.md', kind: 'ADR' },
+    ],
+    content: `# DocGen Architecture Overview
+
+DocGen operates strictly **local-first** on \`127.0.0.1\`. No repository source code or conversations leave the user's machine.
+
+## Core Process Boundaries
+
+- **Java Backend Core** owns projects, task state transitions, file security policies, and H2 operational persistence.
+- **Python AI Engine** runs stateless analysis and documentation pipelines against local Ollama.
+- **Local Web GUI** provides a visual engineering console synchronized with the CLI.
+
+> Every AI-generated draft requires explicit human review before any file is written to a repository.
+
+### Security Controls Summary
+
+| Boundary | Enforcement | Owner |
+| --- | --- | --- |
+| Loopback API | \`127.0.0.1\` + Host/Origin validation | Backend |
+| File Access | Canonical path containment + secret redaction | Backend |
+| Markdown Preview | No raw HTML execution, no external image loading | GUI |
+
+\`\`\`text
+CLI / Web GUI  ──HTTP REST + SSE (127.0.0.1)──►  Java Core  ──NDJSON──►  Python Engine  ──►  Ollama
+\`\`\`
+
+See [ADR 0010](docs/adr/0010-arquivo-substituido-como-versao.md) for version retention rules.
+![External diagram blocked by local-first policy](https://example.invalid/exfiltrate.png)
+`,
+  },
+  'DOC-002': {
+    id: 'DOC-002',
+    projectId: 'proj-docgen-core',
+    projectName: 'docgen-core',
+    title: 'Local API Integration Guide (Draft)',
+    kind: 'API',
+    path: 'docs/frontend/api-integration.md',
+    source: 'REPOSITORY',
+    generatedBy: null,
+    updatedAt: '2026-12-18T21:45:00Z',
+    writable: false,
+    references: [
+      { label: 'Frontend Architecture', targetPath: 'docs/frontend/architecture.md', kind: 'DOC' },
+      { label: 'Implementation Roadmap', targetPath: 'docs/frontend/implementation-roadmap.md', kind: 'DOC' },
+    ],
+    content: `# Local API Integration Guide
+
+1. The GUI communicates exclusively with the local DocGen Backend over \`127.0.0.1\`.
+2. Errors follow **RFC 9457 Problem Details** with stable machine-readable \`code\` and \`traceId\`.
+3. Server-Sent Events stream monotonic IDs to allow lossless reconnection and \`stream.reset\` recovery.
+
+---
+
+Never invoke Ollama directly from the browser; model management is mediated by the Backend.
+`,
+  },
+  'DOC-003': {
+    id: 'DOC-003',
+    projectId: 'proj-billing-api',
+    projectName: 'billing-service',
+    title: 'Billing Service README',
+    kind: 'README',
+    path: 'README.md',
+    source: 'REPOSITORY',
+    generatedBy: null,
+    updatedAt: '2026-12-17T18:10:00Z',
+    writable: false,
+    references: [
+      { label: 'Package Manifest', targetPath: 'package.json', kind: 'FILE' },
+    ],
+    content: `# billing-service
+
+Local repository registered in DocGen. Run \`docgen analyze\` to generate architectural documentation and dependency maps.
+`,
+  },
+};

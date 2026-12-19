@@ -1,26 +1,38 @@
 import { z } from 'zod';
 import {
   AGENT_ROLES,
+  DocumentDetailSchema,
+  DocumentSummarySchema,
   ExecutionDetailSchema,
   ExecutionSummarySchema,
   OpenApiAgentItemSchema,
   OverviewSnapshotSchema,
+  ProjectArchitectureViewSchema,
   ProjectDetailSchema,
   ProjectSummarySchema,
+  ReviewDetailSchema,
+  ReviewSummarySchema,
   TaskDetailSchema,
   TaskSummarySchema,
   type AgentDetail,
   type AgentRole,
   type AgentRuntimeState,
   type DataMode,
+  type DocumentDetail,
+  type DocumentFilterParams,
+  type DocumentSummary,
   type ExecutionDetail,
   type ExecutionFilterParams,
   type ExecutionSummary,
   type OpenApiAgentItem,
   type OverviewSnapshot,
+  type ProjectArchitectureView,
   type ProjectDetail,
   type ProjectSummary,
   type RegisterProjectInput,
+  type ReviewDetail,
+  type ReviewFilterParams,
+  type ReviewSummary,
   type TaskActionInput,
   type TaskDetail,
   type TaskFilterParams,
@@ -28,9 +40,12 @@ import {
 } from '@/types/domain';
 import {
   DEMO_AGENT_DETAILS,
+  DEMO_DOCUMENT_DETAILS,
   DEMO_EXECUTION_DETAILS,
   DEMO_OVERVIEW_SNAPSHOT,
+  DEMO_PROJECT_ARCHITECTURES,
   DEMO_PROJECT_DETAILS,
+  DEMO_REVIEW_DETAILS,
   DEMO_TASK_DETAILS,
 } from '@/services/mocks/demoFixtures';
 import type { ApiRuntimeConfig } from './config';
@@ -60,6 +75,20 @@ export interface DocGenApiClient {
   ): Promise<DataEnvelope<ExecutionSummary[]>>;
   getExecution(executionId: string, signal?: AbortSignal): Promise<DataEnvelope<ExecutionDetail>>;
   listAgents(signal?: AbortSignal): Promise<DataEnvelope<AgentDetail[]>>;
+  listReviews(
+    filters?: ReviewFilterParams,
+    signal?: AbortSignal,
+  ): Promise<DataEnvelope<ReviewSummary[]>>;
+  getReview(reviewId: string, signal?: AbortSignal): Promise<DataEnvelope<ReviewDetail>>;
+  getProjectArchitecture(
+    projectId: string,
+    signal?: AbortSignal,
+  ): Promise<DataEnvelope<ProjectArchitectureView>>;
+  listDocuments(
+    filters?: DocumentFilterParams,
+    signal?: AbortSignal,
+  ): Promise<DataEnvelope<DocumentSummary[]>>;
+  getDocument(documentId: string, signal?: AbortSignal): Promise<DataEnvelope<DocumentDetail>>;
 }
 
 const AGENT_ID_TO_ROLE: Record<string, AgentRole> = {
@@ -119,8 +148,9 @@ export function normalizeOpenApiAgent(item: OpenApiAgentItem): AgentDetail {
 
 /**
  * Live HTTP implementation targeting the local DocGen REST API.
- * `GET /api/v1/agents` already conforms to docs/api/openapi.yaml 0.1.0-draft.
- * Executions endpoints remain proposed until Backend phases B5-B8 publish them.
+ * Endpoints not yet published in docs/api/openapi.yaml (Reviews, Architecture,
+ * Documentation, Executions) follow the proposals tracked in docs/frontend/api-integration.md
+ * and will be aligned verbatim once Backend phases B5-B8 publish them.
  */
 class HttpDocGenClient implements DocGenApiClient {
   readonly mode: DataMode = 'live';
@@ -286,6 +316,85 @@ class HttpDocGenClient implements DocGenApiClient {
       source: 'live',
     };
   }
+
+  async listReviews(
+    filters?: ReviewFilterParams,
+    signal?: AbortSignal,
+  ): Promise<DataEnvelope<ReviewSummary[]>> {
+    const params = new URLSearchParams();
+    if (filters?.projectId) params.set('projectId', filters.projectId);
+    if (filters?.taskId) params.set('taskId', filters.taskId);
+    if (filters?.verdict && filters.verdict !== 'ALL') params.set('verdict', filters.verdict);
+    if (filters?.query?.trim()) params.set('q', filters.query.trim());
+
+    const querySuffix = params.toString() ? `?${params.toString()}` : '';
+    const data = await this.http.request<ReviewSummary[]>(`/api/v1/reviews${querySuffix}`, {
+      method: 'GET',
+      signal,
+      schema: z.array(ReviewSummarySchema),
+    });
+    return { data, source: 'live' };
+  }
+
+  async getReview(reviewId: string, signal?: AbortSignal): Promise<DataEnvelope<ReviewDetail>> {
+    const data = await this.http.request<ReviewDetail>(
+      `/api/v1/reviews/${encodeURIComponent(reviewId)}`,
+      {
+        method: 'GET',
+        signal,
+        schema: ReviewDetailSchema,
+      },
+    );
+    return { data, source: 'live' };
+  }
+
+  async getProjectArchitecture(
+    projectId: string,
+    signal?: AbortSignal,
+  ): Promise<DataEnvelope<ProjectArchitectureView>> {
+    const data = await this.http.request<ProjectArchitectureView>(
+      `/api/v1/projects/${encodeURIComponent(projectId)}/architecture`,
+      {
+        method: 'GET',
+        signal,
+        schema: ProjectArchitectureViewSchema,
+      },
+    );
+    return { data, source: 'live' };
+  }
+
+  async listDocuments(
+    filters?: DocumentFilterParams,
+    signal?: AbortSignal,
+  ): Promise<DataEnvelope<DocumentSummary[]>> {
+    const params = new URLSearchParams();
+    if (filters?.projectId) params.set('projectId', filters.projectId);
+    if (filters?.kind && filters.kind !== 'ALL') params.set('kind', filters.kind);
+    if (filters?.query?.trim()) params.set('q', filters.query.trim());
+
+    const querySuffix = params.toString() ? `?${params.toString()}` : '';
+    const data = await this.http.request<DocumentSummary[]>(`/api/v1/documents${querySuffix}`, {
+      method: 'GET',
+      signal,
+      schema: z.array(DocumentSummarySchema),
+    });
+    return { data, source: 'live' };
+  }
+
+  async getDocument(
+    documentId: string,
+    signal?: AbortSignal,
+  ): Promise<DataEnvelope<DocumentDetail>> {
+    const data = await this.http.request<DocumentDetail>(
+      `/api/v1/documents/${encodeURIComponent(documentId)}`,
+      {
+        method: 'GET',
+        signal,
+        schema: DocumentDetailSchema,
+      },
+    );
+    return { data, source: 'live' };
+  }
 }
 
 /**
@@ -300,6 +409,9 @@ class DemoDocGenClient implements DocGenApiClient {
   private readonly tasks: Map<string, TaskDetail>;
   private readonly executions: Map<string, ExecutionDetail>;
   private readonly agents: AgentDetail[];
+  private readonly reviews: Map<string, ReviewDetail>;
+  private readonly architectures: Map<string, ProjectArchitectureView>;
+  private readonly documents: Map<string, DocumentDetail>;
   private readonly overviewBase: OverviewSnapshot;
 
   constructor(config: ApiRuntimeConfig) {
@@ -309,6 +421,9 @@ class DemoDocGenClient implements DocGenApiClient {
     this.tasks = new Map(Object.entries(structuredClone(DEMO_TASK_DETAILS)));
     this.executions = new Map(Object.entries(structuredClone(DEMO_EXECUTION_DETAILS)));
     this.agents = structuredClone(DEMO_AGENT_DETAILS);
+    this.reviews = new Map(Object.entries(structuredClone(DEMO_REVIEW_DETAILS)));
+    this.architectures = new Map(Object.entries(structuredClone(DEMO_PROJECT_ARCHITECTURES)));
+    this.documents = new Map(Object.entries(structuredClone(DEMO_DOCUMENT_DETAILS)));
   }
 
   async getOverview(): Promise<DataEnvelope<OverviewSnapshot>> {
@@ -403,6 +518,19 @@ class DemoDocGenClient implements DocGenApiClient {
     };
 
     this.projects.set(id, created);
+    this.architectures.set(id, {
+      projectId: id,
+      projectName: created.name,
+      analysisStatus: 'NOT_ANALYZED',
+      analyzedAt: null,
+      summary: null,
+      technologies: [],
+      components: [],
+      modules: [],
+      dependencies: [],
+      relationships: [],
+      structure: [],
+    });
     return { data: structuredClone(created), source: 'demo' };
   }
 
@@ -495,6 +623,88 @@ class DemoDocGenClient implements DocGenApiClient {
       data: structuredClone(this.agents),
       source: 'demo',
     };
+  }
+
+  async listReviews(filters?: ReviewFilterParams): Promise<DataEnvelope<ReviewSummary[]>> {
+    const query = filters?.query?.trim().toLowerCase() ?? '';
+    const items = Array.from(this.reviews.values())
+      .filter((review) => !filters?.projectId || review.projectId === filters.projectId)
+      .filter((review) => !filters?.taskId || review.taskId === filters.taskId)
+      .filter(
+        (review) =>
+          !filters?.verdict || filters.verdict === 'ALL' || review.verdict === filters.verdict,
+      )
+      .filter(
+        (review) =>
+          !query ||
+          review.id.toLowerCase().includes(query) ||
+          review.taskId.toLowerCase().includes(query) ||
+          review.taskTitle.toLowerCase().includes(query) ||
+          review.summary.toLowerCase().includes(query),
+      )
+      .map(toReviewSummary);
+
+    return { data: items, source: 'demo' };
+  }
+
+  async getReview(reviewId: string): Promise<DataEnvelope<ReviewDetail>> {
+    const review = this.reviews.get(reviewId);
+    if (!review) {
+      throw new ApiError({
+        kind: 'NOT_FOUND',
+        status: 404,
+        code: 'REVIEW_NOT_FOUND',
+        message: `Review "${reviewId}" was not found.`,
+        retryable: false,
+      });
+    }
+    return { data: structuredClone(review), source: 'demo' };
+  }
+
+  async getProjectArchitecture(projectId: string): Promise<DataEnvelope<ProjectArchitectureView>> {
+    const architecture = this.architectures.get(projectId);
+    if (!architecture) {
+      throw new ApiError({
+        kind: 'NOT_FOUND',
+        status: 404,
+        code: 'PROJECT_NOT_FOUND',
+        message: `Project "${projectId}" was not found.`,
+        retryable: false,
+      });
+    }
+    return { data: structuredClone(architecture), source: 'demo' };
+  }
+
+  async listDocuments(filters?: DocumentFilterParams): Promise<DataEnvelope<DocumentSummary[]>> {
+    const query = filters?.query?.trim().toLowerCase() ?? '';
+    const items = Array.from(this.documents.values())
+      .filter((doc) => !filters?.projectId || doc.projectId === filters.projectId)
+      .filter((doc) => !filters?.kind || filters.kind === 'ALL' || doc.kind === filters.kind)
+      .filter(
+        (doc) =>
+          !query ||
+          doc.title.toLowerCase().includes(query) ||
+          doc.path.toLowerCase().includes(query) ||
+          doc.projectName.toLowerCase().includes(query) ||
+          doc.content.toLowerCase().includes(query),
+      )
+      .map(toDocumentSummary);
+
+    return { data: items, source: 'demo' };
+  }
+
+  async getDocument(documentId: string): Promise<DataEnvelope<DocumentDetail>> {
+    const doc = this.documents.get(documentId);
+    if (!doc) {
+      throw new ApiError({
+        kind: 'NOT_FOUND',
+        status: 404,
+        code: 'DOCUMENT_NOT_FOUND',
+        message: `Document "${documentId}" was not found.`,
+        retryable: false,
+      });
+    }
+    return { data: structuredClone(doc), source: 'demo' };
   }
 
   private applyDemoTransition(
@@ -612,6 +822,38 @@ function toExecutionSummary(detail: ExecutionDetail): ExecutionSummary {
     startedAt: detail.startedAt,
     durationMs: detail.durationMs,
     summary: detail.summary,
+  };
+}
+
+function toReviewSummary(detail: ReviewDetail): ReviewSummary {
+  return {
+    id: detail.id,
+    projectId: detail.projectId,
+    projectName: detail.projectName,
+    taskId: detail.taskId,
+    taskTitle: detail.taskTitle,
+    reviewerAgent: detail.reviewerAgent,
+    verdict: detail.verdict,
+    summary: detail.summary,
+    criticalCount: detail.criticalCount,
+    warningCount: detail.warningCount,
+    observationCount: detail.observationCount,
+    createdAt: detail.createdAt,
+  };
+}
+
+function toDocumentSummary(detail: DocumentDetail): DocumentSummary {
+  return {
+    id: detail.id,
+    projectId: detail.projectId,
+    projectName: detail.projectName,
+    title: detail.title,
+    kind: detail.kind,
+    path: detail.path,
+    source: detail.source,
+    generatedBy: detail.generatedBy,
+    updatedAt: detail.updatedAt,
+    writable: detail.writable,
   };
 }
 

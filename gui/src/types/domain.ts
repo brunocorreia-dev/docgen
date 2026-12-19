@@ -369,6 +369,154 @@ export const OpenApiAgentItemSchema = z.object({
 });
 export type OpenApiAgentItem = z.infer<typeof OpenApiAgentItemSchema>;
 
+export const ReviewVerdictSchema = z.enum(['APPROVED', 'CHANGES_REQUESTED', 'FAILED']);
+export type ReviewVerdict = z.infer<typeof ReviewVerdictSchema>;
+
+export const ReviewCriterionSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  passed: z.boolean(),
+  notes: z.string().nullable().optional(),
+});
+export type ReviewCriterion = z.infer<typeof ReviewCriterionSchema>;
+
+export const ReviewFindingSchema = z.object({
+  id: z.string(),
+  severity: TaskIssueSeveritySchema,
+  title: z.string(),
+  description: z.string(),
+  filePath: z.string().nullable().optional(),
+  line: z.number().nullable().optional(),
+  recommendation: z.string().nullable().optional(),
+});
+export type ReviewFinding = z.infer<typeof ReviewFindingSchema>;
+
+export const ReviewSummarySchema = z.object({
+  id: z.string(),
+  projectId: z.string(),
+  projectName: z.string(),
+  taskId: z.string(),
+  taskTitle: z.string(),
+  reviewerAgent: AgentRoleSchema,
+  verdict: ReviewVerdictSchema,
+  summary: z.string(),
+  criticalCount: z.number(),
+  warningCount: z.number(),
+  observationCount: z.number(),
+  createdAt: z.string(),
+});
+export type ReviewSummary = z.infer<typeof ReviewSummarySchema>;
+
+export const ReviewDetailSchema = ReviewSummarySchema.extend({
+  evaluatedCriteria: z.array(ReviewCriterionSchema),
+  findings: z.array(ReviewFindingSchema),
+  relatedFiles: z.array(z.string()),
+  recommendations: z.array(z.string()),
+});
+export type ReviewDetail = z.infer<typeof ReviewDetailSchema>;
+
+export interface ReviewFilterParams {
+  projectId?: string | null;
+  taskId?: string | null;
+  verdict?: ReviewVerdict | 'ALL';
+  query?: string;
+}
+
+export const ArchitectureComponentSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  kind: z.string(),
+  modulePath: z.string(),
+  responsibility: z.string(),
+  technologies: z.array(z.string()),
+});
+export type ArchitectureComponent = z.infer<typeof ArchitectureComponentSchema>;
+
+export const ArchitectureModuleSchema = z.object({
+  path: z.string(),
+  layer: z.string(),
+  description: z.string(),
+  fileCount: z.number().nullable().optional(),
+});
+export type ArchitectureModule = z.infer<typeof ArchitectureModuleSchema>;
+
+export const ArchitectureDependencySchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  version: z.string().nullable(),
+  scope: z.string(),
+  ecosystem: z.string(),
+});
+export type ArchitectureDependency = z.infer<typeof ArchitectureDependencySchema>;
+
+export const ArchitectureRelationshipSchema = z.object({
+  id: z.string(),
+  fromComponentId: z.string(),
+  toComponentId: z.string(),
+  kind: z.string(),
+  protocol: z.string().nullable().optional(),
+  description: z.string(),
+});
+export type ArchitectureRelationship = z.infer<typeof ArchitectureRelationshipSchema>;
+
+export const ProjectArchitectureViewSchema = z.object({
+  projectId: z.string(),
+  projectName: z.string(),
+  analysisStatus: AnalysisStatusSchema,
+  analyzedAt: z.string().nullable(),
+  summary: z.string().nullable(),
+  components: z.array(ArchitectureComponentSchema),
+  modules: z.array(ArchitectureModuleSchema),
+  dependencies: z.array(ArchitectureDependencySchema),
+  relationships: z.array(ArchitectureRelationshipSchema),
+  technologies: z.array(z.string()),
+  structure: z.array(ProjectStructureNodeSchema),
+});
+export type ProjectArchitectureView = z.infer<typeof ProjectArchitectureViewSchema>;
+
+export const DocumentKindSchema = z.enum([
+  'README',
+  'ARCHITECTURE',
+  'ADR',
+  'GUIDE',
+  'API',
+  'OTHER',
+]);
+export type DocumentKind = z.infer<typeof DocumentKindSchema>;
+
+export const DocumentReferenceSchema = z.object({
+  label: z.string(),
+  targetPath: z.string(),
+  kind: z.enum(['FILE', 'ADR', 'CONTRACT', 'DOC']),
+});
+export type DocumentReference = z.infer<typeof DocumentReferenceSchema>;
+
+export const DocumentSummarySchema = z.object({
+  id: z.string(),
+  projectId: z.string(),
+  projectName: z.string(),
+  title: z.string(),
+  kind: DocumentKindSchema,
+  path: z.string(),
+  source: z.enum(['GENERATED', 'REPOSITORY', 'EDITED']),
+  generatedBy: z.string().nullable(),
+  updatedAt: z.string(),
+  writable: z.boolean().default(false),
+});
+export type DocumentSummary = z.infer<typeof DocumentSummarySchema>;
+
+export const DocumentDetailSchema = DocumentSummarySchema.extend({
+  content: z.string(),
+  references: z.array(DocumentReferenceSchema),
+});
+export type DocumentDetail = z.infer<typeof DocumentDetailSchema>;
+
+export interface DocumentFilterParams {
+  projectId?: string | null;
+  kind?: DocumentKind | 'ALL';
+  query?: string;
+}
+
 export const MemoryStatusSchema = z.object({
   operationalH2: z.object({
     status: z.enum(['HEALTHY', 'DEGRADED', 'UNAVAILABLE']),
