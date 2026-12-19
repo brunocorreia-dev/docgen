@@ -1,0 +1,229 @@
+# DocGen — Roadmap do Backend (CLI-first)
+
+| Campo | Valor |
+|---|---|
+| Documento | Roadmap de implementação do backend |
+| Status | **Proposto** — aguardando aprovação do autor |
+| Data | 2026-12-19 |
+| Branch | `feat/backend-core` |
+| Relacionados | [Arquitetura de destino](../architecture/target-architecture.md), [Decisões propostas](../architecture/architecture-decisions.md), [Plano de migração](migration-plan.md) |
+
+## 1. Regras
+
+- **Uma fase por vez.** Uma fase só começa depois da anterior aprovada pelo autor no PR.
+- **Nada declarado sem validação.** Um comando só aparece no `docgen --help`, e um endpoint só
+  entra no contrato como estável, quando tem implementação real e testes passando.
+- **Definição de Pronto da v0.1 continua valendo** ([plano de implementação](../planejamento/plano-de-implementacao.md#definição-de-pronto-dod--vale-para-toda-tarefa-de-implementação)):
+  critérios demonstráveis, testes de erro, controles de segurança testados, documentação, revisão
+  do autor.
+- Cada fase termina com o **relatório por etapa** (objetivo, arquivos, funcionalidades, decisões,
+  testes, resultados, problemas, pendências, impacto na API, próxima etapa).
+- O desktop JavaFX continua compilando e com testes verdes até a sua remoção (D-28).
+
+## 2. Linha de base medida (2026-12-19, `main` em `1474ef4`)
+
+| Suíte | Comando | Resultado |
+|---|---|---|
+| Backend Java | `./mvnw -B -pl docgen-backend verify` | 294 testes, 0 falhas, 5 pulados (cofre do sistema e um caso por SO) |
+| Desktop JavaFX | `xvfb-run -a ./mvnw -B -pl docgen-desktop -am verify` | 93 testes, 0 falhas |
+| Engine Python | `uv run pytest` (em `docgen-ai/`) | 317 passaram, 1 pulado, 5 desmarcados (`ollama`, manuais) |
+
+Não executados aqui: testes do cofre real (exigem Secret Service/Keychain), testes com Ollama real
+e os testes de fumaça dos instaladores (rodam no CI nos três sistemas).
+
+## 3. Fases
+
+```mermaid
+flowchart LR
+    B0["B0 Auditoria"] --> B1["B1 Arquitetura"]
+    B1 --> B2["B2 Core + CLI"]
+    B2 --> B3["B3 Persistência<br/>e tarefas"]
+    B3 --> B4["B4 Contrato<br/>e API"]
+    B4 --> B5["B5 Memory"]
+    B5 --> B6["B6 Knowledge"]
+    B6 --> B7["B7 Agent Engine"]
+    B7 --> B8["B8 Serviços Python"]
+    B8 --> B9["B9 Integrações"]
+    B9 --> B10["B10 Estabilização"]
+    B1 -. "rascunho do contrato<br/>(proposta)" .-> B4
+```
+
+| Fase | Prioridade do pedido | Objetivo | Marco de saída |
+|---|---|---|---|
+| B0 | 1. Auditoria | Diagnóstico e plano | Estes quatro documentos aprovados |
+| B1 | 2. Arquitetura | Decisões D-28 a D-43 tomadas; ADRs 0011+; modelo de ameaças atualizado | ADRs aceitos |
+| B2 | 3. Java Core e CLI | Módulos `docgen-cli`/`docgen-api`, bootstrap por modo, primeiros comandos reais | `docgen init`, `project …`, `status` funcionando nos 3 SOs |
+| B3 | 4. Persistência | Tarefas, máquina de estados, aprovações, checkpoints, auditoria | Tarefas persistentes e recuperáveis, testadas |
+| B4 | 5. Contrato OpenAPI | `docs/api/*`, modo servidor, segurança da API, SSE | Contrato v1 publicado ao Frontend com testes de conformidade |
+| B5 | 6. Memory Engine | Provedores, vault Obsidian, índice e busca | `docgen memory …` funcionando com e sem vault |
+| B6 | 7. Knowledge Engine | Mapa do projeto e recuperação de trechos | `docgen analyze`/`architecture` sobre o snapshot |
+| B7 | 8. Agent Engine | Orchestrator, agentes, ferramentas, comandos permitidos | `plan`/`execute`/`review`/`debug` com `FakeProvider` |
+| B8 | 9. Serviços Python | Pipelines de agentes, contrato da engine, Ollama | Agentes com modelo real |
+| B9 | 10. Integrações | GUI (`docgen ui`), Obsidian real, Ollama real, ponta a ponta | Fluxo completo nos 3 SOs |
+| B10 | 11. Estabilização | Auditoria, empacotamento, remoção do desktop, release | Versão 0.2.0 |
+
+**Ajuste proposto (precisa de aprovação):** como o Frontend começa em paralelo, publicar em B1/B2
+um **rascunho** do contrato (System, Projects, Tasks e envelope de eventos), marcado como
+`x-status: draft`, para o Antigravity trabalhar com mocks. A fase B4 o torna estável. Sem esse
+ajuste, o Frontend fica sem contrato até o fim da B3.
+
+## 4. Detalhamento
+
+### B1 — Arquitetura
+
+| Tarefa | Entrega |
+|---|---|
+| B1-T1 | ADR 0011 (CLI-first + GUI Web; substitui 0002), 0012 (servidor HTTP; revoga D-01), 0013 (modelo de processo), conforme D-28 a D-30 aprovadas. |
+| B1-T2 | ADRs das demais decisões estruturais aprovadas (D-31, D-35, D-36/D-37, D-39/D-41). |
+| B1-T3 | Modelo de ameaças com as fronteiras B7 a B10 e ameaças/controles/testes de cada uma. |
+| B1-T4 | Visão e escopo, README e CONTRIBUTING alinhados à nova direção. |
+| B1-T5 | (Se aprovado) rascunho do contrato para o Frontend. |
+
+**Aceite:** nenhum ADR em "Proposto" bloqueando a B2; documentos sem contradição entre si.
+
+### B2 — Java Core e CLI
+
+| Tarefa | Entrega |
+|---|---|
+| B2-T1 | Módulos `docgen-api` e `docgen-cli` no reactor; regras do enforcer (D-32); `tasks` → `concurrency`. |
+| B2-T2 | `DocGenBootstrap` com modos `CLI`, `SERVER`, `DESKTOP` (headless por modo); desktop segue funcionando. |
+| B2-T3 | Picocli: `docgen --version`, `--help` sem iniciar o Spring; ajuda por comando; validação de argumentos. |
+| B2-T4 | Códigos de saída padronizados (tabela abaixo); erros sem stack trace na saída padrão, com detalhe no log. |
+| B2-T5 | Saída legível e saída para scripts: `--output json` em todos os comandos de leitura; `--no-color`; `--yes`/`--non-interactive` para scripts. |
+| B2-T6 | `docgen init` (pasta de dados, banco, cofre, verificação de engine/Ollama; idempotente). |
+| B2-T7 | `docgen project add <caminho>`, `project list`, `project inspect [<id\|caminho>]` sobre `ProjectService`. |
+| B2-T8 | `docgen status` (banco, cofre, engine, Ollama, projetos, tarefas ativas). |
+| B2-T9 | `docgen analyze` sobre o `AnalysisService` existente (relatório + arquivos enviados/excluídos). |
+| B2-T10 | Cancelamento seguro por `Ctrl+C` (pedido de cancelamento + espera limitada) nas operações longas. |
+| B2-T11 | Lançador `docgen` no empacotamento e medição do tempo de partida (D-43). |
+
+Códigos de saída propostos:
+
+| Código | Significado |
+|---|---|
+| 0 | Sucesso |
+| 1 | Erro inesperado (detalhe no log) |
+| 2 | Uso incorreto (argumentos inválidos) |
+| 3 | Recurso não encontrado (projeto, tarefa, nota) |
+| 4 | Estado inválido ou conflito (transição proibida, outra instância, versão desatualizada) |
+| 5 | Dependência indisponível (engine, Ollama, vault) |
+| 6 | Aprovação necessária em modo não interativo |
+| 130 | Interrompido pelo usuário (`Ctrl+C`) |
+
+**Testes:** unidade dos comandos (Picocli `CommandLine.execute` com serviços falsos), integração com
+contexto Spring real e banco temporário, saída JSON estável (snapshot), códigos de saída, CLI nos 3
+SOs no CI. **Aceite:** comandos da B2 funcionando no Linux, Windows e macOS; desktop verde.
+
+### B3 — Persistência e tarefas
+
+| Tarefa | Entrega |
+|---|---|
+| B3-T1 | Flyway V5: `task`, `task_transition`, `task_checkpoint`, `plan`, `plan_step`, `approval`, `audit_event`. |
+| B3-T2 | `TaskState` com os 11 estados e as transições da [arquitetura de destino §5.2](../architecture/target-architecture.md#52-estados-e-transições), testada exaustivamente (todos os pares origem → destino). |
+| B3-T3 | `TaskService`: criar, listar (cursor), detalhar, aprovar plano (com versão), rejeitar, cancelar, retomar. |
+| B3-T4 | Recuperação na inicialização (D-42) e retomada explícita com verificação de hash. |
+| B3-T5 | Trilha de auditoria para transições, aprovações e escritas. |
+| B3-T6 | Comandos `docgen plan show <id>`, `plan approve <id>`, `task list`, `task cancel`, `task resume` — o `plan "<pedido>"` só entra na B7, quando o Planner existir. |
+
+**Aceite:** tarefa sobrevive a reinício; transição proibida devolve erro estável; nenhuma entidade
+JPA sai do Core.
+
+### B4 — Contrato OpenAPI e API REST
+
+| Tarefa | Entrega |
+|---|---|
+| B4-T1 | `docs/api/openapi.yaml` (OpenAPI 3.1), `api-conventions.md`, `frontend-integration.md`, exemplos. |
+| B4-T2 | Modo servidor (`docgen serve [--port]`), arquivo de descoberta, CLI em modo cliente (D-30). |
+| B4-T3 | Segurança da API (D-31): token, código de lançamento → cookie, `Host`/`Origin`, limites de corpo e taxa. |
+| B4-T4 | Endpoints System, Projects, Tasks (os de casos de uso já implementados). |
+| B4-T5 | SSE com envelope único, persistência limitada e replay (D-34). |
+| B4-T6 | Problem Details, validação (Bean Validation), paginação por cursor, filtros e ordenação. |
+| B4-T7 | Testes de conformidade contrato ↔ controladores ↔ exemplos (D-33); testes de segurança da API. |
+
+**Aceite:** o Frontend consegue gerar um cliente TypeScript do contrato e consumir os endpoints
+publicados; mudanças seguem o processo de compatibilidade (atualizar contrato, motivo, endpoints
+afetados, exemplos, aviso ao Frontend).
+
+### B5 — Memory Engine
+
+| Tarefa | Entrega |
+|---|---|
+| B5-T1 | SPI `MemoryProvider`; provedor interno no H2 (D-39). |
+| B5-T2 | `MarkdownVaultProvider`: namespace `DocGen/`, frontmatter, escrita atômica, preservação de edições por hash. |
+| B5-T3 | Índice lexical BM25 no H2 (D-41), atualização incremental. |
+| B5-T4 | `docgen memory status`, `memory connect <vault>`, `memory disconnect`, `memory search "<termo>"`; endpoints Memory. |
+| B5-T5 | Escrita controlada: notas propostas, aprovação, categorias automáticas configuráveis. |
+
+**Testes:** vault temporário real (sem Obsidian), symlinks e caminhos fora do namespace, nota editada
+pelo usuário, nomes Unicode e caminhos do Windows, busca com ranking esperado.
+
+### B6 — Knowledge Engine
+
+| Tarefa | Entrega |
+|---|---|
+| B6-T1 | Inventário incremental e detecção de módulos por manifesto. |
+| B6-T2 | Grafo de dependências por manifesto; descoberta de documentação. |
+| B6-T3 | `knowledge_snapshot` persistido; `docgen architecture` (determinístico + resumo opcional por IA). |
+| B6-T4 | Fragmentação e recuperação de trechos com orçamento de contexto; endpoints Architecture. |
+
+**Aceite:** nenhum trecho de arquivo ignorado ou sensível chega ao modelo (testes de regressão do
+guardião reaproveitados).
+
+### B7 — Agent Engine
+
+| Tarefa | Entrega |
+|---|---|
+| B7-T1 | SPI `AgentDefinition`, registro, `TaskContext`, `AgentModelGateway` (porta), ferramentas Java. |
+| B7-T2 | Orchestrator determinístico ligando agentes à máquina de estados; limites de passos e iterações. |
+| B7-T3 | Planner → `docgen plan "<pedido>"` (plano com riscos e critérios de aceitação). |
+| B7-T4 | Executor com conjuntos de alterações (D-36) → `docgen execute <id>`. |
+| B7-T5 | Comandos permitidos (D-35), se aprovado: `commands`, política, execução sem shell, auditoria. |
+| B7-T6 | Reviewer (`docgen review <id>`), Debugger (`docgen debug <id>`), Documenter, Memory Agent. |
+| B7-T7 | `docgen agent list`, `agent status`; endpoints Agents e Executions; eventos de atividade. |
+
+**Testes:** fluxos completos com `FakeProvider` roteirizado, incluindo saídas inválidas, pedidos de
+ferramenta proibidos, tentativa de injeção vinda de arquivo/memória, limite de iterações, cancelamento
+no meio da execução e retomada.
+
+### B8 — Serviços Python
+
+| Tarefa | Entrega |
+|---|---|
+| B8-T1 | Pipelines `/v1/agents/<papel>/step` com prompts versionados e saída estruturada validada. |
+| B8-T2 | Contrato `engine-api` (versão MINOR ou `v2`) com exemplos testados nos dois lados. |
+| B8-T3 | Timeouts, indisponibilidade e reinício revisados para sessões longas de agentes. |
+| B8-T4 | Avaliação com modelos locais (tamanhos recomendados, taxa de planos válidos) registrada em documento. |
+
+### B9 — Integrações e B10 — Estabilização
+
+- B9: `docgen ui` (servir a GUI empacotada, abrir o navegador com código de lançamento), testes
+  ponta a ponta CLI ↔ servidor ↔ engine, vault real, Ollama real (marcados, manuais).
+- B10: auditoria de segurança das novas fronteiras, empacotamento da CLI nos 3 SOs, remoção do
+  desktop (D-28), documentação de usuário, `CHANGELOG`, versão 0.2.0.
+
+## 5. Mapa dos comandos
+
+| Comando | Fase | Base existente |
+|---|---|---|
+| `docgen --version`, `--help` | B2 | — |
+| `docgen init` | B2 | `DataDirectory`, `DatabaseEncryption` |
+| `docgen project add/list/inspect` | B2 | `ProjectService`, `FileGuardian` |
+| `docgen status` | B2 | `EngineProcessManager`, `ModelService` |
+| `docgen analyze` | B2 | `AnalysisService` |
+| `docgen plan show/approve` | B3 | — |
+| `docgen memory status/connect/search` | B5 | — |
+| `docgen architecture` | B6 | `AnalysisService` + snapshot novo |
+| `docgen plan "<pedido>"` | B7 | — |
+| `docgen execute/review/debug <id>` | B7 | `AuthorizedWriter`, `DocumentService` |
+| `docgen agent list/status` | B7 | — |
+| `docgen serve` | B4 | — |
+| `docgen ui` | B9 | depende da GUI do Antigravity |
+
+## 6. Primeiras tarefas após a aprovação
+
+1. Registrar as decisões aprovadas e escrever os ADRs 0011–0013 (B1-T1).
+2. Atualizar o modelo de ameaças com B7–B10 (B1-T3).
+3. Publicar o rascunho do contrato (B1-T5), se o ajuste da seção 3 for aprovado.
+4. Criar `docgen-cli` com `--version`/`--help` e os códigos de saída (B2-T1, B2-T3, B2-T4).
+5. Bootstrap por modo, mantendo o desktop verde (B2-T2).
+6. `docgen init`, `project add/list/inspect` e `status` (B2-T6 a B2-T8).
