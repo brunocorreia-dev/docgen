@@ -41,6 +41,10 @@ API local, agentes e memória. As decisões viraram os ADRs 0011 a 0016.
 | [Decisões propostas](architecture/architecture-decisions.md) | D-28 a D-43, cada uma com contexto, opções, recomendação e impacto. |
 | [Roadmap do backend](implementation/backend-roadmap.md) | Fases B0 a B10, tarefas, critérios de aceitação e mapa dos comandos. |
 | [Plano de migração](implementation/migration-plan.md) | Inventário do que se reaproveita, incompatibilidades, estratégia, dependências e riscos. |
+| [Contrato da API local](api/openapi.yaml) | OpenAPI 3.1 da API `/api/v1` (rascunho), fonte da verdade entre backend e GUI Web. |
+| [Convenções da API](api/api-conventions.md) | Versões, nomes, códigos HTTP, erros, paginação, limites e segurança. |
+| [Integração com o Frontend](api/frontend-integration.md) | Sessão da GUI, proxy em desenvolvimento, eventos SSE, estados da tarefa e aviso de mudanças. |
+| [Changelog do contrato](api/CHANGELOG.md) | Histórico de versões do contrato da API local. |
 
 ## Decisões arquiteturais (ADRs)
 

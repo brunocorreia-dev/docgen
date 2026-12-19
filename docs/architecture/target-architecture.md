@@ -329,9 +329,9 @@ O Java continua sendo o único leitor do disco (D-05): a engine recebe apenas co
 
 ## 10. API REST e eventos
 
-Detalhes normativos ficarão em `docs/api/openapi.yaml` (fonte da verdade, OpenAPI 3.1 escrito à
-mão), `docs/api/api-conventions.md` e `docs/api/frontend-integration.md`, produzidos na fase do
-contrato. Linhas gerais:
+Detalhes normativos em [`docs/api/openapi.yaml`](../api/openapi.yaml) (fonte da verdade, OpenAPI 3.1
+escrito à mão, em rascunho desde 2026-12-19), [`api-conventions.md`](../api/api-conventions.md) e
+[`frontend-integration.md`](../api/frontend-integration.md). Linhas gerais:
 
 | Aspecto | Proposta |
 |---|---|
