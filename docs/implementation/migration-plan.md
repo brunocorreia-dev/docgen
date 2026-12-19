@@ -3,7 +3,7 @@
 | Campo | Valor |
 |---|---|
 | Documento | Plano de migração do desktop JavaFX (v0.1) para o núcleo CLI-first |
-| Status | **Proposto** — aguardando aprovação do autor |
+| Status | **Aprovado** (2026-12-19) |
 | Data | 2026-12-19 |
 | Ponto de partida | `main` em `1474ef4` (v0.1.0, lançada em 2026-12-17) |
 | Relacionados | [Arquitetura de destino](../architecture/target-architecture.md), [Decisões propostas](../architecture/architecture-decisions.md), [Roadmap do backend](backend-roadmap.md) |

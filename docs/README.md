@@ -28,12 +28,12 @@
 | [Comunicação Java–Python](arquitetura/diagrama-comunicacao-java-python.md) | Handshake, streaming, cancelamento, escrita autorizada, falha e encerramento. |
 | [Estrutura do repositório](arquitetura/estrutura-repositorio.md) | Árvore proposta e justificativas. |
 | [Modelo de ameaças](arquitetura/modelo-de-ameacas.md) | Ativos, fronteiras de confiança, ameaças STRIDE com controle e teste. |
-| [Decisões pendentes](arquitetura/decisoes-pendentes.md) | Registro único das decisões D-01 a D-25: abertas (com recomendação) e decididas. |
+| [Decisões pendentes](arquitetura/decisoes-pendentes.md) | Registro único das decisões D-01 a D-43: abertas (com recomendação) e decididas. |
 
-## Transformação CLI-first (proposta, aguardando aprovação)
+## Transformação CLI-first (aprovada em 2026-12-19)
 
 Auditoria e plano para levar o DocGen de aplicativo desktop JavaFX a plataforma CLI-first com
-API local, agentes e memória. Nada aqui vale como decisão até ser aprovado.
+API local, agentes e memória. As decisões viraram os ADRs 0011 a 0016.
 
 | Documento | Conteúdo |
 |---|---|
@@ -53,6 +53,15 @@ API local, agentes e memória. Nada aqui vale como decisão até ser aprovado.
 | [0005](adr/0005-local-first-e-integracao-ollama.md) | Estratégia local-first e integração com Ollama |
 | [0006](adr/0006-versoes-da-fundacao-java.md) | Versões da fundação Java |
 | [0007](adr/0007-versoes-da-engine-python.md) | Versões da engine Python |
+| [0008](adr/0008-criptografia-em-repouso.md) | Criptografia dos dados em repouso |
+| [0009](adr/0009-cofre-de-chaves-macos-linux.md) | Chave do banco no cofre do sistema no macOS e no Linux |
+| [0010](adr/0010-arquivo-substituido-como-versao.md) | Arquivo substituído guardado como versão do documento |
+| [0011](adr/0011-plataforma-cli-first-com-gui-web.md) | Plataforma CLI-first com GUI Web complementar (substitui 0002) |
+| [0012](adr/0012-api-rest-local.md) | API REST local com Spring Web MVC |
+| [0013](adr/0013-modelo-de-processo-cli-e-servidor.md) | Modelo de processo da CLI e do servidor |
+| [0014](adr/0014-agent-engine-no-java.md) | Agent Engine: laço no Java e escrita por conjuntos de alterações |
+| [0015](adr/0015-execucao-de-comandos-permitidos.md) | Execução de comandos declarados pelo usuário |
+| [0016](adr/0016-memory-engine-markdown-e-bm25.md) | Memory Engine com Markdown, H2 e busca BM25 |
 
 Índice e ciclo de vida: [adr/README.md](adr/README.md).
 

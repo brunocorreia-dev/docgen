@@ -3,9 +3,9 @@
 | Campo | Valor |
 |---|---|
 | Documento | Arquitetura de destino do backend |
-| Versão | 0.1 (rascunho para aprovação) |
+| Versão | 1.0 |
 | Autor | Bruno Correia |
-| Status | **Proposto** — aguardando aprovação do autor |
+| Status | **Aprovado** (2026-12-19) |
 | Data | 2026-12-19 |
 | Relacionados | [Decisões propostas](architecture-decisions.md), [Roadmap do backend](../implementation/backend-roadmap.md), [Plano de migração](../implementation/migration-plan.md), [Arquitetura atual (v0.1)](../arquitetura/arquitetura-geral.md), [Modelo de ameaças](../arquitetura/modelo-de-ameacas.md) |
 

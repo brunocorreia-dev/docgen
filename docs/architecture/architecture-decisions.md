@@ -3,7 +3,7 @@
 | Campo | Valor |
 |---|---|
 | Documento | Decisões propostas para o backend CLI-first |
-| Status | **Proposto** — D-28 a D-43 aguardam decisão do autor |
+| Status | **Decidido** — D-28 a D-43 aprovadas pelo autor em 2026-12-19, sem alterações |
 | Data | 2026-12-19 |
 | Relacionados | [Arquitetura de destino](target-architecture.md), [Decisões pendentes da v0.1](../arquitetura/decisoes-pendentes.md), [ADRs](../adr/README.md), [Plano de migração](../implementation/migration-plan.md) |
 
@@ -19,22 +19,22 @@ Este documento continua a numeração do [registro de decisões](../arquitetura/
 
 | ID | Tema | Recomendação | Contraria decisão aceita? | Bloqueia | Status |
 |---|---|---|---|---|---|
-| [D-28](#d-28) | Interface principal | CLI-first + GUI Web; JavaFX congelado e removido após paridade | **Sim** — substitui ADR 0002 | Fase B2 | Aberta |
-| [D-29](#d-29) | Servidor HTTP no Java | Spring Web MVC + Tomcat, só em `docgen serve`/`ui` | **Sim** — revoga D-01 | Fase B4 | Aberta |
-| [D-30](#d-30) | Modelo de processo | CLI em processo; cliente HTTP quando há servidor ativo | Não (respeita ADR 0003) | Fase B2 | Aberta |
-| [D-31](#d-31) | Autenticação da API local | Token (CLI) + cookie por código de lançamento (GUI); filtro próprio | Não | Fase B4 | Aberta |
-| [D-32](#d-32) | Módulos Maven | `docgen-backend` (Core) + `docgen-api` + `docgen-cli` | Não | Fase B2 | Aberta |
-| [D-33](#d-33) | Contrato público | OpenAPI 3.1 à mão em `docs/api/`, testes de conformidade, sem geração | Não (estende D-06) | Fase B4 | Aberta |
-| [D-34](#d-34) | Tempo real para a GUI | SSE com envelope único e replay limitado | Não (D-07 continua para Java↔Python) | Fase B4 | Aberta |
-| [D-35](#d-35) | Execução de comandos | Lista definida pelo usuário, sem shell, com aprovação | **Sim** — altera "fora do escopo" e T-17 | Fase B7 | Aberta |
-| [D-36](#d-36) | Escrita pelo Executor | Conjuntos de alterações via `AuthorizedWriter`; sem git automático | Não (estende ADR 0010) | Fase B7 | Aberta |
-| [D-37](#d-37) | Onde roda o laço dos agentes | No Java; engine sem estado | Não | Fase B7 | Aberta |
-| [D-38](#d-38) | Orchestrator e Memory Agent | Orchestrator determinístico; Memory Agent só resume | Não | Fase B7 | Aberta |
-| [D-39](#d-39) | Memória sem vault | Notas no H2 cifrado | Não | Fase B5 | Aberta |
-| [D-40](#d-40) | Escopo de leitura do vault | Só `DocGen/`; outras pastas por opt-in, leitura | Não | Fase B5 | Aberta |
-| [D-41](#d-41) | Índice lexical | BM25 próprio sobre tabelas do H2 | Não | Fase B5 | Aberta |
-| [D-42](#d-42) | Recuperação de tarefas | Checkpoint por etapa; retomada explícita | Não (estende EP02-T07) | Fase B3 | Aberta |
-| [D-43](#d-43) | Distribuição da CLI | `jpackage` com lançador `docgen` no `PATH`; medir partida | Não | Fase B2 | Aberta |
+| [D-28](#d-28) | Interface principal | CLI-first + GUI Web; JavaFX congelado e removido após paridade | **Sim** — substitui ADR 0002 | Fase B2 | **Decidida (2026-12-19)** — ADR 0011 |
+| [D-29](#d-29) | Servidor HTTP no Java | Spring Web MVC + Tomcat, só em `docgen serve`/`ui` | **Sim** — revoga D-01 | Fase B4 | **Decidida (2026-12-19)** — ADR 0012 |
+| [D-30](#d-30) | Modelo de processo | CLI em processo; cliente HTTP quando há servidor ativo | Não (respeita ADR 0003) | Fase B2 | **Decidida (2026-12-19)** — ADR 0013 |
+| [D-31](#d-31) | Autenticação da API local | Token (CLI) + cookie por código de lançamento (GUI); filtro próprio | Não | Fase B4 | **Decidida (2026-12-19)** — ADR 0012 |
+| [D-32](#d-32) | Módulos Maven | `docgen-backend` (Core) + `docgen-api` + `docgen-cli` | Não | Fase B2 | **Decidida (2026-12-19)** — ADR 0011 |
+| [D-33](#d-33) | Contrato público | OpenAPI 3.1 à mão em `docs/api/`, testes de conformidade, sem geração | Não (estende D-06) | Fase B4 | **Decidida (2026-12-19)** — ADR 0012 |
+| [D-34](#d-34) | Tempo real para a GUI | SSE com envelope único e replay limitado | Não (D-07 continua para Java↔Python) | Fase B4 | **Decidida (2026-12-19)** — ADR 0012 |
+| [D-35](#d-35) | Execução de comandos | Lista definida pelo usuário, sem shell, com aprovação | **Sim** — altera "fora do escopo" e T-17 | Fase B7 | **Decidida (2026-12-19)** — ADR 0015 |
+| [D-36](#d-36) | Escrita pelo Executor | Conjuntos de alterações via `AuthorizedWriter`; sem git automático | Não (estende ADR 0010) | Fase B7 | **Decidida (2026-12-19)** — ADR 0014 |
+| [D-37](#d-37) | Onde roda o laço dos agentes | No Java; engine sem estado | Não | Fase B7 | **Decidida (2026-12-19)** — ADR 0014 |
+| [D-38](#d-38) | Orchestrator e Memory Agent | Orchestrator determinístico; Memory Agent só resume | Não | Fase B7 | **Decidida (2026-12-19)** — ADR 0014 |
+| [D-39](#d-39) | Memória sem vault | Notas no H2 cifrado | Não | Fase B5 | **Decidida (2026-12-19)** — ADR 0016 |
+| [D-40](#d-40) | Escopo de leitura do vault | Só `DocGen/`; outras pastas por opt-in, leitura | Não | Fase B5 | **Decidida (2026-12-19)** — ADR 0016 |
+| [D-41](#d-41) | Índice lexical | BM25 próprio sobre tabelas do H2 | Não | Fase B5 | **Decidida (2026-12-19)** — ADR 0016 |
+| [D-42](#d-42) | Recuperação de tarefas | Checkpoint por etapa; retomada explícita | Não (estende EP02-T07) | Fase B3 | **Decidida (2026-12-19)** — ADR 0013 |
+| [D-43](#d-43) | Distribuição da CLI | `jpackage` com lançador `docgen` no `PATH`; medir partida | Não | Fase B2 | **Decidida (2026-12-19)** — ADR 0011 |
 
 ---
 

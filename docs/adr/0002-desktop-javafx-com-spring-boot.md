@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Status | **Aceito** (2026-12-10) |
+| Status | **Substituído por [0011](0011-plataforma-cli-first-com-gui-web.md)** (2026-12-19); aceito em 2026-12-10 |
 | Data | 2026-12-10 |
 | Autor | Bruno Correia |
 | Decisões relacionadas | D-01, D-10, D-12, D-18 (decididas em 2026-12-10); pendentes: D-13, D-21 |

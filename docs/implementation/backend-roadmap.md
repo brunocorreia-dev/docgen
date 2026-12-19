@@ -3,7 +3,7 @@
 | Campo | Valor |
 |---|---|
 | Documento | Roadmap de implementação do backend |
-| Status | **Proposto** — aguardando aprovação do autor |
+| Status | **Aprovado** (2026-12-19) |
 | Data | 2026-12-19 |
 | Branch | `feat/backend-core` |
 | Relacionados | [Arquitetura de destino](../architecture/target-architecture.md), [Decisões propostas](../architecture/architecture-decisions.md), [Plano de migração](migration-plan.md) |
