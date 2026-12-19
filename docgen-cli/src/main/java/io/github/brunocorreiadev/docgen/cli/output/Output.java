@@ -6,6 +6,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import tools.jackson.core.SerializableString;
+import tools.jackson.core.io.CharacterEscapes;
+import tools.jackson.core.io.SerializedString;
+import tools.jackson.core.json.JsonFactory;
 import tools.jackson.databind.SerializationFeature;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -16,14 +20,17 @@ import tools.jackson.databind.json.JsonMapper;
  * JSON is for scripts: one document per command, with the same field names as the API schemas in
  * {@code docs/api/openapi.yaml}, so a script can move from the CLI to the API without remapping.
  *
- * <p>Repository content and file names are untrusted (threat model T-33): every value printed as
+ * <p>Repository content and file names are untrusted (threat model T-06): every value printed as
  * text goes through {@link #safe(String)}, so a file name with terminal escape sequences cannot
- * rewrite the screen. JSON needs no such step because the serializer escapes control characters.
+ * rewrite the screen. JSON escapes the same characters as {@code \}{@code uXXXX} instead: the raw
+ * document is safe to print, and a parser still reads the exact value.
  */
 public final class Output {
 
   private static final JsonMapper JSON =
-      JsonMapper.builder().enable(SerializationFeature.INDENT_OUTPUT).build();
+      JsonMapper.builder(JsonFactory.builder().characterEscapes(new TerminalSafeEscapes()).build())
+          .enable(SerializationFeature.INDENT_OUTPUT)
+          .build();
 
   private static final String RESET = "\u001B[0m";
 
@@ -196,13 +203,49 @@ public final class Output {
         .forEach(cp -> {
           if (cp == '\t') {
             safe.append(' ');
-          } else if (Character.isISOControl(cp)
-              || Character.getType(cp) == Character.FORMAT && cp != 0x200D) {
+          } else if (unsafe(cp)) {
             safe.append('\uFFFD');
           } else {
             safe.appendCodePoint(cp);
           }
         });
     return safe.toString();
+  }
+
+  /**
+   * Whether a character must not reach a terminal as it is: C0 and C1 control characters (ESC and
+   * CSI start escape sequences) and format characters such as the bidirectional overrides, which
+   * make a name display differently from what it is. The zero-width joiner stays: emoji need it.
+   */
+  static boolean unsafe(int codePoint) {
+    return Character.isISOControl(codePoint)
+        || Character.getType(codePoint) == Character.FORMAT && codePoint != 0x200D;
+  }
+
+  /**
+   * JSON escapes for the characters {@link #unsafe(int)} rejects. The serializer already escapes
+   * the C0 controls; this adds DEL, the C1 controls and the format characters of the Basic
+   * Multilingual Plane. Jackson asks about each UTF-16 unit, so the few format characters outside
+   * it (the invisible tag characters) pass as they are; they move no cursor and run no sequence.
+   */
+  private static final class TerminalSafeEscapes extends CharacterEscapes {
+
+    private static final long serialVersionUID = 1L;
+
+    private final int[] ascii = standardAsciiEscapesForJSON();
+
+    TerminalSafeEscapes() {
+      ascii[0x7F] = ESCAPE_STANDARD;
+    }
+
+    @Override
+    public int[] getEscapeCodesForAscii() {
+      return ascii;
+    }
+
+    @Override
+    public SerializableString getEscapeSequence(int ch) {
+      return unsafe(ch) ? new SerializedString(String.format("\\u%04X", ch)) : null;
+    }
   }
 }

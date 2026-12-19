@@ -53,7 +53,7 @@ public record AnalysisView(
 
   public record Technology(String name, List<String> evidence) {}
 
-  /** What was sent to the engine and what was left out, and why (threat model T-30). */
+  /** What was sent to the engine and what was left out, and why (threat model T-03). */
   public record Context(
       List<IncludedFile> included,
       List<ExcludedPath> excluded,

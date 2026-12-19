@@ -141,7 +141,7 @@ class ProjectCommandTest {
     JsonNode inspection = JSON.readTree(result.out());
     assertThat(inspection.get("repositoryStatus").asString()).isEqualTo("AVAILABLE");
     assertThat(inspection.get("includedFiles").asInt()).isEqualTo(2);
-    // .env never reaches a model (threat model T-05): it is excluded as a sensitive file.
+    // .env never reaches a model (threat model T-03): it is excluded as a sensitive file.
     assertThat(inspection.at("/excluded/byReason/SENSITIVE_FILE").asInt()).isEqualTo(1);
     assertThat(inspection.get("extensions").findValuesAsString("extension"))
         .containsExactly("java", "md");

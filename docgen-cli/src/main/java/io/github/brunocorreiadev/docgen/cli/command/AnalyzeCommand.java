@@ -202,12 +202,12 @@ public final class AnalyzeCommand implements Callable<Integer> {
     }
   }
 
-  /** What reached the model and what did not: the user must always be able to see it (T-30). */
+  /** What reached the model and what did not: the user must always be able to see it (T-03). */
   /** Rows listed per table; the JSON output always has every file. */
   static final int LISTED = 20;
 
   /**
-   * What left the machine and what did not (threat model T-30): every file sent, with the secrets
+   * What left the machine and what did not (threat model T-03): every file sent, with the secrets
    * redacted from it, and every path held back, with the reason. A large repository lists the first
    * {@value #LISTED} of each; the JSON output has them all.
    */

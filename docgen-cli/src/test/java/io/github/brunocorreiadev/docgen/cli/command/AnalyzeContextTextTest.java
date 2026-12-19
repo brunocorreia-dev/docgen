@@ -62,7 +62,7 @@ class AnalyzeContextTextTest {
 
   @Test
   void aFileNameCannotDriveTheTerminal() {
-    // A repository can hold a file whose name clears the screen when printed raw (T-33).
+    // A repository can hold a file whose name clears the screen when printed raw (T-06).
     ContextPackage.Report context =
         new ContextPackage.Report(
             List.of(new IncludedFile("evil\u001B[2J.js", 10, 0)), List.of(), 10, false);

@@ -26,7 +26,7 @@ class OutputTest {
 
   @Test
   void safeRemovesTerminalEscapesAndBidiOverrides() {
-    // A file name that would clear the screen, and one that would display reversed (T-33).
+    // A file name that would clear the screen, and one that would display reversed (T-06).
     assertThat(Output.safe("evil\u001B[2Jname")).isEqualTo("evil\uFFFD[2Jname");
     assertThat(Output.safe("invoice\u202Efdp.exe")).isEqualTo("invoice\uFFFDfdp.exe");
     assertThat(Output.safe("bell\u0007")).isEqualTo("bell\uFFFD");
@@ -97,6 +97,20 @@ class OutputTest {
     JsonNode error = JsonMapper.builder().build().readTree(err.toString()).get("error");
     assertThat(error.get("code").asString()).isEqualTo("NOT_FOUND");
     assertThat(error.get("hint").isNull()).isTrue();
+  }
+
+  @Test
+  void jsonEscapesWhatATerminalWouldActOnAndKeepsTheValue() {
+    // C1 CSI and DEL pass a standard JSON serializer as they are, and so does a bidi override,
+    // which would show this name reversed when the raw document is printed (T-06).
+    String name = "a\u009B31m\u007Fb invoice\u202Efdp.exe 👩\u200D💻 ação";
+    json().json(Map.of("name", name));
+
+    String raw = out.toString();
+    assertThat(raw)
+        .doesNotContain("\u009B", "\u007F", "\u202E")
+        .contains("\\u009B", "\\u007F", "\\u202E", "👩\u200D💻", "ação");
+    assertThat(JsonMapper.builder().build().readTree(raw).get("name").asString()).isEqualTo(name);
   }
 
   @Test
