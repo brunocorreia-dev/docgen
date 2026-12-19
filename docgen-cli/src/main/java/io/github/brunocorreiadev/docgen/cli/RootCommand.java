@@ -1,0 +1,48 @@
+package io.github.brunocorreiadev.docgen.cli;
+
+import java.util.concurrent.Callable;
+import picocli.CommandLine.Command;
+import picocli.CommandLine.HelpCommand;
+import picocli.CommandLine.Mixin;
+import picocli.CommandLine.Model.CommandSpec;
+import picocli.CommandLine.Spec;
+
+/**
+ * {@code docgen}: the root of the command tree.
+ *
+ * <p>Only implemented commands are listed in {@code subcommands}: a command is declared available
+ * only once it works (B2 rule), so the help never advertises a stub.
+ */
+@Command(
+    name = "docgen",
+    mixinStandardHelpOptions = true,
+    versionProvider = VersionProvider.class,
+    description = "Local-first software engineering assistant.",
+    synopsisSubcommandLabel = "COMMAND",
+    subcommands = HelpCommand.class,
+    footerHeading = "%nExit codes:%n",
+    footer = {
+      "  0    success",
+      "  1    unexpected error (details in the log file)",
+      "  2    invalid arguments",
+      "  3    not found (project, task, note)",
+      "  4    invalid state or conflict (for example, DocGen already open)",
+      "  5    dependency unavailable (engine, Ollama, vault)",
+      "  6    confirmation needed in non-interactive mode",
+      "  130  interrupted (Ctrl+C)",
+      "",
+      "Documentation: docs/cli/README.md"
+    })
+final class RootCommand implements Callable<Integer> {
+
+  @Mixin GlobalOptions options;
+
+  @Spec CommandSpec spec;
+
+  /** {@code docgen} alone shows the usage on standard error and counts as a usage error. */
+  @Override
+  public Integer call() {
+    spec.commandLine().usage(spec.commandLine().getErr());
+    return ExitCodes.USAGE;
+  }
+}

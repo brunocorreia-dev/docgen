@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Logging before Spring starts, in the CLI only (DocGenCli sets logback.configurationFile).
+
+  Without this file Logback's fallback configuration prints DEBUG lines on standard output, which
+  would corrupt the output of commands, including the JSON output. Nothing is logged here: once
+  a command opens the Core, Spring replaces this configuration with logback-spring.xml, which
+  writes the masked log file in the data directory and keeps the console off (RuntimeMode.CLI).
+-->
+<configuration>
+    <statusListener class="ch.qos.logback.core.status.NopStatusListener"/>
+    <root level="OFF"/>
+</configuration>

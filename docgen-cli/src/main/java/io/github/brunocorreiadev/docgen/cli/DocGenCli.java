@@ -1,0 +1,49 @@
+package io.github.brunocorreiadev.docgen.cli;
+
+import java.io.OutputStreamWriter;
+import java.io.PrintStream;
+import java.io.PrintWriter;
+import org.slf4j.LoggerFactory;
+
+/** Entry point of the {@code docgen} command (ADR 0011). */
+public final class DocGenCli {
+
+  static final String LOGBACK_CONFIGURATION_PROPERTY = "logback.configurationFile";
+  static final String QUIET_LOGBACK_CONFIGURATION = "docgen-cli-logback.xml";
+
+  private DocGenCli() {}
+
+  public static void main(String[] args) {
+    silenceLoggingUntilTheCoreStarts();
+    PrintWriter out = writer(System.out);
+    PrintWriter err = writer(System.err);
+    int exitCode = Cli.run(CliContext.system(out, err), args);
+    System.exit(exitCode);
+  }
+
+  /**
+   * Starts Logback with a configuration that logs nothing, then forgets the property.
+   *
+   * <p>Without a configuration Logback prints DEBUG lines on standard output, which would break
+   * {@code --output json} and scripts. Once a command opens the Core, Spring Boot replaces this
+   * configuration with the backend's logback-spring.xml (log file in the data directory). The
+   * property is cleared right after Logback reads it, because Spring Boot warns about it otherwise.
+   * A value set by the user is left alone.
+   */
+  private static void silenceLoggingUntilTheCoreStarts() {
+    if (System.getProperty(LOGBACK_CONFIGURATION_PROPERTY) != null) {
+      return;
+    }
+    System.setProperty(LOGBACK_CONFIGURATION_PROPERTY, QUIET_LOGBACK_CONFIGURATION);
+    try {
+      LoggerFactory.getILoggerFactory();
+    } finally {
+      System.clearProperty(LOGBACK_CONFIGURATION_PROPERTY);
+    }
+  }
+
+  /** Writes in the console's own charset (Windows consoles are not always UTF-8). */
+  private static PrintWriter writer(PrintStream stream) {
+    return new PrintWriter(new OutputStreamWriter(stream, stream.charset()), true);
+  }
+}
