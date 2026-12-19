@@ -12,8 +12,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -45,7 +43,6 @@ public class TaskWorkflow {
   /** Failure code of a task that needed more correction rounds than allowed. Not recoverable. */
   public static final String ITERATION_LIMIT = "ITERATION_LIMIT";
 
-  private static final Logger LOG = LoggerFactory.getLogger(TaskWorkflow.class);
   private static final Pattern SHA256 = Pattern.compile("[0-9a-f]{64}");
 
   /** States reached only through a dedicated method, never through {@link #advance}. */
@@ -279,10 +276,6 @@ public class TaskWorkflow {
           true,
           Actor.SYSTEM);
       failed.add(task.id());
-    }
-    if (!failed.isEmpty()) {
-      LOG.warn(
-          "{} task(s) were interrupted by the last shutdown; resume them to go on", failed.size());
     }
     return failed;
   }
