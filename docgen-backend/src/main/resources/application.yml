@@ -2,8 +2,8 @@ spring:
   application:
     name: docgen
   main:
-    # No web server in the Java application (D-01, ADR 0002).
-    web-application-type: none
+    # The web application type is not set here: DocGenBootstrap pins it per runtime mode, and only
+    # the server mode of docgen-api runs a web server (ADR 0012).
     banner-mode: off
   # Persistence (ADR 0003). The database URL comes from the data directory (DatabaseSettings).
   jpa:
