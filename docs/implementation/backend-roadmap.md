@@ -114,6 +114,20 @@ Códigos de saída propostos:
 contexto Spring real e banco temporário, saída JSON estável (snapshot), códigos de saída, CLI nos 3
 SOs no CI. **Aceite:** comandos da B2 funcionando no Linux, Windows e macOS; desktop verde.
 
+**Situação em 2026-12-19:**
+
+| Tarefa | Situação |
+|---|---|
+| B2-T1 | **Parcial.** `docgen-cli` no reactor, enforcer sem JavaFX, `tasks` → `concurrency`. O `docgen-api` foi para a B4, junto com o primeiro endpoint: criá-lo agora só traria Spring Web e Tomcat sem nada para servir |
+| B2-T2 | **Parcial.** Modos `CLI` e `DESKTOP`. O modo `SERVER` entra na B4, pelo mesmo motivo |
+| B2-T3 a B2-T10 | **Feito.** Comandos e opções no [guia da CLI](../cli/README.md) |
+| B2-T11 | **Parcial.** O lançador `docgen-cli` está nos três pacotes, com teste de fumaça no app-image e no app instalado. No Linux e no macOS, o usuário cria o link `docgen`. No Windows, ainda não há comando `docgen` no `PATH`: a pasta do app no `PATH` acharia `DocGen.exe`, porque o Windows não diferencia maiúsculas de minúsculas. A saída é um `docgen.cmd` numa pasta própria, registrada no `PATH` pelo MSI (recursos WiX do `jpackage`); isso fica para a B10, com o resto do empacotamento da CLI. Os comandos que abrem o Core levam 4–5 s, acima da meta de ~2 s ([D-44](../architecture/architecture-decisions.md#d-44), proposta) |
+
+Testes: 105 na CLI, com Picocli e o Core real num banco temporário, e um processo real para
+`Ctrl+C`. Os testes de fumaça do pacote cobrem os comandos nos três sistemas. O JSON tem asserções
+campo a campo, mas ainda não tem snapshot nem verificação contra o OpenAPI; a conformidade com o
+contrato entra na B4 (D-33).
+
 ### B3 — Persistência e tarefas
 
 | Tarefa | Entrega |

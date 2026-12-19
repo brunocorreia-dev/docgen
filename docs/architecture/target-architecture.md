@@ -377,8 +377,13 @@ nunca altera políticas internas: políticas são código, não prompt.
 
 ## 13. Distribuição
 
-- `jpackage` continua produzindo instaladores com Java e a engine embutidos (P10). O lançador
-  principal passa a ser o executável `docgen` (CLI), registrado no `PATH`.
+- `jpackage` continua produzindo instaladores com Java e a engine embutidos (P10). A CLI é um
+  segundo lançador do pacote, `docgen-cli`, com o mesmo runtime e a mesma engine; o usuário a chama
+  como `docgen` por um link no `PATH`. O nome evita a colisão com `DocGen` nos sistemas de arquivos
+  que não diferenciam maiúsculas de minúsculas (macOS e Windows). Enquanto o desktop JavaFX estiver
+  no pacote, os dois lançadores dividem a mesma pasta de jars e o mesmo class path [D-43].
+- Tempo de partida: `--version` e `--help` não iniciam o Spring; os demais comandos levam 4–5 s
+  sem o servidor local [D-44, proposta].
 - A GUI Web, quando existir, é empacotada como arquivos estáticos servidos pelo Java Core em
   `docgen ui`; o build do frontend é responsabilidade do Antigravity.
 - O executável desktop JavaFX sai dos instaladores quando a GUI Web atingir paridade [D-28].

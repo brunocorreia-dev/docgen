@@ -12,6 +12,7 @@
 | [Instalação](usuario/instalacao.md) | Instaladores, conferência do download, Ollama, primeiros passos, pasta de dados e desinstalação. |
 | [Changelog](../CHANGELOG.md) | Novidades e limitações conhecidas de cada versão. |
 | [Rodar hoje](usuario/rodar-hoje.md) | Os dois caminhos para usar o DocGen agora e o que acontece com os seus dados (banco cifrado). |
+| [Linha de comando](cli/README.md) | Comandos `docgen` disponíveis, saída JSON, códigos de saída, cancelamento, instalação no `PATH` e tempo de partida. |
 
 ## Produto
 
@@ -38,7 +39,7 @@ API local, agentes e memória. As decisões viraram os ADRs 0011 a 0016.
 | Documento | Conteúdo |
 |---|---|
 | [Arquitetura de destino](architecture/target-architecture.md) | Processos, módulos, fluxo e máquina de estados, agentes, memória, conhecimento, API, segurança e distribuição. |
-| [Decisões propostas](architecture/architecture-decisions.md) | D-28 a D-43, cada uma com contexto, opções, recomendação e impacto. |
+| [Decisões propostas](architecture/architecture-decisions.md) | D-28 a D-44, cada uma com contexto, opções, recomendação e impacto. |
 | [Roadmap do backend](implementation/backend-roadmap.md) | Fases B0 a B10, tarefas, critérios de aceitação e mapa dos comandos. |
 | [Plano de migração](implementation/migration-plan.md) | Inventário do que se reaproveita, incompatibilidades, estratégia, dependências e riscos. |
 | [Contrato da API local](api/openapi.yaml) | OpenAPI 3.1 da API `/api/v1` (rascunho), fonte da verdade entre backend e GUI Web. |

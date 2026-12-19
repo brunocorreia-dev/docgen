@@ -3,7 +3,7 @@
 | Campo | Valor |
 |---|---|
 | Documento | Decisões propostas para o backend CLI-first |
-| Status | **Decidido** — D-28 a D-43 aprovadas pelo autor em 2026-12-19, sem alterações |
+| Status | **Decidido** — D-28 a D-43 aprovadas pelo autor em 2026-12-19, sem alterações. **D-44 proposta**, aguarda decisão |
 | Data | 2026-12-19 |
 | Relacionados | [Arquitetura de destino](target-architecture.md), [Decisões pendentes da v0.1](../arquitetura/decisoes-pendentes.md), [ADRs](../adr/README.md), [Plano de migração](../implementation/migration-plan.md) |
 
@@ -35,6 +35,7 @@ Este documento continua a numeração do [registro de decisões](../arquitetura/
 | [D-41](#d-41) | Índice lexical | BM25 próprio sobre tabelas do H2 | Não | Fase B5 | **Decidida (2026-12-19)** — ADR 0016 |
 | [D-42](#d-42) | Recuperação de tarefas | Checkpoint por etapa; retomada explícita | Não (estende EP02-T07) | Fase B3 | **Decidida (2026-12-19)** — ADR 0013 |
 | [D-43](#d-43) | Distribuição da CLI | `jpackage` com lançador `docgen` no `PATH`; medir partida | Não | Fase B2 | **Decidida (2026-12-19)** — ADR 0011 |
+| [D-44](#d-44) | Tempo de partida da CLI | Aceitar ~4–5 s na B2; reaproveitar o servidor local (D-30) na B4; medir de novo | Não | Nada agora; B4 | **Proposta** — aguarda decisão |
 
 ---
 
@@ -236,6 +237,57 @@ Este documento continua a numeração do [registro de decisões](../arquitetura/
   Medir o tempo de partida dos comandos que iniciam o Core; se passar de ~2 s, avaliar CDS/AOT cache
   do Spring Boot antes de qualquer outra tecnologia.
 - **Fora desta decisão:** GraalVM native-image (dependência nova e incompatibilidades com JNA/H2).
+- **Resultado (B2-T11):** o lançador entrou no pacote como `docgen-cli`, ao lado do `DocGen`, porque
+  macOS e Windows não diferenciam maiúsculas de minúsculas no nome de arquivo. O usuário cria um link
+  `docgen` no `PATH` ([guia da CLI](../cli/README.md#7-instalação-o-comando-docgen-no-path)).
+  `--version` e `--help` levam 0,4–0,5 s. Os comandos que abrem o Core levam 4–5 s, acima da meta.
+  A CDS foi avaliada e não resolve dentro do pacote (D-44).
+
+### D-44
+**Tempo de partida da CLI**
+
+- **Contexto:** medido em B2-T11 com o lançador do app-image de Linux, num contêiner de 4 núcleos
+  Xeon a 2,1 GHz, com mediana de 5 a 7 execuções. `project list` leva 3,9–5,2 s e `status` 4,8 s;
+  a meta da D-43 era ~2 s. Num `project list` de ~4,9 s, o log mostra onde o tempo vai:
+
+  | Trecho | Tempo |
+  |---|---|
+  | JVM até o início do Spring | ~1,2 s |
+  | Contexto e varredura de componentes | ~1,0 s |
+  | Hikari, H2 e Flyway | ~0,15 s |
+  | Inicialização do Hibernate | ~1,2 s |
+  | Repositórios JPA e parser de HQL | ~1,0 s |
+
+  Ainda não há medição num computador de desenvolvimento comum, que costuma ser mais rápido.
+- **O que foi avaliado e não resolve:**
+
+  | Técnica | Resultado | Por que não |
+  |---|---|---|
+  | CDS base no runtime do `jlink` | Ganho dentro do ruído | +13 MB sem efeito medível |
+  | AppCDS dinâmico (JDK 21) | 3,9 → 2,3 s (−41%) no lugar onde foi gerado | O arquivo guarda os caminhos absolutos do class path. Com o app movido, a JVM recusa o arquivo ("Required classpath entry does not exist"), e o instalador sempre move o app |
+  | `-XX:TieredStopAtLevel=1` | ~−10% | Deixa mais lentas as operações longas, como a análise |
+  | `spring.main.lazy-initialization` | ~−5% | Erros de configuração passam a aparecer no meio do comando |
+
+- **Opções:**
+  1. **Servidor local (D-30), na B4:** quando `docgen serve` ou `docgen ui` está rodando, a CLI fala
+     HTTP com ele e não inicia o Spring. Usa só o que a B4 já vai entregar. Sem servidor, a partida
+     continua em 4–5 s.
+  2. **AppCDS por usuário:** gerar o arquivo na pasta de dados na primeira execução
+     (`-XX:+AutoCreateSharedArchive`, disponível no JDK 21). Exige um lançador intermediário, porque
+     a configuração do `jpackage` só expande `$APPDIR`, e não a pasta do usuário. Também exige
+     regenerar o arquivo a cada atualização do app. Não medido assim.
+  3. **JDK 25 com cache AOT (JEPs 483, 514 e 515):** é o sucessor da CDS. Contraria o Java 21
+     fixado no pedido e muda o runtime do pacote inteiro. Falta confirmar se o cache aceita o app
+     movido. Não medido.
+  4. **Spring AOT no JVM (`process-aot`):** gera as definições de beans na compilação. As condições
+     ficam fixadas no build, e o Core roda em modos diferentes (CLI, desktop e, na B4, servidor),
+     cada um com sua saída AOT. Não medido.
+  5. **Aceitar o tempo atual:** os comandos que abrem o Core são raros num script, e a análise já
+     leva minutos com o modelo.
+- **Recomendação:** 5 agora e 1 na B4, medindo de novo ao fim da B4. Reavaliar 2 ou 3 só se a
+  partida sem servidor atrapalhar o uso real. A 3 depende de decidir antes sobre sair do Java 21.
+- **Impacto:** nenhum código na B2. A meta de ~2 s da D-43 passa a valer para os comandos com o
+  servidor ativo, a partir da B4.
 
 ---
 
