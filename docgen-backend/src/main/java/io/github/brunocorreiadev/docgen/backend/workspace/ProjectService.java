@@ -76,6 +76,13 @@ public class ProjectService {
     return projects.findAllByOrderByNameAscCreatedAtAsc().stream().map(Project::toInfo).toList();
   }
 
+  /** Number of registered projects, for status reports. */
+  @Transactional(readOnly = true)
+  public long count() {
+    ThreadGuard.requireNotUiThread("count projects");
+    return projects.count();
+  }
+
   /** The project and whether its repository is still there and readable. */
   @Transactional(readOnly = true)
   public OpenedProject open(UUID id) {
