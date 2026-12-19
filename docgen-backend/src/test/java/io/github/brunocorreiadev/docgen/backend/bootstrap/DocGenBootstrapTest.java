@@ -4,9 +4,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.brunocorreiadev.docgen.backend.TestBackendApplication;
 import io.github.brunocorreiadev.docgen.backend.concurrency.BackgroundTaskExecutor;
+import io.github.brunocorreiadev.docgen.backend.engine.EngineProperties;
 import io.github.brunocorreiadev.docgen.backend.logging.LogFiles;
 import io.github.brunocorreiadev.docgen.backend.platform.DataDirectory;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.PrintStream;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.nio.charset.StandardCharsets;
@@ -107,6 +110,62 @@ class DocGenBootstrapTest {
     String log = Files.readString(dataDirectory.logFile(), StandardCharsets.UTF_8);
     assertThat(log).contains("engine replied to Bearer ****");
     assertThat(log).doesNotContain("abc.def-ghi").doesNotContain(HEX_TOKEN);
+  }
+
+  @Test
+  void cliModeIsHeadlessAndLeavesTheEngineStopped() throws IOException {
+    DataDirectory dataDirectory = DataDirectory.ensureCreated(temp.resolve("data"));
+    // Spring only sets java.awt.headless when it is unset, as it is in a fresh CLI JVM; earlier
+    // tests in this JVM may have set it.
+    String previousHeadless = System.clearProperty("java.awt.headless");
+
+    try (RunningApplication app =
+        DocGenBootstrap.start(TestBackendApplication.class, dataDirectory, RuntimeMode.CLI)) {
+      assertThat(app.context().getEnvironment().getProperty(RuntimeMode.PROPERTY)).isEqualTo("CLI");
+      assertThat(System.getProperty("java.awt.headless")).isEqualTo("true");
+      // The engine starts on demand in the CLI; nothing may launch it in the background.
+      assertThat(app.context().getBean(EngineProperties.class).autostart()).isFalse();
+    } finally {
+      if (previousHeadless == null) {
+        System.clearProperty("java.awt.headless");
+      } else {
+        System.setProperty("java.awt.headless", previousHeadless);
+      }
+    }
+  }
+
+  @Test
+  void desktopModeStillStartsTheEngineOnItsOwn() throws IOException {
+    DataDirectory dataDirectory = DataDirectory.ensureCreated(temp.resolve("data"));
+
+    try (RunningApplication app =
+        DocGenBootstrap.start(TestBackendApplication.class, dataDirectory)) {
+      assertThat(app.context().getEnvironment().getProperty(RuntimeMode.PROPERTY))
+          .isEqualTo("DESKTOP");
+      assertThat(app.context().getBean(EngineProperties.class).autostart()).isTrue();
+    }
+  }
+
+  @Test
+  void cliModeKeepsStandardOutputForTheCommand() throws IOException {
+    // Scripts parse what a command prints; a log line on stdout would corrupt --output json.
+    DataDirectory dataDirectory = DataDirectory.ensureCreated(temp.resolve("data"));
+    PrintStream original = System.out;
+    ByteArrayOutputStream captured = new ByteArrayOutputStream();
+    System.setOut(new PrintStream(captured, true, StandardCharsets.UTF_8));
+    try (RunningApplication ignored =
+        DocGenBootstrap.start(TestBackendApplication.class, dataDirectory, RuntimeMode.CLI)) {
+      LoggerFactory.getLogger("docgen.test").warn("cli log line that belongs in the file");
+    } finally {
+      System.setOut(original);
+    }
+
+    assertThat(captured.toString(StandardCharsets.UTF_8))
+        .doesNotContain("cli log line that belongs in the file")
+        .doesNotContain("DocGen backend started");
+    assertThat(Files.readString(dataDirectory.logFile(), StandardCharsets.UTF_8))
+        .contains("cli log line that belongs in the file")
+        .contains("mode: CLI");
   }
 
   /** Inodes of TCP sockets in LISTEN state (st = 0A) that belong to this process. */

@@ -28,7 +28,8 @@ logging:
 # with the PyInstaller build; development and tests set docgen.engine.command instead.
 docgen:
   engine:
-    autostart: true
+    # autostart is not set here: it defaults to true (EngineProperties) and the CLI mode turns it
+    # off through default properties, which application.yml would otherwise override (RuntimeMode).
     handshake-timeout: 30s
     connect-timeout: 2s
     request-timeout: 10s

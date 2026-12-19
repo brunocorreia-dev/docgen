@@ -27,21 +27,36 @@ public final class ApplicationLifecycle implements AutoCloseable {
   }
 
   /**
+   * Starts the desktop application's instance; see {@link #start(Class, Path, RuntimeMode,
+   * String...)}.
+   */
+  public static Optional<ApplicationLifecycle> start(
+      Class<?> primarySource, Path dataDirectoryPath, String... args) throws IOException {
+    return start(primarySource, dataDirectoryPath, RuntimeMode.DESKTOP, args);
+  }
+
+  /**
    * Prepares the data directory, takes the instance lock and starts the Spring context.
+   *
+   * <p>The lock comes first: two processes must never open the same database (ADR 0013), whatever
+   * interface each one serves.
    *
    * @return the started instance, or empty if another DocGen instance already uses this data
    *     directory
    */
   public static Optional<ApplicationLifecycle> start(
-      Class<?> primarySource, Path dataDirectoryPath, String... args) throws IOException {
+      Class<?> primarySource, Path dataDirectoryPath, RuntimeMode mode, String... args)
+      throws IOException {
     Objects.requireNonNull(primarySource, "primarySource");
+    Objects.requireNonNull(mode, "mode");
     DataDirectory dataDirectory = DataDirectory.ensureCreated(dataDirectoryPath);
     Optional<SingleInstanceLock> lock = SingleInstanceLock.tryAcquire(dataDirectory.lockFile());
     if (lock.isEmpty()) {
       return Optional.empty();
     }
     try {
-      RunningApplication application = DocGenBootstrap.start(primarySource, dataDirectory, args);
+      RunningApplication application =
+          DocGenBootstrap.start(primarySource, dataDirectory, mode, args);
       return Optional.of(new ApplicationLifecycle(lock.get(), application));
     } catch (RuntimeException startupFailure) {
       // Spring configures logging before it creates beans, so the log file may already be open.

@@ -20,8 +20,10 @@ import org.springframework.context.ConfigurableApplicationContext;
 /**
  * Starts the Spring context of the DocGen application.
  *
- * <p>Used by the desktop module after it has resolved the data directory and acquired the
- * single-instance lock (ADR 0002). Never starts a web server (D-01).
+ * <p>Used by the desktop and CLI modules after they have resolved the data directory and acquired
+ * the single-instance lock (ADR 0013). The {@link RuntimeMode} decides process-level behaviour; the
+ * services are the same in every mode. Never starts a web server: the local API (ADR 0012) adds its
+ * own mode in phase B4.
  */
 public final class DocGenBootstrap {
 
@@ -31,25 +33,34 @@ public final class DocGenBootstrap {
 
   private DocGenBootstrap() {}
 
+  /** Starts the context for the desktop application, as before the runtime modes existed. */
+  public static RunningApplication start(
+      Class<?> primarySource, DataDirectory dataDirectory, String... args) {
+    return start(primarySource, dataDirectory, RuntimeMode.DESKTOP, args);
+  }
+
   /**
    * Starts the context.
    *
-   * @param primarySource Spring configuration class (the desktop application or a test config)
+   * @param primarySource Spring configuration class (the desktop application, the CLI or a test
+   *     config)
    * @param dataDirectory application data directory; logs are written under it
+   * @param mode the interface that drives this instance
    * @param args command-line arguments
    */
   public static RunningApplication start(
-      Class<?> primarySource, DataDirectory dataDirectory, String... args) {
+      Class<?> primarySource, DataDirectory dataDirectory, RuntimeMode mode, String... args) {
     Objects.requireNonNull(primarySource, "primarySource");
     Objects.requireNonNull(dataDirectory, "dataDirectory");
+    Objects.requireNonNull(mode, "mode");
     long startNanos = System.nanoTime();
 
     DatabaseKeyStore.StoredKey databaseKey = DatabaseEncryption.prepare(dataDirectory);
     ConfigurableApplicationContext context =
         new SpringApplicationBuilder(primarySource)
             .web(WebApplicationType.NONE)
-            .headless(false)
-            .properties(defaultProperties(dataDirectory, databaseKey.hex()))
+            .headless(mode.headless())
+            .properties(defaultProperties(dataDirectory, databaseKey.hex(), mode))
             // Services get the data directory as a bean instead of re-resolving it; the settings
             // screen shows how the database key is protected (ADR 0009).
             .initializers(starting -> {
@@ -72,17 +83,23 @@ public final class DocGenBootstrap {
                 startupTime.toMillis(),
                 null));
     log.info(
-        "DocGen backend started in {} ms (data directory: {})",
+        "DocGen backend started in {} ms (mode: {}, data directory: {})",
         startupTime.toMillis(),
+        mode,
         dataDirectory);
     return new RunningApplication(context, dataDirectory, startupTime);
   }
 
-  static Map<String, Object> defaultProperties(DataDirectory dataDirectory, String databaseKey) {
+  static Map<String, Object> defaultProperties(
+      DataDirectory dataDirectory, String databaseKey, RuntimeMode mode) {
     Map<String, Object> properties = new HashMap<>();
     properties.put(DATA_DIR_PROPERTY, dataDirectory.root().toString());
+    properties.put(RuntimeMode.PROPERTY, mode.name());
     properties.put("logging.file.name", dataDirectory.logFile().toString());
     properties.putAll(DatabaseSettings.springProperties(dataDirectory, databaseKey));
+    // Default properties lose to application.yml, system properties and the environment, so a
+    // developer can still turn the console log back on with -Dlogging.threshold.console=INFO.
+    properties.putAll(mode.properties());
     return Map.copyOf(properties);
   }
 }
