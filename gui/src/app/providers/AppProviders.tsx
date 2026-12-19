@@ -16,10 +16,15 @@ import {
 import { resolveRuntimeConfig, type ApiRuntimeConfig } from '@/services/api/config';
 import { createDocGenClient, type DocGenApiClient } from '@/services/api/docgenClient';
 import { isApiError } from '@/services/api/errors';
+import {
+  extractLaunchCodeFromHash,
+  stripLaunchCodeFromLocation,
+} from '@/services/api/session';
 import { SseClient, type SseConnectionState } from '@/services/events/sseClient';
 import type { DataMode, RealtimeEvent } from '@/types/domain';
 
 export type RealtimeEventListener = (event: RealtimeEvent) => void;
+export type SessionStatus = 'ready' | 'exchanging' | 'unauthenticated' | 'ended';
 
 export interface WorkspaceContextValue {
   apiClient: DocGenApiClient;
@@ -32,6 +37,9 @@ export interface WorkspaceContextValue {
   reconnectSse: () => void;
   subscribeRealtimeEvents: (listener: RealtimeEventListener) => () => void;
   isOnline: boolean;
+  sessionStatus: SessionStatus;
+  sessionError: unknown;
+  endSession: () => Promise<void>;
 }
 
 const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
@@ -132,6 +140,15 @@ function WorkspaceStateProvider({
 }: WorkspaceStateProviderProps) {
   const queryClient = useQueryClient();
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
+  const [pendingLaunchCode, setPendingLaunchCode] = useState<string | null>(() =>
+    apiClient.mode === 'live' && typeof window !== 'undefined'
+      ? extractLaunchCodeFromHash(window.location.hash)
+      : null,
+  );
+  const [sessionStatus, setSessionStatus] = useState<SessionStatus>(() =>
+    pendingLaunchCode ? 'exchanging' : 'ready',
+  );
+  const [sessionError, setSessionError] = useState<unknown>(null);
   const [sseState, setSseState] = useState<SseConnectionState>(
     apiClient.mode === 'demo' ? 'demo_static' : 'idle',
   );
@@ -142,6 +159,8 @@ function WorkspaceStateProvider({
 
   const sseClientRef = useRef<SseClient | null>(null);
   const listenersRef = useRef<Set<RealtimeEventListener>>(new Set());
+  // Prevents React 19 StrictMode double-effect invocation from re-posting a single-use launch code.
+  const exchangedCodeRef = useRef<string | null>(null);
 
   useEffect(() => {
     const onOnline = () => setIsOnline(true);
@@ -154,6 +173,29 @@ function WorkspaceStateProvider({
     };
   }, []);
 
+  // Exchange one-time `#code=<launchCode>` fragment for the HttpOnly `docgen_session` cookie
+  // (docs/api/frontend-integration.md §1) before queries or SSE start.
+  useEffect(() => {
+    if (apiClient.mode !== 'live' || !pendingLaunchCode) return;
+    if (exchangedCodeRef.current === pendingLaunchCode) return;
+
+    exchangedCodeRef.current = pendingLaunchCode;
+    stripLaunchCodeFromLocation();
+
+    apiClient
+      .createSession(pendingLaunchCode)
+      .then(() => {
+        setPendingLaunchCode(null);
+        setSessionError(null);
+        setSessionStatus('ready');
+      })
+      .catch((error: unknown) => {
+        setPendingLaunchCode(null);
+        setSessionError(error);
+        setSessionStatus('unauthenticated');
+      });
+  }, [apiClient, pendingLaunchCode]);
+
   useEffect(() => {
     if (apiClient.mode === 'demo') {
       sseClientRef.current = null;
@@ -161,7 +203,7 @@ function WorkspaceStateProvider({
       setSseReconnectAttempt(0);
       return;
     }
-    if (!enableRealtime) {
+    if (!enableRealtime || sessionStatus !== 'ready') {
       sseClientRef.current = null;
       return;
     }
@@ -186,7 +228,7 @@ function WorkspaceStateProvider({
       sseClient.stop();
       sseClientRef.current = null;
     };
-  }, [apiClient, enableRealtime, queryClient, sseEventSourceFactory]);
+  }, [apiClient, enableRealtime, queryClient, sessionStatus, sseEventSourceFactory]);
 
   const reconnectSse = useCallback(() => {
     sseClientRef.current?.reconnectNow();
@@ -198,6 +240,23 @@ function WorkspaceStateProvider({
       listenersRef.current.delete(listener);
     };
   }, []);
+
+  const endSession = useCallback(async () => {
+    if (apiClient.mode === 'live') {
+      try {
+        await apiClient.deleteSession();
+      } catch (error) {
+        if (!isApiError(error) || error.kind !== 'UNAUTHORIZED') {
+          throw error;
+        }
+      }
+    }
+    sseClientRef.current?.stop();
+    sseClientRef.current = null;
+    setSseState('disconnected');
+    queryClient.clear();
+    setSessionStatus('ended');
+  }, [apiClient, queryClient]);
 
   const value = useMemo<WorkspaceContextValue>(
     () => ({
@@ -211,6 +270,9 @@ function WorkspaceStateProvider({
       reconnectSse,
       subscribeRealtimeEvents,
       isOnline,
+      sessionStatus,
+      sessionError,
+      endSession,
     }),
     [
       apiClient,
@@ -220,6 +282,9 @@ function WorkspaceStateProvider({
       reconnectSse,
       subscribeRealtimeEvents,
       isOnline,
+      sessionStatus,
+      sessionError,
+      endSession,
     ],
   );
 

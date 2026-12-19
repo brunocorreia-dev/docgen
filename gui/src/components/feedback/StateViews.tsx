@@ -2,9 +2,11 @@ import {
   AlertCircle,
   FlaskConical,
   Inbox,
+  KeyRound,
   Lock,
   RefreshCw,
   ServerOff,
+  Terminal,
   WifiOff,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -51,18 +53,40 @@ export interface ErrorStateProps {
   onRetry?: () => void;
 }
 
+function problemRecoveryHint(code: string | undefined): string | null {
+  switch (code) {
+    case 'APPROVAL_OUTDATED':
+      return 'The plan or change set was updated since you opened it. Review the latest version before approving.';
+    case 'INVALID_STATE':
+      return 'This resource changed state outside this view (for example, via the CLI). Reload to inspect the current state.';
+    case 'DEPENDENCY_UNAVAILABLE':
+      return 'A local dependency (engine, Ollama, or vault) is currently unavailable. Check System Status or Models.';
+    case 'RATE_LIMITED':
+      return 'Too many requests sent to the local server. Wait briefly before retrying.';
+    default:
+      return null;
+  }
+}
+
 export function ErrorState({ title = 'Unable to load data', error, onRetry }: ErrorStateProps) {
   if (isApiError(error) && error.kind === 'BACKEND_UNAVAILABLE') {
     return <BackendUnavailableState message={error.message} onRetry={onRetry} />;
+  }
+  if (isApiError(error) && error.kind === 'UNAUTHORIZED') {
+    return <SessionExpiredState message={error.message} traceId={error.traceId} onRetry={onRetry} />;
   }
   if (isApiError(error) && error.kind === 'PERMISSION_DENIED') {
     return <PermissionDeniedState message={error.message} />;
   }
 
   const message =
-    error instanceof Error ? error.message : 'An unexpected error occurred while contacting the backend.';
+    error instanceof Error
+      ? error.message
+      : 'An unexpected error occurred while contacting the backend.';
   const code = isApiError(error) ? error.code : undefined;
   const traceId = isApiError(error) ? error.traceId : undefined;
+  const fieldErrors = isApiError(error) ? error.fieldErrors : [];
+  const recoveryHint = problemRecoveryHint(code);
 
   return (
     <div
@@ -74,8 +98,21 @@ export function ErrorState({ title = 'Unable to load data', error, onRetry }: Er
         <div className="min-w-0 flex-1">
           <h3 className="text-[13px] font-semibold text-[var(--dg-text-primary)]">{title}</h3>
           <p className="mt-1 text-[12px] text-[var(--dg-text-secondary)]">{message}</p>
+          {recoveryHint && (
+            <p className="mt-1 text-[12px] text-[var(--dg-text-primary)]">{recoveryHint}</p>
+          )}
+          {fieldErrors.length > 0 && (
+            <ul className="mt-2 space-y-1 font-mono text-[11px] text-[var(--dg-text-primary)]">
+              {fieldErrors.map((fieldError) => (
+                <li key={`${fieldError.field}-${fieldError.message}`}>
+                  <span className="text-[var(--dg-danger)]">{fieldError.field}</span>:{' '}
+                  {fieldError.message}
+                </li>
+              ))}
+            </ul>
+          )}
           {(code || traceId) && (
-            <p className="mt-1 font-mono text-[11px] text-[var(--dg-text-muted)]">
+            <p className="mt-1.5 font-mono text-[11px] text-[var(--dg-text-muted)]">
               {code ? `Code: ${code}` : ''}
               {code && traceId ? ' · ' : ''}
               {traceId ? `Trace: ${traceId}` : ''}
@@ -86,6 +123,63 @@ export function ErrorState({ title = 'Unable to load data', error, onRetry }: Er
               <Button size="sm" variant="secondary" onClick={onRetry}>
                 <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />
                 Retry
+              </Button>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Shown on HTTP 401 (`UNAUTHENTICATED`) or after ending a local GUI session.
+ * Follows docs/api/frontend-integration.md §1: DocGen uses single-use launch codes
+ * exchanged for HttpOnly cookies — there is no password login form.
+ */
+export function SessionExpiredState({
+  title = 'Local Session Required',
+  message,
+  traceId,
+  onRetry,
+}: {
+  title?: string;
+  message?: string;
+  traceId?: string;
+  onRetry?: () => void;
+}) {
+  return (
+    <div
+      role="alert"
+      className="rounded-[var(--dg-radius-lg)] border border-[var(--dg-warning-border)] bg-[var(--dg-bg-surface)] p-5"
+    >
+      <div className="flex items-start gap-3">
+        <KeyRound aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-[var(--dg-warning)]" />
+        <div className="min-w-0 flex-1">
+          <h3 className="text-[14px] font-semibold text-[var(--dg-text-primary)]">{title}</h3>
+          <p className="mt-1 text-[13px] text-[var(--dg-text-secondary)]">
+            {message ||
+              'Your local DocGen session cookie is missing, expired, or was closed. Re-open this interface from the terminal to issue a fresh single-use launch code.'}
+          </p>
+          <div className="mt-3 inline-flex items-center gap-2 rounded-[var(--dg-radius-md)] border border-[var(--dg-border-default)] bg-[var(--dg-bg-canvas)] px-3 py-1.5 font-mono text-[12px] text-[var(--dg-text-primary)]">
+            <Terminal aria-hidden="true" className="h-3.5 w-3.5 text-[var(--dg-accent)]" />
+            <code>docgen ui</code>
+          </div>
+          <p className="mt-2 text-[12px] text-[var(--dg-text-muted)]">
+            Launch codes are single-use and expire after 60 seconds. Sessions are authenticated
+            exclusively through <code className="font-mono">HttpOnly</code> cookies without
+            storing tokens in browser storage.
+          </p>
+          {traceId && (
+            <p className="mt-1.5 font-mono text-[11px] text-[var(--dg-text-muted)]">
+              Trace: {traceId}
+            </p>
+          )}
+          {onRetry && (
+            <div className="mt-3">
+              <Button size="sm" variant="secondary" onClick={onRetry}>
+                <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />
+                Check Session
               </Button>
             </div>
           )}

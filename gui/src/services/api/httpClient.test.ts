@@ -5,10 +5,10 @@ import { ApiError } from './errors';
 import { HttpClient } from './httpClient';
 
 describe('resolveRuntimeConfig', () => {
-  it('defaults to live mode and loopback baseUrl', () => {
+  it('defaults to live mode and same-origin baseUrl for local proxy and Java static hosting', () => {
     const config = resolveRuntimeConfig({});
     expect(config.dataMode).toBe('live');
-    expect(config.baseUrl).toBe('http://127.0.0.1:8080');
+    expect(config.baseUrl).toBe('');
   });
 
   it('allows explicit demo mode only outside production builds', () => {
