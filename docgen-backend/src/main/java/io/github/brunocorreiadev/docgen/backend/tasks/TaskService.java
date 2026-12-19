@@ -14,13 +14,10 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.regex.Pattern;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -37,9 +34,6 @@ public class TaskService {
 
   /** Longest rejection comment, as in the contract's {@code RejectionDecision.comment}. */
   public static final int MAX_COMMENT_LENGTH = 4000;
-
-  /** The start of an id as people type it: hex digits and the dashes of the canonical form. */
-  private static final Pattern ID_PREFIX = Pattern.compile("[0-9a-f-]{1,36}");
 
   private final TaskRepository tasks;
   private final TaskTransitionRepository history;
@@ -133,20 +127,19 @@ public class TaskService {
   /**
    * Tasks whose id starts with {@code prefix}, for the short ids the CLI prints (B3-T6).
    *
-   * <p>The prefix is case-insensitive and may hold only hex digits and dashes, so it never carries
-   * a LIKE wildcard into the query. At most {@code max} tasks come back, in id order: the caller
-   * only needs to tell "one" from "several".
+   * <p>The same filter as {@code GET /tasks?idPrefix=}, so the CLI resolves a short id the same way
+   * in process and against the server. The prefix is case-insensitive and may hold only hex digits
+   * and dashes ({@link TaskQuery} refuses anything else, the empty text included). At most {@code
+   * max} tasks come back: the caller only needs to tell "one" from "several".
    */
   @Transactional(readOnly = true)
   public List<TaskInfo> findByIdPrefix(String prefix, int max) {
-    String text = prefix == null ? "" : prefix.strip().toLowerCase(Locale.ROOT);
-    if (!ID_PREFIX.matcher(text).matches()) {
-      throw new TaskException(Reason.INVALID_INPUT, "not the start of a task id: " + prefix);
-    }
     if (max < 1 || max > TaskQuery.MAX_LIMIT) {
       throw new IllegalArgumentException("max must be between 1 and " + TaskQuery.MAX_LIMIT);
     }
-    return views.infos(tasks.findByIdLike(text + "%", PageRequest.of(0, max)));
+    // null would mean "every id"; here it is a prefix nobody typed, so it is refused like "".
+    String text = prefix == null ? "" : prefix;
+    return list(TaskQuery.firstPage().withIdPrefix(text).withLimit(max)).items();
   }
 
   /** The state history of a task, oldest first. */

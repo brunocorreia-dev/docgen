@@ -38,6 +38,11 @@ class TaskSearch {
     if (!query.states().isEmpty()) {
       where.add(task.get("state").in(query.states()));
     }
+    if (query.idPrefix() != null) {
+      // The prefix holds only hex digits and dashes (TaskQuery checks it), so it adds no LIKE
+      // wildcard of its own; H2 writes a UUID as lowercase canonical text.
+      where.add(cb.like(id.cast(String.class), query.idPrefix() + "%"));
+    }
     if (after != null) {
       // (key, id) strictly after the cursor in the page's order; the id breaks ties between
       // tasks with the same instant, so no task is skipped or listed twice.

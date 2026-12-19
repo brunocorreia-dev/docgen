@@ -163,6 +163,32 @@ class TaskServiceTest {
   }
 
   @Test
+  void theIdPrefixFilterCombinesWithTheOthers() throws IOException {
+    UUID project = newProject();
+    UUID task = tasks.create(project, "find me").id();
+    UUID other = tasks.create(newProject(), "not me").id();
+    String start = task.toString().substring(0, 6);
+
+    TaskQuery byId = TaskQuery.firstPage().withIdPrefix(start.toUpperCase(Locale.ROOT));
+    assertThat(byId.idPrefix()).isEqualTo(start);
+    assertThat(tasks.list(byId).items())
+        .extracting(TaskInfo::id)
+        .contains(task)
+        .doesNotContain(other);
+    assertThat(tasks.list(byId.withProject(project)).items())
+        .extracting(TaskInfo::id)
+        .containsExactly(task);
+    assertThat(tasks.list(byId.withStates(Set.of(TaskState.CANCELLED))).items()).isEmpty();
+    // The canonical form, dashes included, is a prefix too.
+    assertThat(tasks.list(TaskQuery.firstPage().withIdPrefix(task.toString())).items())
+        .extracting(TaskInfo::id)
+        .containsExactly(task);
+    refused(() -> TaskQuery.firstPage().withIdPrefix("%"), Reason.INVALID_INPUT);
+    refused(() -> TaskQuery.firstPage().withIdPrefix(" "), Reason.INVALID_INPUT);
+    refused(() -> TaskQuery.firstPage().withIdPrefix(task + "0"), Reason.INVALID_INPUT);
+  }
+
+  @Test
   void aCursorOnlyWorksForTheOrderItWasMadeFor() throws IOException {
     UUID project = newProject();
     tasks.create(project, "one");
