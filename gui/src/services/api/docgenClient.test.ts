@@ -126,4 +126,52 @@ describe('createDocGenClient', () => {
       code: 'INVALID_TASK_TRANSITION',
     });
   });
+
+  it('normalizes OpenAPI 0.1.0-draft GET /api/v1/agents and never marks IDLE agents as working', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(
+        JSON.stringify([
+          {
+            id: 'planner',
+            name: 'Planner',
+            description: 'Turns a request into a plan with risks and acceptance criteria.',
+            capabilities: ['READ_SNIPPETS', 'SEARCH_MEMORY', 'PROPOSE_PLAN'],
+            status: 'IDLE',
+            currentTaskId: 'stale-task-id-must-be-ignored-when-idle',
+          },
+          {
+            id: 'reviewer',
+            name: 'Reviewer',
+            description: 'Audits diffs and acceptance criteria.',
+            capabilities: ['READ_DIFFS'],
+            status: 'BUSY',
+            currentTaskId: '9b2e4c11-5d0a-4f7e-8a3b-1c2d3e4f5a6b',
+          },
+        ]),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+
+    const client = createDocGenClient(
+      { baseUrl: 'http://127.0.0.1:8080', dataMode: 'live', requestTimeoutMs: 5_000 },
+      fetchMock,
+    );
+
+    const result = await client.listAgents();
+    expect(result.source).toBe('live');
+    expect(result.data).toHaveLength(2);
+
+    const planner = result.data[0]!;
+    expect(planner.role).toBe('Planner');
+    expect(planner.state).toBe('IDLE');
+    expect(planner.currentActivity).toBeNull();
+    expect(planner.currentTaskId).toBeNull();
+    expect(planner.capabilities).toEqual(['READ_SNIPPETS', 'SEARCH_MEMORY', 'PROPOSE_PLAN']);
+
+    const reviewer = result.data[1]!;
+    expect(reviewer.role).toBe('Reviewer');
+    expect(reviewer.state).toBe('WORKING');
+    expect(reviewer.currentTaskId).toBe('9b2e4c11-5d0a-4f7e-8a3b-1c2d3e4f5a6b');
+    expect(reviewer.currentActivity).toContain('9b2e4c11-5d0a-4f7e-8a3b-1c2d3e4f5a6b');
+  });
 });

@@ -1,10 +1,8 @@
 import {
   Activity,
-  Bot,
   Cpu,
   Database,
   FolderGit2,
-  PlayCircle,
   RefreshCw,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -371,7 +369,12 @@ export function OverviewPage() {
           title="Active Executions"
           subtitle="Running operations reported by Backend"
           action={
-            <PlayCircle aria-hidden="true" className="h-4 w-4 text-[var(--dg-text-muted)]" />
+            <Link
+              to="/executions"
+              className="text-[12px] font-medium text-[var(--dg-accent)] hover:underline"
+            >
+              View all
+            </Link>
           }
         >
           {filteredExecutions.length === 0 ? (
@@ -387,9 +390,12 @@ export function OverviewPage() {
                   className="rounded-[var(--dg-radius-md)] border border-[var(--dg-border-subtle)] bg-[var(--dg-bg-canvas)] p-3"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-[12px] font-medium text-[var(--dg-text-primary)]">
+                    <Link
+                      to={`/executions/${execution.id}`}
+                      className="font-mono text-[12px] font-medium text-[var(--dg-text-primary)] hover:text-[var(--dg-accent)] hover:underline"
+                    >
                       {execution.id}
-                    </span>
+                    </Link>
                     <Badge
                       tone={execution.status === 'RUNNING' ? 'info' : 'neutral'}
                       mono
@@ -401,7 +407,12 @@ export function OverviewPage() {
                     {execution.taskTitle}
                   </p>
                   <div className="mt-1.5 flex flex-wrap items-center gap-2 font-mono text-[11px] text-[var(--dg-text-muted)]">
-                    <span>{execution.taskId}</span>
+                    <Link
+                      to={`/tasks/${execution.taskId}`}
+                      className="hover:text-[var(--dg-accent)] hover:underline"
+                    >
+                      {execution.taskId}
+                    </Link>
                     <span>·</span>
                     <span>{execution.agent}</span>
                     <span>·</span>
@@ -425,7 +436,14 @@ export function OverviewPage() {
         <Panel
           title="Agents"
           subtitle="Actual runtime state of specialized agents"
-          action={<Bot aria-hidden="true" className="h-4 w-4 text-[var(--dg-text-muted)]" />}
+          action={
+            <Link
+              to="/agents"
+              className="text-[12px] font-medium text-[var(--dg-accent)] hover:underline"
+            >
+              Inspect
+            </Link>
+          }
         >
           <ul className="divide-y divide-[var(--dg-border-subtle)]">
             {snapshot.agents.map((agent) => (

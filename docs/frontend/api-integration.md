@@ -10,18 +10,20 @@
 
 ## 1. Situação atual dos contratos no repositório
 
-A inspeção do repositório na branch `main` confirmou:
+A inspeção da branch `main` e da branch paralela de Backend (`feat/backend-core`, somente leitura) identificou:
 
-| Arquivo de contrato esperado | Status atual | Observação |
-|---|---|---|
-| `docs/api/openapi.yaml` | **Ausente** | Contrato oficial OpenAPI 3.1 da API REST local do Backend para a GUI ainda não publicado. |
-| `docs/api/api-conventions.md` | **Ausente** | Convenções de paginação, envelope de erro, versionamento e headers ainda não publicadas. |
-| `docs/api/frontend-integration.md` | **Ausente** | Guia de autenticação/CORS/SSE local ainda não publicado. |
-| `contracts/engine-api/v1/openapi.yaml` | Presente (v1.4) | Contrato **interno** Java Backend ↔ Python Engine (NDJSON, porta dinâmica, token stdin). **Não deve ser consumido pela GUI.** |
+| Arquivo de contrato esperado | Status em `main` | Status em `feat/backend-core` | Ação no Frontend |
+|---|---|---|---|
+| `docs/api/openapi.yaml` | Ausente | **Rascunho `0.1.0-draft`** (System, Projects, Tasks, Agents, Events; `x-status: draft`) | Alinhamento progressivo iniciado: `HttpClient` suporta RFC 9457 Problem Details, `SseClient` suporta eventos SSE nomeados e `stream.reset`, e `GET /api/v1/agents` adapta o schema `0.1.0-draft` (`IDLE`/`BUSY`, `capabilities`, `currentTaskId`). |
+| `docs/api/api-conventions.md` | Ausente | **Rascunho `0.1.0-draft`** | Adotadas regras de erro RFC 9457 (`code` + `traceId` + `errors[]`), extensibilidade de `EventType` e ignorar campos desconhecidos. |
+| `docs/api/frontend-integration.md` | Ausente | **Rascunho `0.1.0-draft`** | Fluxo de sessão por cookie `HttpOnly` (`credentials: 'same-origin'`), `stream.reset` e texto não confiável tratados. |
+| `contracts/engine-api/v1/openapi.yaml` | Presente (v1.4) | Presente (v1.4) | Contrato **interno** Java Backend ↔ Python Engine. **Nunca consumido pela GUI.** |
+
+> **Observação do rascunho `0.1.0-draft`:** o próprio `frontend-integration.md` do Backend registra que o servidor (`docgen serve`/`docgen ui`) entra na fase B4 e que **Memory, Architecture, Executions e Models** entram nas fases B5 a B8. Portanto, `Executions` permanece com proposta de endpoints aguardando publicação oficial.
 
 ### Regras de conformidade adotadas pelo Frontend
 
-1. **Nenhum contrato definitivo foi inventado.** Todos os tipos e endpoints listados na Seção 5 são **propostas pendentes** para o responsável pelo Backend, claramente separadas do cliente de produção.
+1. **Nenhum arquivo de contrato compartilhado foi alterado unilateralmente.** O Frontend não toca em `docs/api/` da branch de Backend.
 2. **Nenhuma chamada direta ao Ollama ou à engine Python.** A GUI se comunica exclusivamente com a Base URL configurada para o Backend (`VITE_DOCGEN_API_BASE_URL`, padrão `http://127.0.0.1:8080`).
 3. **Sem acesso a banco de dados ou filesystem local.** Operações de projetos, memória (H2 / Obsidian), documentação e aprovações dependem 100% de endpoints autorizados no Backend.
 

@@ -8,9 +8,20 @@ class FakeEventSource {
   onmessage: ((ev: MessageEvent) => void) | null = null;
   onerror: ((ev: Event) => void) | null = null;
   closed = false;
+  private readonly listeners = new Map<string, Set<EventListener>>();
 
   constructor(url: string) {
     this.url = url;
+  }
+
+  addEventListener(type: string, listener: EventListener): void {
+    const set = this.listeners.get(type) ?? new Set<EventListener>();
+    set.add(listener);
+    this.listeners.set(type, set);
+  }
+
+  removeEventListener(type: string, listener: EventListener): void {
+    this.listeners.get(type)?.delete(listener);
   }
 
   emitOpen(): void {
@@ -19,6 +30,15 @@ class FakeEventSource {
 
   emitMessage(data: string, lastEventId = ''): void {
     this.onmessage?.(new MessageEvent('message', { data, lastEventId }));
+  }
+
+  emitNamedEvent(type: string, data: string, lastEventId = ''): void {
+    const listeners = this.listeners.get(type);
+    if (!listeners) return;
+    const ev = new MessageEvent(type, { data, lastEventId });
+    for (const listener of listeners) {
+      listener(ev);
+    }
   }
 
   emitError(): void {
@@ -39,7 +59,7 @@ describe('SseClient', () => {
     vi.useRealTimers();
   });
 
-  it('connects, dispatches validated events, and deduplicates repeated event IDs', () => {
+  it('connects, dispatches unnamed and named OpenAPI SSE events, and deduplicates repeated IDs', () => {
     const sources: FakeEventSource[] = [];
     const received: RealtimeEvent[] = [];
     const states: SseConnectionState[] = [];
@@ -60,7 +80,7 @@ describe('SseClient', () => {
     sources[0]?.emitOpen();
     expect(states).toEqual(['connecting', 'connected']);
 
-    const payload = JSON.stringify({
+    const unnamedPayload = JSON.stringify({
       id: 'evt-100',
       type: 'task.updated',
       timestamp: '2026-12-18T21:40:00Z',
@@ -68,20 +88,45 @@ describe('SseClient', () => {
       payload: { status: 'APPROVED' },
     });
 
-    sources[0]?.emitMessage(payload);
-    sources[0]?.emitMessage(payload); // duplicate should be ignored
-    sources[0]?.emitMessage('not-json'); // malformed should be ignored
+    // Named SSE frame matching docs/api/openapi.yaml 0.1.0-draft
+    const namedPayload = JSON.stringify({
+      id: '01JFQ3Z8K2M4N6P8R0S2T4V6X8',
+      type: 'task.state_changed',
+      timestamp: '2026-12-19T14:10:41Z',
+      taskId: '9b2e4c11-5d0a-4f7e-8a3b-1c2d3e4f5a6b',
+      executionId: null,
+      payload: { from: 'PLANNING', to: 'WAITING_APPROVAL', reason: 'Plan v2 ready' },
+    });
 
-    expect(received).toHaveLength(1);
-    expect(received[0]?.id).toBe('evt-100');
-    expect(received[0]?.type).toBe('task.updated');
+    const logPayload = JSON.stringify({
+      id: '01JFQ3Z8K2M4N6P8R0S2T4V6X9',
+      type: 'execution.log',
+      timestamp: '2026-12-19T14:10:45Z',
+      taskId: '9b2e4c11-5d0a-4f7e-8a3b-1c2d3e4f5a6b',
+      executionId: 'EXE-109',
+      payload: { level: 'INFO', message: 'Validated migration V5.' },
+    });
+
+    sources[0]?.emitMessage(unnamedPayload);
+    sources[0]?.emitMessage(unnamedPayload); // duplicate should be ignored
+    sources[0]?.emitMessage('not-json'); // malformed should be ignored
+    sources[0]?.emitNamedEvent('task.state_changed', namedPayload, '01JFQ3Z8K2M4N6P8R0S2T4V6X8');
+    sources[0]?.emitNamedEvent('execution.log', logPayload, '01JFQ3Z8K2M4N6P8R0S2T4V6X9');
+    sources[0]?.emitNamedEvent('execution.log', logPayload, '01JFQ3Z8K2M4N6P8R0S2T4V6X9'); // duplicate
+
+    expect(received).toHaveLength(3);
+    expect(received.map((ev) => ev.type)).toEqual([
+      'task.updated',
+      'task.state_changed',
+      'execution.log',
+    ]);
 
     client.stop();
     expect(sources[0]?.closed).toBe(true);
     expect(client.getState()).toBe('disconnected');
   });
 
-  it('reconnects with exponential backoff after stream errors', () => {
+  it('reconnects with exponential backoff and supports manual reconnectNow()', () => {
     const sources: FakeEventSource[] = [];
     const transitions: Array<{ state: SseConnectionState; attempt: number }> = [];
 
@@ -110,7 +155,8 @@ describe('SseClient', () => {
     vi.advanceTimersByTime(1_999);
     expect(sources).toHaveLength(2);
 
-    vi.advanceTimersByTime(1);
+    // Manual reconnect cuts short the remaining backoff delay cleanly
+    client.reconnectNow();
     expect(sources).toHaveLength(3);
 
     sources[2]?.emitOpen();
