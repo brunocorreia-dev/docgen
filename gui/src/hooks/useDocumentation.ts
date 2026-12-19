@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useWorkspace } from '@/app/providers/AppProviders';
 import type { DocumentFilterParams } from '@/types/domain';
 
@@ -15,6 +15,7 @@ export function useDocuments(filters: DocumentFilterParams) {
       filters.query ?? '',
     ],
     queryFn: ({ signal }) => apiClient.listDocuments(filters, signal),
+    placeholderData: keepPreviousData,
   });
 }
 
