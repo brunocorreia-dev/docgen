@@ -7,6 +7,8 @@
  * not wire formats: Jackson would print a {@link java.nio.file.Path} as a {@code file:///} URI and
  * an enum with whatever Java name the Core chose. Here every value is a string, number or boolean
  * chosen on purpose: ids as UUID strings, paths as plain absolute paths, instants in ISO 8601 UTC.
+ * Request bodies ({@code ProjectCreate}, {@code ProjectUpdate}) carry the contract's limits as Bean
+ * Validation constraints.
  *
  * <p>Changing a field here changes the contract: update the matching schema and {@code
  * docs/api/CHANGELOG.md} in the same commit.

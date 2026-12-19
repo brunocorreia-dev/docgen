@@ -4,6 +4,37 @@ Formato: cada versão lista o motivo, os endpoints afetados e se a mudança é c
 ([convenções §1](api-conventions.md#1-versão-e-compatibilidade)). Toda entrada é avisada ao
 responsável pelo Frontend antes do merge.
 
+## 0.2.0-draft — em andamento (fase B4)
+
+Esta versão só vale quando a `backend` for mesclada na `main`; até lá, esta seção cresce a cada
+commit da B4.
+
+**Motivo:** a fase B4 implementa a API. Os endpoints de System e Projects já respondem, e a
+implementação mostrou dois pontos que o rascunho deixava errados.
+
+**Endpoints e schemas afetados:**
+
+- Parâmetro `cursor` (todas as listas): `maxLength` passa de 200 para 1024. O cursor de projetos
+  guarda o nome do último projeto da página, e um nome de 100 caracteres pode ocupar 300 bytes em
+  UTF-8. Um cursor só vale com o mesmo `sort` e `order` em que foi gerado; com outro, a resposta é
+  `400 VALIDATION_FAILED`.
+- `VersionInfo.engineContract`: é a versão MAJOR do contrato do engine que esta versão do DocGen
+  fala (`"1"`), não a versão informada pelo engine em execução. Assim `/system/version` responde
+  sem esperar o engine; se o engine está no ar, quem diz é o componente `engine` de
+  `/system/status`. O exemplo dizia `"1.4"`.
+- Já implementados, com o comportamento descrito no contrato: `GET /system/version`,
+  `GET /system/status`, `GET|POST /projects`, `GET|PATCH|DELETE /projects/{projectId}` e
+  `GET /projects/{projectId}/inspection`.
+
+**Compatibilidade:** compatível (MINOR). Para o Frontend:
+
+- trate `nextCursor` como texto opaco de até 1024 caracteres;
+- `POST /projects` sem `name` usa o nome da pasta do repositório;
+- `DELETE /projects/{projectId}` responde `409 TASK_ACTIVE` enquanto o projeto tiver tarefa que
+  não terminou; cancele a tarefa antes;
+- `GET /projects/{projectId}/inspection` de um repositório que sumiu responde `200` com
+  `repositoryStatus` `MISSING` ou `NOT_READABLE`, não um erro.
+
 ## 0.1.2-draft — 2026-12-19
 
 **Motivo:** a fase B3 implementou as tarefas no Core (máquina de estados, aprovações, cancelamento,

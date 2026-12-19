@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: DocGen local API
-  version: 0.1.2-draft
+  version: 0.2.0-draft
   summary: Local REST API of the DocGen core, consumed by the Web GUI and by the CLI in client mode.
   description: |
     Source of truth for the communication between the DocGen backend and its frontends
@@ -76,8 +76,8 @@ paths:
                 $ref: "#/components/schemas/VersionInfo"
               example:
                 application: 0.2.0
-                apiContract: 0.1.0-draft
-                engineContract: "1.4"
+                apiContract: 0.2.0-draft
+                engineContract: "1"
         "401":
           $ref: "#/components/responses/Unauthorized"
 
@@ -717,10 +717,13 @@ components:
     Cursor:
       name: cursor
       in: query
-      description: Opaque cursor from `nextCursor` of the previous page.
+      description: |
+        Opaque cursor from `nextCursor` of the previous page, valid only with the same `sort` and
+        `order`. A project cursor carries the last project's name, so it can be longer than a task
+        cursor.
       schema:
         type: string
-        maxLength: 200
+        maxLength: 1024
     Limit:
       name: limit
       in: query
@@ -847,10 +850,15 @@ components:
       properties:
         application:
           type: string
+          description: Version of the DocGen build.
         apiContract:
           type: string
+          description: Version of this contract (`info.version`) the server implements.
         engineContract:
           type: string
+          description: |
+            MAJOR version of the engine contract this build speaks, such as `1`. It does not say
+            whether the engine is running: that is the `engine` component of `/system/status`.
 
     ComponentState:
       type: string

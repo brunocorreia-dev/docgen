@@ -47,6 +47,24 @@
     </dependencies>
 
     <build>
+        <resources>
+            <!-- Only the version file is filtered (GET /system/version reads it), so no other
+                 resource can pick up a Maven property by accident. -->
+            <resource>
+                <directory>src/main/resources</directory>
+                <filtering>true</filtering>
+                <includes>
+                    <include>docgen-api-version.properties</include>
+                </includes>
+            </resource>
+            <resource>
+                <directory>src/main/resources</directory>
+                <filtering>false</filtering>
+                <excludes>
+                    <exclude>docgen-api-version.properties</exclude>
+                </excludes>
+            </resource>
+        </resources>
         <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>

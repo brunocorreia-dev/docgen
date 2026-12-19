@@ -11,6 +11,8 @@ import java.util.Comparator;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -34,8 +36,11 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
  * <p>Nothing internal leaks: Jackson and Spring messages are replaced by fixed texts, and an
  * unexpected exception answers 500 {@code INTERNAL_ERROR} with only the trace id, while the stack
  * trace goes to the log under that id.
+ *
+ * <p>Runs last, after {@link CoreProblemHandler}: its catch-all must not take the Core's refusals.
  */
 @RestControllerAdvice
+@Order(Ordered.LOWEST_PRECEDENCE)
 class ProblemExceptionHandler {
 
   private static final Logger log = LoggerFactory.getLogger(ProblemExceptionHandler.class);
