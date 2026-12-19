@@ -1,0 +1,67 @@
+/* DocGen Design System Tokens — Dark-first technical engineering palette */
+
+:root {
+  color-scheme: dark;
+
+  /* Surface & Structure */
+  --dg-bg-canvas: #0b0e14;
+  --dg-bg-sidebar: #0f131b;
+  --dg-bg-surface: #131822;
+  --dg-bg-elevated: #19202d;
+  --dg-bg-subtle: #1e2636;
+
+  /* Borders */
+  --dg-border-subtle: #1f2735;
+  --dg-border-default: #2b3548;
+  --dg-border-strong: #3b4861;
+
+  /* Typography colors */
+  --dg-text-primary: #e6ecf5;
+  --dg-text-secondary: #9aa6ba;
+  --dg-text-muted: #6d7a90;
+  --dg-text-inverse: #0b0e14;
+
+  /* Accent */
+  --dg-accent: #4c82f7;
+  --dg-accent-hover: #6393fa;
+  --dg-accent-bg: rgba(76, 130, 247, 0.14);
+  --dg-accent-border: rgba(76, 130, 247, 0.35);
+
+  /* Semantic states */
+  --dg-info: #38bdf8;
+  --dg-info-bg: rgba(56, 189, 248, 0.12);
+  --dg-info-border: rgba(56, 189, 248, 0.3);
+
+  --dg-success: #34d399;
+  --dg-success-bg: rgba(52, 211, 153, 0.12);
+  --dg-success-border: rgba(52, 211, 153, 0.3);
+
+  --dg-warning: #f59e0b;
+  --dg-warning-bg: rgba(245, 158, 11, 0.13);
+  --dg-warning-border: rgba(245, 158, 11, 0.34);
+
+  --dg-danger: #f87171;
+  --dg-danger-bg: rgba(248, 113, 113, 0.12);
+  --dg-danger-border: rgba(248, 113, 113, 0.32);
+
+  --dg-neutral: #8b98ae;
+  --dg-neutral-bg: rgba(139, 152, 174, 0.12);
+  --dg-neutral-border: rgba(139, 152, 174, 0.28);
+
+  /* Typography */
+  --dg-font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --dg-font-mono: ui-monospace, "JetBrains Mono", "Fira Code", "SFMono-Regular", Menlo, Consolas, monospace;
+
+  /* Radii */
+  --dg-radius-sm: 4px;
+  --dg-radius-md: 6px;
+  --dg-radius-lg: 8px;
+
+  /* Elevation (used strictly for overlays/modals) */
+  --dg-shadow-overlay: 0 12px 32px rgba(0, 0, 0, 0.45);
+
+  /* Layout metrics */
+  --dg-sidebar-width: 240px;
+  --dg-topbar-height: 48px;
+  --dg-statusbar-height: 28px;
+}
