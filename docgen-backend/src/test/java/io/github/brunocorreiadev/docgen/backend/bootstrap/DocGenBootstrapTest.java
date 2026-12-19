@@ -125,6 +125,17 @@ class DocGenBootstrapTest {
       assertThat(System.getProperty("java.awt.headless")).isEqualTo("true");
       // The engine starts on demand in the CLI; nothing may launch it in the background.
       assertThat(app.context().getBean(EngineProperties.class).autostart()).isFalse();
+      // The CLI owns the shutdown on Ctrl+C: Spring must not close the context on its own.
+      assertThat(
+              app.context()
+                  .getEnvironment()
+                  .getProperty("spring.main.register-shutdown-hook", Boolean.class))
+          .isFalse();
+      assertThat(
+              app.context()
+                  .getEnvironment()
+                  .getProperty("logging.register-shutdown-hook", Boolean.class))
+          .isFalse();
     } finally {
       if (previousHeadless == null) {
         System.clearProperty("java.awt.headless");

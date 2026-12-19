@@ -19,12 +19,19 @@ public enum RuntimeMode {
    * switched off (the log file keeps everything). The engine is a separate Python process that
    * takes seconds to start; commands that need it start it on demand, so {@code docgen project
    * list} stays fast.
+   *
+   * <p>Spring's shutdown hooks are off: on Ctrl+C the CLI first cancels the running operation, lets
+   * the command report it and only then closes the Core. Spring's own hook would close the context
+   * at the same moment, under the command's feet, and stop the logging before the cancellation is
+   * written to the log file.
    */
   CLI(
       true,
       Map.of(
           "logging.threshold.console", "OFF",
-          "docgen.engine.autostart", "false"));
+          "docgen.engine.autostart", "false",
+          "spring.main.register-shutdown-hook", "false",
+          "logging.register-shutdown-hook", "false"));
 
   /** Spring property with the mode name, for beans that must behave differently per mode. */
   public static final String PROPERTY = "docgen.runtime-mode";
