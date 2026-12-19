@@ -1,10 +1,14 @@
 package io.github.brunocorreiadev.docgen.cli;
 
+import io.github.brunocorreiadev.docgen.cli.command.InitCommand;
+import io.github.brunocorreiadev.docgen.cli.command.ProjectCommand;
+import io.github.brunocorreiadev.docgen.cli.command.StatusCommand;
 import java.util.concurrent.Callable;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.HelpCommand;
 import picocli.CommandLine.Mixin;
 import picocli.CommandLine.Model.CommandSpec;
+import picocli.CommandLine.ScopeType;
 import picocli.CommandLine.Spec;
 
 /**
@@ -12,6 +16,9 @@ import picocli.CommandLine.Spec;
  *
  * <p>Only implemented commands are listed in {@code subcommands}: a command is declared available
  * only once it works (B2 rule), so the help never advertises a stub.
+ *
+ * <p>{@code scope = INHERIT} copies {@code --help}, {@code --version} and the exit code footer to
+ * every subcommand, so {@code docgen project add --help} works without repeating them.
  */
 @Command(
     name = "docgen",
@@ -19,7 +26,8 @@ import picocli.CommandLine.Spec;
     versionProvider = VersionProvider.class,
     description = "Local-first software engineering assistant.",
     synopsisSubcommandLabel = "COMMAND",
-    subcommands = HelpCommand.class,
+    scope = ScopeType.INHERIT,
+    subcommands = {InitCommand.class, ProjectCommand.class, StatusCommand.class, HelpCommand.class},
     footerHeading = "%nExit codes:%n",
     footer = {
       "  0    success",

@@ -1,5 +1,6 @@
 package io.github.brunocorreiadev.docgen.cli;
 
+import io.github.brunocorreiadev.docgen.backend.platform.DataDirectory;
 import io.github.brunocorreiadev.docgen.cli.core.CoreAccess;
 import java.io.PrintWriter;
 import java.io.StringWriter;
@@ -44,6 +45,32 @@ final class CliRunner {
 
   CliRunner core(Function<Path, CoreAccess> coreOpener) {
     this.coreOpener = coreOpener;
+    return this;
+  }
+
+  /**
+   * Every invocation uses this Core, which stays open in between: one Spring start for a whole test
+   * class instead of one per command. The test closes it.
+   */
+  CliRunner sharedCore(CoreAccess core) {
+    CoreAccess stayOpen =
+        new CoreAccess() {
+          @Override
+          public <T> T service(Class<T> type) {
+            return core.service(type);
+          }
+
+          @Override
+          public DataDirectory dataDirectory() {
+            return core.dataDirectory();
+          }
+
+          @Override
+          public void close() {
+            // The test owns the Core.
+          }
+        };
+    this.coreOpener = dataDirectory -> stayOpen;
     return this;
   }
 
