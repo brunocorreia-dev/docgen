@@ -67,6 +67,8 @@ export function handleRealtimeEvent(queryClient: QueryClient, event: RealtimeEve
       void queryClient.invalidateQueries({ queryKey: ['executions'] });
       void queryClient.invalidateQueries({ queryKey: ['execution'] });
       void queryClient.invalidateQueries({ queryKey: ['agents'] });
+      void queryClient.invalidateQueries({ queryKey: ['reviews'] });
+      void queryClient.invalidateQueries({ queryKey: ['documents'] });
       break;
     case 'task.created':
     case 'task.state_changed':
@@ -82,6 +84,9 @@ export function handleRealtimeEvent(queryClient: QueryClient, event: RealtimeEve
       void queryClient.invalidateQueries({ queryKey: ['tasks'] });
       void queryClient.invalidateQueries({ queryKey: ['executions'] });
       void queryClient.invalidateQueries({ queryKey: ['agents'] });
+      if (event.type === 'review.completed') {
+        void queryClient.invalidateQueries({ queryKey: ['reviews'] });
+      }
       if (event.taskId) {
         void queryClient.invalidateQueries({ queryKey: ['task', event.taskId] });
       }

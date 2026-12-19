@@ -7,6 +7,7 @@ import { AppProviders } from '@/app/providers/AppProviders';
 import { AppRoutes } from '@/app/router/AppRouter';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { createDocGenClient, type DocGenApiClient } from '@/services/api/docgenClient';
+import { createStubLiveClient } from '@/test/stubClient';
 import { ApiError } from '@/services/api/errors';
 
 function createTestQueryClient() {
@@ -78,38 +79,16 @@ describe('DocGen GUI Stage 1 — AppShell, Navigation, Overview and States', () 
     expect(screen.getByText('TSK-038')).toBeInTheDocument();
   });
 
-function createStubLiveClient(
-  getOverview: DocGenApiClient['getOverview'],
-): DocGenApiClient {
-  const unimplemented = () => Promise.reject(new Error('Not used in this test'));
-  return {
-    mode: 'live',
-    baseUrl: 'http://127.0.0.1:8080',
-    getOverview,
-    listProjects: unimplemented,
-    getProject: unimplemented,
-    registerProject: unimplemented,
-    listTasks: unimplemented,
-    getTask: unimplemented,
-    approveTask: unimplemented,
-    cancelTask: unimplemented,
-    resumeTask: unimplemented,
-    listExecutions: unimplemented,
-    getExecution: unimplemented,
-    listAgents: unimplemented,
-  };
-}
-
   it('shows BackendUnavailableState in live mode when the local backend cannot be reached', async () => {
-    const failingClient = createStubLiveClient(
-      vi.fn().mockRejectedValue(
+    const failingClient = createStubLiveClient({
+      getOverview: vi.fn().mockRejectedValue(
         new ApiError({
           kind: 'BACKEND_UNAVAILABLE',
           message: 'Unable to reach the local DocGen backend.',
           code: 'CONNECTION_REFUSED',
         }),
       ),
-    );
+    });
 
     renderApp({ apiClient: failingClient });
 
@@ -121,7 +100,9 @@ function createStubLiveClient(
   });
 
   it('renders LoadingState while overview query is pending', () => {
-    const pendingClient = createStubLiveClient(() => new Promise(() => undefined));
+    const pendingClient = createStubLiveClient({
+      getOverview: () => new Promise(() => undefined),
+    });
 
     renderApp({ apiClient: pendingClient });
 
