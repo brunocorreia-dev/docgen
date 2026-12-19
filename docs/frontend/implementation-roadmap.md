@@ -81,8 +81,8 @@ A construção do Frontend segue entregas incrementais pequenas, verificáveis e
 | Overview | Etapa 1 | Concluído | `live` pronto para contrato / `demo` explícito em dev |
 | Projects | Etapa 2 | Concluído | `live` pronto para contrato / `demo` explícito em dev |
 | Tasks & Task Details | Etapa 2 | Concluído | `live` pronto para contrato / `demo` explícito em dev |
-| Executions & SSE | Etapa 3 | Planejado | Aguardando `docs/api/openapi.yaml` |
-| Agents | Etapa 3 | Planejado | Aguardando `docs/api/openapi.yaml` |
+| Executions & SSE | Etapa 3 | Concluído | SSE alinhado a `0.1.0-draft` (eventos nomeados + `stream.reset`); REST Executions aguardando fases B5–B8 / `demo` explícito em dev |
+| Agents | Etapa 3 | Concluído | `GET /api/v1/agents` alinhado ao rascunho `0.1.0-draft` (`IDLE`/`BUSY`, `capabilities`) / `demo` explícito em dev |
 | Reviews | Etapa 4 | Planejado | Aguardando `docs/api/openapi.yaml` |
 | Architecture | Etapa 4 | Planejado | Aguardando `docs/api/openapi.yaml` |
 | Documentation | Etapa 4 | Planejado | Aguardando `docs/api/openapi.yaml` |
