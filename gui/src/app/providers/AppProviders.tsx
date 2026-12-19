@@ -51,14 +51,23 @@ function handleRealtimeEvent(queryClient: QueryClient, event: RealtimeEvent): vo
   switch (event.type) {
     case 'task.created':
     case 'task.updated':
+    case 'step.completed':
+    case 'review.completed':
+      void queryClient.invalidateQueries({ queryKey: ['overview'] });
+      void queryClient.invalidateQueries({ queryKey: ['tasks'] });
+      if (event.taskId) {
+        void queryClient.invalidateQueries({ queryKey: ['task', event.taskId] });
+      }
+      break;
     case 'execution.started':
     case 'execution.progress':
     case 'agent.activity':
-    case 'step.completed':
-    case 'review.completed':
     case 'execution.failed':
     case 'execution.completed':
       void queryClient.invalidateQueries({ queryKey: ['overview'] });
+      if (event.taskId) {
+        void queryClient.invalidateQueries({ queryKey: ['task', event.taskId] });
+      }
       break;
   }
 }

@@ -78,18 +78,35 @@ describe('DocGen GUI Stage 1 — AppShell, Navigation, Overview and States', () 
     expect(screen.getByText('TSK-038')).toBeInTheDocument();
   });
 
+function createStubLiveClient(
+  getOverview: DocGenApiClient['getOverview'],
+): DocGenApiClient {
+  const unimplemented = () => Promise.reject(new Error('Not used in this test'));
+  return {
+    mode: 'live',
+    baseUrl: 'http://127.0.0.1:8080',
+    getOverview,
+    listProjects: unimplemented,
+    getProject: unimplemented,
+    registerProject: unimplemented,
+    listTasks: unimplemented,
+    getTask: unimplemented,
+    approveTask: unimplemented,
+    cancelTask: unimplemented,
+    resumeTask: unimplemented,
+  };
+}
+
   it('shows BackendUnavailableState in live mode when the local backend cannot be reached', async () => {
-    const failingClient: DocGenApiClient = {
-      mode: 'live',
-      baseUrl: 'http://127.0.0.1:8080',
-      getOverview: vi.fn().mockRejectedValue(
+    const failingClient = createStubLiveClient(
+      vi.fn().mockRejectedValue(
         new ApiError({
           kind: 'BACKEND_UNAVAILABLE',
           message: 'Unable to reach the local DocGen backend.',
           code: 'CONNECTION_REFUSED',
         }),
       ),
-    };
+    );
 
     renderApp({ apiClient: failingClient });
 
@@ -101,11 +118,7 @@ describe('DocGen GUI Stage 1 — AppShell, Navigation, Overview and States', () 
   });
 
   it('renders LoadingState while overview query is pending', () => {
-    const pendingClient: DocGenApiClient = {
-      mode: 'live',
-      baseUrl: 'http://127.0.0.1:8080',
-      getOverview: () => new Promise(() => undefined),
-    };
+    const pendingClient = createStubLiveClient(() => new Promise(() => undefined));
 
     renderApp({ apiClient: pendingClient });
 

@@ -1,4 +1,8 @@
-import type { OverviewSnapshot } from '@/types/domain';
+import type {
+  OverviewSnapshot,
+  ProjectDetail,
+  TaskDetail,
+} from '@/types/domain';
 
 /**
  * Development-only demonstration fixtures.
@@ -71,6 +75,15 @@ export const DEMO_OVERVIEW_SNAPSHOT: OverviewSnapshot = {
       updatedAt: '2026-12-18T21:15:00Z',
     },
     {
+      id: 'TSK-040',
+      projectId: 'proj-docgen-core',
+      projectName: 'docgen-core',
+      title: 'Validate Ollama fallback behavior on model timeout',
+      status: 'FAILED',
+      activeAgent: 'Debugger',
+      updatedAt: '2026-12-18T20:20:00Z',
+    },
+    {
       id: 'TSK-039',
       projectId: 'proj-docgen-core',
       projectName: 'docgen-core',
@@ -118,7 +131,7 @@ export const DEMO_OVERVIEW_SNAPSHOT: OverviewSnapshot = {
       available: true,
       state: 'IDLE',
       currentActivity: null,
-      lastResult: 'Drafted 5-step plan for TSK-042',
+      lastResult: 'Drafted 4-step plan for TSK-042',
       lastActiveAt: '2026-12-18T21:38:00Z',
     },
     {
@@ -145,8 +158,8 @@ export const DEMO_OVERVIEW_SNAPSHOT: OverviewSnapshot = {
       available: true,
       state: 'IDLE',
       currentActivity: null,
-      lastResult: null,
-      lastActiveAt: null,
+      lastResult: 'Captured timeout diagnostics on TSK-040',
+      lastActiveAt: '2026-12-18T20:20:00Z',
     },
     {
       role: 'Documenter',
@@ -175,7 +188,7 @@ export const DEMO_OVERVIEW_SNAPSHOT: OverviewSnapshot = {
       projectName: 'docgen-core',
       category: 'TASK',
       actor: 'Planner',
-      message: 'TSK-042 transitioned to WAITING_APPROVAL with 5 planned steps.',
+      message: 'TSK-042 transitioned to WAITING_APPROVAL with 4 planned steps.',
     },
     {
       id: 'ACT-900',
@@ -205,4 +218,501 @@ export const DEMO_OVERVIEW_SNAPSHOT: OverviewSnapshot = {
       message: 'Completed TSK-039 with zero critical findings.',
     },
   ],
+};
+
+export const DEMO_PROJECT_DETAILS: Record<string, ProjectDetail> = {
+  'proj-docgen-core': {
+    id: 'proj-docgen-core',
+    name: 'docgen-core',
+    repositoryPath: '/workspace/brunocorreia-dev/docgen',
+    repositoryStatus: 'AVAILABLE',
+    analysisStatus: 'ANALYZED',
+    detectedStack: ['Java 21', 'Spring Boot', 'Python 3.12', 'FastAPI', 'H2'],
+    updatedAt: '2026-12-18T21:35:00Z',
+    createdAt: '2026-12-10T14:00:00Z',
+    description:
+      'CLI-first local software engineering platform with specialized agents and persistent memory.',
+    repositoryWriteAllowed: false,
+    taskCount: 4,
+    activeTaskCount: 2,
+    structure: [
+      { path: 'docgen-backend/', kind: 'DIRECTORY', summary: 'Java 21 Spring Boot authority, H2 persistence, file guardian' },
+      { path: 'docgen-ai/', kind: 'DIRECTORY', summary: 'Python FastAPI local AI engine communicating with Ollama' },
+      { path: 'contracts/engine-api/v1/', kind: 'DIRECTORY', summary: 'Internal OpenAPI 3.1 Java <-> Python contract' },
+      { path: 'gui/', kind: 'DIRECTORY', summary: 'Local React + TypeScript web interface' },
+      { path: 'docs/', kind: 'DIRECTORY', summary: 'ADRs, architecture diagrams, API specs, and frontend guides' },
+    ],
+    architecture: {
+      summary:
+        'Java Core holds authoritative state, security policies, and H2 operational persistence while delegating local LLM inference to the isolated Python engine over authenticated loopback HTTP.',
+      updatedAt: '2026-12-18T19:02:00Z',
+      components: [
+        {
+          name: 'Backend Core',
+          kind: 'Java Service',
+          responsibility: 'Workspace registry, task orchestration, file access policy, and H2/Flyway storage',
+          modulePath: 'docgen-backend',
+        },
+        {
+          name: 'AI Engine',
+          kind: 'Python FastAPI',
+          responsibility: 'Stateless pipelines, prompt templates, structured output validation, and Ollama runtime adapter',
+          modulePath: 'docgen-ai',
+        },
+        {
+          name: 'Local Web GUI',
+          kind: 'React SPA',
+          responsibility: 'Visual representation of tasks, agents, executions, reviews, and persistent memory',
+          modulePath: 'gui',
+        },
+      ],
+    },
+    recentActivity: DEMO_OVERVIEW_SNAPSHOT.recentActivity.filter(
+      (item) => item.projectId === 'proj-docgen-core',
+    ),
+  },
+  'proj-billing-api': {
+    id: 'proj-billing-api',
+    name: 'billing-service',
+    repositoryPath: '/workspace/acme/billing-service',
+    repositoryStatus: 'AVAILABLE',
+    analysisStatus: 'NOT_ANALYZED',
+    detectedStack: ['TypeScript', 'Node.js', 'PostgreSQL'],
+    updatedAt: '2026-12-17T18:10:00Z',
+    createdAt: '2026-12-17T18:10:00Z',
+    description: null,
+    repositoryWriteAllowed: false,
+    taskCount: 1,
+    activeTaskCount: 1,
+    structure: [
+      { path: 'src/', kind: 'DIRECTORY', summary: 'Application source tree (pending deep analysis)' },
+      { path: 'package.json', kind: 'FILE', summary: 'Node.js manifest detected during initial scan' },
+    ],
+    architecture: null,
+    recentActivity: [],
+  },
+};
+
+export const DEMO_TASK_DETAILS: Record<string, TaskDetail> = {
+  'TSK-042': {
+    id: 'TSK-042',
+    projectId: 'proj-docgen-core',
+    projectName: 'docgen-core',
+    title: 'Expose REST endpoints for task lifecycle and SSE event stream',
+    status: 'WAITING_APPROVAL',
+    activeAgent: 'Planner',
+    createdAt: '2026-12-18T21:10:00Z',
+    updatedAt: '2026-12-18T21:38:00Z',
+    objective:
+      'Publish the local loopback REST API and Server-Sent Events stream defined in docs/api/openapi.yaml so both CLI inspection and the local Web GUI observe identical task and execution state.',
+    context:
+      'The GUI frontend is currently running with explicit development fixtures while Backend REST endpoints are finalized. All writes remain guarded by human confirmation and loopback-only binding.',
+    plan: {
+      summary:
+        'Introduce read/write task controllers, bind SSE event publishing to domain state transitions, and verify contract schemas against OpenAPI 3.1.',
+      approach:
+        'Keep business logic inside existing application services; controllers act strictly as thin transport adapters with Bean Validation and consistent error envelopes.',
+      generatedBy: 'Planner',
+      generatedAt: '2026-12-18T21:36:00Z',
+    },
+    acceptanceCriteria: [
+      {
+        id: 'AC-1',
+        description: 'GET /api/v1/tasks returns all 11 official lifecycle states with project and status filters.',
+        satisfied: false,
+      },
+      {
+        id: 'AC-2',
+        description: 'POST /api/v1/tasks/{id}/approve requires explicit confirmation and records an audit entry.',
+        satisfied: false,
+      },
+      {
+        id: 'AC-3',
+        description: 'GET /api/v1/events streams deduplicatable event IDs for task and execution transitions.',
+        satisfied: false,
+      },
+    ],
+    steps: [
+      {
+        id: 'STP-1',
+        order: 1,
+        title: 'Publish OpenAPI 3.1 specification in docs/api/openapi.yaml',
+        description: 'Define request/response schemas and SSE event envelopes.',
+        agent: 'Planner',
+        status: 'COMPLETED',
+        durationMs: 14_200,
+      },
+      {
+        id: 'STP-2',
+        order: 2,
+        title: 'Implement loopback REST controllers for projects and tasks',
+        description: 'Expose read endpoints and transition actions bound to 127.0.0.1.',
+        agent: 'Executor',
+        status: 'PENDING',
+        durationMs: null,
+      },
+      {
+        id: 'STP-3',
+        order: 3,
+        title: 'Wire SSE emitter to task and execution lifecycle events',
+        description: 'Emit monotonic event IDs to support client reconnection without duplicates.',
+        agent: 'Executor',
+        status: 'PENDING',
+        durationMs: null,
+      },
+      {
+        id: 'STP-4',
+        order: 4,
+        title: 'Run contract and security regression review',
+        description: 'Verify loopback restrictions, validation errors, and OpenAPI parity.',
+        agent: 'Reviewer',
+        status: 'PENDING',
+        durationMs: null,
+      },
+    ],
+    involvedAgents: ['Orchestrator', 'Planner', 'Executor', 'Reviewer'],
+    affectedFiles: [
+      {
+        path: 'docs/api/openapi.yaml',
+        operation: 'CREATE',
+        summary: 'Official OpenAPI 3.1 contract shared between Backend and GUI',
+      },
+      {
+        path: 'docgen-backend/src/main/java/.../api/TaskController.java',
+        operation: 'CREATE',
+        summary: 'REST transport adapter for task queries and approval transitions',
+      },
+      {
+        path: 'docgen-backend/src/main/java/.../api/EventStreamController.java',
+        operation: 'CREATE',
+        summary: 'Loopback SSE endpoint emitting lifecycle updates',
+      },
+    ],
+    results: [
+      'Structured 4-step plan validated by Orchestrator and queued for human approval.',
+    ],
+    issues: [
+      {
+        id: 'ISS-1',
+        severity: 'WARNING',
+        title: 'CORS policy for local Vite dev server must stay restricted to 127.0.0.1',
+        description:
+          'Allowing wildcard origins on loopback exposes local API routes to arbitrary browser tabs.',
+        filePath: 'docs/api/frontend-integration.md',
+      },
+    ],
+    approvals: [],
+    history: [
+      {
+        id: 'HIS-1',
+        timestamp: '2026-12-18T21:10:00Z',
+        actor: 'CLI User',
+        fromStatus: null,
+        toStatus: 'CREATED',
+        summary: 'Task created via CLI.',
+      },
+      {
+        id: 'HIS-2',
+        timestamp: '2026-12-18T21:14:00Z',
+        actor: 'Orchestrator',
+        fromStatus: 'CREATED',
+        toStatus: 'ANALYZING',
+        summary: 'Collected repository context and architecture constraints.',
+      },
+      {
+        id: 'HIS-3',
+        timestamp: '2026-12-18T21:25:00Z',
+        actor: 'Planner',
+        fromStatus: 'ANALYZING',
+        toStatus: 'PLANNING',
+        summary: 'Drafting implementation plan and acceptance criteria.',
+      },
+      {
+        id: 'HIS-4',
+        timestamp: '2026-12-18T21:38:00Z',
+        actor: 'Planner',
+        fromStatus: 'PLANNING',
+        toStatus: 'WAITING_APPROVAL',
+        summary: 'Plan ready for human review and explicit approval.',
+      },
+    ],
+    allowedActions: {
+      canApprove: true,
+      canCancel: true,
+      canResume: false,
+    },
+  },
+  'TSK-041': {
+    id: 'TSK-041',
+    projectId: 'proj-docgen-core',
+    projectName: 'docgen-core',
+    title: 'Index technical decisions in operational H2 memory store',
+    status: 'REVIEWING',
+    activeAgent: 'Reviewer',
+    createdAt: '2026-12-18T19:45:00Z',
+    updatedAt: '2026-12-18T21:15:00Z',
+    objective:
+      'Persist technical decisions in the operational H2 database independently of whether an external Obsidian vault is connected.',
+    context:
+      'Obsidian integration must remain optional. Agents need deterministic operational memory even in clean local setups.',
+    plan: {
+      summary: 'Add Flyway migration for operational memory entries and expose query filters by scope.',
+      approach: 'Store normalized records in H2 and emit optional Markdown sync events only when a vault is configured.',
+      generatedBy: 'Planner',
+      generatedAt: '2026-12-18T19:52:00Z',
+    },
+    acceptanceCriteria: [
+      {
+        id: 'AC-1',
+        description: 'Memory queries succeed with Obsidian disconnected.',
+        satisfied: true,
+      },
+      {
+        id: 'AC-2',
+        description: 'Each entry explicitly records its origin (H2 vs Obsidian).',
+        satisfied: true,
+      },
+    ],
+    steps: [
+      {
+        id: 'STP-1',
+        order: 1,
+        title: 'Create operational memory schema migration',
+        description: 'Add Flyway table with project scope and category indexes.',
+        agent: 'Executor',
+        status: 'COMPLETED',
+        durationMs: 21_500,
+      },
+      {
+        id: 'STP-2',
+        order: 2,
+        title: 'Verify review criteria and unit tests',
+        description: 'Reviewer checking isolation between H2 and optional vault adapter.',
+        agent: 'Reviewer',
+        status: 'RUNNING',
+        durationMs: 48_000,
+      },
+    ],
+    involvedAgents: ['Orchestrator', 'Planner', 'Executor', 'Reviewer', 'Memory Agent'],
+    affectedFiles: [
+      {
+        path: 'docgen-backend/src/main/resources/db/migration/V5__operational_memory.sql',
+        operation: 'CREATE',
+        summary: 'Operational H2 memory table definition',
+      },
+    ],
+    results: [
+      'Migration applied cleanly in temporary H2 integration tests.',
+    ],
+    issues: [],
+    approvals: [
+      {
+        id: 'APR-1',
+        decision: 'APPROVED',
+        decidedBy: 'Local Engineer',
+        decidedAt: '2026-12-18T20:00:00Z',
+        note: 'Approved plan; keep Obsidian strictly optional.',
+      },
+    ],
+    history: [
+      {
+        id: 'HIS-1',
+        timestamp: '2026-12-18T20:00:00Z',
+        actor: 'Local Engineer',
+        fromStatus: 'WAITING_APPROVAL',
+        toStatus: 'APPROVED',
+        summary: 'Plan approved for execution.',
+      },
+      {
+        id: 'HIS-2',
+        timestamp: '2026-12-18T21:15:00Z',
+        actor: 'Reviewer',
+        fromStatus: 'VALIDATING',
+        toStatus: 'REVIEWING',
+        summary: 'Review started on completed implementation.',
+      },
+    ],
+    allowedActions: {
+      canApprove: false,
+      canCancel: true,
+      canResume: false,
+    },
+  },
+  'TSK-040': {
+    id: 'TSK-040',
+    projectId: 'proj-docgen-core',
+    projectName: 'docgen-core',
+    title: 'Validate Ollama fallback behavior on model timeout',
+    status: 'FAILED',
+    activeAgent: 'Debugger',
+    createdAt: '2026-12-18T19:50:00Z',
+    updatedAt: '2026-12-18T20:20:00Z',
+    objective:
+      'Ensure stream inactivity timeout produces a deterministic TIMEOUT error without stalling subsequent operations.',
+    context:
+      'Large context packages can exceed default model latency on constrained laptops.',
+    plan: {
+      summary: 'Exercise simulated stalled stream and assert clean cancellation cleanup.',
+      approach: 'Run integration harness against FakeProvider with controlled token delay.',
+      generatedBy: 'Planner',
+      generatedAt: '2026-12-18T19:55:00Z',
+    },
+    acceptanceCriteria: [
+      {
+        id: 'AC-1',
+        description: 'Stalled operation transitions cleanly to FAILED(TIMEOUT).',
+        satisfied: false,
+      },
+    ],
+    steps: [
+      {
+        id: 'STP-1',
+        order: 1,
+        title: 'Run timeout cancellation harness',
+        description: 'Verify stream teardown and queue unlock.',
+        agent: 'Debugger',
+        status: 'FAILED',
+        durationMs: 60_000,
+      },
+    ],
+    involvedAgents: ['Orchestrator', 'Debugger'],
+    affectedFiles: [
+      {
+        path: 'docgen-ai/src/docgen_ai/runtime/operations.py',
+        operation: 'READ',
+        summary: 'Inspected cancellation lock release path',
+      },
+    ],
+    results: [],
+    issues: [
+      {
+        id: 'ISS-2',
+        severity: 'CRITICAL',
+        title: 'Operation lock remained held for 1.5s after cancellation',
+        description: 'Subsequent inference check returned OPERATION_ALREADY_RUNNING intermittently.',
+        filePath: 'docgen-ai/src/docgen_ai/runtime/operations.py',
+      },
+    ],
+    approvals: [],
+    history: [
+      {
+        id: 'HIS-1',
+        timestamp: '2026-12-18T20:20:00Z',
+        actor: 'Debugger',
+        fromStatus: 'VALIDATING',
+        toStatus: 'FAILED',
+        summary: 'Validation failed due to intermittent lock release race.',
+      },
+    ],
+    allowedActions: {
+      canApprove: false,
+      canCancel: false,
+      canResume: true,
+    },
+  },
+  'TSK-039': {
+    id: 'TSK-039',
+    projectId: 'proj-docgen-core',
+    projectName: 'docgen-core',
+    title: 'Refresh architecture overview documentation after engine v1.4',
+    status: 'COMPLETED',
+    activeAgent: null,
+    createdAt: '2026-12-18T18:10:00Z',
+    updatedAt: '2026-12-18T19:02:00Z',
+    objective: 'Synchronize architecture overview docs with engine contract v1.4.',
+    context: 'Engine v1.4 introduced requirements review pipeline.',
+    plan: {
+      summary: 'Update architecture reference sections and verify links.',
+      approach: 'Generate draft via Documenter and apply after human diff review.',
+      generatedBy: 'Planner',
+      generatedAt: '2026-12-18T18:15:00Z',
+    },
+    acceptanceCriteria: [
+      {
+        id: 'AC-1',
+        description: 'All references to engine contract version updated to v1.4.',
+        satisfied: true,
+      },
+    ],
+    steps: [
+      {
+        id: 'STP-1',
+        order: 1,
+        title: 'Update architecture documentation draft',
+        description: 'Document engine v1.4 capabilities.',
+        agent: 'Documenter',
+        status: 'COMPLETED',
+        durationMs: 18_400,
+      },
+    ],
+    involvedAgents: ['Planner', 'Documenter', 'Reviewer'],
+    affectedFiles: [
+      {
+        path: 'docs/arquitetura/arquitetura-geral.md',
+        operation: 'MODIFY',
+        summary: 'Documented v1.4 pipeline updates',
+      },
+    ],
+    results: ['Documentation updated and verified with zero critical review findings.'],
+    issues: [],
+    approvals: [
+      {
+        id: 'APR-2',
+        decision: 'APPROVED',
+        decidedBy: 'Local Engineer',
+        decidedAt: '2026-12-18T18:20:00Z',
+        note: null,
+      },
+    ],
+    history: [
+      {
+        id: 'HIS-1',
+        timestamp: '2026-12-18T19:02:00Z',
+        actor: 'Orchestrator',
+        fromStatus: 'REVIEWING',
+        toStatus: 'COMPLETED',
+        summary: 'Task completed.',
+      },
+    ],
+    allowedActions: {
+      canApprove: false,
+      canCancel: false,
+      canResume: false,
+    },
+  },
+  'TSK-038': {
+    id: 'TSK-038',
+    projectId: 'proj-billing-api',
+    projectName: 'billing-service',
+    title: 'Initial repository inventory and stack detection',
+    status: 'CREATED',
+    activeAgent: null,
+    createdAt: '2026-12-17T18:12:00Z',
+    updatedAt: '2026-12-17T18:12:00Z',
+    objective: 'Scan repository structure and identify languages, frameworks, and key modules.',
+    context: 'Newly registered local repository awaiting first analysis pass.',
+    plan: null,
+    acceptanceCriteria: [],
+    steps: [],
+    involvedAgents: ['Orchestrator'],
+    affectedFiles: [],
+    results: [],
+    issues: [],
+    approvals: [],
+    history: [
+      {
+        id: 'HIS-1',
+        timestamp: '2026-12-17T18:12:00Z',
+        actor: 'CLI User',
+        fromStatus: null,
+        toStatus: 'CREATED',
+        summary: 'Task created after registering billing-service.',
+      },
+    ],
+    allowedActions: {
+      canApprove: false,
+      canCancel: true,
+      canResume: false,
+    },
+  },
 };
