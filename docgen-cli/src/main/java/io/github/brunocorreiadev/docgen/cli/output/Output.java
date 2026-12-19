@@ -136,6 +136,17 @@ public final class Output {
     }
   }
 
+  /**
+   * A status line for people on standard error, such as progress or "Cancelling...": standard
+   * output stays for the result, and JSON output keeps standard error for errors only.
+   */
+  public void notice(String message) {
+    if (!json) {
+      err.println(style(Style.FAINT, message));
+      err.flush();
+    }
+  }
+
   /** A warning for people; JSON output keeps standard error for errors only. */
   public void warn(String message) {
     if (!json) {

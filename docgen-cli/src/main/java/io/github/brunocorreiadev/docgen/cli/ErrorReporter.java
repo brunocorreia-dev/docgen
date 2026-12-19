@@ -52,6 +52,14 @@ final class ErrorReporter implements IExecutionExceptionHandler, IParameterExcep
 
   @Override
   public int handleExecutionException(Exception ex, CommandLine command, ParseResult parseResult) {
+    if (context.interrupted()) {
+      // After Ctrl+C every failure is a consequence of the cancellation (the operation was
+      // stopped, or the Core closed under the command): report the cancellation, not the symptom.
+      log.info(
+          "Command '{}' cancelled ({})", command.getCommandSpec().qualifiedName(), ex.toString());
+      context.reportCancelled();
+      return ExitCodes.INTERRUPTED;
+    }
     Failure failure = classify(ex);
     if (failure.exitCode() == ExitCodes.FAILURE) {
       // Only the log file gets the stack trace; it is masked like every other log line.

@@ -15,10 +15,16 @@ public final class Cli {
 
   private Cli() {}
 
-  /** Runs one invocation and closes the context (and the Core, if a command opened it). */
+  /**
+   * Runs one invocation and closes the context (and the Core, if a command opened it). The context
+   * is marked finished only after the Core is closed, so a Ctrl+C arriving meanwhile waits for that
+   * close instead of racing it.
+   */
   public static int run(CliContext context, String... args) {
     try (context) {
       return commandLine(context, args).execute(args);
+    } finally {
+      context.finish();
     }
   }
 

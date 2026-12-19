@@ -45,7 +45,7 @@ public final class InitCommand implements Callable<Integer> {
     boolean created = isNew(context.dataDirectory());
     CoreAccess core = context.core();
     KeyProtection protection = core.service(KeyProtection.class);
-    SystemStatus status = SystemCheck.run(core);
+    SystemStatus status = SystemCheck.run(context);
     Path root = core.dataDirectory().root();
 
     Output output = context.output();

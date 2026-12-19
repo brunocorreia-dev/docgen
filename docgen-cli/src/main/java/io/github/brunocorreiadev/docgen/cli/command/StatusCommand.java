@@ -29,7 +29,7 @@ public final class StatusCommand implements Callable<Integer> {
 
   @Override
   public Integer call() {
-    SystemStatus status = SystemCheck.run(context.core());
+    SystemStatus status = SystemCheck.run(context);
     Output output = context.output();
     if (output.json()) {
       output.json(StatusView.of(status));

@@ -3,6 +3,7 @@ package io.github.brunocorreiadev.docgen.cli;
 import java.io.OutputStreamWriter;
 import java.io.PrintStream;
 import java.io.PrintWriter;
+import java.time.Duration;
 import org.slf4j.LoggerFactory;
 
 /** Entry point of the {@code docgen} command (ADR 0011). */
@@ -13,11 +14,23 @@ public final class DocGenCli {
 
   private DocGenCli() {}
 
+  /**
+   * How long a command gets, after Ctrl+C, to stop its running step and close the Core before the
+   * hook closes the Core itself. Cancelling an AI operation takes well under a second; closing the
+   * Core waits for the AI lanes and the engine's own shutdown grace.
+   */
+  static final Duration INTERRUPT_GRACE = Duration.ofSeconds(15);
+
   public static void main(String[] args) {
     silenceLoggingUntilTheCoreStarts();
     PrintWriter out = writer(System.out);
     PrintWriter err = writer(System.err);
-    int exitCode = Cli.run(CliContext.system(out, err), args);
+    CliContext context = CliContext.system(out, err);
+    // Ctrl+C (SIGINT, or CTRL_C_EVENT on Windows) runs the shutdown hooks and then exits with 130.
+    // Spring's own hook is off in CLI mode, so this one decides the order: cancel, report, close.
+    Runtime.getRuntime()
+        .addShutdownHook(new Thread(() -> context.interrupt(INTERRUPT_GRACE), "docgen-interrupt"));
+    int exitCode = Cli.run(context, args);
     System.exit(exitCode);
   }
 

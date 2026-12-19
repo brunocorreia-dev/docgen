@@ -4,8 +4,8 @@ import io.github.brunocorreiadev.docgen.backend.engine.EngineProcessManager;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineStatus;
 import io.github.brunocorreiadev.docgen.backend.system.SystemStatus;
 import io.github.brunocorreiadev.docgen.backend.system.SystemStatusService;
+import io.github.brunocorreiadev.docgen.cli.CliContext;
 import io.github.brunocorreiadev.docgen.cli.ExitCodes;
-import io.github.brunocorreiadev.docgen.cli.core.CoreAccess;
 import io.github.brunocorreiadev.docgen.cli.output.Output;
 import io.github.brunocorreiadev.docgen.cli.output.Output.Style;
 import java.util.List;
@@ -20,15 +20,30 @@ final class SystemCheck {
    *
    * <p>{@link SystemStatusService} is passive on purpose (it never starts anything), and in CLI
    * mode the engine does not start on its own. Without this step the model provider would always
-   * read "not checked". Starting blocks until the engine answers or fails, within the handshake
-   * timeout of its configuration; the engine stops again when the command ends.
+   * read "not checked".
    */
-  static SystemStatus run(CoreAccess core) {
-    EngineProcessManager engine = core.service(EngineProcessManager.class);
+  static SystemStatus run(CliContext context) {
+    startEngine(context);
+    return context.core().service(SystemStatusService.class).status();
+  }
+
+  /**
+   * Starts the engine when one is configured and returns its state once the start is over.
+   *
+   * <p>Starting blocks until the engine answers or fails, within the handshake timeout of its
+   * configuration; the engine stops again when the command ends. Ctrl+C meanwhile stops the engine,
+   * which ends the start at once, and the command then ends as cancelled.
+   */
+  static EngineStatus startEngine(CliContext context) {
+    EngineProcessManager engine = context.core().service(EngineProcessManager.class);
     if (engine.status().state() != EngineStatus.State.NOT_CONFIGURED) {
-      engine.start();
+      context.output().notice("Starting the engine...");
+      try (CliContext.Registration stop = context.onInterrupt(engine::stop)) {
+        engine.start();
+      }
+      context.checkInterrupted();
     }
-    return core.service(SystemStatusService.class).status();
+    return engine.status();
   }
 
   /** {@code DOWN} means the Core cannot work: scripts see it as a dependency failure. */
