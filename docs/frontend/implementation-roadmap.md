@@ -83,9 +83,9 @@ A construção do Frontend segue entregas incrementais pequenas, verificáveis e
 | Tasks & Task Details | Etapa 2 | Concluído | `live` pronto para contrato / `demo` explícito em dev |
 | Executions & SSE | Etapa 3 | Concluído | SSE alinhado a `0.1.0-draft` (eventos nomeados + `stream.reset`); REST Executions aguardando fases B5–B8 / `demo` explícito em dev |
 | Agents | Etapa 3 | Concluído | `GET /api/v1/agents` alinhado ao rascunho `0.1.0-draft` (`IDLE`/`BUSY`, `capabilities`) / `demo` explícito em dev |
-| Reviews | Etapa 4 | Planejado | Aguardando `docs/api/openapi.yaml` |
-| Architecture | Etapa 4 | Planejado | Aguardando `docs/api/openapi.yaml` |
-| Documentation | Etapa 4 | Planejado | Aguardando `docs/api/openapi.yaml` |
+| Reviews | Etapa 4 | Concluído | `live` pronto para contrato (proposta REST) / `demo` explícito em dev |
+| Architecture | Etapa 4 | Concluído | `live` pronto para contrato (proposta REST, sem dados fabricados) / `demo` explícito em dev |
+| Documentation | Etapa 4 | Concluído | `SafeMarkdown` (D-13) + `live` pronto para contrato / `demo` explícito em dev |
 | Memory (H2 + Obsidian) | Etapa 5 | Planejado | Aguardando `docs/api/openapi.yaml` |
 | Models (Ollama via Backend) | Etapa 5 | Planejado | Aguardando `docs/api/openapi.yaml` |
 | Settings | Etapa 5 | Planejado | Aguardando `docs/api/openapi.yaml` |
