@@ -12,6 +12,7 @@ import {
   ListChecks,
   Play,
   ShieldCheck,
+  XCircle,
 } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
@@ -85,6 +86,13 @@ const ACTION_DIALOG_COPY: Record<
     confirmLabel: 'Approve Plan',
     destructive: false,
   },
+  reject: {
+    title: 'Reject task plan?',
+    description:
+      'Rejecting sends the task back to PLANNING with your comment as input for the Planner agent.',
+    confirmLabel: 'Reject Plan',
+    destructive: true,
+  },
   cancel: {
     title: 'Cancel task?',
     description:
@@ -103,7 +111,7 @@ const ACTION_DIALOG_COPY: Record<
 
 /**
  * Full operational detail page for a single task (/tasks/:taskId).
- * Lifecycle action buttons (approve, cancel, resume) are gated strictly by the
+ * Lifecycle action buttons (approve, reject, cancel, resume) are gated strictly by the
  * Backend-advertised allowedActions flags and always require explicit confirmation.
  */
 export function TaskDetailPage() {
@@ -114,6 +122,7 @@ export function TaskDetailPage() {
 
   const [pendingAction, setPendingAction] = useState<TaskLifecycleAction | null>(null);
   const [actionNote, setActionNote] = useState('');
+  const [noteValidationError, setNoteValidationError] = useState<string | null>(null);
 
   if (taskQuery.isPending) {
     return (
@@ -152,14 +161,44 @@ export function TaskDetailPage() {
   }
 
   const task = taskQuery.data.data;
+  const canReject =
+    task.allowedActions.canReject ??
+    (task.status === 'WAITING_APPROVAL' && task.allowedActions.canApprove);
 
   async function handleConfirmAction() {
     if (!pendingAction) return;
+    const trimmedNote = actionNote.trim();
+
+    // OpenAPI 0.1.1-draft `RejectionDecision` requires a non-empty comment (1..4000 chars).
+    if (pendingAction === 'reject' && !trimmedNote) {
+      setNoteValidationError('A comment explaining what should change is required to reject a plan.');
+      return;
+    }
+
+    setNoteValidationError(null);
+    const approvalKind = task.pendingApproval?.kind ?? 'PLAN';
+    const approvalVersion = task.pendingApproval?.version ?? task.plan?.version ?? 1;
+
     try {
-      await taskActionMutation.mutateAsync({
-        action: pendingAction,
-        input: actionNote.trim() ? { note: actionNote.trim() } : undefined,
-      });
+      if (pendingAction === 'reject') {
+        await taskActionMutation.mutateAsync({
+          action: 'reject',
+          input: {
+            kind: approvalKind,
+            version: approvalVersion,
+            comment: trimmedNote,
+          },
+        });
+      } else {
+        await taskActionMutation.mutateAsync({
+          action: pendingAction,
+          input: {
+            kind: approvalKind,
+            version: approvalVersion,
+            ...(trimmedNote ? { note: trimmedNote } : {}),
+          },
+        });
+      }
       setPendingAction(null);
       setActionNote('');
     } catch {
@@ -206,11 +245,26 @@ export function TaskDetailPage() {
                 variant="primary"
                 onClick={() => {
                   taskActionMutation.reset();
+                  setNoteValidationError(null);
                   setPendingAction('approve');
                 }}
               >
                 <ShieldCheck aria-hidden="true" className="h-3.5 w-3.5" />
                 Approve Plan
+              </Button>
+            )}
+            {canReject && (
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => {
+                  taskActionMutation.reset();
+                  setNoteValidationError(null);
+                  setPendingAction('reject');
+                }}
+              >
+                <XCircle aria-hidden="true" className="h-3.5 w-3.5" />
+                Reject Plan
               </Button>
             )}
             {task.allowedActions.canResume && (
@@ -219,6 +273,7 @@ export function TaskDetailPage() {
                 variant="primary"
                 onClick={() => {
                   taskActionMutation.reset();
+                  setNoteValidationError(null);
                   setPendingAction('resume');
                 }}
               >
@@ -232,6 +287,7 @@ export function TaskDetailPage() {
                 variant="danger"
                 onClick={() => {
                   taskActionMutation.reset();
+                  setNoteValidationError(null);
                   setPendingAction('cancel');
                 }}
               >
@@ -556,7 +612,7 @@ export function TaskDetailPage() {
                       tone={
                         record.decision === 'APPROVED'
                           ? 'success'
-                          : record.decision === 'CANCELLED'
+                          : record.decision === 'CANCELLED' || record.decision === 'REJECTED'
                             ? 'danger'
                             : 'info'
                       }
@@ -626,6 +682,7 @@ export function TaskDetailPage() {
             if (!open) {
               setPendingAction(null);
               setActionNote('');
+              setNoteValidationError(null);
             }
           }}
           title={dialogCopy.title}
@@ -640,14 +697,29 @@ export function TaskDetailPage() {
               htmlFor="task-action-note"
               className="mb-1 block text-[12px] font-medium text-[var(--dg-text-primary)]"
             >
-              Audit note (optional)
+              {pendingAction === 'reject'
+                ? 'Rejection comment (required)'
+                : 'Audit note (optional)'}
             </label>
             <Input
               id="task-action-note"
               value={actionNote}
-              onChange={(event) => setActionNote(event.target.value)}
-              placeholder="Document the reason for this decision…"
+              onChange={(event) => {
+                setActionNote(event.target.value);
+                if (noteValidationError) setNoteValidationError(null);
+              }}
+              placeholder={
+                pendingAction === 'reject'
+                  ? 'Describe what the Planner should adjust in the next plan version…'
+                  : 'Document the reason for this decision…'
+              }
+              aria-invalid={Boolean(noteValidationError)}
             />
+            {noteValidationError && (
+              <p role="alert" className="mt-1 text-[11px] text-[var(--dg-danger)]">
+                {noteValidationError}
+              </p>
+            )}
           </div>
         </ConfirmDialog>
       )}

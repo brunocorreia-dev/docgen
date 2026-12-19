@@ -11,6 +11,8 @@ export function createStubLiveClient(
   return {
     mode: 'live',
     baseUrl: 'http://127.0.0.1:8080',
+    createSession: unimplemented,
+    deleteSession: unimplemented,
     getOverview: unimplemented,
     listProjects: unimplemented,
     getProject: unimplemented,
@@ -18,6 +20,7 @@ export function createStubLiveClient(
     listTasks: unimplemented,
     getTask: unimplemented,
     approveTask: unimplemented,
+    rejectTask: unimplemented,
     cancelTask: unimplemented,
     resumeTask: unimplemented,
     listExecutions: unimplemented,

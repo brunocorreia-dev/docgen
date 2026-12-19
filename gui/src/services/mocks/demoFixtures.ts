@@ -316,7 +316,13 @@ export const DEMO_TASK_DETAILS: Record<string, TaskDetail> = {
       'Publish the local loopback REST API and Server-Sent Events stream defined in docs/api/openapi.yaml so both CLI inspection and the local Web GUI observe identical task and execution state.',
     context:
       'The GUI frontend is currently running with explicit development fixtures while Backend REST endpoints are finalized. All writes remain guarded by human confirmation and loopback-only binding.',
+    pendingApproval: {
+      kind: 'PLAN',
+      version: 2,
+      requestedAt: '2026-12-18T21:38:00Z',
+    },
     plan: {
+      version: 2,
       summary:
         'Introduce read/write task controllers, bind SSE event publishing to domain state transitions, and verify contract schemas against OpenAPI 3.1.',
       approach:
@@ -447,6 +453,7 @@ export const DEMO_TASK_DETAILS: Record<string, TaskDetail> = {
     ],
     allowedActions: {
       canApprove: true,
+      canReject: true,
       canCancel: true,
       canResume: false,
     },

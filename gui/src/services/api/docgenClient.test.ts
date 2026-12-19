@@ -38,12 +38,12 @@ describe('RegisterProjectInputSchema', () => {
 });
 
 describe('createDocGenClient', () => {
-  it('sends query filters and explicit confirmation payloads in live mode', async () => {
+  it('sends OpenAPI 0.1.1-draft query filters and strict ApprovalDecision payload in live mode', async () => {
     const sampleTask = DEMO_TASK_DETAILS['TSK-042']!;
     const fetchMock = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(
-        new Response(JSON.stringify([]), {
+        new Response(JSON.stringify({ items: [], nextCursor: null }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
         }),
@@ -56,7 +56,7 @@ describe('createDocGenClient', () => {
       );
 
     const client = createDocGenClient(
-      { baseUrl: 'http://127.0.0.1:8080', dataMode: 'live', requestTimeoutMs: 5_000 },
+      { baseUrl: 'http://127.0.0.1:7311', dataMode: 'live', requestTimeoutMs: 5_000 },
       fetchMock,
     );
 
@@ -68,19 +68,19 @@ describe('createDocGenClient', () => {
 
     expect(fetchMock).toHaveBeenNthCalledWith(
       1,
-      'http://127.0.0.1:8080/api/v1/tasks?projectId=proj-docgen-core&status=WAITING_APPROVAL&q=REST',
+      'http://127.0.0.1:7311/api/v1/tasks?projectId=proj-docgen-core&state=WAITING_APPROVAL',
       expect.objectContaining({ method: 'GET' }),
     );
 
-    const approved = await client.approveTask('TSK-042', { note: 'Reviewed plan' });
+    const approved = await client.approveTask('TSK-042', { kind: 'PLAN', version: 2 });
     expect(approved.source).toBe('live');
     expect(approved.data.status).toBe('APPROVED');
     expect(fetchMock).toHaveBeenNthCalledWith(
       2,
-      'http://127.0.0.1:8080/api/v1/tasks/TSK-042/approve',
+      'http://127.0.0.1:7311/api/v1/tasks/TSK-042/approve',
       expect.objectContaining({
         method: 'POST',
-        body: JSON.stringify({ confirmed: true, note: 'Reviewed plan' }),
+        body: JSON.stringify({ kind: 'PLAN', version: 2 }),
       }),
     );
   });
