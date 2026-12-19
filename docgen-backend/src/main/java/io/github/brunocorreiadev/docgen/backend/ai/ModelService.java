@@ -1,5 +1,6 @@
 package io.github.brunocorreiadev.docgen.backend.ai;
 
+import io.github.brunocorreiadev.docgen.backend.concurrency.ThreadGuard;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.HealthResponse;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.InferenceParameters;
@@ -19,7 +20,6 @@ import io.github.brunocorreiadev.docgen.backend.metrics.MetricsService;
 import io.github.brunocorreiadev.docgen.backend.operations.OperationInfo;
 import io.github.brunocorreiadev.docgen.backend.operations.OperationService;
 import io.github.brunocorreiadev.docgen.backend.settings.Settings;
-import io.github.brunocorreiadev.docgen.backend.tasks.ThreadGuard;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;

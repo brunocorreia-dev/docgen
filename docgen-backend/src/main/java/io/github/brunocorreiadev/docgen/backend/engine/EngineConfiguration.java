@@ -1,6 +1,6 @@
 package io.github.brunocorreiadev.docgen.backend.engine;
 
-import io.github.brunocorreiadev.docgen.backend.tasks.BackgroundTaskExecutor;
+import io.github.brunocorreiadev.docgen.backend.concurrency.BackgroundTaskExecutor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationRunner;

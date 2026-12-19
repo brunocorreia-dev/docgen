@@ -71,7 +71,7 @@
 
     <build>
         <plugins>
-            <!-- The backend must never depend on JavaFX (ADR 0002). -->
+            <!-- The Core never depends on an interface technology (ADR 0002, D-32). -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-enforcer-plugin</artifactId>
@@ -84,9 +84,10 @@
                         <configuration>
                             <rules>
                                 <bannedDependencies>
-                                    <message>docgen-backend must not depend on JavaFX (ADR 0002).</message>
+                                    <message>docgen-backend is the interface-independent Core: no JavaFX (ADR 0002) and no command line framework (D-32, ADR 0011).</message>
                                     <excludes>
                                         <exclude>org.openjfx</exclude>
+                                        <exclude>info.picocli</exclude>
                                     </excludes>
                                 </bannedDependencies>
                             </rules>

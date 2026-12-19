@@ -1,12 +1,12 @@
 package io.github.brunocorreiadev.docgen.backend.files;
 
+import io.github.brunocorreiadev.docgen.backend.concurrency.ThreadGuard;
 import io.github.brunocorreiadev.docgen.backend.engine.RequestSize;
 import io.github.brunocorreiadev.docgen.backend.files.ContextPackage.IncludedFile;
 import io.github.brunocorreiadev.docgen.backend.files.ContextPackage.PackagedFile;
 import io.github.brunocorreiadev.docgen.backend.files.ContextPackage.Report;
 import io.github.brunocorreiadev.docgen.backend.settings.Settings;
 import io.github.brunocorreiadev.docgen.backend.settings.SettingsService;
-import io.github.brunocorreiadev.docgen.backend.tasks.ThreadGuard;
 import io.github.brunocorreiadev.docgen.backend.workspace.ProjectInfo;
 import java.io.IOException;
 import java.io.InputStream;

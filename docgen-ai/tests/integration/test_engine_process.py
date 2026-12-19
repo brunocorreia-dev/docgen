@@ -2,7 +2,9 @@
 
 import http.client
 import json
+import os
 import secrets
+import signal
 import socket
 import time
 import uuid
@@ -124,6 +126,30 @@ def test_closing_stdin_stops_the_process(ready: Engine) -> None:
     """What happens when the Java process dies: its end of the stdin pipe closes."""
     ready.close_stdin()
 
+    assert ready.wait() == 0
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX signal; Windows sends CTRL_C_EVENT")
+def test_a_terminal_interrupt_neither_stops_the_engine_nor_its_stream(ready: Engine) -> None:
+    """Ctrl+C in a terminal reaches the whole process group, the engine included.
+
+    The Java process owns the decision to cancel: it cancels the operation and then closes
+    stdin. Were the engine to die on SIGINT, the operation would end as a broken stream instead
+    of a recorded cancellation.
+    """
+    with ready.stream(
+        "/v1/pipelines/echo",
+        {"operation_id": str(uuid.uuid4()), "text": "one two three four", "delay_ms": 200},
+    ) as events:
+        received = [next(events), next(events)]
+        ready.process.send_signal(signal.SIGINT)
+        received += list(events)
+
+    assert received[-1]["type"] == "result"
+    assert received[-1]["payload"] == {"text": "one two three four"}
+    status, _, _ = ready.request("GET", "/v1/health")
+    assert status == 200
+    ready.close_stdin()
     assert ready.wait() == 0
 
 

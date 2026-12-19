@@ -1,6 +1,6 @@
 package io.github.brunocorreiadev.docgen.desktop.ui;
 
-import io.github.brunocorreiadev.docgen.backend.tasks.BackgroundTaskExecutor;
+import io.github.brunocorreiadev.docgen.backend.concurrency.BackgroundTaskExecutor;
 import java.util.Objects;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;

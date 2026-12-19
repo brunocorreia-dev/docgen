@@ -1,0 +1,237 @@
+# DocGen — Linha de comando
+
+| Campo | Valor |
+|---|---|
+| Documento | Guia da CLI `docgen` |
+| Status | Fase B2: os comandos desta página funcionam; os demais ainda não existem |
+| Relacionados | [ADR 0011](../adr/0011-plataforma-cli-first-com-gui-web.md), [Decisões D-28 a D-44](../architecture/architecture-decisions.md), [Roadmap do backend](../implementation/backend-roadmap.md), [Contrato da API](../api/openapi.yaml) |
+
+A CLI usa os mesmos serviços do Core que a API local e a interface gráfica. Os nomes de campo do JSON
+seguem o contrato em `docs/api/openapi.yaml`. Um script que hoje lê a saída da CLI poderá passar
+para a API sem mudar o mapeamento.
+
+## 1. Comandos disponíveis
+
+| Comando | O que faz | Inicia o Core | Usa a engine |
+|---|---|---|---|
+| `docgen --version`, `docgen --help` | Versão e ajuda | Não | Não |
+| `docgen init` | Prepara a pasta de dados, o banco criptografado e a chave dele; depois verifica a engine e o Ollama. Pode rodar de novo | Sim | Sim, para verificar |
+| `docgen status` | Estado do banco, do cofre de chaves, da engine, do provedor de modelos e da memória | Sim | Sim, para verificar |
+| `docgen project add [<caminho>] [--name=<nome>]` | Registra um repositório local como projeto (padrão: a pasta atual) | Sim | Não |
+| `docgen project list` | Lista os projetos registrados | Sim | Não |
+| `docgen project inspect [<projeto>]` | Mostra o que o DocGen pode ler no projeto, o que fica de fora e por quê. Lê só nomes e tamanhos de arquivo | Sim | Não |
+| `docgen analyze [<projeto>] [--model=<nome>]` | Analisa o projeto com o modelo: resumo, arquitetura, componentes e observações. O relatório fica no histórico do projeto | Sim | Sim |
+
+`<projeto>` aceita o id, o começo do id, o nome ou a pasta do projeto. Sem ele, vale o projeto da
+pasta atual.
+
+Os outros comandos da visão (`plan`, `execute`, `review`, `debug`, `memory`, `agent`, `architecture`,
+`ui`) só aparecem na ajuda quando funcionarem. A fase de cada um está no
+[roadmap](../implementation/backend-roadmap.md).
+
+`docgen help <comando>` ou `docgen <comando> --help` mostra as opções de cada comando.
+
+## 2. Opções globais
+
+Valem para todos os comandos:
+
+| Opção | Efeito |
+|---|---|
+| `-o json`, `--output=json` | Um documento JSON por comando na saída padrão (padrão: `text`) |
+| `--no-color` | Texto sem cores. A variável `NO_COLOR` tem o mesmo efeito, e o JSON nunca tem cores |
+| `-y`, `--yes` | Responde "sim" às confirmações. Nunca pula a aprovação de um plano |
+| `--non-interactive` | Nunca pergunta nada: um comando que precisa de confirmação sai com o código 6 |
+| `--data-dir=<pasta>` | Usa outra pasta de dados (também `DOCGEN_DATA_DIR`) |
+| `--debug` | Mostra o stack trace dos erros inesperados na saída de erro |
+
+## 3. Saída e códigos de saída
+
+- A **saída padrão** tem só o resultado do comando. Avisos de progresso ("Starting the engine...")
+  e erros vão para a **saída de erro**. Assim `docgen status -o json | jq` funciona.
+- Com `-o json`, um erro também sai em JSON:
+
+  ```json
+  {
+    "error": {
+      "code": "NOT_FOUND",
+      "message": "No project matches 'nope'.",
+      "hint": "See the registered projects with 'docgen project list'.",
+      "exitCode": 3
+    }
+  }
+  ```
+
+  `code` usa o vocabulário de erros da API (`VALIDATION_FAILED`, `NOT_FOUND`, `PROJECT_EXISTS`,
+  `INVALID_STATE`, `DEPENDENCY_UNAVAILABLE`, `INTERNAL_ERROR`). Três códigos são só da CLI:
+  `INSTANCE_BUSY`, `APPROVAL_REQUIRED` e `CANCELLED`.
+- Texto vindo de nomes de arquivo ou do modelo passa por um filtro: caracteres de controle não chegam
+  ao terminal (ameaça T-06 do [modelo de ameaças](../arquitetura/modelo-de-ameacas.md)).
+
+| Código | Significado |
+|---|---|
+| 0 | Sucesso |
+| 1 | Erro inesperado (detalhe no arquivo de log) |
+| 2 | Argumentos inválidos |
+| 3 | Não encontrado (projeto, tarefa, nota) |
+| 4 | Estado inválido ou conflito (por exemplo, o DocGen já está aberto) |
+| 5 | Dependência indisponível (engine, Ollama, vault) |
+| 6 | Confirmação necessária em modo não interativo |
+| 130 | Interrompido (`Ctrl+C`) |
+
+`docgen status` e `docgen init` saem com 0 quando o estado geral é `UP` ou `DEGRADED`, e com 5
+quando é `DOWN`, o que só acontece se o banco ou o cofre de chaves não funcionar. Com o Ollama
+desligado, o estado é `DEGRADED`, e `docgen status && …` continua.
+
+### Formatos JSON
+
+`project add` devolve um projeto. `project list` devolve uma página com `items` e `nextCursor`:
+
+```json
+{
+  "items": [ {
+    "id": "1e2aedd8-fea7-48a5-8a47-8b591f1d82aa",
+    "name": "sample",
+    "repositoryPath": "/home/ana/sample",
+    "repositoryWriteAllowed": false,
+    "createdAt": "2026-12-19T12:57:33.560229Z",
+    "updatedAt": "2026-12-19T12:57:33.560229Z"
+  } ],
+  "nextCursor": null
+}
+```
+
+`status` (o `init` devolve o mesmo objeto em `status`, além de `dataDirectory`, `created` e
+`keyProtection`):
+
+```json
+{
+  "overall": "DEGRADED",
+  "components": [
+    { "name": "database", "state": "UP", "detail": null },
+    { "name": "keyVault", "state": "UP", "detail": null },
+    { "name": "engine", "state": "UP", "detail": "version 0.1.0" },
+    { "name": "modelProvider", "state": "DOWN", "detail": "not reachable at 127.0.0.1:11434" },
+    { "name": "memory", "state": "DISABLED", "detail": "No vault connected." }
+  ],
+  "projects": 1,
+  "activeTasks": 0,
+  "checkedAt": "2026-12-19T12:57:52.163034Z"
+}
+```
+
+`project inspect`:
+
+```json
+{
+  "projectId": "1e2aedd8-fea7-48a5-8a47-8b591f1d82aa",
+  "repositoryStatus": "AVAILABLE",
+  "includedFiles": 2,
+  "includedBytes": 48,
+  "truncated": false,
+  "excluded": { "total": 1, "byReason": { "SENSITIVE_FILE": 1 } },
+  "extensions": [ { "extension": "js", "files": 1 }, { "extension": "json", "files": 1 } ],
+  "inspectedAt": "2026-12-19T12:57:45.463511Z"
+}
+```
+
+Esses três seguem os schemas `Project`, `ProjectPage`, `SystemStatus` e `ProjectInspection` do
+contrato.
+
+`analyze` devolve o relatório: `narrative` (resumo, arquitetura, componentes, observações), `facts`
+(linguagens, manifestos, tecnologias), `analyzedFiles` e `context`. `context.included` traz `path`,
+`bytes` e `redactions` de cada arquivo enviado ao modelo, e `context.excluded` traz `path` e
+`reason` de cada arquivo deixado de fora. **Este formato é provisório:** o relatório de análise
+entra no contrato na fase B4, e pode mudar até lá.
+
+## 4. Engine e modelo
+
+`status`, `init` e `analyze` iniciam a engine Python (`docgen-ai`) e a encerram quando o comando
+termina. Nenhum processo fica rodando depois.
+
+- **Instalado:** a engine vem no pacote e é encontrada sozinha.
+- **A partir do código:** aponte para o ambiente do `uv`, como no
+  [guia para rodar hoje](../usuario/rodar-hoje.md):
+
+  ```bash
+  export DOCGEN_ENGINE_COMMAND="$PWD/docgen-ai/.venv/bin/python,-m,docgen_ai"
+  ```
+
+  A lista é separada por vírgulas. A propriedade `-Ddocgen.engine.command=…` tem o mesmo efeito.
+
+`analyze` precisa do Ollama em `127.0.0.1:11434` com o modelo escolhido. Sem `--model`, vale o
+modelo configurado nas preferências.
+
+## 5. Cancelamento com `Ctrl+C`
+
+`Ctrl+C` escreve "Cancelling..." na saída de erro, pede o cancelamento da etapa em andamento (a
+análise, a partida da engine), encerra a engine e fecha o banco. O comando sai com 130. Se não
+terminar em 15 segundos, o DocGen fecha mesmo assim.
+
+Detalhes que valem para scripts:
+
+- A engine ignora o `SIGINT` do terminal: quem a encerra é o Java, na ordem certa.
+- Um comando iniciado em segundo plano (`&`) num shell não interativo ignora o `SIGINT`, como
+  qualquer programa. Para cancelar, use `kill -TERM <pid>`, que segue o mesmo caminho.
+
+## 6. Uma instância por vez, pasta de dados e logs
+
+- Só um processo abre o banco por vez. Se o aplicativo desktop ou outro comando `docgen` estiver
+  usando a mesma pasta de dados, o comando sai com 4 (`INSTANCE_BUSY`). A partir da fase B4, com o
+  servidor local, a CLI passa a falar com o servidor em vez de abrir o banco (D-30).
+- A pasta de dados é a mesma do aplicativo desktop (veja a
+  [seção 6 da instalação](../usuario/instalacao.md)). `--data-dir` ou `DOCGEN_DATA_DIR` escolhem outra.
+- O log fica em `<pasta de dados>/logs/docgen.log`. Segredos são mascarados antes de chegar ao log (ameaça T-09).
+- `--version` e `--help` não iniciam o Core e não criam nada na pasta de dados.
+
+## 7. Instalação: o comando `docgen` no `PATH`
+
+O instalador do DocGen traz dois lançadores: `DocGen`, o aplicativo, e `docgen-cli`, a linha de
+comando (D-43). O segundo não se chama `docgen` porque macOS e Windows não diferenciam maiúsculas
+de minúsculas no nome de arquivo: um `docgen` sobrescreveria o `DocGen`. Crie um link com o nome
+`docgen` numa pasta do seu `PATH`:
+
+**Linux (deb):**
+
+```bash
+mkdir -p ~/.local/bin && ln -sf /opt/docgen/bin/docgen-cli ~/.local/bin/docgen
+```
+
+**macOS:**
+
+```bash
+sudo ln -sf /Applications/DocGen.app/Contents/MacOS/docgen-cli /usr/local/bin/docgen
+```
+
+Se o app estiver em `~/Applications`, troque o caminho de origem.
+
+**Windows:** use `docgen-cli.exe`, na pasta de instalação (por padrão
+`%LOCALAPPDATA%\DocGen-App`). Colocar essa pasta no `PATH` **não** dá o comando `docgen`: o Windows
+não diferencia maiúsculas de minúsculas e acharia `DocGen.exe`, o aplicativo. O instalador ainda não
+registra a CLI no `PATH` (pendência da B2-T11).
+
+**A partir do código** (depois de `./mvnw install`):
+
+```bash
+java -jar docgen-cli/target/docgen-cli-0.1.0.jar --help
+```
+
+O jar acha as dependências em `docgen-cli/target/lib`.
+
+Avisos da própria JVM vão para a saída de erro, nunca para a saída padrão. No lançador instalado,
+isso é feito com `-Xlog:disable -Xlog:all=warning:stderr`.
+
+## 8. Tempo de partida
+
+Medido com o lançador instalado (app-image de Linux), num contêiner de 4 núcleos Xeon a 2,1 GHz,
+com mediana de 5 a 7 execuções:
+
+| Comando | Tempo |
+|---|---|
+| `--version`, `--help` | 0,36–0,49 s |
+| `project list` | 3,9–5,2 s |
+| `status` (inclui partida e parada da engine) | 4,8 s |
+
+Os comandos que abrem o Core passam da meta de ~2 s da D-43. A avaliação de CDS e as opções para
+reduzir esse tempo estão na [D-44](../architecture/architecture-decisions.md#d-44), que aguarda
+decisão. Um computador de desenvolvimento comum costuma ser mais rápido que esse contêiner, mas isso
+ainda não foi medido.

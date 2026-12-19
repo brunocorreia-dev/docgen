@@ -7,21 +7,29 @@ Protocol (contracts/engine-api/v1/handshake.md):
    ``failed`` line and exits non-zero).
 3. EOF on stdin means the Java process is gone: the engine shuts down.
 
+Ctrl+C is not a stop signal for the engine. In a terminal it reaches every process of the
+foreground group (on Windows, every process of the console), so the engine gets it whenever the
+user interrupts the ``docgen`` command. The Java application is the one that decides: it cancels
+the running operation, records it, and then stops the engine by closing stdin. SIGTERM still
+stops the engine gracefully.
+
 Logs go to stderr. The token is never logged, never put in argv and never put in the environment.
 
 The model provider is Ollama at the handshake's ``ollama_url`` (loopback only, D-23). The
 ``--fake-provider`` argument replaces it with the fake provider; the Java end-to-end tests use it
-to drive every pipeline without a model.
+to drive every pipeline without a model. ``--fake-token-delay-ms=N`` (with ``--fake-provider``)
+makes the fake answer slowly, so those tests can cancel an operation while it runs.
 """
 
 import asyncio
 import contextlib
 import logging
 import os
+import signal
 import socket
 import sys
 import threading
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Generator, Sequence
 from typing import BinaryIO, TextIO
 
 import uvicorn
@@ -50,6 +58,32 @@ class HandshakeError(Exception):
 
 
 FAKE_PROVIDER_FLAG = "--fake-provider"
+FAKE_DELAY_OPTION = "--fake-token-delay-ms="
+MAX_FAKE_DELAY_MS = 10_000
+
+
+def parse_arguments(arguments: Sequence[str]) -> int | None:
+    """The fake provider's delay per token in milliseconds, or None for the real provider.
+
+    Only the test flags exist: the engine takes its configuration from the handshake.
+    """
+    fake = False
+    delay_ms = 0
+    for argument in arguments:
+        if argument == FAKE_PROVIDER_FLAG:
+            fake = True
+        elif argument.startswith(FAKE_DELAY_OPTION):
+            value = argument.removeprefix(FAKE_DELAY_OPTION)
+            if not value.isdigit() or int(value) > MAX_FAKE_DELAY_MS:
+                raise ValueError(f"{FAKE_DELAY_OPTION} takes 0 to {MAX_FAKE_DELAY_MS}")
+            delay_ms = int(value)
+        else:
+            raise ValueError(
+                f"unknown argument; only {FAKE_PROVIDER_FLAG} and {FAKE_DELAY_OPTION}N are accepted"
+            )
+    if delay_ms and not fake:
+        raise ValueError(f"{FAKE_DELAY_OPTION} needs {FAKE_PROVIDER_FLAG}")
+    return delay_ms if fake else None
 
 
 def read_token(stdin: BinaryIO) -> str:
@@ -88,13 +122,43 @@ def _write_line(stdout: TextIO, line: str) -> None:
     stdout.flush()
 
 
+def ignore_terminal_interrupt() -> None:
+    """Makes Ctrl+C reach the Java application only; see the module docstring.
+
+    Called by ``__main__`` alone, so tests that run ``main`` in the pytest process keep Ctrl+C.
+    """
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+
+
+class _Server(uvicorn.Server):
+    """uvicorn's server, except that it leaves SIGINT ignored while it serves.
+
+    uvicorn installs its own handler for SIGINT and SIGTERM while it serves, which would bring
+    Ctrl+C back. SIGTERM keeps uvicorn's graceful shutdown.
+    """
+
+    @contextlib.contextmanager
+    def capture_signals(self) -> Generator[None]:
+        previous = signal.getsignal(signal.SIGINT)
+        if previous is not signal.SIG_IGN:
+            # Not started by __main__ (tests): uvicorn's behaviour is kept.
+            with super().capture_signals():
+                yield
+            return
+        with super().capture_signals():
+            signal.signal(signal.SIGINT, signal.SIG_IGN)
+            yield
+
+
 class StartupError(Exception):
     """The server could not start; nothing but this error is reported on stdout."""
 
 
-def make_provider(handshake: HandshakeInput, fake: bool) -> ModelProvider:
+def make_provider(
+    handshake: HandshakeInput, fake: bool, fake_token_delay_ms: int = 0
+) -> ModelProvider:
     if fake:
-        return FakeProvider()
+        return FakeProvider(token_delay_ms=fake_token_delay_ms)
     return OllamaProvider(handshake.ollama_url)
 
 
@@ -104,9 +168,10 @@ async def serve(
     stdin: BinaryIO,
     stdout: TextIO,
     fake_provider: bool = False,
+    fake_token_delay_ms: int = 0,
 ) -> None:
     port = sock.getsockname()[1]
-    provider = make_provider(handshake, fake_provider)
+    provider = make_provider(handshake, fake_provider, fake_token_delay_ms)
     try:
         serving, request_shutdown = await _start(handshake.token, sock, provider)
     except Exception as error:
@@ -181,7 +246,7 @@ async def _start(
         proxy_headers=False,
         timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_SECONDS,
     )
-    server = uvicorn.Server(config)
+    server = _Server(config)
     serving = asyncio.create_task(server.serve(sockets=[sock]))
     while not server.started:
         if serving.done():
@@ -203,15 +268,14 @@ def main(
     )
     stdin = stdin or sys.stdin.buffer
     stdout = stdout or sys.stdout
-    arguments = list(argv or ())
-    unknown = [argument for argument in arguments if argument != FAKE_PROVIDER_FLAG]
-    if unknown:
-        message = "unknown argument; only --fake-provider is accepted"
+    try:
+        fake_delay_ms = parse_arguments(list(argv or ()))
+    except ValueError as error:
         _write_line(
-            stdout, to_json(HandshakeFailed(code=ErrorCode.VALIDATION_ERROR, message=message))
+            stdout, to_json(HandshakeFailed(code=ErrorCode.VALIDATION_ERROR, message=str(error)))
         )
         return 2
-    fake_provider = FAKE_PROVIDER_FLAG in arguments
+    fake_provider = fake_delay_ms is not None
     try:
         handshake = read_handshake(stdin)
         sock = bind_loopback()
@@ -227,7 +291,7 @@ def main(
     try:
         if fake_provider:
             log.warning("using the fake model provider: no model will be called")
-        asyncio.run(serve(handshake, sock, stdin, stdout, fake_provider))
+        asyncio.run(serve(handshake, sock, stdin, stdout, fake_provider, fake_delay_ms or 0))
     except StartupError as error:
         log.error("engine could not start", exc_info=error.__cause__)
         message = f"server could not start: {error}"

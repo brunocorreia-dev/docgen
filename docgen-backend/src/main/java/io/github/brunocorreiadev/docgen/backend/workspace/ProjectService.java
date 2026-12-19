@@ -1,9 +1,9 @@
 package io.github.brunocorreiadev.docgen.backend.workspace;
 
+import io.github.brunocorreiadev.docgen.backend.concurrency.ThreadGuard;
 import io.github.brunocorreiadev.docgen.backend.files.RepositoryPathException;
 import io.github.brunocorreiadev.docgen.backend.files.RepositoryPathPolicy;
 import io.github.brunocorreiadev.docgen.backend.metrics.MetricsService;
-import io.github.brunocorreiadev.docgen.backend.tasks.ThreadGuard;
 import io.github.brunocorreiadev.docgen.backend.workspace.WorkspaceException.Reason;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -74,6 +74,13 @@ public class ProjectService {
   public List<ProjectInfo> list() {
     ThreadGuard.requireNotUiThread("list projects");
     return projects.findAllByOrderByNameAscCreatedAtAsc().stream().map(Project::toInfo).toList();
+  }
+
+  /** Number of registered projects, for status reports. */
+  @Transactional(readOnly = true)
+  public long count() {
+    ThreadGuard.requireNotUiThread("count projects");
+    return projects.count();
   }
 
   /** The project and whether its repository is still there and readable. */

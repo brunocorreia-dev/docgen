@@ -2,13 +2,13 @@ package io.github.brunocorreiadev.docgen.desktop.ai;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.github.brunocorreiadev.docgen.backend.concurrency.BackgroundTaskExecutor;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ErrorCode;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineDiagnostics.EchoOutcome;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineException;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineStatus;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineStatus.State;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineUnavailableException;
-import io.github.brunocorreiadev.docgen.backend.tasks.BackgroundTaskExecutor;
 import io.github.brunocorreiadev.docgen.desktop.ai.EngineCheckViewModel.EchoService;
 import io.github.brunocorreiadev.docgen.desktop.ai.EngineCheckViewModel.Outcome;
 import io.github.brunocorreiadev.docgen.desktop.i18n.Messages;

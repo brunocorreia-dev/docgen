@@ -1,7 +1,7 @@
 package io.github.brunocorreiadev.docgen.backend.ai;
 
+import io.github.brunocorreiadev.docgen.backend.concurrency.ThreadGuard;
 import io.github.brunocorreiadev.docgen.backend.platform.DataDirectory;
-import io.github.brunocorreiadev.docgen.backend.tasks.ThreadGuard;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.util.List;

@@ -29,6 +29,7 @@
 
     <modules>
         <module>docgen-backend</module>
+        <module>docgen-cli</module>
         <module>docgen-desktop</module>
     </modules>
 
@@ -49,6 +50,10 @@
         <oshi.version>7.8.2</oshi.version>
         <!-- The JNA that OSHI brings; used directly for DPAPI (ADR 0008). Keep in step with OSHI. -->
         <jna.version>5.19.1</jna.version>
+        <!-- Phase B2 (D-28, D-32, ADR 0011): command line parsing for docgen-cli. License: Apache-2.0,
+             no transitive dependencies. Core jar only: picocli-spring-boot-starter is not used, the
+             CLI starts Spring itself and only when a command needs the Core. -->
+        <picocli.version>4.7.7</picocli.version>
     </properties>
 
     <dependencyManagement>
@@ -57,6 +62,11 @@
                 <groupId>io.github.brunocorreiadev</groupId>
                 <artifactId>docgen-backend</artifactId>
                 <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>info.picocli</groupId>
+                <artifactId>picocli</artifactId>
+                <version>${picocli.version}</version>
             </dependency>
             <dependency>
                 <groupId>org.openjfx</groupId>

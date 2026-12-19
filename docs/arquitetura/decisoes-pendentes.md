@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Status | **Em andamento** — D-01, D-02, D-04 a D-12, D-18 e D-20 decididas em 2026-12-10; D-26 em 2026-12-17; demais aguardam decisão do autor |
+| Status | **Em andamento** — D-01, D-02, D-04 a D-12, D-18 e D-20 decididas em 2026-12-10; D-26 e D-27 em 2026-12-17; D-28 a D-43 em 2026-12-19 (D-01 revogada por D-29); demais aguardam decisão do autor |
 | Relacionados | [Arquitetura geral](arquitetura-geral.md), [ADRs](../adr/README.md), [Plano de implementação](../planejamento/plano-de-implementacao.md) |
 
 Este é o registro único de decisões ainda não tomadas. Os demais documentos citam estes
@@ -12,6 +12,10 @@ IDs em vez de assumir uma resposta. Quando uma decisão for aprovada:
 2. se for estrutural, vira um ADR (ou atualiza um existente);
 3. os documentos que citam o ID são revisados.
 
+> **Transformação CLI-first:** as decisões D-28 a D-43 foram aprovadas em 2026-12-19. O contexto,
+> as opções e a justificativa de cada uma estão em
+> [architecture-decisions.md](../architecture/architecture-decisions.md); o resumo está na tabela abaixo.
+
 Legenda de **Bloqueia**: a primeira fase/tarefa que não pode começar sem a decisão.
 Legenda de **Status**: *Aberta* (aguarda decisão) ou *Decidida* (data e resultado na seção do item).
 
@@ -19,7 +23,7 @@ Legenda de **Status**: *Aberta* (aguarda decisão) ou *Decidida* (data e resulta
 
 | ID | Tema | Recomendação | Bloqueia | Altera o documento mestre? | Status |
 |---|---|---|---|---|---|
-| [D-01](#d-01) | Servidor HTTP no Java | Sem servidor web; JDK HttpClient; sem Spring Security por ora | F02 | **Sim** (remove Spring Web/Security do início) | **Decidida (2026-12-10)** |
+| [D-01](#d-01) | Servidor HTTP no Java | Sem servidor web; JDK HttpClient; sem Spring Security por ora | F02 | **Sim** (remove Spring Web/Security do início) | **Revogada (2026-12-19)** por [D-29](../architecture/architecture-decisions.md#d-29) — [ADR 0012](../adr/0012-api-rest-local.md) |
 | [D-02](#d-02) | Licença | Apache-2.0 | Publicação / F01-T04 | Não | **Decidida (2026-12-10)** |
 | [D-03](#d-03) | Escopo do MVP | M1, M2 (parcial), M5 (README/ARCHITECTURE), M6 sem ferramentas, M7 básico | Priorização do backlog | Não | Aberta |
 | [D-04](#d-04) | Ajustes na ordem das fases | Esqueleto ponta a ponta + spike de empacotamento antecipados | F02 | **Sim** (reordena tarefas) | **Decidida (2026-12-10)** |
@@ -46,6 +50,22 @@ Legenda de **Status**: *Aberta* (aguarda decisão) ou *Decidida* (data e resulta
 | [D-25](#d-25) | Versão do Python da engine | Migrar de 3.13 para 3.14 | Nada (pode ser feita a qualquer momento) | Não | Aberta |
 | [D-26](#d-26) | Cofre de chaves no macOS e no Linux | Keychain e Secret Service guardando uma chave que cifra a chave do banco; arquivo só sem cofre | Nada (pode ser feita a qualquer momento) | Não | **Decidida (2026-12-17)** — [ADR 0009](../adr/0009-cofre-de-chaves-macos-linux.md) |
 | [D-27](#d-27) | Cópia do arquivo substituído | Guardar como versão do documento, no banco cifrado; exportação sem cópia | Nada | Não | **Decidida (2026-12-17)** — [ADR 0010](../adr/0010-arquivo-substituido-como-versao.md) |
+| [D-28](../architecture/architecture-decisions.md#d-28) | Interface principal | CLI-first + GUI Web; JavaFX congelado e removido após paridade | Fase B2 | **Sim** (substitui ADR 0002) | **Decidida (2026-12-19)** — [ADR 0011](../adr/0011-plataforma-cli-first-com-gui-web.md) |
+| [D-29](../architecture/architecture-decisions.md#d-29) | Servidor HTTP no Java | Spring Web MVC + Tomcat, só em `docgen serve`/`ui` | Fase B4 | **Sim** (revoga D-01) | **Decidida (2026-12-19)** — [ADR 0012](../adr/0012-api-rest-local.md) |
+| [D-30](../architecture/architecture-decisions.md#d-30) | Modelo de processo | CLI em processo; cliente HTTP quando há servidor ativo | Fase B2 | Não | **Decidida (2026-12-19)** — [ADR 0013](../adr/0013-modelo-de-processo-cli-e-servidor.md) |
+| [D-31](../architecture/architecture-decisions.md#d-31) | Autenticação da API local | Token (CLI) + cookie por código de lançamento (GUI); filtro próprio | Fase B4 | Não | **Decidida (2026-12-19)** — [ADR 0012](../adr/0012-api-rest-local.md) |
+| [D-32](../architecture/architecture-decisions.md#d-32) | Módulos Maven | `docgen-backend` (Core) + `docgen-api` + `docgen-cli` | Fase B2 | Não | **Decidida (2026-12-19)** — [ADR 0011](../adr/0011-plataforma-cli-first-com-gui-web.md) |
+| [D-33](../architecture/architecture-decisions.md#d-33) | Contrato público da API | OpenAPI 3.1 à mão em `docs/api/`, testes de conformidade | Fase B4 | Não | **Decidida (2026-12-19)** — [ADR 0012](../adr/0012-api-rest-local.md) |
+| [D-34](../architecture/architecture-decisions.md#d-34) | Tempo real para a GUI | SSE com envelope único e replay limitado | Fase B4 | Não | **Decidida (2026-12-19)** — [ADR 0012](../adr/0012-api-rest-local.md) |
+| [D-35](../architecture/architecture-decisions.md#d-35) | Execução de comandos | Lista definida pelo usuário, sem shell, com aprovação | Fase B7 | **Sim** (altera T-17 e o fora do escopo) | **Decidida (2026-12-19)** — [ADR 0015](../adr/0015-execucao-de-comandos-permitidos.md) |
+| [D-36](../architecture/architecture-decisions.md#d-36) | Escrita pelo Executor | Conjuntos de alterações via `AuthorizedWriter`; sem git automático | Fase B7 | Não | **Decidida (2026-12-19)** — [ADR 0014](../adr/0014-agent-engine-no-java.md) |
+| [D-37](../architecture/architecture-decisions.md#d-37) | Laço dos agentes | No Java; engine sem estado | Fase B7 | Não | **Decidida (2026-12-19)** — [ADR 0014](../adr/0014-agent-engine-no-java.md) |
+| [D-38](../architecture/architecture-decisions.md#d-38) | Orchestrator e Memory Agent | Orchestrator determinístico; Memory Agent só resume | Fase B7 | Não | **Decidida (2026-12-19)** — [ADR 0014](../adr/0014-agent-engine-no-java.md) |
+| [D-39](../architecture/architecture-decisions.md#d-39) | Memória sem vault | Notas no H2 cifrado | Fase B5 | Não | **Decidida (2026-12-19)** — [ADR 0016](../adr/0016-memory-engine-markdown-e-bm25.md) |
+| [D-40](../architecture/architecture-decisions.md#d-40) | Escopo de leitura do vault | Só `DocGen/`; outras pastas por opt-in, leitura | Fase B5 | Não | **Decidida (2026-12-19)** — [ADR 0016](../adr/0016-memory-engine-markdown-e-bm25.md) |
+| [D-41](../architecture/architecture-decisions.md#d-41) | Índice lexical | BM25 próprio sobre tabelas do H2 | Fase B5 | Não | **Decidida (2026-12-19)** — [ADR 0016](../adr/0016-memory-engine-markdown-e-bm25.md) |
+| [D-42](../architecture/architecture-decisions.md#d-42) | Recuperação de tarefas | Checkpoint por etapa; retomada explícita | Fase B3 | Não | **Decidida (2026-12-19)** — [ADR 0013](../adr/0013-modelo-de-processo-cli-e-servidor.md) |
+| [D-43](../architecture/architecture-decisions.md#d-43) | Distribuição da CLI | `jpackage` com lançador `docgen` no `PATH`; medir partida | Fase B2 | Não | **Decidida (2026-12-19)** — [ADR 0011](../adr/0011-plataforma-cli-first-com-gui-web.md) |
 
 ---
 
@@ -56,6 +76,8 @@ Legenda de **Status**: *Aberta* (aguarda decisão) ou *Decidida* (data e resulta
 
 - **Status:** **Decidida em 2026-12-10** pelo autor — recomendação (opção 2) aprovada sem alterações.
   Registrada no [ADR 0002](../adr/0002-desktop-javafx-com-spring-boot.md), decisão 5.
+  **Revogada em 2026-12-19** por [D-29](../architecture/architecture-decisions.md#d-29)
+  ([ADR 0012](../adr/0012-api-rest-local.md)): a GUI Web passou a ser um consumidor real da API.
 
 - **Contexto:** o documento mestre lista Spring Web, Spring Security "quando aplicável" e uma
   "API interna". Interface e backend estão na mesma JVM; a comunicação com a engine é sempre

@@ -7,6 +7,8 @@ import io.github.brunocorreiadev.docgen.backend.platform.OperatingSystem;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -133,5 +135,34 @@ class EngineStartFailureTest {
         .allMatch(EngineProcessManager::isRemovedFromEngineEnvironment);
     assertThat(List.of("PATH", "HOME", "SystemRoot", "TEMP", "LANG", "HOTEL", "NO_PROXY"))
         .noneMatch(EngineProcessManager::isRemovedFromEngineEnvironment);
+  }
+
+  @Test
+  void stoppingDuringTheHandshakeEndsTheStartAtOnce() throws Exception {
+    // A Ctrl+C in the CLI or closing the desktop window while the engine starts: stop must not
+    // wait for the handshake timeout, and no engine process may outlive the stop.
+    try (EngineProcessManager engine =
+        new EngineProcessManager(
+            TestEngines.properties(
+                TestEngines.stub("silent"), 0, Duration.ofMillis(100), Duration.ofSeconds(60)))) {
+      CompletableFuture<EngineStatus> starting = CompletableFuture.supplyAsync(engine::start);
+      long deadline = System.nanoTime() + Duration.ofSeconds(30).toNanos();
+      while (engine.status().state() != State.STARTING && System.nanoTime() < deadline) {
+        Thread.sleep(20);
+      }
+      assertThat(engine.status().state()).isEqualTo(State.STARTING);
+      Thread.sleep(500); // let the process start and the handshake wait begin
+
+      long stopped = System.nanoTime();
+      engine.stop();
+
+      assertThat(Duration.ofNanos(System.nanoTime() - stopped)).isLessThan(Duration.ofSeconds(15));
+      assertThat(starting.get(15, TimeUnit.SECONDS).state()).isNotEqualTo(State.AVAILABLE);
+      assertThat(engine.status().state()).isEqualTo(State.STOPPED);
+      assertThat(engine.pid()).isEmpty();
+      assertThat(ProcessHandle.current().descendants().filter(ProcessHandle::isAlive))
+          .as("the starting engine was killed")
+          .isEmpty();
+    }
   }
 }

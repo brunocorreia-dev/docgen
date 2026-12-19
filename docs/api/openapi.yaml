@@ -1,0 +1,1289 @@
+openapi: 3.1.0
+info:
+  title: DocGen local API
+  version: 0.1.1-draft
+  summary: Local REST API of the DocGen core, consumed by the Web GUI and by the CLI in client mode.
+  description: |
+    Source of truth for the communication between the DocGen backend and its frontends
+    (ADR 0012, decision D-33). Written by hand; the backend tests that its controllers and
+    responses conform to it.
+
+    **Status: draft.** Operations marked `x-status: draft` may still change before the
+    backend implements them. Every change is recorded in `docs/api/CHANGELOG.md` and
+    announced to the frontend owner. Conventions: `docs/api/api-conventions.md`.
+    Integration guide (sessions, SSE, errors): `docs/api/frontend-integration.md`.
+
+    The server listens on `127.0.0.1` only, in server mode (`docgen serve`, `docgen ui`).
+  license:
+    name: Apache-2.0
+    identifier: Apache-2.0
+  x-status: draft
+
+servers:
+  - url: http://127.0.0.1:{port}/api/v1
+    description: Local DocGen server (port chosen at start and published to the launcher)
+    variables:
+      port:
+        default: "7311"
+
+security:
+  - bearerAuth: []
+  - cookieAuth: []
+
+tags:
+  - name: System
+    description: Health, version, status and the GUI session.
+  - name: Projects
+    description: Registered local repositories.
+  - name: Tasks
+    description: Engineering tasks driven by the task state machine.
+  - name: Agents
+    description: Specialised agents and their current activity.
+  - name: Events
+    description: Server-Sent Events stream for real-time updates.
+
+paths:
+  /system/health:
+    get:
+      tags: [System]
+      operationId: getHealth
+      summary: Liveness of the server
+      description: Answers without authentication so the launcher and the GUI can wait for the server. Reveals nothing beyond up or down.
+      security: []
+      x-status: draft
+      responses:
+        "200":
+          description: The server is up.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+              example:
+                status: UP
+
+  /system/version:
+    get:
+      tags: [System]
+      operationId: getVersion
+      summary: Versions of the application and of the contracts
+      x-status: draft
+      responses:
+        "200":
+          description: Versions.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VersionInfo"
+              example:
+                application: 0.2.0
+                apiContract: 0.1.0-draft
+                engineContract: "1.4"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /system/status:
+    get:
+      tags: [System]
+      operationId: getStatus
+      summary: Status of the core components
+      description: Database, key vault, Python engine, model provider and memory, plus task counters.
+      x-status: draft
+      responses:
+        "200":
+          description: Component status.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SystemStatus"
+              example:
+                overall: DEGRADED
+                components:
+                  - name: database
+                    state: UP
+                    detail: null
+                  - name: engine
+                    state: UP
+                    detail: null
+                  - name: modelProvider
+                    state: DOWN
+                    detail: Ollama is not running on 127.0.0.1:11434.
+                  - name: memory
+                    state: DISABLED
+                    detail: No vault connected; notes are stored in the local database.
+                projects: 3
+                activeTasks: 1
+                checkedAt: "2026-12-19T14:03:22Z"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /session:
+    post:
+      tags: [System]
+      operationId: createSession
+      summary: Exchange the one-time launch code for a session cookie
+      description: |
+        `docgen ui` opens `http://127.0.0.1:<port>/#code=<code>`. The GUI reads the code from the
+        URL fragment, removes it from the address bar and posts it here. The code is single use and
+        expires 60 seconds after it is issued. On success the response sets the `docgen_session`
+        cookie (`HttpOnly; SameSite=Strict; Path=/`).
+      security: []
+      x-status: draft
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SessionRequest"
+            example:
+              code: 8fQk2pX0bJt3Zr9wLmVn4A
+      responses:
+        "204":
+          description: Session created; the cookie is set.
+          headers:
+            Set-Cookie:
+              description: "`docgen_session=<opaque>; HttpOnly; SameSite=Strict; Path=/`"
+              schema:
+                type: string
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    delete:
+      tags: [System]
+      operationId: deleteSession
+      summary: End the GUI session
+      x-status: draft
+      responses:
+        "204":
+          description: Session ended; the cookie is cleared.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /projects:
+    get:
+      tags: [Projects]
+      operationId: listProjects
+      summary: List registered projects
+      x-status: draft
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+        - name: sort
+          in: query
+          description: Sort field.
+          schema:
+            type: string
+            enum: [name, createdAt, updatedAt]
+            default: name
+        - $ref: "#/components/parameters/Order"
+        - name: q
+          in: query
+          description: Case-insensitive filter on the project name.
+          schema:
+            type: string
+            maxLength: 100
+      responses:
+        "200":
+          description: One page of projects.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectPage"
+              example:
+                items:
+                  - id: 3f0c1f8e-2d4b-4c55-9a43-7f0b8f1d2a10
+                    name: docgen
+                    repositoryPath: /home/ana/code/docgen
+                    repositoryWriteAllowed: false
+                    createdAt: "2026-12-18T10:15:00Z"
+                    updatedAt: "2026-12-18T10:15:00Z"
+                nextCursor: null
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    post:
+      tags: [Projects]
+      operationId: registerProject
+      summary: Register a local repository as a project
+      description: The path must be an existing, readable directory. Registering does not read or change any file yet.
+      x-status: draft
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProjectCreate"
+            example:
+              path: /home/ana/code/docgen
+              name: docgen
+      responses:
+        "201":
+          description: Project registered.
+          headers:
+            Location:
+              description: URL of the new project.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /projects/{projectId}:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    get:
+      tags: [Projects]
+      operationId: getProject
+      summary: Get one project
+      x-status: draft
+      responses:
+        "200":
+          description: The project.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      tags: [Projects]
+      operationId: updateProject
+      summary: Rename a project or change its write permission
+      description: Send only the fields to change (JSON merge semantics).
+      x-status: draft
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProjectUpdate"
+            example:
+              repositoryWriteAllowed: true
+      responses:
+        "200":
+          description: The updated project.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      tags: [Projects]
+      operationId: removeProject
+      summary: Remove the project registration
+      description: Deletes the project and its data stored by DocGen. Never deletes files in the repository.
+      x-status: draft
+      responses:
+        "204":
+          description: Removed.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /projects/{projectId}/inspection:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    get:
+      tags: [Projects]
+      operationId: inspectProject
+      summary: Inspect the repository of a project
+      description: |
+        Walks the repository with the file guardian (ignore rules, sensitive files, size limits)
+        and summarises what DocGen may read. No file content is returned and nothing is sent to a model.
+      x-status: draft
+      responses:
+        "200":
+          description: Inspection summary.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectInspection"
+              example:
+                projectId: 3f0c1f8e-2d4b-4c55-9a43-7f0b8f1d2a10
+                repositoryStatus: AVAILABLE
+                includedFiles: 412
+                includedBytes: 2381904
+                truncated: false
+                excluded:
+                  total: 37
+                  byReason:
+                    GITIGNORE: 21
+                    SENSITIVE_FILE: 2
+                    BINARY: 14
+                extensions:
+                  - extension: java
+                    files: 268
+                  - extension: md
+                    files: 61
+                inspectedAt: "2026-12-19T14:05:00Z"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /tasks:
+    get:
+      tags: [Tasks]
+      operationId: listTasks
+      summary: List tasks
+      x-status: draft
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+        - name: projectId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: state
+          in: query
+          description: Filter by one or more states (repeat the parameter).
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              $ref: "#/components/schemas/TaskState"
+        - name: sort
+          in: query
+          schema:
+            type: string
+            enum: [createdAt, updatedAt]
+            default: createdAt
+        - $ref: "#/components/parameters/OrderDesc"
+      responses:
+        "200":
+          description: One page of tasks.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskPage"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    post:
+      tags: [Tasks]
+      operationId: createTask
+      summary: Create a task from a request in natural language
+      description: The task starts in `CREATED`; analysis and planning run in the background and are reported by events.
+      x-status: draft
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TaskCreate"
+            example:
+              projectId: 3f0c1f8e-2d4b-4c55-9a43-7f0b8f1d2a10
+              request: Implement JWT authentication
+      responses:
+        "201":
+          description: Task created.
+          headers:
+            Location:
+              description: URL of the new task.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Task"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /tasks/{taskId}:
+    parameters:
+      - $ref: "#/components/parameters/TaskId"
+    get:
+      tags: [Tasks]
+      operationId: getTask
+      summary: Get one task, with its progress
+      x-status: draft
+      responses:
+        "200":
+          description: The task.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Task"
+              example:
+                id: 9b2e4c11-5d0a-4f7e-8a3b-1c2d3e4f5a6b
+                projectId: 3f0c1f8e-2d4b-4c55-9a43-7f0b8f1d2a10
+                request: Implement JWT authentication
+                state: WAITING_APPROVAL
+                pendingApproval:
+                  kind: PLAN
+                  version: 2
+                  requestedAt: "2026-12-19T14:10:41Z"
+                progress:
+                  completedSteps: 0
+                  totalSteps: 5
+                  currentStep: null
+                failure: null
+                createdAt: "2026-12-19T14:09:02Z"
+                updatedAt: "2026-12-19T14:10:41Z"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /tasks/{taskId}/transitions:
+    parameters:
+      - $ref: "#/components/parameters/TaskId"
+    get:
+      tags: [Tasks]
+      operationId: listTaskTransitions
+      summary: State history of a task (audit trail)
+      x-status: draft
+      responses:
+        "200":
+          description: Transitions, oldest first.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TaskTransition"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /tasks/{taskId}/plan:
+    parameters:
+      - $ref: "#/components/parameters/TaskId"
+    get:
+      tags: [Tasks]
+      operationId: getTaskPlan
+      summary: Latest plan of a task
+      x-status: draft
+      responses:
+        "200":
+          description: The latest plan version.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Plan"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /tasks/{taskId}/approve:
+    parameters:
+      - $ref: "#/components/parameters/TaskId"
+    post:
+      tags: [Tasks]
+      operationId: approveTask
+      summary: Approve what the task is waiting for
+      description: |
+        Valid only in `WAITING_APPROVAL`. `version` must be the version shown to the user; if the
+        plan or change set changed since, the call fails with `409 APPROVAL_OUTDATED`.
+      x-status: draft
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ApprovalDecision"
+            example:
+              kind: PLAN
+              version: 2
+      responses:
+        "200":
+          description: The task after the transition.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Task"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /tasks/{taskId}/reject:
+    parameters:
+      - $ref: "#/components/parameters/TaskId"
+    post:
+      tags: [Tasks]
+      operationId: rejectTask
+      summary: Reject a plan or an operation, with a comment
+      description: A rejected plan sends the task back to `PLANNING` with the comment as input.
+      x-status: draft
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RejectionDecision"
+      responses:
+        "200":
+          description: The task after the transition.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Task"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /tasks/{taskId}/cancel:
+    parameters:
+      - $ref: "#/components/parameters/TaskId"
+    post:
+      tags: [Tasks]
+      operationId: cancelTask
+      summary: Cancel a task
+      description: The step in progress is asked to stop; the task moves to `CANCELLED` when it does. Cancelling a final task fails with `409 INVALID_STATE`.
+      x-status: draft
+      responses:
+        "202":
+          description: Cancellation requested; follow the events for the final state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Task"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /tasks/{taskId}/resume:
+    parameters:
+      - $ref: "#/components/parameters/TaskId"
+    post:
+      tags: [Tasks]
+      operationId: resumeTask
+      summary: Resume a task interrupted by a crash or shutdown
+      description: Valid only for `FAILED` tasks with `failure.recoverable = true`. Files touched before the interruption are checked by hash first; a mismatch fails with `409 RESUME_CONFLICT`.
+      x-status: draft
+      responses:
+        "200":
+          description: The task after resuming.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Task"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /agents:
+    get:
+      tags: [Agents]
+      operationId: listAgents
+      summary: List the registered agents and what each is doing
+      x-status: draft
+      responses:
+        "200":
+          description: Agents.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Agent"
+              example:
+                - id: planner
+                  name: Planner
+                  description: Turns a request into a plan with risks and acceptance criteria.
+                  capabilities: [READ_SNIPPETS, SEARCH_MEMORY, PROPOSE_PLAN]
+                  status: IDLE
+                  currentTaskId: null
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /events:
+    get:
+      tags: [Events]
+      operationId: streamEvents
+      summary: Real-time event stream (Server-Sent Events)
+      description: |
+        Each SSE message has `id` (the event id), `event` (the event type) and `data` (one JSON
+        `Event`). Reconnect with `Last-Event-ID` to replay what was missed while the events are still
+        kept; if they are not, the first message is a `stream.reset` event and the client should
+        reload the state it shows. A `: keep-alive` comment is sent every 15 seconds.
+      x-status: draft
+      parameters:
+        - name: taskId
+          in: query
+          description: Only events of this task.
+          schema:
+            type: string
+            format: uuid
+        - name: Last-Event-ID
+          in: header
+          description: Id of the last event received.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Event stream.
+          content:
+            text/event-stream:
+              schema:
+                type: string
+              example: |
+                id: 01JFQ3Z8K2M4N6P8R0S2T4V6X8
+                event: task.state_changed
+                data: {"id":"01JFQ3Z8K2M4N6P8R0S2T4V6X8","type":"task.state_changed","timestamp":"2026-12-19T14:10:41Z","taskId":"9b2e4c11-5d0a-4f7e-8a3b-1c2d3e4f5a6b","executionId":null,"payload":{"from":"PLANNING","to":"WAITING_APPROVAL","reason":"Plan version 2 ready"}}
+
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: Token from the server discovery file; used by the CLI in client mode.
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: docgen_session
+      description: Session cookie set by `POST /session`; used by the Web GUI.
+
+  parameters:
+    ProjectId:
+      name: projectId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    TaskId:
+      name: taskId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    Cursor:
+      name: cursor
+      in: query
+      description: Opaque cursor from `nextCursor` of the previous page.
+      schema:
+        type: string
+        maxLength: 200
+    Limit:
+      name: limit
+      in: query
+      description: Page size.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 25
+    Order:
+      name: order
+      in: query
+      schema:
+        type: string
+        enum: [asc, desc]
+        default: asc
+    OrderDesc:
+      name: order
+      in: query
+      schema:
+        type: string
+        enum: [asc, desc]
+        default: desc
+
+  responses:
+    ValidationFailed:
+      description: The request is malformed or a field is invalid (`code` VALIDATION_FAILED).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: https://docgen.local/problems/validation-failed
+            title: Invalid request
+            status: 400
+            detail: One or more fields are invalid.
+            code: VALIDATION_FAILED
+            traceId: 6f1c2a9e0b7d4e33
+            errors:
+              - field: path
+                message: must be an existing directory
+    Unauthorized:
+      description: Missing or invalid token, cookie or launch code (`code` UNAUTHENTICATED).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Forbidden:
+      description: Rejected `Host` or `Origin` (`code` FORBIDDEN_ORIGIN).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    NotFound:
+      description: The resource does not exist (`code` NOT_FOUND).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Conflict:
+      description: |
+        The request conflicts with the current state. Codes: `INVALID_STATE` (transition not allowed),
+        `APPROVAL_OUTDATED`, `RESUME_CONFLICT`, `PROJECT_EXISTS`, `REPOSITORY_UNAVAILABLE`, `TASK_ACTIVE`.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: https://docgen.local/problems/invalid-state
+            title: Transition not allowed
+            status: 409
+            detail: A task in COMPLETED cannot be cancelled.
+            code: INVALID_STATE
+            traceId: 0a4b6c8d1e2f3a4b
+
+  schemas:
+    Problem:
+      type: object
+      description: Error body (RFC 9457 Problem Details) with a stable `code`.
+      required: [type, title, status, code]
+      properties:
+        type:
+          type: string
+          format: uri
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: [string, "null"]
+        instance:
+          type: [string, "null"]
+        code:
+          type: string
+          description: Stable machine-readable code; clients branch on this, never on `title` or `detail`.
+        traceId:
+          type: [string, "null"]
+          description: Correlates the error with the server log.
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/FieldError"
+
+    FieldError:
+      type: object
+      required: [field, message]
+      properties:
+        field:
+          type: string
+        message:
+          type: string
+
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [UP]
+
+    VersionInfo:
+      type: object
+      required: [application, apiContract, engineContract]
+      properties:
+        application:
+          type: string
+        apiContract:
+          type: string
+        engineContract:
+          type: string
+
+    ComponentState:
+      type: string
+      description: >-
+        `UP` works. `DEGRADED` works with a limitation stated in `detail`. `DOWN` does not work.
+        `DISABLED` is not set up on this machine (no engine packaged, no vault connected): not a
+        failure.
+      enum: [UP, DOWN, DEGRADED, DISABLED]
+
+    ComponentStatus:
+      type: object
+      required: [name, state]
+      properties:
+        name:
+          type: string
+          enum: [database, keyVault, engine, modelProvider, memory]
+        state:
+          $ref: "#/components/schemas/ComponentState"
+        detail:
+          type: [string, "null"]
+
+    SystemStatus:
+      type: object
+      required: [overall, components, projects, activeTasks, checkedAt]
+      properties:
+        overall:
+          type: string
+          description: >-
+            `DOWN` when `database` or `keyVault` is `DOWN`, because DocGen cannot work without
+            them. Otherwise `DEGRADED` when any component is `DOWN` or `DEGRADED`. Otherwise `UP`.
+            `DISABLED` components never lower it.
+          enum: [UP, DEGRADED, DOWN]
+        components:
+          type: array
+          items:
+            $ref: "#/components/schemas/ComponentStatus"
+        projects:
+          type: integer
+          minimum: 0
+        activeTasks:
+          type: integer
+          minimum: 0
+        checkedAt:
+          type: string
+          format: date-time
+
+    SessionRequest:
+      type: object
+      required: [code]
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          minLength: 16
+          maxLength: 64
+
+    Project:
+      type: object
+      required: [id, name, repositoryPath, repositoryWriteAllowed, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        repositoryPath:
+          type: string
+          description: Absolute path of the repository on this machine.
+        repositoryWriteAllowed:
+          type: boolean
+          description: Whether DocGen may write approved changes into the repository.
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    ProjectCreate:
+      type: object
+      required: [path]
+      additionalProperties: false
+      properties:
+        path:
+          type: string
+          minLength: 1
+          maxLength: 4096
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: Defaults to the directory name.
+
+    ProjectUpdate:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        repositoryWriteAllowed:
+          type: boolean
+
+    ProjectPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Project"
+        nextCursor:
+          type: [string, "null"]
+
+    RepositoryStatus:
+      type: string
+      enum: [AVAILABLE, MISSING, NOT_READABLE]
+
+    ExclusionReason:
+      type: string
+      enum:
+        - GITIGNORE
+        - PROJECT_RULE
+        - DEFAULT_DIRECTORY
+        - SENSITIVE_FILE
+        - SYMBOLIC_LINK
+        - SPECIAL_FILE
+        - DEPTH_LIMIT
+        - ENTRY_LIMIT
+        - TOO_LARGE
+        - BINARY
+        - UNREADABLE
+        - TOTAL_SIZE_LIMIT
+        - FILE_COUNT_LIMIT
+
+    ProjectInspection:
+      type: object
+      required: [projectId, repositoryStatus, includedFiles, includedBytes, truncated, excluded, extensions, inspectedAt]
+      properties:
+        projectId:
+          type: string
+          format: uuid
+        repositoryStatus:
+          $ref: "#/components/schemas/RepositoryStatus"
+        includedFiles:
+          type: integer
+          minimum: 0
+        includedBytes:
+          type: integer
+          minimum: 0
+        truncated:
+          type: boolean
+          description: True when a limit stopped the walk early.
+        excluded:
+          type: object
+          required: [total, byReason]
+          properties:
+            total:
+              type: integer
+              minimum: 0
+              description: Paths left out. An excluded directory counts once, whatever it holds.
+            byReason:
+              type: object
+              description: Paths per `ExclusionReason`; reasons with no path are omitted.
+              propertyNames:
+                $ref: "#/components/schemas/ExclusionReason"
+              additionalProperties:
+                type: integer
+                minimum: 1
+        extensions:
+          type: array
+          description: Included files per extension, most frequent first (at most 20).
+          items:
+            type: object
+            required: [extension, files]
+            properties:
+              extension:
+                type: string
+              files:
+                type: integer
+                minimum: 1
+        inspectedAt:
+          type: string
+          format: date-time
+
+    TaskState:
+      type: string
+      description: See the state machine in `docs/architecture/target-architecture.md` §5.2.
+      enum:
+        - CREATED
+        - ANALYZING
+        - PLANNING
+        - WAITING_APPROVAL
+        - APPROVED
+        - EXECUTING
+        - VALIDATING
+        - REVIEWING
+        - COMPLETED
+        - FAILED
+        - CANCELLED
+
+    ApprovalKind:
+      type: string
+      enum: [PLAN, OPERATION]
+
+    PendingApproval:
+      type: object
+      required: [kind, version, requestedAt]
+      properties:
+        kind:
+          $ref: "#/components/schemas/ApprovalKind"
+        version:
+          type: integer
+          minimum: 1
+          description: Version of the plan or change set awaiting approval.
+        requestedAt:
+          type: string
+          format: date-time
+
+    TaskFailure:
+      type: object
+      required: [code, message, recoverable]
+      properties:
+        code:
+          type: string
+          description: Stable code, e.g. ENGINE_UNAVAILABLE, INTERRUPTED, VALIDATION_ERROR, ITERATION_LIMIT.
+        message:
+          type: string
+        recoverable:
+          type: boolean
+
+    TaskProgress:
+      type: object
+      required: [completedSteps, totalSteps]
+      properties:
+        completedSteps:
+          type: integer
+          minimum: 0
+        totalSteps:
+          type: [integer, "null"]
+          minimum: 0
+          description: Null until a plan exists.
+        currentStep:
+          type: [string, "null"]
+
+    Task:
+      type: object
+      required: [id, projectId, request, state, progress, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        projectId:
+          type: string
+          format: uuid
+        request:
+          type: string
+        state:
+          $ref: "#/components/schemas/TaskState"
+        pendingApproval:
+          oneOf:
+            - $ref: "#/components/schemas/PendingApproval"
+            - type: "null"
+        progress:
+          $ref: "#/components/schemas/TaskProgress"
+        failure:
+          oneOf:
+            - $ref: "#/components/schemas/TaskFailure"
+            - type: "null"
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    TaskCreate:
+      type: object
+      required: [projectId, request]
+      additionalProperties: false
+      properties:
+        projectId:
+          type: string
+          format: uuid
+        request:
+          type: string
+          minLength: 1
+          maxLength: 8000
+
+    TaskPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Task"
+        nextCursor:
+          type: [string, "null"]
+
+    TaskTransition:
+      type: object
+      required: [from, to, actor, at]
+      properties:
+        from:
+          oneOf:
+            - $ref: "#/components/schemas/TaskState"
+            - type: "null"
+        to:
+          $ref: "#/components/schemas/TaskState"
+        reason:
+          type: [string, "null"]
+        actor:
+          type: string
+          enum: [USER, SYSTEM, AGENT]
+        at:
+          type: string
+          format: date-time
+
+    PlanStep:
+      type: object
+      required: [index, title, description]
+      properties:
+        index:
+          type: integer
+          minimum: 1
+        title:
+          type: string
+        description:
+          type: string
+        files:
+          type: array
+          description: Repository-relative paths the step expects to touch.
+          items:
+            type: string
+
+    Plan:
+      type: object
+      required: [taskId, version, summary, steps, risks, acceptanceCriteria, createdAt]
+      properties:
+        taskId:
+          type: string
+          format: uuid
+        version:
+          type: integer
+          minimum: 1
+        summary:
+          type: string
+        steps:
+          type: array
+          items:
+            $ref: "#/components/schemas/PlanStep"
+        risks:
+          type: array
+          items:
+            type: string
+        acceptanceCriteria:
+          type: array
+          items:
+            type: string
+        createdAt:
+          type: string
+          format: date-time
+
+    ApprovalDecision:
+      type: object
+      required: [kind, version]
+      additionalProperties: false
+      properties:
+        kind:
+          $ref: "#/components/schemas/ApprovalKind"
+        version:
+          type: integer
+          minimum: 1
+
+    RejectionDecision:
+      type: object
+      required: [kind, version, comment]
+      additionalProperties: false
+      properties:
+        kind:
+          $ref: "#/components/schemas/ApprovalKind"
+        version:
+          type: integer
+          minimum: 1
+        comment:
+          type: string
+          minLength: 1
+          maxLength: 4000
+
+    Agent:
+      type: object
+      required: [id, name, description, capabilities, status]
+      properties:
+        id:
+          type: string
+          description: Stable lowercase id, e.g. planner, executor, reviewer.
+        name:
+          type: string
+        description:
+          type: string
+        capabilities:
+          type: array
+          items:
+            type: string
+        status:
+          type: string
+          enum: [IDLE, BUSY]
+        currentTaskId:
+          type: [string, "null"]
+          format: uuid
+
+    EventType:
+      type: string
+      description: See `docs/api/frontend-integration.md` for the payload of each type.
+      enum:
+        - stream.reset
+        - task.created
+        - task.state_changed
+        - task.step_started
+        - task.step_completed
+        - task.progress
+        - task.failed
+        - task.completed
+        - agent.activity
+        - tool.result
+        - execution.log
+
+    Event:
+      type: object
+      required: [id, type, timestamp, payload]
+      properties:
+        id:
+          type: string
+          description: Monotonic, sortable id; use it as `Last-Event-ID`.
+        type:
+          $ref: "#/components/schemas/EventType"
+        timestamp:
+          type: string
+          format: date-time
+        taskId:
+          type: [string, "null"]
+          format: uuid
+        executionId:
+          type: [string, "null"]
+          format: uuid
+        payload:
+          type: object
+          description: Type-specific data; unknown fields must be ignored by clients.

@@ -2,7 +2,7 @@ package io.github.brunocorreiadev.docgen.desktop.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import io.github.brunocorreiadev.docgen.backend.tasks.BackgroundTaskExecutor;
+import io.github.brunocorreiadev.docgen.backend.concurrency.BackgroundTaskExecutor;
 import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;

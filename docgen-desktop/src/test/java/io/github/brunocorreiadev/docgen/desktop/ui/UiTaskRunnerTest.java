@@ -2,7 +2,7 @@ package io.github.brunocorreiadev.docgen.desktop.ui;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import io.github.brunocorreiadev.docgen.backend.tasks.BackgroundTaskExecutor;
+import io.github.brunocorreiadev.docgen.backend.concurrency.BackgroundTaskExecutor;
 import java.io.IOException;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;

@@ -9,10 +9,12 @@ every installer build, against the real jars and the real engine.
 from __future__ import annotations
 
 import email.message
+import json
 import os
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -166,6 +168,73 @@ class JavaTest(unittest.TestCase):
         self.assertEqual(
             tp.source_of(entry), "https://eclipse.gerrithub.io/admin/repos/eclipse-jgit/jgit"
         )
+
+
+class JavaComponentsTest(unittest.TestCase):
+    """The desktop and the CLI share one jar folder in the package (D-43), with one SBOM each."""
+
+    @staticmethod
+    def write_sbom(path: Path, *components: dict[str, Any]) -> Path:
+        path.write_text(json.dumps({"components": list(components)}), encoding="utf-8")
+        return path
+
+    @staticmethod
+    def write_jar(path: Path, *entries: str) -> None:
+        with zipfile.ZipFile(path, "w") as archive:
+            archive.writestr("META-INF/MANIFEST.MF", "Manifest-Version: 1.0\n")
+            for entry in entries:
+                archive.writestr(entry, f"text of {entry}")
+
+    def test_several_sboms_merge_and_the_first_entry_of_a_jar_wins(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            shared = sbom_entry([{"license": {"id": "Apache-2.0"}}])
+            desktop = self.write_sbom(root / "desktop.json", shared)
+            cli = self.write_sbom(
+                root / "cli.json",
+                {**shared, "licenses": [{"license": {"id": "MIT"}}]},
+                sbom_entry(
+                    [{"license": {"id": "Apache-2.0"}}], group="info.picocli", name="picocli"
+                ),
+            )
+            by_file = tp.sbom_components([desktop, cli])
+            self.assertEqual(sorted(by_file), ["lib-1.0.jar", "picocli-1.0.jar"])
+            self.assertEqual(tp.sbom_license(by_file["lib-1.0.jar"]), "Apache-2.0")
+
+    def test_lists_third_party_jars_and_skips_docgens_own(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            lib = root / "lib"
+            lib.mkdir()
+            for own in ("docgen-desktop.jar", "docgen-cli.jar", "docgen-backend-1.0.jar"):
+                self.write_jar(lib / own)
+            self.write_jar(lib / "picocli-1.0.jar")
+            self.write_jar(lib / "lib-1.0.jar", "META-INF/LICENSE")
+            desktop = self.write_sbom(
+                root / "desktop.json",
+                sbom_entry([{"license": {"id": "Apache-2.0"}}]),
+                sbom_entry([], group="io.github.brunocorreiadev", name="docgen-backend"),
+            )
+            cli = self.write_sbom(
+                root / "cli.json",
+                sbom_entry(
+                    [{"license": {"id": "Apache-2.0"}}], group="info.picocli", name="picocli"
+                ),
+            )
+            out = root / "legal"
+            components = tp.java_components([desktop, cli], [lib], "io.github.brunocorreiadev", out)
+            self.assertEqual([c.name for c in components], ["lib", "picocli"])
+            self.assertEqual(components[0].files, ["java/lib-1.0/META-INF/LICENSE"])
+
+    def test_a_jar_in_no_sbom_stops_the_build(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            lib = root / "lib"
+            lib.mkdir()
+            self.write_jar(lib / "picocli-1.0.jar")
+            desktop = self.write_sbom(root / "desktop.json")
+            with self.assertRaisesRegex(tp.LegalError, "picocli-1.0.jar .* none of the SBOMs"):
+                tp.java_components([desktop], [lib], "io.github.brunocorreiadev", root / "legal")
 
 
 class KeepTest(unittest.TestCase):

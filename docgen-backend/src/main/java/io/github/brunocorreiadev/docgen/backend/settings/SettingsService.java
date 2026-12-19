@@ -1,8 +1,8 @@
 package io.github.brunocorreiadev.docgen.backend.settings;
 
+import io.github.brunocorreiadev.docgen.backend.concurrency.ThreadGuard;
 import io.github.brunocorreiadev.docgen.backend.metrics.MetricsService;
 import io.github.brunocorreiadev.docgen.backend.settings.SettingDefinition.Scope;
-import io.github.brunocorreiadev.docgen.backend.tasks.ThreadGuard;
 import java.util.Objects;
 import java.util.UUID;
 import org.springframework.dao.DataIntegrityViolationException;

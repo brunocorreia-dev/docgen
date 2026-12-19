@@ -1,0 +1,303 @@
+# DocGen — Decisões Arquiteturais da Transformação CLI-first
+
+| Campo | Valor |
+|---|---|
+| Documento | Decisões propostas para o backend CLI-first |
+| Status | **Decidido** — D-28 a D-43 aprovadas pelo autor em 2026-12-19, sem alterações. **D-44 proposta**, aguarda decisão |
+| Data | 2026-12-19 |
+| Relacionados | [Arquitetura de destino](target-architecture.md), [Decisões pendentes da v0.1](../arquitetura/decisoes-pendentes.md), [ADRs](../adr/README.md), [Plano de migração](../implementation/migration-plan.md) |
+
+Este documento continua a numeração do [registro de decisões](../arquitetura/decisoes-pendentes.md)
+(D-01 a D-27). Cada decisão aprovada:
+
+1. muda o status aqui para **Decidida** com a data;
+2. passa para o registro único em `decisoes-pendentes.md`;
+3. se for estrutural, vira um ADR (0011 em diante). ADRs aceitos não são reescritos: as decisões
+   que os contrariam geram um ADR novo que os **substitui**.
+
+## Resumo
+
+| ID | Tema | Recomendação | Contraria decisão aceita? | Bloqueia | Status |
+|---|---|---|---|---|---|
+| [D-28](#d-28) | Interface principal | CLI-first + GUI Web; JavaFX congelado e removido após paridade | **Sim** — substitui ADR 0002 | Fase B2 | **Decidida (2026-12-19)** — ADR 0011 |
+| [D-29](#d-29) | Servidor HTTP no Java | Spring Web MVC + Tomcat, só em `docgen serve`/`ui` | **Sim** — revoga D-01 | Fase B4 | **Decidida (2026-12-19)** — ADR 0012 |
+| [D-30](#d-30) | Modelo de processo | CLI em processo; cliente HTTP quando há servidor ativo | Não (respeita ADR 0003) | Fase B2 | **Decidida (2026-12-19)** — ADR 0013 |
+| [D-31](#d-31) | Autenticação da API local | Token (CLI) + cookie por código de lançamento (GUI); filtro próprio | Não | Fase B4 | **Decidida (2026-12-19)** — ADR 0012 |
+| [D-32](#d-32) | Módulos Maven | `docgen-backend` (Core) + `docgen-api` + `docgen-cli` | Não | Fase B2 | **Decidida (2026-12-19)** — ADR 0011 |
+| [D-33](#d-33) | Contrato público | OpenAPI 3.1 à mão em `docs/api/`, testes de conformidade, sem geração | Não (estende D-06) | Fase B4 | **Decidida (2026-12-19)** — ADR 0012 |
+| [D-34](#d-34) | Tempo real para a GUI | SSE com envelope único e replay limitado | Não (D-07 continua para Java↔Python) | Fase B4 | **Decidida (2026-12-19)** — ADR 0012 |
+| [D-35](#d-35) | Execução de comandos | Lista definida pelo usuário, sem shell, com aprovação | **Sim** — altera "fora do escopo" e T-17 | Fase B7 | **Decidida (2026-12-19)** — ADR 0015 |
+| [D-36](#d-36) | Escrita pelo Executor | Conjuntos de alterações via `AuthorizedWriter`; sem git automático | Não (estende ADR 0010) | Fase B7 | **Decidida (2026-12-19)** — ADR 0014 |
+| [D-37](#d-37) | Onde roda o laço dos agentes | No Java; engine sem estado | Não | Fase B7 | **Decidida (2026-12-19)** — ADR 0014 |
+| [D-38](#d-38) | Orchestrator e Memory Agent | Orchestrator determinístico; Memory Agent só resume | Não | Fase B7 | **Decidida (2026-12-19)** — ADR 0014 |
+| [D-39](#d-39) | Memória sem vault | Notas no H2 cifrado | Não | Fase B5 | **Decidida (2026-12-19)** — ADR 0016 |
+| [D-40](#d-40) | Escopo de leitura do vault | Só `DocGen/`; outras pastas por opt-in, leitura | Não | Fase B5 | **Decidida (2026-12-19)** — ADR 0016 |
+| [D-41](#d-41) | Índice lexical | BM25 próprio sobre tabelas do H2 | Não | Fase B5 | **Decidida (2026-12-19)** — ADR 0016 |
+| [D-42](#d-42) | Recuperação de tarefas | Checkpoint por etapa; retomada explícita | Não (estende EP02-T07) | Fase B3 | **Decidida (2026-12-19)** — ADR 0013 |
+| [D-43](#d-43) | Distribuição da CLI | `jpackage` com lançador `docgen` no `PATH`; medir partida | Não | Fase B2 | **Decidida (2026-12-19)** — ADR 0011 |
+| [D-44](#d-44) | Tempo de partida da CLI | Aceitar ~4–5 s na B2; reaproveitar o servidor local (D-30) na B4; medir de novo | Não | Nada agora; B4 | **Proposta** — aguarda decisão |
+
+---
+
+## Decisões
+
+### D-28
+**Interface principal: CLI-first com GUI Web complementar**
+
+- **Contexto:** o ADR 0002 define uma aplicação desktop JavaFX na mesma JVM do Spring Boot. A nova
+  direção pede CLI-first, GUI Web desenvolvida em paralelo (Antigravity) e proíbe JavaFX no backend.
+  O `docgen-desktop` tem 67 arquivos (~9,2 mil linhas) e é a única interface dos usuários da 0.1.0.
+- **Opções:**
+  1. Congelar o `docgen-desktop` (só correções de segurança) e removê-lo quando a GUI Web atingir
+     paridade com os fluxos da 0.1.0.
+  2. Remover o desktop já.
+  3. Manter desktop e GUI Web em paralelo.
+- **Recomendação:** opção 1.
+- **Justificativa:** quem usa a 0.1.0 não fica sem interface durante a transição; nenhuma regra de
+  negócio está no desktop (MVVM sobre serviços de aplicação), então congelá-lo não bloqueia o
+  backend. A opção 3 dobra o custo de manutenção para um mantenedor; a opção 2 deixa a 0.2 sem GUI
+  até o Frontend ficar pronto.
+- **Impacto:** novo ADR 0011 substitui o ADR 0002; o documento de visão troca "Interface web como
+  produto principal" (fora do escopo) por "GUI Web complementar à CLI".
+
+### D-29
+**Servidor HTTP no Java (revoga D-01)**
+
+- **Contexto:** D-01 removeu Spring Web e Spring Security, e o `pom.xml` raiz proíbe servidores
+  embutidos pelo `maven-enforcer-plugin`. A GUI Web precisa de uma API REST e de eventos em tempo real.
+- **Opções:** (1) Spring Web MVC com Tomcat embutido e threads virtuais; (2) Spring WebFlux (Netty);
+  (3) servidor HTTP do JDK (`com.sun.net.httpserver`) com roteamento próprio.
+- **Recomendação:** opção 1, ativada **só** no modo servidor (`docgen serve`, `docgen ui`). Os
+  comandos da CLI continuam com `WebApplicationType.NONE`.
+- **Justificativa:** o Core é bloqueante (JPA, arquivos, `HttpClient`); MVC + threads virtuais do
+  Java 21 atende SSE (`SseEmitter`) sem o modelo reativo. A opção 3 obrigaria reimplementar
+  validação, serialização e tratamento de erros.
+- **Impacto:** o banimento do enforcer sai do `pom.xml` raiz e é reaplicado no `docgen-backend`
+  (o Core continua sem servidor). ADR 0012.
+
+### D-30
+**Modelo de processo e coordenação de instância**
+
+- **Contexto:** o H2 em arquivo aceita um processo; a v0.1 recusa uma segunda instância
+  (`SingleInstanceLock`). CLI e servidor precisam do mesmo banco.
+- **Opções:**
+  1. **Híbrido:** a CLI roda em processo; se houver servidor ativo, vira cliente HTTP dele,
+     descoberto por `<dados>/runtime/server.json` (`0600`: porta, PID, token).
+  2. Daemon sempre ativo, CLI sempre cliente.
+  3. H2 `AUTO_SERVER=TRUE` (vários processos abrem o mesmo banco).
+- **Recomendação:** opção 1.
+- **Justificativa:** sem daemon obrigatório (scripts e CI usam a CLI sozinha); um único processo
+  escreve no banco. A opção 3 abre uma porta TCP do banco e mistura dois processos sobre um banco
+  cifrado; a opção 2 impõe um serviço residente a quem só quer rodar um comando.
+- **Impacto:** a CLI implementa dois executores de comando (local e remoto) sobre a mesma interface;
+  testes cobrem os dois. ADR 0013.
+
+### D-31
+**Autenticação e proteção da API local**
+
+- **Contexto:** uma API em `127.0.0.1` é alcançável por qualquer página aberta no navegador (DNS
+  rebinding, CSRF) e por outros usuários da máquina. `EventSource` (SSE) não envia cabeçalhos
+  personalizados.
+- **Recomendação:**
+  - CLI em modo cliente: `Authorization: Bearer <token>` lido do arquivo de descoberta.
+  - GUI: `docgen ui` abre `http://127.0.0.1:<porta>/#code=<código>`; a GUI troca o código de uso
+    único (curta validade) por um cookie `HttpOnly; SameSite=Strict` em `POST /api/v1/session`.
+  - Validação de `Host` (só `127.0.0.1`, `localhost`, `[::1]` com a porta certa) e de `Origin` em
+    métodos que alteram estado; sem CORS (GUI servida na mesma origem; em desenvolvimento, o
+    servidor do frontend faz proxy).
+  - Filtro próprio pequeno (mesmo modelo do `security.py` da engine, comparação em tempo
+    constante), com testes de segurança; Spring Security reavaliado se surgir multiusuário.
+- **Alternativa:** Spring Security — mais recursos, mais superfície e mais configuração do que um
+  token único exige.
+- **Impacto:** documentado em `docs/api/frontend-integration.md`; atualiza o modelo de ameaças (B7).
+
+### D-32
+**Módulos Maven**
+
+- **Recomendação:** manter `docgen-backend` como Core e criar `docgen-api` (Spring Web MVC) e
+  `docgen-cli` (Picocli, ponto de entrada). Enforcer: o Core não depende de Picocli, Spring Web
+  nem JavaFX; a API não depende de Picocli. Renomear o Core para `docgen-core` fica opcional.
+- **Justificativa:** a independência de interface vira regra de build, como o banimento do JavaFX
+  no backend hoje. Manter o nome evita mexer em empacotamento e CI na mesma mudança.
+
+### D-33
+**Contrato público da API**
+
+- **Contexto:** o pedido fixa `docs/api/openapi.yaml` como fonte da verdade, OpenAPI 3.1. O contrato
+  da engine está em `contracts/engine-api/v1/` (D-06: escrito à mão, exemplos testados, sem geração).
+- **Recomendação:** mesmo modelo do D-06: OpenAPI escrito à mão em `docs/api/openapi.yaml`, exemplos
+  JSON ao lado, e dois testes no `docgen-api`: (a) toda rota do contrato existe nos controladores e
+  vice-versa; (b) os exemplos desserializam nos DTOs e as respostas reais validam contra os esquemas.
+  Sem springdoc e sem geração de código Java; o Frontend pode gerar seu cliente TypeScript.
+- **Impacto:** filtros de caminho do CI passam a incluir `docs/api/**`.
+
+### D-34
+**Tempo real para a GUI**
+
+- **Recomendação:** Server-Sent Events. Envelope único:
+  `{ "id", "type", "timestamp", "taskId", "executionId", "payload" }`, tipos em
+  `dominio.acao` (`task.state_changed`, `execution.step_started`, `agent.activity`,
+  `tool.result`, `execution.progress`, `task.failed`, `task.completed`…). Eventos persistidos em
+  tabela limitada (`domain_event`) para replay por `Last-Event-ID`. Sem WebSocket enquanto não
+  houver comunicação bidirecional que justifique.
+- **Observação:** NDJSON continua entre Java e Python (D-07): são fronteiras diferentes.
+
+### D-35
+**Execução de comandos (altera um princípio da v0.1)**
+
+- **Contexto:** a v0.1 declara como inegociável: "nenhuma execução de código do repositório
+  analisado ou de comando sugerido pela IA" (CONTRIBUTING, visão §6, ameaça T-17), verificado pelo
+  `NoProcessExecutionTest`. O novo fluxo inclui testes (passo 9) e o Debugger valida correções.
+- **Opções:**
+  1. Manter a proibição: o DocGen propõe alterações e o usuário roda os testes fora dele.
+  2. **Comandos declarados pelo usuário** por projeto (ex.: `test: ./mvnw -q test`), com id; o
+     modelo só pode pedir um comando **pelo id**; execução sem shell, no diretório do projeto,
+     ambiente reduzido, timeout, saída limitada e mascarada, auditoria e aprovação (por execução
+     ou pré-aprovação explícita por comando).
+  3. Execução de comandos sugeridos pelo modelo, cada um aprovado pelo usuário.
+- **Recomendação:** opção 2.
+- **Justificativa:** permite validar alterações sem dar ao modelo a escolha do que executar. A
+  opção 3 coloca a segurança na atenção do usuário a cada comando (fadiga de aprovação).
+- **Riscos que permanecem:** um comando declarado executa código do repositório (scripts de build,
+  testes) com os privilégios do usuário — o mesmo que ele faria no terminal. O DocGen não é um
+  sandbox; a documentação deve dizer isso.
+- **Impacto:** ADR próprio; atualização da visão, do CONTRIBUTING, do modelo de ameaças (B9) e do
+  `NoProcessExecutionTest` (passa a permitir só o pacote `commands`, ainda sem shell).
+
+### D-36
+**Escrita de arquivos pelo Executor**
+
+- **Recomendação:** o Executor produz um **conjunto de alterações** (vários arquivos: criar,
+  modificar, remover) que o usuário vê como diff e aprova. A aplicação reutiliza o
+  `AuthorizedWriter`: raiz autorizada, `repository_write_allowed`, hash esperado por arquivo,
+  escrita atômica por arquivo, versão anterior guardada para desfazer. Remoção de arquivo é
+  operação destrutiva: aprovação específica. O DocGen **não** cria commits nem branches.
+- **Justificativa:** reaproveita o controle já auditado (B5, ADR 0010); deixar o git com o usuário
+  evita uma segunda superfície de escrita (o repositório `.git`).
+
+### D-37
+**Onde roda o laço dos agentes**
+
+- **Opções:** (1) Java conduz o laço e executa ferramentas; a engine só faz um passo por chamada;
+  (2) Python conduz o laço e chama o Java para ferramentas.
+- **Recomendação:** opção 1.
+- **Justificativa:** mantém as regras da v0.1 — engine sem estado, nunca chama o Java, sem acesso
+  ao disco — e deixa políticas, aprovações e auditoria num só lugar.
+
+### D-38
+**Orchestrator e Memory Agent**
+
+- **Recomendação:** o Orchestrator é código determinístico (máquina de estados + regras de
+  seleção), não um agente LLM. O Memory Agent faz recuperação determinística (busca lexical) e usa
+  o modelo só para **resumir** o que registrar; o resultado é uma proposta de nota.
+- **Justificativa:** "não crie agentes para funcionalidades que devem ser ferramentas"; controle de
+  fluxo por LLM é imprevisível e caro em hardware local.
+
+### D-39
+**Memória sem vault conectado**
+
+- **Opções:** (1) notas no H2 cifrado; (2) Markdown na pasta de dados.
+- **Recomendação:** opção 1.
+- **Justificativa:** a pasta de dados é protegida por cifragem em repouso (ADR 0008); Markdown solto
+  ali repetiria o problema S-01 corrigido pelo ADR 0010. Ao conectar um vault, as notas podem ser
+  exportadas para ele — com aviso de que o vault não é cifrado pelo DocGen.
+
+### D-40
+**Escopo de leitura do vault**
+
+- **Recomendação:** ler e indexar só `<vault>/DocGen/` por padrão. Outras pastas entram por
+  opt-in explícito, somente leitura, com a lista exibida em `docgen memory status`.
+- **Justificativa:** o vault costuma ter notas pessoais; enviar tudo ao modelo seria um vazamento
+  silencioso de contexto e uma porta de injeção de prompt.
+
+### D-41
+**Índice lexical**
+
+- **Opções:** (1) BM25 próprio com termos e estatísticas em tabelas do H2; (2) `FULLTEXT` nativo do
+  H2; (3) Apache Lucene.
+- **Recomendação:** opção 1.
+- **Justificativa:** sem dependência nova, ranqueamento controlado e índice dentro do banco
+  cifrado. Lucene gravaria o índice em arquivos fora da cifragem; o `FULLTEXT` nativo não ranqueia
+  por relevância. Volume esperado (milhares de notas e trechos) cabe no H2. Revisar com medição.
+
+### D-42
+**Recuperação de tarefas interrompidas**
+
+- **Recomendação:** checkpoint ao fim de cada etapa; na inicialização, tarefas em estado transitório
+  viram `FAILED(INTERRUPTED)` recuperável, como as operações da v0.1; retomada só explícita
+  (`docgen task resume`, `POST /tasks/{id}/resume`), após conferir hashes dos arquivos tocados.
+- **Justificativa:** retomar sozinho após uma queda repetiria escritas ou chamadas de modelo sem o
+  usuário ver.
+
+### D-43
+**Distribuição da CLI**
+
+- **Recomendação:** `jpackage` continua gerando os instaladores (Java e engine embutidos); o
+  lançador principal vira `docgen`, colocado no `PATH`. `--version` e `--help` não iniciam o Spring.
+  Medir o tempo de partida dos comandos que iniciam o Core; se passar de ~2 s, avaliar CDS/AOT cache
+  do Spring Boot antes de qualquer outra tecnologia.
+- **Fora desta decisão:** GraalVM native-image (dependência nova e incompatibilidades com JNA/H2).
+- **Resultado (B2-T11):** o lançador entrou no pacote como `docgen-cli`, ao lado do `DocGen`, porque
+  macOS e Windows não diferenciam maiúsculas de minúsculas no nome de arquivo. O usuário cria um link
+  `docgen` no `PATH` ([guia da CLI](../cli/README.md#7-instalação-o-comando-docgen-no-path)).
+  `--version` e `--help` levam 0,4–0,5 s. Os comandos que abrem o Core levam 4–5 s, acima da meta.
+  A CDS foi avaliada e não resolve dentro do pacote (D-44).
+
+### D-44
+**Tempo de partida da CLI**
+
+- **Contexto:** medido em B2-T11 com o lançador do app-image de Linux, num contêiner de 4 núcleos
+  Xeon a 2,1 GHz, com mediana de 5 a 7 execuções. `project list` leva 3,9–5,2 s e `status` 4,8 s;
+  a meta da D-43 era ~2 s. Num `project list` de ~4,9 s, o log mostra onde o tempo vai:
+
+  | Trecho | Tempo |
+  |---|---|
+  | JVM até o início do Spring | ~1,2 s |
+  | Contexto e varredura de componentes | ~1,0 s |
+  | Hikari, H2 e Flyway | ~0,15 s |
+  | Inicialização do Hibernate | ~1,2 s |
+  | Repositórios JPA e parser de HQL | ~1,0 s |
+
+  Ainda não há medição num computador de desenvolvimento comum, que costuma ser mais rápido.
+- **O que foi avaliado e não resolve:**
+
+  | Técnica | Resultado | Por que não |
+  |---|---|---|
+  | CDS base no runtime do `jlink` | Ganho dentro do ruído | +13 MB sem efeito medível |
+  | AppCDS dinâmico (JDK 21) | 3,9 → 2,3 s (−41%) no lugar onde foi gerado | O arquivo guarda os caminhos absolutos do class path. Com o app movido, a JVM recusa o arquivo ("Required classpath entry does not exist"), e o instalador sempre move o app |
+  | `-XX:TieredStopAtLevel=1` | ~−10% | Deixa mais lentas as operações longas, como a análise |
+  | `spring.main.lazy-initialization` | ~−5% | Erros de configuração passam a aparecer no meio do comando |
+
+- **Opções:**
+  1. **Servidor local (D-30), na B4:** quando `docgen serve` ou `docgen ui` está rodando, a CLI fala
+     HTTP com ele e não inicia o Spring. Usa só o que a B4 já vai entregar. Sem servidor, a partida
+     continua em 4–5 s.
+  2. **AppCDS por usuário:** gerar o arquivo na pasta de dados na primeira execução
+     (`-XX:+AutoCreateSharedArchive`, disponível no JDK 21). Exige um lançador intermediário, porque
+     a configuração do `jpackage` só expande `$APPDIR`, e não a pasta do usuário. Também exige
+     regenerar o arquivo a cada atualização do app. Não medido assim.
+  3. **JDK 25 com cache AOT (JEPs 483, 514 e 515):** é o sucessor da CDS. Contraria o Java 21
+     fixado no pedido e muda o runtime do pacote inteiro. Falta confirmar se o cache aceita o app
+     movido. Não medido.
+  4. **Spring AOT no JVM (`process-aot`):** gera as definições de beans na compilação. As condições
+     ficam fixadas no build, e o Core roda em modos diferentes (CLI, desktop e, na B4, servidor),
+     cada um com sua saída AOT. Não medido.
+  5. **Aceitar o tempo atual:** os comandos que abrem o Core são raros num script, e a análise já
+     leva minutos com o modelo.
+- **Recomendação:** 5 agora e 1 na B4, medindo de novo ao fim da B4. Reavaliar 2 ou 3 só se a
+  partida sem servidor atrapalhar o uso real. A 3 depende de decidir antes sobre sair do Java 21.
+- **Impacto:** nenhum código na B2. A meta de ~2 s da D-43 passa a valer para os comandos com o
+  servidor ativo, a partir da B4.
+
+---
+
+## Itens já definidos pelo pedido (sem decisão pendente)
+
+| Item | Definição |
+|---|---|
+| Java 21, Spring Boot, Picocli, Spring Data JPA, H2, Flyway, Spring Web, Bean Validation | Stack do Core. |
+| Python 3.12+, FastAPI, Pydantic, HTTPX | Stack dos serviços Python (a engine usa 3.13 e `httpx2`, ADR 0007). |
+| Ollama como provedor inicial, com abstração | Já atendido pelo `ModelProvider` (ADR 0005). |
+| Contrato em `docs/api/openapi.yaml`, OpenAPI 3.1, prefixo `/api/v1` | Ver D-33. |
+| Estados da tarefa (11) | Ver [arquitetura de destino §5](target-architecture.md#5-fluxo-de-engenharia-e-máquina-de-estados). |
+| Branch `feat/backend-core`; nada direto na `main` | Ver [plano de migração](../implementation/migration-plan.md). |

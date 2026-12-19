@@ -1,5 +1,7 @@
 package io.github.brunocorreiadev.docgen.backend.ai;
 
+import io.github.brunocorreiadev.docgen.backend.concurrency.BackgroundTaskExecutor;
+import io.github.brunocorreiadev.docgen.backend.concurrency.ThreadGuard;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ErrorCode;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.StreamEvent;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineException;
@@ -9,8 +11,6 @@ import io.github.brunocorreiadev.docgen.backend.metrics.MetricsService;
 import io.github.brunocorreiadev.docgen.backend.metrics.OperationMetricCollector;
 import io.github.brunocorreiadev.docgen.backend.operations.OperationInfo;
 import io.github.brunocorreiadev.docgen.backend.operations.OperationService;
-import io.github.brunocorreiadev.docgen.backend.tasks.BackgroundTaskExecutor;
-import io.github.brunocorreiadev.docgen.backend.tasks.ThreadGuard;
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;

@@ -6,6 +6,23 @@ Mudanças de cada versão do DocGen. O formato segue o
 o Java e a engine tem o seu próprio registro em
 [`contracts/engine-api/v1/CHANGELOG.md`](contracts/engine-api/v1/CHANGELOG.md).
 
+## [Não lançado]
+
+### Adicionado
+
+- Linha de comando `docgen`, com `init`, `status`, `project add`, `project list`,
+  `project inspect` e `analyze`, saída em texto ou JSON, códigos de saída estáveis e cancelamento
+  com `Ctrl+C` ([guia da CLI](docs/cli/README.md)).
+- O instalador traz a CLI como um segundo lançador, `docgen-cli`. Um link `docgen` no `PATH` dá o
+  comando curto no Linux e no macOS. No Windows, o comando `docgen` no `PATH` ainda não existe.
+
+### Limitações conhecidas
+
+- Os comandos que abrem o banco levam de 4 a 5 segundos para começar
+  ([D-44](docs/architecture/architecture-decisions.md#d-44)).
+- A CLI e o aplicativo desktop não usam a mesma pasta de dados ao mesmo tempo: o segundo a abrir
+  recebe um aviso de que o DocGen já está em uso.
+
 ## [0.1.0] - 2026-12-17
 
 Primeira versão pública. O DocGen roda inteiro no seu computador, com modelos de IA locais pelo

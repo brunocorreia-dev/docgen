@@ -4,7 +4,8 @@
 # Builds, from the current checkout:
 #   1. a jlink runtime that contains the JDK modules DocGen needs plus JavaFX;
 #   2. the engine (docgen-ai) as a PyInstaller folder, through infrastructure/packaging/engine;
-#   3. a jpackage app-image (DocGen launcher + runtime + application jars + engine);
+#   3. a jpackage app-image (DocGen launcher + runtime + application jars + engine), with a
+#      second launcher, docgen-cli, for the command line (D-43);
 #   4. the legal/ folder of the app: DocGen's license and the third-party notices of every jar
 #      and Python distribution in the package (infrastructure/packaging/legal);
 #   5. optionally a native installer (deb/rpm, msi/exe, dmg/pkg).
@@ -22,6 +23,10 @@
 #
 # Output: docgen-desktop/target/package/{runtime,app-image,installer} and app-version, the
 # version the installer carries.
+#
+# The CLI launcher is docgen-cli, not docgen: macOS and Windows file systems ignore case, so a
+# docgen launcher (and its docgen.cfg) would overwrite DocGen. Users reach it as `docgen` through
+# a link on their PATH (docs/cli/README.md).
 # Requires: JDK 21 with jlink and jpackage on PATH or in JAVA_HOME, and uv for the engine build.
 # Runs under bash 3.2+ on Linux, macOS and Windows (Git Bash).
 set -euo pipefail
@@ -90,6 +95,7 @@ mkdir -p "$out/lib" "$out/fx"
 "$mvnw" -B -ntp -q -pl docgen-desktop dependency:copy-dependencies \
   -DincludeScope=runtime -DoutputDirectory="target/package/deps"
 cp "docgen-desktop/target/docgen-desktop-${project_version}.jar" "$out/lib/docgen-desktop.jar"
+cp "docgen-cli/target/docgen-cli-${project_version}.jar" "$out/lib/docgen-cli.jar"
 for jar in "$out"/deps/*.jar; do
   name="$(basename "$jar")"
   case "$name" in
@@ -104,9 +110,23 @@ if ! ls "$out"/fx/javafx-controls-*.jar >/dev/null 2>&1; then
   echo "no platform JavaFX jars found for $os" >&2
   exit 1
 fi
+# The CLI's own dependencies (picocli), which its Maven build copied to docgen-cli/target/lib.
+# Both launchers share one folder and one class path, so a jar the desktop already has is kept.
+[[ -d docgen-cli/target/lib ]] || { echo "docgen-cli/target/lib not found" >&2; exit 1; }
+for jar in docgen-cli/target/lib/*.jar; do
+  name="$(basename "$jar")"
+  [[ -f "$out/lib/$name" ]] || cp "$jar" "$out/lib/"
+done
+# Two versions of one library on the shared class path would shadow each other silently.
+duplicates="$(ls "$out/lib" | sed -E 's/-[0-9][^-]*(-[^.]+)?\.jar$//' | sort | uniq -d)"
+if [[ -n "$duplicates" ]]; then
+  echo "more than one version of: $duplicates" >&2
+  exit 1
+fi
 
 jdk_modules="$("$JDEPS" --print-module-deps --ignore-missing-deps --multi-release 21 \
-  --class-path "$out/lib/*" "$out/lib/docgen-desktop.jar" | tail -n 1 | tr -d '\r')"
+  --class-path "$out/lib/*" "$out/lib/docgen-desktop.jar" "$out/lib/docgen-cli.jar" \
+  | tail -n 1 | tr -d '\r')"
 # javafx.controls: the UI (D-10). jdk.localedata: pt-BR formats. java.logging: JUL used by
 # JavaFX. jdk.crypto.ec is deliberately absent: the Java side opens no TLS connection (D-01).
 modules="${jdk_modules},java.logging,jdk.localedata,javafx.controls"
@@ -119,6 +139,20 @@ echo "runtime modules: $modules"
   --strip-debug --no-header-files --no-man-pages \
   --output "$out/runtime"
 
+# The CLI launcher (D-43): a console program on Windows, and no menu entry or shortcut anywhere.
+# The JVM prints its own warnings on standard output by default, which would corrupt the output
+# of a command, the JSON one included: -Xlog sends them to standard error instead.
+cat >"$out/docgen-cli.properties" <<'EOF'
+main-jar=docgen-cli.jar
+main-class=io.github.brunocorreiadev.docgen.cli.DocGenCli
+description=DocGen command line
+java-options=-Ddocgen.engine.directory=$APPDIR/engine -Xlog:disable -Xlog:all=warning:stderr
+win-console=true
+win-shortcut=false
+win-menu=false
+linux-shortcut=false
+EOF
+
 identity=(
   --name DocGen
   --app-version "$jpackage_version"
@@ -130,7 +164,8 @@ identity=(
   --input "$out/lib" \
   --main-jar docgen-desktop.jar \
   --main-class io.github.brunocorreiadev.docgen.desktop.app.DocGenLauncher \
-  --java-options '-Ddocgen.engine.directory=$APPDIR/engine'
+  --java-options '-Ddocgen.engine.directory=$APPDIR/engine' \
+  --add-launcher "docgen-cli=$out/docgen-cli.properties"
 # Literal $APPDIR above: the launcher replaces it with the application directory at start.
 
 case "$os" in
@@ -142,11 +177,11 @@ esac
 cp -R "$engine_build" "$app_dir/engine"
 
 # Third-party notices: the licenses of every jar (from a CycloneDX SBOM of the runtime
-# dependencies) and of every Python distribution PyInstaller bundled (read in the engine build
-# environment). The script fails if a component's license is unknown. The CycloneDX version is
-# the one the security workflow uses.
+# dependencies of each launcher's module) and of every Python distribution PyInstaller bundled
+# (read in the engine build environment). The script fails if a component's license is unknown.
+# The CycloneDX version is the one the security workflow uses.
 cyclonedx_version="2.9.3"
-"$mvnw" -B -ntp -q -pl docgen-desktop \
+"$mvnw" -B -ntp -q -pl docgen-desktop,docgen-cli \
   "org.cyclonedx:cyclonedx-maven-plugin:${cyclonedx_version}:makeBom" \
   -DoutputFormat=json -DoutputName=bom-runtime -DincludeTestScope=false \
   -DincludeProvidedScope=false -DincludeSystemScope=false
@@ -154,7 +189,8 @@ UV_PROJECT_ENVIRONMENT="$repo_root/docgen-ai/target/engine-venv" \
   uv run --project docgen-ai --locked --no-dev --group package python -I \
   infrastructure/packaging/legal/third_party.py \
   --out "$app_dir/legal" --project-root . --version "$app_version" \
-  --sbom docgen-desktop/target/bom-runtime.json --jars "$out/lib" "$out/fx" \
+  --sbom docgen-desktop/target/bom-runtime.json docgen-cli/target/bom-runtime.json \
+  --jars "$out/lib" "$out/fx" \
   --runtime "$out/runtime" --engine-build docgen-ai/target/engine/build/docgen-engine
 [[ -f "$app_dir/legal/THIRD-PARTY-NOTICES.md" ]] || { echo "no third-party notices" >&2; exit 1; }
 

@@ -1,4 +1,4 @@
-package io.github.brunocorreiadev.docgen.backend.tasks;
+package io.github.brunocorreiadev.docgen.backend.concurrency;
 
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;

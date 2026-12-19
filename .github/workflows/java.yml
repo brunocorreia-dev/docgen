@@ -10,6 +10,7 @@ on:
       - "mvnw.cmd"
       - ".mvn/**"
       - "docgen-backend/**"
+      - "docgen-cli/**"
       - "docgen-desktop/**"
       - "infrastructure/packaging/desktop/**"
       - "infrastructure/packaging/legal/**"
@@ -29,6 +30,7 @@ on:
       - "mvnw.cmd"
       - ".mvn/**"
       - "docgen-backend/**"
+      - "docgen-cli/**"
       - "docgen-desktop/**"
       - "infrastructure/packaging/desktop/**"
       - "infrastructure/packaging/legal/**"
@@ -164,6 +166,12 @@ jobs:
         shell: bash
         timeout-minutes: 5
         run: infrastructure/scripts/with-test-vault.sh infrastructure/packaging/desktop/smoke-test.sh
+      # The command line in the same app-image: its own launcher, docgen-cli, with the package's
+      # runtime and engine (D-43).
+      - name: CLI smoke test
+        shell: bash
+        timeout-minutes: 5
+        run: infrastructure/scripts/with-test-vault.sh infrastructure/packaging/desktop/cli-smoke-test.sh
       # Criterion 6 of Phase 02: the installer itself must install an app that opens.
       - name: Install and smoke test (Linux deb)
         if: runner.os == 'Linux'
@@ -187,6 +195,14 @@ jobs:
           test -s /opt/docgen/lib/app/legal/THIRD-PARTY-NOTICES.md
           xvfb-run -a infrastructure/scripts/with-test-vault.sh \
             infrastructure/packaging/desktop/smoke-test.sh /opt/docgen/bin/DocGen
+          # The CLI launcher is installed with the app, without a menu entry of its own. (An
+          # "if" rather than "! compgen": bash -e does not stop on a negated command.)
+          infrastructure/scripts/with-test-vault.sh \
+            infrastructure/packaging/desktop/cli-smoke-test.sh /opt/docgen/bin/docgen-cli
+          if compgen -G "/opt/docgen/lib/*docgen-cli*.desktop"; then
+            echo "the CLI launcher has a menu entry" >&2
+            exit 1
+          fi
           sudo apt-get remove -y docgen
       - name: Install (Windows msi)
         if: runner.os == 'Windows'
@@ -217,6 +233,8 @@ jobs:
           launcher="$(cygpath -u "$dir")/DocGen.exe"
           test -s "$(cygpath -u "$dir")/app/legal/THIRD-PARTY-NOTICES.md"
           infrastructure/scripts/with-test-vault.sh infrastructure/packaging/desktop/smoke-test.sh "$launcher"
+          infrastructure/scripts/with-test-vault.sh infrastructure/packaging/desktop/cli-smoke-test.sh \
+            "$(cygpath -u "$dir")/docgen-cli.exe"
       - name: Install and smoke test (macOS dmg)
         if: runner.os == 'macOS'
         shell: bash
@@ -240,6 +258,8 @@ jobs:
           test -s "$app/Contents/app/legal/THIRD-PARTY-NOTICES.md"
           infrastructure/scripts/with-test-vault.sh infrastructure/packaging/desktop/smoke-test.sh \
             "$app/Contents/MacOS/DocGen"
+          infrastructure/scripts/with-test-vault.sh infrastructure/packaging/desktop/cli-smoke-test.sh \
+            "$app/Contents/MacOS/docgen-cli"
       - name: Upload installer
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

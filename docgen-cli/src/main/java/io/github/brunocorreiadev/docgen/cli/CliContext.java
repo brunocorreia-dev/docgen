@@ -1,0 +1,355 @@
+package io.github.brunocorreiadev.docgen.cli;
+
+import io.github.brunocorreiadev.docgen.backend.platform.DataDirectoryResolver;
+import io.github.brunocorreiadev.docgen.backend.platform.OperatingSystem;
+import io.github.brunocorreiadev.docgen.cli.core.CoreAccess;
+import io.github.brunocorreiadev.docgen.cli.core.InProcessCore;
+import io.github.brunocorreiadev.docgen.cli.output.Output;
+import java.io.PrintWriter;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Function;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * Everything one {@code docgen} invocation shares: the streams, the environment, the global options
+ * and the Core, which is opened on first use and closed when the invocation ends.
+ *
+ * <p>Built once by {@link DocGenCli} for the real process and by tests with in-memory streams, a
+ * fixed environment and, for unit tests, a fake Core.
+ *
+ * <p>It also carries the safe cancellation of B2-T10. Ctrl+C makes the JVM run its shutdown hooks
+ * and then exit with 130; the hook of {@link DocGenCli} calls {@link #interrupt(Duration)}, which
+ * asks the running step to stop (a command registers how with {@link #onInterrupt(Runnable)}),
+ * waits a bounded time for the command to report it and close the Core, and closes the Core itself
+ * when the command is stuck. The Core must never be left to the JVM's halt: the database file and
+ * the engine process need an orderly stop.
+ */
+public final class CliContext implements AutoCloseable {
+
+  /** Environment variable with the data directory, for scripts that cannot pass options. */
+  public static final String DATA_DIR_ENV = "DOCGEN_DATA_DIR";
+
+  /** How long {@link #interrupt} waits for the command to report, once the Core is closed. */
+  private static final Duration REPORT_WAIT = Duration.ofSeconds(2);
+
+  private static final Logger log = LoggerFactory.getLogger(CliContext.class);
+
+  private final PrintWriter out;
+  private final PrintWriter err;
+  private final Map<String, String> environment;
+  private final Path workingDirectory;
+  private final Path userHome;
+  private final Prompter prompter;
+  private final Function<Path, CoreAccess> coreOpener;
+  private final GlobalOptions options = new GlobalOptions();
+  private final Object outputLock = new Object();
+  private CoreAccess core;
+  private boolean closed;
+  private Output output;
+
+  // Cancellation state, shared with the shutdown hook's thread.
+  private final List<Runnable> interruptActions = new CopyOnWriteArrayList<>();
+  private final CountDownLatch finished = new CountDownLatch(1);
+  private final AtomicBoolean cancellationReported = new AtomicBoolean();
+  private volatile boolean interrupted;
+
+  /**
+   * @param prompter the terminal, or null when there is none (scripts, pipes, CI)
+   * @param coreOpener starts the Core on a data directory; {@link InProcessCore#open} in production
+   */
+  public CliContext(
+      PrintWriter out,
+      PrintWriter err,
+      Map<String, String> environment,
+      Path workingDirectory,
+      Path userHome,
+      Prompter prompter,
+      Function<Path, CoreAccess> coreOpener) {
+    this.out = Objects.requireNonNull(out, "out");
+    this.err = Objects.requireNonNull(err, "err");
+    this.environment = Map.copyOf(Objects.requireNonNull(environment, "environment"));
+    this.workingDirectory = workingDirectory.toAbsolutePath().normalize();
+    this.userHome = Objects.requireNonNull(userHome, "userHome");
+    this.prompter = prompter;
+    this.coreOpener = Objects.requireNonNull(coreOpener, "coreOpener");
+  }
+
+  /** The context of the running JVM: real streams, environment, console and Core. */
+  public static CliContext system(PrintWriter out, PrintWriter err) {
+    return new CliContext(
+        out,
+        err,
+        System.getenv(),
+        Path.of(""),
+        Path.of(System.getProperty("user.home")),
+        Prompter.system(),
+        InProcessCore::open);
+  }
+
+  public GlobalOptions options() {
+    return options;
+  }
+
+  /**
+   * Standard output, for Picocli's help and version text. Commands write through {@link #output}.
+   */
+  PrintWriter out() {
+    return out;
+  }
+
+  /** Standard error, for Picocli's usage messages. */
+  PrintWriter err() {
+    return err;
+  }
+
+  /**
+   * Whether a person is at a terminal. Questions and colors both need one; in Java 21 {@link
+   * System#console()} is null as soon as input or output is redirected.
+   */
+  public boolean interactive() {
+    return prompter != null;
+  }
+
+  /**
+   * Writes results and errors in the format the options ask for.
+   *
+   * <p>Guarded by its own lock, not the context's: the shutdown hook writes through it while the
+   * command thread may hold the context's lock for seconds, opening the Core.
+   */
+  public Output output() {
+    synchronized (outputLock) {
+      if (output == null) {
+        output = new Output(out, err, options.json(), colorEnabled());
+      }
+      return output;
+    }
+  }
+
+  public Map<String, String> environment() {
+    return environment;
+  }
+
+  /** Absolute directory the command was started from; relative paths resolve against it. */
+  public Path workingDirectory() {
+    return workingDirectory;
+  }
+
+  /** Resolves a path typed by the user against the working directory. */
+  public Path resolve(Path path) {
+    return workingDirectory.resolve(path).normalize();
+  }
+
+  /**
+   * The data directory: {@code --data-dir}, then {@value #DATA_DIR_ENV}, then the platform default
+   * (the same place the desktop application uses).
+   */
+  public Path dataDirectory() {
+    if (options.dataDirectory() != null) {
+      return resolve(options.dataDirectory());
+    }
+    String fromEnvironment = environment.get(DATA_DIR_ENV);
+    if (fromEnvironment != null && !fromEnvironment.isBlank()) {
+      return resolve(Path.of(fromEnvironment));
+    }
+    return new DataDirectoryResolver(
+            OperatingSystem.current(),
+            environment,
+            userHome,
+            System.getProperty(DataDirectoryResolver.OVERRIDE_PROPERTY))
+        .resolve();
+  }
+
+  /**
+   * Opens the Core on first use; later calls return the same instance.
+   *
+   * @throws CliException with {@link ExitCodes#INTERRUPTED} after Ctrl+C: no Core is opened then,
+   *     and one that finished opening after it is closed at once
+   */
+  public synchronized CoreAccess core() {
+    if (interrupted) {
+      throw cancelled();
+    }
+    if (closed) {
+      throw new IllegalStateException("This invocation is over; its Core is closed");
+    }
+    if (core == null) {
+      core = coreOpener.apply(dataDirectory());
+      if (interrupted) {
+        // Ctrl+C arrived while Spring was starting, which cannot be cut short.
+        close();
+        throw cancelled();
+      }
+    }
+    return core;
+  }
+
+  /** Whether the Core was opened by this invocation (for status reporting and cleanup). */
+  public synchronized boolean coreOpened() {
+    return core != null;
+  }
+
+  /**
+   * Asks for a confirmation, honouring {@code --yes} and {@code --non-interactive}.
+   *
+   * @throws CliException with {@link ExitCodes#APPROVAL_REQUIRED} when nobody can answer
+   */
+  public boolean confirm(String question) {
+    if (options.yes()) {
+      return true;
+    }
+    if (options.nonInteractive() || prompter == null) {
+      throw new CliException(
+          ExitCodes.APPROVAL_REQUIRED,
+          "APPROVAL_REQUIRED",
+          "This command needs a confirmation: " + question,
+          "Run it in a terminal, or add --yes to confirm in advance.");
+    }
+    return prompter.confirm(question);
+  }
+
+  /**
+   * Colors only on a terminal, and only when allowed by the options and the NO_COLOR convention
+   * (no-color.org): output piped to a file or another program never carries escape sequences.
+   */
+  private boolean colorEnabled() {
+    return interactive() && !options.noColor() && !options.json() && !noColorRequested();
+  }
+
+  /** The NO_COLOR convention: any non-empty value turns colors off. */
+  boolean noColorRequested() {
+    String noColor = environment.get("NO_COLOR");
+    return noColor != null && !noColor.isEmpty();
+  }
+
+  /**
+   * Registers how to stop the step that is about to run, such as an AI operation, when the user
+   * presses Ctrl+C. Close the result as soon as the step is over. The action runs at most once, on
+   * the shutdown hook's thread, and at once when Ctrl+C was pressed before this call.
+   */
+  public Registration onInterrupt(Runnable action) {
+    Objects.requireNonNull(action, "action");
+    AtomicBoolean ran = new AtomicBoolean();
+    Runnable once =
+        () -> {
+          if (ran.compareAndSet(false, true)) {
+            action.run();
+          }
+        };
+    interruptActions.add(once);
+    // interrupt() sets the flag before it reads the list, and this method adds to the list before
+    // it reads the flag, so at least one of the two runs the action; `once` keeps it to one run.
+    if (interrupted) {
+      runQuietly(once);
+    }
+    return () -> interruptActions.remove(once);
+  }
+
+  /** An action registered with {@link #onInterrupt}; closing it unregisters the action. */
+  @FunctionalInterface
+  public interface Registration extends AutoCloseable {
+    @Override
+    void close();
+  }
+
+  /** Whether the user pressed Ctrl+C during this invocation. */
+  public boolean interrupted() {
+    return interrupted;
+  }
+
+  /**
+   * Ends the command when the user pressed Ctrl+C, for steps that cannot be stopped from outside
+   * and are checked once they return.
+   */
+  public void checkInterrupted() {
+    if (interrupted) {
+      throw cancelled();
+    }
+  }
+
+  /**
+   * Stops the command on Ctrl+C. Called on the shutdown hook's thread; the JVM exits with 130 once
+   * this returns, whatever the command does next.
+   *
+   * <p>A hook also runs on a normal exit, after {@link #finish()}: then there is nothing to do.
+   *
+   * @param grace how long the command gets to stop and close the Core on its own
+   */
+  public void interrupt(Duration grace) {
+    if (finished.getCount() == 0) {
+      return;
+    }
+    interrupted = true;
+    log.info("Ctrl+C: cancelling the command");
+    output().notice("Cancelling...");
+    interruptActions.forEach(CliContext::runQuietly);
+    if (await(grace)) {
+      return;
+    }
+    log.warn("The command did not stop within {} s; closing DocGen", grace.toSeconds());
+    close();
+    if (!await(REPORT_WAIT)) {
+      reportCancelled();
+    }
+  }
+
+  /**
+   * Reports the cancellation on standard error, once: the command and the shutdown hook may both
+   * try.
+   */
+  public void reportCancelled() {
+    if (cancellationReported.compareAndSet(false, true)) {
+      output().error("CANCELLED", "The operation was cancelled.", null, ExitCodes.INTERRUPTED);
+    }
+  }
+
+  /** Marks the invocation as over, Core closed: the shutdown hook then has nothing to wait for. */
+  void finish() {
+    finished.countDown();
+  }
+
+  private boolean await(Duration timeout) {
+    try {
+      return finished.await(timeout.toMillis(), TimeUnit.MILLISECONDS);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      return false;
+    }
+  }
+
+  private static void runQuietly(Runnable action) {
+    try {
+      action.run();
+    } catch (RuntimeException e) {
+      log.warn("Cancelling the running step failed", e);
+    }
+  }
+
+  private static CliException cancelled() {
+    return new CliException(
+        ExitCodes.INTERRUPTED, "CANCELLED", "The operation was cancelled.", null);
+  }
+
+  /** Stops the Core if this invocation opened it. Safe to call twice. */
+  @Override
+  public synchronized void close() {
+    closed = true;
+    if (core != null) {
+      try {
+        core.close();
+      } finally {
+        core = null;
+      }
+    }
+    out.flush();
+    err.flush();
+  }
+}

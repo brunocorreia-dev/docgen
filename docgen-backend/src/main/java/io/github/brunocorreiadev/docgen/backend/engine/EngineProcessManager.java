@@ -29,6 +29,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -78,7 +79,17 @@ public class EngineProcessManager implements AutoCloseable {
   private EngineClient client;
   private long startedAtNanos;
   private int restartsDone;
+
   private boolean stopping;
+
+  /*
+   * start() holds the lock for the whole handshake (up to handshakeTimeout), so a stop() that waited
+   * for the lock would wait for the handshake too. Instead stop() counts itself in stopsWaiting and
+   * kills the process in `starting`, and launch() gives up when it sees a stop waiting. Each side
+   * writes its own field before reading the other's, so at least one of them sees the other.
+   */
+  private final AtomicInteger stopsWaiting = new AtomicInteger();
+  private volatile Process starting;
 
   public EngineProcessManager(EngineProperties properties) {
     this(properties, OperatingSystem.current());
@@ -147,6 +158,12 @@ public class EngineProcessManager implements AutoCloseable {
     try {
       Launched launched = startProcess();
       started = launched.process();
+      starting = started;
+      if (stopsWaiting.get() > 0) {
+        // A stop() is waiting for the lock and may have looked before `starting` was set: give up
+        // here instead of making it wait for a handshake nobody wants.
+        throw new EngineStartException("stopped while starting");
+      }
       HandshakeReady ready = handshake(started);
       EngineClient startedClient = new EngineClient(ready.port(), launched.token(), properties);
       try {
@@ -168,11 +185,17 @@ public class EngineProcessManager implements AutoCloseable {
           started.pid());
       setStatus(new EngineStatus(State.AVAILABLE, null, ready.engineVersion()));
     } catch (EngineStartException e) {
-      log.warn("Engine did not start: {}", e.getMessage());
+      if (stopsWaiting.get() > 0) {
+        log.info("Engine start abandoned: DocGen is stopping the engine");
+      } else {
+        log.warn("Engine did not start: {}", e.getMessage());
+      }
       if (started != null) {
         kill(started);
       }
       setStatus(EngineStatus.of(State.FAILED, e.getMessage()));
+    } finally {
+      starting = null;
     }
   }
 
@@ -381,19 +404,34 @@ public class EngineProcessManager implements AutoCloseable {
     }
   }
 
-  /** Asks the engine to stop, then kills it after the grace period. Idempotent. */
+  /**
+   * Asks the engine to stop, then kills it after the grace period. Idempotent.
+   *
+   * <p>A start in progress is cut short: its process is killed before the lock is taken, so the
+   * handshake ends at once instead of after its timeout. This is what lets Ctrl+C in the CLI and
+   * closing the desktop window return quickly while the engine is starting.
+   */
   public void stop() {
     Process running;
     EngineClient runningClient;
     OutputStream runningStdin;
-    synchronized (lock) {
-      stopping = true;
-      running = process;
-      runningClient = client;
-      runningStdin = stdin;
-      process = null;
-      client = null;
-      stdin = null;
+    stopsWaiting.incrementAndGet();
+    try {
+      Process launching = starting;
+      if (launching != null) {
+        kill(launching);
+      }
+      synchronized (lock) {
+        stopping = true;
+        running = process;
+        runningClient = client;
+        runningStdin = stdin;
+        process = null;
+        client = null;
+        stdin = null;
+      }
+    } finally {
+      stopsWaiting.decrementAndGet();
     }
     if (running != null) {
       if (runningClient != null) {
