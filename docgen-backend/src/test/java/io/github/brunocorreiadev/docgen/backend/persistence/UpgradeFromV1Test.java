@@ -67,6 +67,17 @@ class UpgradeFromV1Test {
               upgraded.queryForObject(
                   "SELECT COUNT(*) FROM document WHERE project_id = ?", Integer.class, projectId))
           .isZero();
+      // V5 (tasks) applies over the old data: the old project can own a task.
+      upgraded.update(
+          "INSERT INTO task (id, project_id, request, state, completed_steps, correction_count,"
+              + " created_at, updated_at, version) VALUES (?, ?, 'Add a README', 'CREATED', 0, 0,"
+              + " CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 0)",
+          UUID.randomUUID(),
+          projectId);
+      assertThat(
+              upgraded.queryForObject(
+                  "SELECT COUNT(*) FROM task WHERE project_id = ?", Integer.class, projectId))
+          .isOne();
     }
     try (var backups = Files.list(data.resolve("backups"))) {
       assertThat(backups.map(p -> p.getFileName().toString()))

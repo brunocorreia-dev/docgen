@@ -25,7 +25,7 @@ class DatabaseTest {
               jdbc.queryForList(
                   "SELECT \"version\" FROM \"flyway_schema_history\" WHERE \"success\" AND \"version\" IS NOT NULL",
                   String.class))
-          .containsExactly("1", "2", "3", "4");
+          .containsExactly("1", "2", "3", "4", "5");
       assertThat(
               jdbc.queryForList(
                   "SELECT LOWER(TABLE_NAME) FROM INFORMATION_SCHEMA.TABLES"
@@ -45,7 +45,14 @@ class DatabaseTest {
               "requirement_review",
               "requirement_sequence",
               "operation_metric",
-              "usage_event");
+              "usage_event",
+              "task",
+              "task_transition",
+              "task_checkpoint",
+              "plan",
+              "plan_step",
+              "approval",
+              "audit_event");
       // A fresh database needs no backup.
       assertThat(data.resolve("backups")).doesNotExist();
     }

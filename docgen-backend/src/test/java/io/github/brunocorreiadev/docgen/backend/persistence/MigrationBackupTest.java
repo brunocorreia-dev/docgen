@@ -32,6 +32,9 @@ class MigrationBackupTest {
   private JdbcDataSource dataSource;
   private Path backups;
 
+  /** Backup name for the schema version the application ships, so a new migration needs no edit. */
+  private String currentBackup;
+
   @BeforeEach
   void createDatabaseAtCurrentVersion() {
     dataSource = new JdbcDataSource();
@@ -40,7 +43,9 @@ class MigrationBackupTest {
     backups = temp.resolve("backups");
 
     MigrationBackup strategy = new MigrationBackup(backups, CLOCK);
-    strategy.migrate(flyway("classpath:db/migration"));
+    Flyway current = flyway("classpath:db/migration");
+    strategy.migrate(current);
+    currentBackup = "docgen-20261210-120000000-v" + current.info().current().getVersion() + ".zip";
     new JdbcTemplate(dataSource)
         .update(
             "INSERT INTO app_setting (setting_key, setting_value) VALUES ('ui.language', 'en')");
@@ -52,7 +57,7 @@ class MigrationBackupTest {
     new MigrationBackup(backups, CLOCK)
         .migrate(flyway("classpath:db/migration", "classpath:db/test-migration"));
 
-    Path backup = backups.resolve("docgen-20261210-120000000-v4.zip");
+    Path backup = backups.resolve(currentBackup);
     assertThat(backup).isRegularFile();
     try (ZipFile zip = new ZipFile(backup.toFile())) {
       assertThat(zip.stream()).anyMatch(entry -> entry.getName().endsWith(".mv.db"));
@@ -70,7 +75,7 @@ class MigrationBackupTest {
     new MigrationBackup(hostile, CLOCK)
         .migrate(flyway("classpath:db/migration", "classpath:db/test-migration"));
 
-    assertThat(hostile.resolve("docgen-20261210-120000000-v4.zip")).isRegularFile();
+    assertThat(hostile.resolve(currentBackup)).isRegularFile();
     assertThat(
             new JdbcTemplate(dataSource)
                 .queryForObject("SELECT setting_value FROM app_setting", String.class))
@@ -91,7 +96,7 @@ class MigrationBackupTest {
     assertThat(new MigrationBackup(backups, CLOCK).backups())
         .hasSize(MigrationBackup.RETAINED_BACKUPS)
         .last()
-        .isEqualTo(backups.resolve("docgen-20261210-120000000-v4.zip"));
+        .isEqualTo(backups.resolve(currentBackup));
     assertThat(backups.resolve("docgen-20260100-000000000-v1.zip")).doesNotExist();
     assertThat(unrelated).exists();
   }
