@@ -9,8 +9,8 @@ responsável pelo Frontend antes do merge.
 Esta versão só vale quando a `backend` for mesclada na `main`; até lá, esta seção cresce a cada
 commit da B4.
 
-**Motivo:** a fase B4 implementa a API. Os endpoints de System e Projects já respondem, e a
-implementação mostrou dois pontos que o rascunho deixava errados.
+**Motivo:** a fase B4 implementa a API. Os endpoints de System, Projects e Tasks já respondem, e
+a implementação mostrou pontos que o rascunho deixava errados ou em aberto.
 
 **Endpoints e schemas afetados:**
 
@@ -22,9 +22,24 @@ implementação mostrou dois pontos que o rascunho deixava errados.
   fala (`"1"`), não a versão informada pelo engine em execução. Assim `/system/version` responde
   sem esperar o engine; se o engine está no ar, quem diz é o componente `engine` de
   `/system/status`. O exemplo dizia `"1.4"`.
+- `GET /tasks`: novo parâmetro opcional `idPrefix` (1 a 36 caracteres hexadecimais ou hífens,
+  sem diferença entre maiúsculas e minúsculas). Filtra as tarefas cujo id começa com esse texto. É
+  como a CLI vai achar a tarefa pelo id curto que imprime, quando falar com o servidor.
+- Novo valor `x-status: planned`: a operação está descrita, mas o servidor ainda não a atende.
+  `POST /tasks` e `GET /agents` passam de `draft` para `planned` até a fase B7, quando os agentes
+  existirem; até lá respondem `405 METHOD_NOT_ALLOWED` e `404 NOT_FOUND`.
+- `ApprovalDecision.version`: um número com fração (`1.5`) é recusado com `400`, não arredondado.
+- `RejectionDecision.comment`: não pode ser só espaços; quebras de linha e tabulações ficam,
+  outros caracteres de controle e de formatação invisível (como os de direção bidi) são recusados
+  com `400`.
+- Cabeçalho do contrato: qualquer operação pode responder `400 VALIDATION_FAILED` quando um id no
+  caminho não é UUID (o campo do erro é o nome do parâmetro), além dos erros que não dependem da
+  operação (`403`, `413`, `429`, `500`).
 - Já implementados, com o comportamento descrito no contrato: `GET /system/version`,
-  `GET /system/status`, `GET|POST /projects`, `GET|PATCH|DELETE /projects/{projectId}` e
-  `GET /projects/{projectId}/inspection`.
+  `GET /system/status`, `GET|POST /projects`, `GET|PATCH|DELETE /projects/{projectId}`,
+  `GET /projects/{projectId}/inspection`, `GET /tasks`, `GET /tasks/{taskId}`,
+  `GET /tasks/{taskId}/transitions`, `GET /tasks/{taskId}/plan` e
+  `POST /tasks/{taskId}/approve|reject|cancel|resume`.
 
 **Compatibilidade:** compatível (MINOR). Para o Frontend:
 
@@ -33,7 +48,11 @@ implementação mostrou dois pontos que o rascunho deixava errados.
 - `DELETE /projects/{projectId}` responde `409 TASK_ACTIVE` enquanto o projeto tiver tarefa que
   não terminou; cancele a tarefa antes;
 - `GET /projects/{projectId}/inspection` de um repositório que sumiu responde `200` com
-  `repositoryStatus` `MISSING` ou `NOT_READABLE`, não um erro.
+  `repositoryStatus` `MISSING` ou `NOT_READABLE`, não um erro;
+- não ofereça criar tarefa nem listar agentes antes da B7: as operações `planned` ainda não
+  respondem;
+- `POST /tasks/{taskId}/cancel` responde `202` com a tarefa no corpo: trate `202` como sucesso;
+- envie `version` como inteiro, exatamente o que o usuário leu.
 
 ## 0.1.2-draft — 2026-12-19
 

@@ -23,6 +23,9 @@ class ApiJsonConfiguration {
             .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
             // "version": null for a number is an error, not 0.
             .enable(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
+            // "version": 1.5 is an error, not version 1: an approval must name exactly the
+            // version the user read.
+            .disable(DeserializationFeature.ACCEPT_FLOAT_AS_INT)
             // Timestamps are ISO 8601 strings in UTC, never numbers.
             .disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS);
   }
