@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: DocGen local API
-  version: 0.1.0-draft
+  version: 0.1.1-draft
   summary: Local REST API of the DocGen core, consumed by the Web GUI and by the CLI in client mode.
   description: |
     Source of truth for the communication between the DocGen backend and its frontends
@@ -839,6 +839,10 @@ components:
 
     ComponentState:
       type: string
+      description: >-
+        `UP` works. `DEGRADED` works with a limitation stated in `detail`. `DOWN` does not work.
+        `DISABLED` is not set up on this machine (no engine packaged, no vault connected): not a
+        failure.
       enum: [UP, DOWN, DEGRADED, DISABLED]
 
     ComponentStatus:
@@ -859,6 +863,10 @@ components:
       properties:
         overall:
           type: string
+          description: >-
+            `DOWN` when `database` or `keyVault` is `DOWN`, because DocGen cannot work without
+            them. Otherwise `DEGRADED` when any component is `DOWN` or `DEGRADED`. Otherwise `UP`.
+            `DISABLED` components never lower it.
           enum: [UP, DEGRADED, DOWN]
         components:
           type: array
@@ -990,9 +998,10 @@ components:
             total:
               type: integer
               minimum: 0
+              description: Paths left out. An excluded directory counts once, whatever it holds.
             byReason:
               type: object
-              description: Count per `ExclusionReason`; reasons with zero files are omitted.
+              description: Paths per `ExclusionReason`; reasons with no path are omitted.
               propertyNames:
                 $ref: "#/components/schemas/ExclusionReason"
               additionalProperties:
