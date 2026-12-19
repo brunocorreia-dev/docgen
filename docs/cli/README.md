@@ -232,6 +232,6 @@ com mediana de 5 a 7 execuções:
 | `status` (inclui partida e parada da engine) | 4,8 s |
 
 Os comandos que abrem o Core passam da meta de ~2 s da D-43. A avaliação de CDS e as opções para
-reduzir esse tempo estão na [D-44](../architecture/architecture-decisions.md#d-44), que aguarda
-decisão. Um computador de desenvolvimento comum costuma ser mais rápido que esse contêiner, mas isso
+reduzir esse tempo estão na [D-44](../architecture/architecture-decisions.md#d-44), aceita: o
+tempo atual fica até a B4, quando a CLI passa a usar o servidor local se ele estiver rodando. Um computador de desenvolvimento comum costuma ser mais rápido que esse contêiner, mas isso
 ainda não foi medido.

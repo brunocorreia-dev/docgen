@@ -383,7 +383,7 @@ nunca altera políticas internas: políticas são código, não prompt.
   que não diferenciam maiúsculas de minúsculas (macOS e Windows). Enquanto o desktop JavaFX estiver
   no pacote, os dois lançadores dividem a mesma pasta de jars e o mesmo class path [D-43].
 - Tempo de partida: `--version` e `--help` não iniciam o Spring; os demais comandos levam 4–5 s
-  sem o servidor local [D-44, proposta].
+  sem o servidor local [D-44].
 - A GUI Web, quando existir, é empacotada como arquivos estáticos servidos pelo Java Core em
   `docgen ui`; o build do frontend é responsabilidade do Antigravity.
 - O executável desktop JavaFX sai dos instaladores quando a GUI Web atingir paridade [D-28].
