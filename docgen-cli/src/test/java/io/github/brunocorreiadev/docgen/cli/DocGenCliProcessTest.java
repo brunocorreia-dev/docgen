@@ -4,14 +4,22 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Predicate;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -25,7 +33,11 @@ class DocGenCliProcessTest {
 
   private static final JsonMapper JSON = JsonMapper.builder().build();
 
+  /** Text a secret looks like; the tests check that it never leaves the repository. */
+  private static final String SECRET = "hunter2-not-a-real-password";
+
   @TempDir Path dataDirectory;
+  @TempDir Path workspace;
 
   record Run(int exitCode, String out, String err) {}
 
@@ -36,6 +48,16 @@ class DocGenCliProcessTest {
   /** Runs docgen with JVM options, such as system properties that configure the Core. */
   private Run docgen(List<String> jvmOptions, String... args)
       throws IOException, InterruptedException {
+    Process process = start(jvmOptions, args);
+    // Small outputs: reading one stream after the other cannot fill a pipe buffer.
+    String out = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+    String err = new String(process.getErrorStream().readAllBytes(), StandardCharsets.UTF_8);
+    assertThat(process.waitFor(120, TimeUnit.SECONDS)).isTrue();
+    return new Run(process.exitValue(), out, withoutJvmNotices(err));
+  }
+
+  /** Starts docgen with its standard input closed, as a script that pipes nothing does. */
+  private Process start(List<String> jvmOptions, String... args) throws IOException {
     List<String> command = new ArrayList<>();
     command.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
     command.addAll(jvmOptions);
@@ -47,11 +69,7 @@ class DocGenCliProcessTest {
     builder.environment().put(CliContext.DATA_DIR_ENV, dataDirectory.toString());
     Process process = builder.start();
     process.getOutputStream().close();
-    // Small outputs: reading one stream after the other cannot fill a pipe buffer.
-    String out = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-    String err = new String(process.getErrorStream().readAllBytes(), StandardCharsets.UTF_8);
-    assertThat(process.waitFor(120, TimeUnit.SECONDS)).isTrue();
-    return new Run(process.exitValue(), out, withoutJvmNotices(err));
+    return process;
   }
 
   /** The JVM itself reports JAVA_TOOL_OPTIONS on standard error; that is not DocGen output. */
@@ -110,6 +128,209 @@ class DocGenCliProcessTest {
     assertThat(component(status, "engine").get("state").asString()).isEqualTo("UP");
     assertThat(component(status, "modelProvider").get("state").asString()).isEqualTo("UP");
     assertThat(run.exitCode()).isZero();
+  }
+
+  @Test
+  void analyzeSendsOnlyWhatTheGuardianAllowsAndPrintsTheReport() throws Exception {
+    List<String> engine = engineOptions(enginePython());
+    Path repository = sampleRepository();
+    assertThat(docgen("project", "add", repository.toString()).exitCode()).isZero();
+
+    Run json =
+        docgen(engine, "analyze", repository.toString(), "--model", "fake-model", "-o", "json");
+    Run text = docgen(engine, "analyze", repository.toString(), "--model", "fake-model");
+
+    assertThat(json.err()).isEmpty();
+    assertThat(json.exitCode()).isZero();
+    JsonNode report = JSON.readTree(json.out());
+    assertThat(report.get("model").asString()).isEqualTo("fake-model");
+    assertThat(report.at("/narrative/summary").asString()).isNotBlank();
+    assertThat(report.at("/context/included").findValuesAsString("path"))
+        .contains("package.json", "src/app.js")
+        .doesNotContain(".env");
+    assertThat(report.at("/context/excluded").valueStream())
+        .anySatisfy(excluded -> {
+          assertThat(excluded.get("path").asString()).isEqualTo(".env");
+          assertThat(excluded.get("reason").asString()).isEqualTo("SENSITIVE_FILE");
+        });
+    assertThat(report.at("/facts/manifests/0/path").asString()).isEqualTo("package.json");
+
+    assertThat(text.exitCode()).isZero();
+    assertThat(text.out())
+        .contains("Summary", "Components", "Sent to the model")
+        .containsPattern("src/app\\.js\\s+\\d+ B\\s+0")
+        .containsPattern("\\.env\\s+SENSITIVE_FILE");
+    // Progress goes to standard error, so a script can still read the report alone.
+    assertThat(text.err()).contains("Analyzing", "Writing the report");
+    // The .env file stayed on the machine: neither the output nor the log has its secret.
+    assertThat(json.out() + text.out() + text.err()).doesNotContain(SECRET);
+    assertThat(Files.readString(dataDirectory.resolve("logs").resolve("docgen.log")))
+        .doesNotContain(SECRET);
+  }
+
+  /**
+   * Ctrl+C while the model writes: the analysis is cancelled, not cut off. A terminal sends SIGINT
+   * to every process in the foreground group, so the engine gets it too and must ignore it; the CLI
+   * asks the Core to cancel, reports it, stops the engine and releases the instance lock.
+   */
+  @Test
+  @DisabledOnOs(value = OS.WINDOWS, disabledReason = "sends SIGINT with kill(1)")
+  void ctrlCDuringAnAnalysisCancelsItAndLeavesNothingRunning() throws Exception {
+    // One second a token: the report takes far longer than the test waits.
+    List<String> engine = engineOptions(enginePython(), "--fake-token-delay-ms=1000");
+    Path repository = sampleRepository();
+    assertThat(docgen("project", "add", repository.toString()).exitCode()).isZero();
+
+    Process process = start(engine, "analyze", repository.toString(), "--model", "fake-model");
+    Lines out = new Lines(process.getInputStream());
+    Lines err = new Lines(process.getErrorStream());
+    assertThat(err.await(line -> line.startsWith("Writing the report"), Duration.ofSeconds(90)))
+        .as("the model started writing; stderr so far: %s", err)
+        .isTrue();
+    List<ProcessHandle> group = new ArrayList<>(process.descendants().toList());
+    assertThat(group).as("the engine process").isNotEmpty();
+    group.add(process.toHandle());
+
+    long sent = System.nanoTime();
+    sigint(group);
+
+    assertThat(process.waitFor(30, TimeUnit.SECONDS)).as("docgen exited").isTrue();
+    Duration took = Duration.ofNanos(System.nanoTime() - sent);
+    assertThat(process.exitValue()).isEqualTo(ExitCodes.INTERRUPTED);
+    assertThat(err.text()).contains("Cancelling...", "error: The operation was cancelled.");
+    assertThat(out.text()).as("no partial report").isEmpty();
+    // Well under the 15 s grace: the cancellation went through, not the fallback that closes the
+    // Core under a stuck command.
+    assertThat(took).isLessThan(Duration.ofSeconds(10));
+    // The engine got the signal too and ignored it; DocGen stopped it on the way out.
+    for (ProcessHandle member : group) {
+      assertThat(member.onExit().get(10, TimeUnit.SECONDS).isAlive()).isFalse();
+    }
+    // Logging outlived the shutdown (Spring's and Logback's hooks are off in CLI mode), so the log
+    // file tells what happened, in order.
+    assertThat(Files.readString(dataDirectory.resolve("logs").resolve("docgen.log")))
+        .containsSubsequence(
+            "Ctrl+C: cancelling the command", "Command 'docgen analyze' cancelled");
+    // The lock and the database were released: the next command runs.
+    assertThat(docgen("project", "list", "-o", "json").exitCode()).isZero();
+  }
+
+  /**
+   * Ctrl+C while the engine starts and never answers: DocGen stops it at once instead of waiting
+   * for the 30 s handshake timeout. Only DocGen gets the signal here, so stopping the engine is up
+   * to it.
+   */
+  @Test
+  @DisabledOnOs(value = OS.WINDOWS, disabledReason = "sends SIGINT with kill(1); uses sleep(1)")
+  void ctrlCWhileTheEngineStartsStopsItAtOnce() throws Exception {
+    Process process = start(List.of("-Ddocgen.engine.command=sleep,120"), "status");
+    Lines err = new Lines(process.getErrorStream());
+    new Lines(process.getInputStream());
+    assertThat(err.await(line -> line.startsWith("Starting the engine"), Duration.ofSeconds(60)))
+        .as("stderr so far: %s", err)
+        .isTrue();
+    List<ProcessHandle> engine = process.descendants().toList();
+
+    long sent = System.nanoTime();
+    sigint(List.of(process.toHandle()));
+
+    assertThat(process.waitFor(20, TimeUnit.SECONDS)).as("docgen exited").isTrue();
+    assertThat(Duration.ofNanos(System.nanoTime() - sent)).isLessThan(Duration.ofSeconds(10));
+    assertThat(process.exitValue()).isEqualTo(ExitCodes.INTERRUPTED);
+    assertThat(err.text()).contains("error: The operation was cancelled.");
+    for (ProcessHandle child : engine) {
+      assertThat(child.onExit().get(10, TimeUnit.SECONDS).isAlive()).isFalse();
+    }
+  }
+
+  /** A small Node project with a secret in .env, which the file guardian must keep back. */
+  private Path sampleRepository() throws IOException {
+    Path repository = Files.createDirectories(workspace.resolve("shop"));
+    Files.writeString(
+        repository.resolve("package.json"),
+        """
+        {"name": "shop", "version": "1.0.0", "dependencies": {"express": "^4.19.0"}}
+        """);
+    Files.createDirectories(repository.resolve("src"));
+    Files.writeString(
+        repository.resolve("src").resolve("app.js"),
+        """
+        const express = require("express");
+        const app = express();
+        app.get("/health", (req, res) => res.send("ok"));
+        app.listen(3000);
+        """);
+    Files.writeString(repository.resolve(".env"), "DATABASE_PASSWORD=" + SECRET + "\n");
+    return repository;
+  }
+
+  /** JVM options that point the Core at the engine in docgen-ai with its fake model provider. */
+  private static List<String> engineOptions(Path python, String... engineArguments) {
+    List<String> command = new ArrayList<>(List.of(python.toString(), "-m", "docgen_ai"));
+    command.add("--fake-provider");
+    command.addAll(List.of(engineArguments));
+    return List.of("-Ddocgen.engine.command=" + String.join(",", command));
+  }
+
+  /** Sends SIGINT to every process given, in one kill(1) call, as a terminal's Ctrl+C does. */
+  private static void sigint(List<ProcessHandle> processes) throws Exception {
+    List<String> command = new ArrayList<>(List.of("kill", "-INT"));
+    processes.forEach(process -> command.add(Long.toString(process.pid())));
+    Process kill = new ProcessBuilder(command).redirectErrorStream(true).start();
+    String output = new String(kill.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+    assertThat(kill.waitFor()).as("kill: %s", output).isZero();
+  }
+
+  /**
+   * The lines of a process stream, read on a thread of their own while the process runs, so a test
+   * can wait for a line before it acts and the pipe never fills.
+   */
+  private static final class Lines {
+
+    private final List<String> lines = new CopyOnWriteArrayList<>();
+    private final Thread reader;
+
+    Lines(InputStream stream) {
+      reader =
+          Thread.ofPlatform()
+              .daemon()
+              .start(() -> {
+                try (BufferedReader in =
+                    new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
+                  for (String line = in.readLine(); line != null; line = in.readLine()) {
+                    lines.add(line);
+                  }
+                } catch (IOException e) {
+                  // The process ended; the lines read so far are all there is.
+                }
+              });
+    }
+
+    /** Whether a wanted line arrives before the timeout or the end of the stream. */
+    boolean await(Predicate<String> wanted, Duration timeout) throws InterruptedException {
+      long deadline = System.nanoTime() + timeout.toNanos();
+      while (System.nanoTime() < deadline) {
+        if (lines.stream().anyMatch(wanted)) {
+          return true;
+        }
+        if (!reader.isAlive()) {
+          return lines.stream().anyMatch(wanted);
+        }
+        Thread.sleep(50);
+      }
+      return false;
+    }
+
+    /** Everything the stream carried, once it has ended. */
+    String text() throws InterruptedException {
+      reader.join(Duration.ofSeconds(10));
+      return withoutJvmNotices(String.join("\n", lines));
+    }
+
+    @Override
+    public String toString() {
+      return String.join(" | ", lines);
+    }
   }
 
   private static JsonNode component(JsonNode status, String name) {

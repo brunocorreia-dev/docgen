@@ -32,6 +32,11 @@ final class Formats {
 
   /** {@code 1 file}, {@code 2 files}. */
   static String count(long count, String noun) {
-    return count + " " + noun + (count == 1 ? "" : "s");
+    return count(count, noun, noun + "s");
+  }
+
+  /** For nouns whose plural is not the singular plus "s", such as "dependency". */
+  static String count(long count, String singular, String plural) {
+    return count + " " + (count == 1 ? singular : plural);
   }
 }

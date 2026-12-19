@@ -5,6 +5,7 @@ import io.github.brunocorreiadev.docgen.backend.engine.EngineStatus;
 import io.github.brunocorreiadev.docgen.backend.system.SystemStatus;
 import io.github.brunocorreiadev.docgen.backend.system.SystemStatusService;
 import io.github.brunocorreiadev.docgen.cli.CliContext;
+import io.github.brunocorreiadev.docgen.cli.CliException;
 import io.github.brunocorreiadev.docgen.cli.ExitCodes;
 import io.github.brunocorreiadev.docgen.cli.output.Output;
 import io.github.brunocorreiadev.docgen.cli.output.Output.Style;
@@ -44,6 +45,35 @@ final class SystemCheck {
       context.checkInterrupted();
     }
     return engine.status();
+  }
+
+  /**
+   * Starts the engine for a command that cannot work without it.
+   *
+   * @throws CliException with {@link ExitCodes#UNAVAILABLE} when no engine is configured or it did
+   *     not start
+   */
+  static void requireEngine(CliContext context) {
+    EngineStatus status = startEngine(context);
+    switch (status.state()) {
+      case AVAILABLE -> {
+        // Ready.
+      }
+      case NOT_CONFIGURED ->
+          throw new CliException(
+              ExitCodes.UNAVAILABLE,
+              "DEPENDENCY_UNAVAILABLE",
+              "No DocGen engine is configured: " + status.detail() + ".",
+              "Install DocGen with its engine, or point DOCGEN_ENGINE_COMMAND at a docgen-ai"
+                  + " build.");
+      default ->
+          throw new CliException(
+              ExitCodes.UNAVAILABLE,
+              "DEPENDENCY_UNAVAILABLE",
+              "The DocGen engine did not start"
+                  + (status.detail() == null ? "." : ": " + status.detail()),
+              "Run 'docgen status' to check it; the log file has the engine's output.");
+    }
   }
 
   /** {@code DOWN} means the Core cannot work: scripts see it as a dependency failure. */

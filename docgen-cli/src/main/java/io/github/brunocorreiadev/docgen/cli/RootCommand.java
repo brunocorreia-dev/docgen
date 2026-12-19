@@ -1,5 +1,6 @@
 package io.github.brunocorreiadev.docgen.cli;
 
+import io.github.brunocorreiadev.docgen.cli.command.AnalyzeCommand;
 import io.github.brunocorreiadev.docgen.cli.command.InitCommand;
 import io.github.brunocorreiadev.docgen.cli.command.ProjectCommand;
 import io.github.brunocorreiadev.docgen.cli.command.StatusCommand;
@@ -27,7 +28,13 @@ import picocli.CommandLine.Spec;
     description = "Local-first software engineering assistant.",
     synopsisSubcommandLabel = "COMMAND",
     scope = ScopeType.INHERIT,
-    subcommands = {InitCommand.class, ProjectCommand.class, StatusCommand.class, HelpCommand.class},
+    subcommands = {
+      InitCommand.class,
+      ProjectCommand.class,
+      AnalyzeCommand.class,
+      StatusCommand.class,
+      HelpCommand.class
+    },
     footerHeading = "%nExit codes:%n",
     footer = {
       "  0    success",
