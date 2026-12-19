@@ -23,6 +23,13 @@
             <groupId>io.github.brunocorreiadev</groupId>
             <artifactId>docgen-backend</artifactId>
         </dependency>
+        <!-- `docgen serve` starts the local API, and in client mode the commands talk to it with
+             the same DTOs (D-30, D-32). Commands that run in process never start a web server:
+             RuntimeMode.CLI pins the web application type to none. -->
+        <dependency>
+            <groupId>io.github.brunocorreiadev</groupId>
+            <artifactId>docgen-api</artifactId>
+        </dependency>
         <dependency>
             <groupId>info.picocli</groupId>
             <artifactId>picocli</artifactId>
@@ -88,12 +95,17 @@
                     </execution>
                 </executions>
             </plugin>
-            <!-- The CLI is a terminal interface: never JavaFX (D-32). The parent POM already bans
-                 web servers in every module until docgen-api exists (B4). -->
+            <!-- The CLI is a terminal interface: never JavaFX (D-32). It carries docgen-api for
+                 `docgen serve`, so the parent's blanket web ban is off and only the stacks the API
+                 does not use stay banned. -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-enforcer-plugin</artifactId>
                 <executions>
+                    <execution>
+                        <id>enforce-no-web-server</id>
+                        <phase>none</phase>
+                    </execution>
                     <execution>
                         <id>enforce-cli-dependencies</id>
                         <goals>
@@ -102,9 +114,15 @@
                         <configuration>
                             <rules>
                                 <bannedDependencies>
-                                    <message>docgen-cli must not depend on JavaFX (D-32, ADR 0011).</message>
+                                    <message>docgen-cli must not depend on JavaFX (D-32, ADR 0011), Spring Security (D-31) or a web stack other than the API's (D-29, D-34).</message>
                                     <excludes>
+                                        <exclude>org.apache.tomcat.embed:tomcat-embed-websocket</exclude>
                                         <exclude>org.openjfx</exclude>
+                                        <exclude>org.springframework.security</exclude>
+                                        <exclude>org.springframework:spring-webflux</exclude>
+                                        <exclude>org.eclipse.jetty</exclude>
+                                        <exclude>io.undertow</exclude>
+                                        <exclude>io.projectreactor.netty</exclude>
                                     </excludes>
                                 </bannedDependencies>
                             </rules>
