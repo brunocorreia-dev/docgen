@@ -4,6 +4,7 @@ import io.github.brunocorreiadev.docgen.backend.ai.AiOperations;
 import io.github.brunocorreiadev.docgen.backend.ai.AiTicket;
 import io.github.brunocorreiadev.docgen.backend.ai.Lane;
 import io.github.brunocorreiadev.docgen.backend.ai.ProjectContext;
+import io.github.brunocorreiadev.docgen.backend.concurrency.ThreadGuard;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.CodeAnalysisRequest;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.CodeAnalysisResult;
@@ -11,7 +12,6 @@ import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ResultEven
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.StreamEvent;
 import io.github.brunocorreiadev.docgen.backend.files.ContextPackage;
 import io.github.brunocorreiadev.docgen.backend.metrics.MetricsService;
-import io.github.brunocorreiadev.docgen.backend.tasks.ThreadGuard;
 import java.time.Clock;
 import java.util.List;
 import java.util.Optional;

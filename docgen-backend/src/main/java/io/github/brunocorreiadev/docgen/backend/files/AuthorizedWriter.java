@@ -1,9 +1,9 @@
 package io.github.brunocorreiadev.docgen.backend.files;
 
+import io.github.brunocorreiadev.docgen.backend.concurrency.ThreadGuard;
 import io.github.brunocorreiadev.docgen.backend.files.WriteRefusedException.Problem;
 import io.github.brunocorreiadev.docgen.backend.platform.DataDirectory;
 import io.github.brunocorreiadev.docgen.backend.platform.OperatingSystem;
-import io.github.brunocorreiadev.docgen.backend.tasks.ThreadGuard;
 import io.github.brunocorreiadev.docgen.backend.workspace.ProjectInfo;
 import java.io.IOException;
 import java.io.InputStream;

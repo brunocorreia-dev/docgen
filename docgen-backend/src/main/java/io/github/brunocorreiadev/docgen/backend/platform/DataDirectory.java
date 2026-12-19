@@ -1,6 +1,6 @@
 package io.github.brunocorreiadev.docgen.backend.platform;
 
-import io.github.brunocorreiadev.docgen.backend.tasks.ThreadGuard;
+import io.github.brunocorreiadev.docgen.backend.concurrency.ThreadGuard;
 import java.io.IOException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;

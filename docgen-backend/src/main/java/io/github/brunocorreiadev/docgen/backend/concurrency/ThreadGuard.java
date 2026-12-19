@@ -1,4 +1,4 @@
-package io.github.brunocorreiadev.docgen.backend.tasks;
+package io.github.brunocorreiadev.docgen.backend.concurrency;
 
 import java.util.Objects;
 import java.util.function.BooleanSupplier;

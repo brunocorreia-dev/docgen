@@ -1,8 +1,8 @@
 package io.github.brunocorreiadev.docgen.backend.metrics;
 
+import io.github.brunocorreiadev.docgen.backend.concurrency.BackgroundTaskExecutor;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineProcessManager;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineStatus;
-import io.github.brunocorreiadev.docgen.backend.tasks.BackgroundTaskExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.slf4j.Logger;

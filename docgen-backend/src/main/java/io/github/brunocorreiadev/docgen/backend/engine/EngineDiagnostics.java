@@ -1,12 +1,12 @@
 package io.github.brunocorreiadev.docgen.backend.engine;
 
+import io.github.brunocorreiadev.docgen.backend.concurrency.ThreadGuard;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.EchoRequest;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ErrorCode;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ResultEvent;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.TokenEvent;
 import io.github.brunocorreiadev.docgen.backend.operations.OperationInfo;
 import io.github.brunocorreiadev.docgen.backend.operations.OperationService;
-import io.github.brunocorreiadev.docgen.backend.tasks.ThreadGuard;
 import java.util.UUID;
 import java.util.function.Consumer;
 import org.springframework.stereotype.Service;

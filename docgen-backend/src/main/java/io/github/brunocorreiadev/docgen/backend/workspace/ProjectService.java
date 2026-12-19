@@ -1,9 +1,9 @@
 package io.github.brunocorreiadev.docgen.backend.workspace;
 
+import io.github.brunocorreiadev.docgen.backend.concurrency.ThreadGuard;
 import io.github.brunocorreiadev.docgen.backend.files.RepositoryPathException;
 import io.github.brunocorreiadev.docgen.backend.files.RepositoryPathPolicy;
 import io.github.brunocorreiadev.docgen.backend.metrics.MetricsService;
-import io.github.brunocorreiadev.docgen.backend.tasks.ThreadGuard;
 import io.github.brunocorreiadev.docgen.backend.workspace.WorkspaceException.Reason;
 import java.nio.file.Files;
 import java.nio.file.Path;

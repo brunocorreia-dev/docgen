@@ -1,9 +1,9 @@
 package io.github.brunocorreiadev.docgen.backend.files;
 
+import io.github.brunocorreiadev.docgen.backend.concurrency.ThreadGuard;
 import io.github.brunocorreiadev.docgen.backend.files.RepositoryPathException.Problem;
 import io.github.brunocorreiadev.docgen.backend.platform.DataDirectory;
 import io.github.brunocorreiadev.docgen.backend.platform.OperatingSystem;
-import io.github.brunocorreiadev.docgen.backend.tasks.ThreadGuard;
 import java.io.IOException;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.DirectoryStream;

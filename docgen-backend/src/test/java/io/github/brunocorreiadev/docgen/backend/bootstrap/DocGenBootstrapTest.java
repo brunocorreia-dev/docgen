@@ -3,9 +3,9 @@ package io.github.brunocorreiadev.docgen.backend.bootstrap;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.brunocorreiadev.docgen.backend.TestBackendApplication;
+import io.github.brunocorreiadev.docgen.backend.concurrency.BackgroundTaskExecutor;
 import io.github.brunocorreiadev.docgen.backend.logging.LogFiles;
 import io.github.brunocorreiadev.docgen.backend.platform.DataDirectory;
-import io.github.brunocorreiadev.docgen.backend.tasks.BackgroundTaskExecutor;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.ServerSocket;

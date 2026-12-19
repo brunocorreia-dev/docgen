@@ -2,6 +2,7 @@ package io.github.brunocorreiadev.docgen.backend.metrics;
 
 import io.github.brunocorreiadev.docgen.backend.ai.HardwareInfo;
 import io.github.brunocorreiadev.docgen.backend.ai.OllamaStatus;
+import io.github.brunocorreiadev.docgen.backend.concurrency.ThreadGuard;
 import io.github.brunocorreiadev.docgen.backend.files.ContextPackage;
 import io.github.brunocorreiadev.docgen.backend.metrics.UsabilitySnapshot.FrictionCount;
 import io.github.brunocorreiadev.docgen.backend.metrics.UsabilitySnapshot.Milestone;
@@ -10,7 +11,6 @@ import io.github.brunocorreiadev.docgen.backend.metrics.UsabilitySnapshot.Onboar
 import io.github.brunocorreiadev.docgen.backend.metrics.UsabilitySnapshot.OperationsSummary;
 import io.github.brunocorreiadev.docgen.backend.metrics.UsabilitySnapshot.QualitySummary;
 import io.github.brunocorreiadev.docgen.backend.settings.Settings;
-import io.github.brunocorreiadev.docgen.backend.tasks.ThreadGuard;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;

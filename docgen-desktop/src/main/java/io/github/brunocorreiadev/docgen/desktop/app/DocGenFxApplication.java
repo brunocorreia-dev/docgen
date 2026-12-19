@@ -1,13 +1,13 @@
 package io.github.brunocorreiadev.docgen.desktop.app;
 
+import io.github.brunocorreiadev.docgen.backend.concurrency.BackgroundTaskExecutor;
+import io.github.brunocorreiadev.docgen.backend.concurrency.ThreadGuard;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineDiagnostics;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineProcessManager;
 import io.github.brunocorreiadev.docgen.backend.persistence.DatabaseKeyException;
 import io.github.brunocorreiadev.docgen.backend.platform.DataDirectoryResolver;
 import io.github.brunocorreiadev.docgen.backend.settings.Settings;
 import io.github.brunocorreiadev.docgen.backend.settings.SettingsService;
-import io.github.brunocorreiadev.docgen.backend.tasks.BackgroundTaskExecutor;
-import io.github.brunocorreiadev.docgen.backend.tasks.ThreadGuard;
 import io.github.brunocorreiadev.docgen.desktop.ai.EngineCheckViewModel;
 import io.github.brunocorreiadev.docgen.desktop.i18n.Messages;
 import io.github.brunocorreiadev.docgen.desktop.shell.MainWindow;

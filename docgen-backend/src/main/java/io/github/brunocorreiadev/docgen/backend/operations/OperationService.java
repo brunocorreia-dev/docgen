@@ -1,6 +1,6 @@
 package io.github.brunocorreiadev.docgen.backend.operations;
 
-import io.github.brunocorreiadev.docgen.backend.tasks.ThreadGuard;
+import io.github.brunocorreiadev.docgen.backend.concurrency.ThreadGuard;
 import java.time.Clock;
 import java.util.EnumSet;
 import java.util.List;
