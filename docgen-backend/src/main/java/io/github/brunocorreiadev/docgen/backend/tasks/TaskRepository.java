@@ -12,6 +12,8 @@ interface TaskRepository extends JpaRepository<Task, UUID> {
 
   List<Task> findByStateIn(Collection<TaskState> states);
 
+  long countByStateNotIn(Collection<TaskState> states);
+
   /**
    * Tasks whose id, in its canonical text form, starts with the pattern's prefix. The caller passes
    * {@code "<prefix>%"} with a prefix already checked to hold no other LIKE wildcard.

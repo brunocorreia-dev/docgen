@@ -9,6 +9,7 @@ import io.github.brunocorreiadev.docgen.backend.persistence.KeyProtection;
 import io.github.brunocorreiadev.docgen.backend.system.ComponentStatus.Component;
 import io.github.brunocorreiadev.docgen.backend.system.ComponentStatus.State;
 import io.github.brunocorreiadev.docgen.backend.system.SystemStatus.Overall;
+import io.github.brunocorreiadev.docgen.backend.tasks.TaskService;
 import io.github.brunocorreiadev.docgen.backend.workspace.ProjectService;
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -39,6 +40,7 @@ public class SystemStatusService {
   private final EngineProcessManager engine;
   private final ModelService models;
   private final ProjectService projects;
+  private final TaskService tasks;
   private final Clock clock;
 
   SystemStatusService(
@@ -47,19 +49,23 @@ public class SystemStatusService {
       EngineProcessManager engine,
       ModelService models,
       ProjectService projects,
+      TaskService tasks,
       Clock clock) {
     this.dataSource = dataSource;
     this.keyProtection = keyProtection;
     this.engine = engine;
     this.models = models;
     this.projects = projects;
+    this.tasks = tasks;
     this.clock = clock;
   }
 
   public SystemStatus status() {
     ThreadGuard.requireNotUiThread("system status");
     ComponentStatus database = database();
-    long projectCount = database.state() == State.UP ? projects.count() : 0;
+    boolean databaseUp = database.state() == State.UP;
+    long projectCount = databaseUp ? projects.count() : 0;
+    long activeTasks = databaseUp ? tasks.countActive() : 0;
     EngineStatus engineStatus = engine.status();
     List<ComponentStatus> components =
         List.of(
@@ -69,7 +75,8 @@ public class SystemStatusService {
             modelProvider(engineStatus),
             // Memory (Obsidian vault) arrives with the Memory Engine; until then none is connected.
             new ComponentStatus(Component.MEMORY, State.DISABLED, "No vault connected."));
-    return new SystemStatus(overall(components), components, projectCount, 0, clock.instant());
+    return new SystemStatus(
+        overall(components), components, projectCount, activeTasks, clock.instant());
   }
 
   static Overall overall(List<ComponentStatus> components) {

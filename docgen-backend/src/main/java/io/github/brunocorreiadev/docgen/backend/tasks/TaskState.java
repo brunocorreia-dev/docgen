@@ -51,6 +51,17 @@ public enum TaskState {
     return successors().contains(next);
   }
 
+  /** The states no transition leaves: {@code COMPLETED}, {@code FAILED} and {@code CANCELLED}. */
+  public static Set<TaskState> finalStates() {
+    EnumSet<TaskState> over = EnumSet.noneOf(TaskState.class);
+    for (TaskState state : values()) {
+      if (state.isFinal()) {
+        over.add(state);
+      }
+    }
+    return over;
+  }
+
   /** Whether the task is over: no transition leaves this state. */
   public boolean isFinal() {
     return successors().isEmpty();

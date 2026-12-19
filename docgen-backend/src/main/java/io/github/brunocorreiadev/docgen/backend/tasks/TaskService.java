@@ -119,6 +119,12 @@ public class TaskService {
     return new TaskPage(views.infos(page), next);
   }
 
+  /** Tasks that are not over: what {@code docgen status} and the API report as active. */
+  @Transactional(readOnly = true)
+  public long countActive() {
+    return tasks.countByStateNotIn(TaskState.finalStates());
+  }
+
   @Transactional(readOnly = true)
   public TaskInfo get(UUID id) {
     return views.info(load(id));
