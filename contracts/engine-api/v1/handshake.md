@@ -20,6 +20,11 @@ Logo após iniciar o processo, o Java escreve **uma linha** JSON no stdin da eng
 - O token tem 256 bits (32 bytes aleatórios gerados com `SecureRandom`), codificado em hexadecimal.
 - O token nunca é passado por argumento de linha de comando nem por variável de ambiente.
 - **EOF no stdin** significa que o processo Java terminou: a engine deve encerrar.
+- A engine **ignora `SIGINT`** (no Windows, o `CTRL_C_EVENT`). O Ctrl+C de um terminal chega a
+  todos os processos do grupo em primeiro plano, inclusive à engine filha do Java. Quem decide é o
+  Java: ele cancela a operação em andamento (`POST /v1/operations/{id}/cancel`) e depois fecha o
+  stdin. Se a engine morresse com o sinal, a operação terminaria como stream interrompido, e não
+  como cancelamento registrado. `SIGTERM` continua encerrando a engine normalmente.
 
 ## 2. Engine → Java (stdout)
 

@@ -1,5 +1,13 @@
 # Changelog — engine-api v1
 
+## Não lançado
+
+Sem campo novo nem removido, e sem mudança de `contract_version`.
+
+- Processo: a engine ignora `SIGINT` (o Ctrl+C do terminal) e continua encerrando com EOF no stdin,
+  `POST /v1/shutdown` ou `SIGTERM`. O cancelamento de uma operação passa a ser sempre decidido pelo
+  Java (`handshake.md`, seção 1).
+
 ## 1.4 (2026-12-16)
 
 Versão MINOR: só acrescenta; clientes da 1.0 a 1.3 continuam compatíveis.

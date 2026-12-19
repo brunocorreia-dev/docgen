@@ -5,6 +5,7 @@ import pytest
 
 from docgen_ai import runtime
 from docgen_ai.contract import ErrorCode
+from docgen_ai.providers.fake import FakeProvider
 
 TOKEN = "ab" * 32
 
@@ -83,6 +84,44 @@ def test_unknown_arguments_are_refused() -> None:
 
     assert code == 2
     assert json.loads(stdout.getvalue())["event"] == "failed"
+
+
+@pytest.mark.parametrize(
+    ("argv", "expected"),
+    [
+        ([], None),
+        (["--fake-provider"], 0),
+        (["--fake-provider", "--fake-token-delay-ms=250"], 250),
+        (["--fake-token-delay-ms=0", "--fake-provider"], 0),
+    ],
+)
+def test_the_test_flags_choose_the_fake_and_its_speed(
+    argv: list[str], expected: int | None
+) -> None:
+    assert runtime.parse_arguments(argv) == expected
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["--fake-token-delay-ms=250"],
+        ["--fake-provider", "--fake-token-delay-ms=-1"],
+        ["--fake-provider", "--fake-token-delay-ms=fast"],
+        ["--fake-provider", "--fake-token-delay-ms=10001"],
+    ],
+)
+def test_a_delay_needs_the_fake_and_a_bounded_value(argv: list[str]) -> None:
+    with pytest.raises(ValueError, match="fake"):
+        runtime.parse_arguments(argv)
+
+
+def test_the_fake_gets_its_delay() -> None:
+    handshake = runtime.read_handshake(io.BytesIO(b'{"token": "' + TOKEN.encode() + b'"}\n'))
+
+    provider = runtime.make_provider(handshake, fake=True, fake_token_delay_ms=40)
+
+    assert isinstance(provider, FakeProvider)
+    assert provider.token_delay_ms == 40
 
 
 def test_the_provider_is_ollama_unless_the_fake_is_asked_for() -> None:
