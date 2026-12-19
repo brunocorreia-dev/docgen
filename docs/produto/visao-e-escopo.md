@@ -6,7 +6,8 @@
 | Versão | 0.1 (rascunho para aprovação) |
 | Autor | Bruno Correia |
 | Status | **Proposto** — aguardando aprovação do autor |
-| Relacionados | [Arquitetura geral](../arquitetura/arquitetura-geral.md), [Decisões pendentes](../arquitetura/decisoes-pendentes.md), [Plano de implementação](../planejamento/plano-de-implementacao.md) |
+| Relacionados | [Arquitetura geral](../arquitetura/arquitetura-geral.md), [Decisões pendentes](../arquitetura/decisoes-pendentes.md), [Plano de implementação](../planejamento/plano-de-implementacao.md), [Arquitetura de destino CLI-first](../architecture/target-architecture.md) |
+| Revisão | 2026-12-19 — transformação CLI-first ([ADR 0011](../adr/0011-plataforma-cli-first-com-gui-web.md)): proposta, fora do escopo, restrições e glossário atualizados |
 
 ---
 
@@ -22,8 +23,8 @@ costuma ficar para depois. As ferramentas de IA que ajudam nisso, em geral:
 
 ## 2. Proposta
 
-O **DocGen** é uma aplicação desktop de apoio à engenharia de software que usa
-**modelos de IA executados localmente** para analisar repositórios, organizar requisitos,
+O **DocGen** é um ambiente local de engenharia de software, **CLI-first** e com uma GUI Web
+complementar, que usa **modelos de IA executados localmente** para analisar repositórios, organizar requisitos,
 apoiar o planejamento arquitetural e gerar documentação técnica — sem enviar dados
 do usuário para fora da máquina.
 
@@ -87,8 +88,10 @@ relatório final distingue o que é fato extraído do que é interpretação do 
 ## 6. Fora do escopo (v1)
 
 - Provedores remotos de LLM (OpenAI, Anthropic, Gemini etc.).
-- Execução de código dos repositórios analisados ou de comandos sugeridos pela IA.
-- Interface web como produto principal; Electron.
+- Execução de comandos sugeridos pela IA. A partir da fase B7, só comandos **declarados pelo
+  usuário**, chamados pelo id, sem shell e com aprovação ([ADR 0015](../adr/0015-execucao-de-comandos-permitidos.md)).
+- Electron. A GUI Web existe, mas é complementar à CLI e consome a API local
+  ([ADR 0011](../adr/0011-plataforma-cli-first-com-gui-web.md)).
 - Colaboração multiusuário, sincronização em nuvem, contas de usuário.
 - Integração com GitHub/GitLab (issues, PRs) — o DocGen trabalha sobre diretórios locais.
 - Distribuição de modelos dentro do instalador.
@@ -98,7 +101,7 @@ relatório final distingue o que é fato extraído do que é interpretação do 
 
 | Tipo | Restrição |
 |---|---|
-| Tecnológica | Java 21, Spring Boot, JavaFX, H2 + Flyway, Maven, JUnit 5; Python 3.12+, FastAPI, Pydantic, Pytest; Ollama. |
+| Tecnológica | Java 21, Spring Boot, Picocli (CLI), Spring Web MVC (API local, só no modo servidor), H2 + Flyway, Maven, JUnit 5; Python 3.12+, FastAPI, Pydantic, Pytest; Ollama. JavaFX só no desktop legado, até a remoção. |
 | Rede | Serviços internos apenas em `127.0.0.1`. Saída para a internet apenas no download de modelos autorizado pelo usuário. |
 | Plataformas | Linux, Windows e macOS como alvo de distribuição. |
 | Recursos | Projeto mantido por um autor; CI em infraestrutura gratuita (repositório público). |
@@ -127,8 +130,11 @@ relatório final distingue o que é fato extraído do que é interpretação do 
 
 | Termo | Significado |
 |---|---|
-| Backend | Módulo Java (`docgen-backend`) com regras de negócio, persistência e controle das operações. Roda na mesma JVM da interface. |
-| Desktop | Módulo Java (`docgen-desktop`) com a interface JavaFX e o ponto de entrada da aplicação. |
+| Backend (Core) | Módulo Java (`docgen-backend`) com regras de negócio, persistência e controle das operações. Não depende de nenhuma interface. |
+| CLI | Módulo Java (`docgen-cli`): comando `docgen`, interface principal. |
+| API local | Módulo Java (`docgen-api`): API REST `/api/v1` e eventos SSE, ativa só no modo servidor, consumida pela GUI Web e pela CLI em modo cliente. |
+| Desktop | Módulo Java (`docgen-desktop`) com a interface JavaFX da v0.1. Congelado; removido quando a GUI Web cobrir os mesmos fluxos. |
+| Tarefa | Pedido de engenharia acompanhado pela máquina de estados (planejamento, aprovação, execução, revisão), persistido e recuperável. |
 | Engine | Serviço Python (`docgen-ai`) com FastAPI, responsável por IA, análise e geração. |
 | Operação | Unidade de trabalho rastreada (ex.: "analisar projeto X"), com estado persistido pelo Java. |
 | Pacote de contexto | Conjunto de arquivos e metadados filtrados pelo Java e enviados à engine para uma operação. |
