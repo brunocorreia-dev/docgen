@@ -4,7 +4,7 @@
 |---|---|
 | Status | **Proposto** — revisar ao fim de cada fase e auditar na F07 |
 | Método | Fronteiras de confiança + STRIDE por componente |
-| Relacionados | [Arquitetura geral §9](arquitetura-geral.md#9-segurança), [Matriz de riscos](../planejamento/matriz-de-riscos.md), [Backlog](../planejamento/backlog.md), [SECURITY.md](../../SECURITY.md) |
+| Relacionados | [Arquitetura geral §9](arquitetura-geral.md#9-segurança), [Matriz de riscos](../planejamento/matriz-de-riscos.md), [Backlog](../planejamento/backlog.md), [SECURITY.md](../../SECURITY.md), [Arquitetura de destino §12](../architecture/target-architecture.md#12-segurança), [Plano de migração §6](../implementation/migration-plan.md#6-riscos) |
 
 Cada ameaça tem um **controle implementado em código** e um **teste** que o comprova. Controles
 ainda não implementados aparecem com a tarefa do backlog que os entrega — nada aqui descreve
@@ -81,9 +81,17 @@ flowchart LR
 | B4 | Saída do modelo → dados estruturados | Validação Pydantic + validação no Java; nunca executada. |
 | B5 | Aplicação → arquivos do usuário | Confirmação com diferença, raiz autorizada, hash esperado, arquivo anterior guardado como versão no banco cifrado (ADR 0010), escrita atômica. |
 | B6 | Terceiros → engine | Token de 256 bits, sem CORS, validação de `Host`. |
+| B7 | Navegador e processos locais → API local do Java (modo servidor, [ADR 0012](../adr/0012-api-rest-local.md)) | Loopback, token (CLI), cookie `SameSite=Strict` obtido por código de uso único (GUI), validação de `Host` e `Origin`, sem CORS, limites de corpo e de taxa. |
+| B8 | Vault do usuário ↔ Memory Engine ([ADR 0016](../adr/0016-memory-engine-markdown-e-bm25.md)) | Leitura e escrita só em `DocGen/`; hash por nota; escrita atômica; conteúdo tratado como dado não confiável. |
+| B9 | Core → processos de comandos declarados ([ADR 0015](../adr/0015-execucao-de-comandos-permitidos.md)) | Só ids declarados pelo usuário no DocGen; sem shell; sem argumentos do modelo; aprovação; timeout; saída mascarada; auditoria. |
+| B10 | Executor → arquivos do usuário (conjuntos de alterações, [ADR 0014](../adr/0014-agent-engine-no-java.md)) | Os controles de B5 por arquivo; hash de todos os arquivos conferido antes da primeira escrita; remoção com aprovação específica; auditoria. |
 
 A engine é **semiconfiável**: é código do DocGen, mas processa conteúdo não confiável e
 saídas de modelo. Por isso ela não recebe acesso ao disco do usuário nem ao banco.
+
+As fronteiras B7 a B10 vêm da transformação CLI-first (2026-12-19). Seus controles ainda **não estão
+implementados**: cada ameaça da seção 5.5 indica a tarefa do
+[roadmap do backend](../implementation/backend-roadmap.md) que entrega o controle e o teste.
 
 ## 5. Ameaças, controles e testes
 
@@ -120,7 +128,7 @@ informação, **D** negação de serviço, **E** elevação de privilégio.
 | T-14 | E, T | Prompt injection no repositório induz o modelo a "agir" | Modelo sem capacidade de ação: nenhuma rota escreve, executa ou acessa rede; ferramentas de chat só pós-MVP com lista permitida e confirmação no Java | EP11-T02 | R-10 |
 | T-15 | I | Injection faz o modelo incluir dados em URL de imagem/link que, ao ser renderizada, exfiltra o conteúdo | Visualizador não carrega recurso remoto (D-13) | EP09-T04 | R-10, R-25 |
 | T-16 | T | Saída do modelo inválida ou manipulada é tratada como dado confiável | Esquema + validação Pydantic + validação no Java; nova tentativa limitada; erro explícito | EP04-T08 | R-02 |
-| T-17 | E | Comando sugerido pela IA ou código do repositório é executado | Nenhuma rota de execução; proibição de `subprocess`/`eval`/`exec` verificada por varredura; manifestos analisados apenas estaticamente | Varredura do critério de validação do ADR 0004; EP06-T02; EP11-T02 | R-22 |
+| T-17 | E | Comando sugerido pela IA ou código do repositório é executado | Nenhuma rota de execução; proibição de `subprocess`/`eval`/`exec` verificada por varredura; manifestos analisados apenas estaticamente. **Revisto pelo [ADR 0015](../adr/0015-execucao-de-comandos-permitidos.md):** a engine continua sem execução; no Java, só comandos declarados pelo usuário (T-39 a T-42) | Varredura do critério de validação do ADR 0004; EP06-T02; EP11-T02; B7-T5 | R-22 |
 | T-18 | I | Ollama configurado para endereço remoto envia dados para fora | Endereço do Ollama restrito a loopback (D-23) | EP04-T04 | R-25 |
 | T-19 | D | Anexo malformado ou bomba de descompressão trava a extração (pós-MVP) | Limites de tamanho e tempo; extração isolada por arquivo | EP-15 | R-23 |
 | T-20 | R | Usuário não consegue saber de onde veio um resultado | Resultado registra modelo, parâmetros, versão do prompt e lista de arquivos do contexto | EP06-T04, EP07-T02 | R-02 |
@@ -137,6 +145,29 @@ informação, **D** negação de serviço, **E** elevação de privilégio.
 | T-26 | I | Cópia da pasta de dados ou do banco (backup do sistema, sincronização em nuvem, disco ou notebook perdido) revela conversas, rascunhos e requisitos | Banco cifrado com AES (`CIPHER=AES`), chave aleatória de 256 bits selada com DPAPI no Windows e, no macOS e no Linux, com AES-256-GCM por uma chave guardada no Keychain ou no Secret Service (ADR 0009); backups de migração são cópias do banco cifrado (ADR 0008). Sem cofre utilizável, a chave fica num arquivo só do dono, com aviso nas configurações, e vai para o cofre com uma chave nova quando ele aparecer | v0.2 | — |
 | T-27 | I | Backups e trace antigos em texto puro sobrevivem à adoção da cifra | Conversão automática apaga os backups em texto puro e o arquivo de trace; trace em arquivo desligado (ADR 0008) | v0.2 | — |
 | T-28 | D | Chave perdida, de outra conta ou cujo item do cofre sumiu ou foi negado impede abrir os dados | Partida recusada com mensagem clara; nada é alterado nem apagado; arquivo de chave nunca sobrescrito, salvo pela troca conferida da promoção ao cofre; uma chave selada pelo cofre nunca volta a arquivo (ADR 0008, ADR 0009) | v0.2 | — |
+
+### 5.5. Núcleo CLI-first: API local, vault, comandos e Executor (B7–B10)
+
+| ID | STRIDE | Ameaça | Controle | Teste / tarefa | Risco |
+|---|---|---|---|---|---|
+| T-29 | S, E | Página aberta no navegador chama a API local (CSRF) | Cookie `HttpOnly; SameSite=Strict`; `Origin` conferido nos métodos que alteram estado; token para a CLI; sem CORS | B4-T3, B4-T7 | R-M3 |
+| T-30 | S | DNS rebinding faz o navegador alcançar a API com outro nome de host | `Host` aceito só como `127.0.0.1`, `localhost` ou `[::1]` com a porta do servidor, antes de qualquer processamento | B4-T3, B4-T7 | R-M3 |
+| T-31 | I | Token do arquivo de descoberta lido por outro usuário local ou exposto em log | Arquivo com permissão só do dono, removido no encerramento; token fora de argumentos e variáveis de ambiente; máscara nos logs | B4-T2 | R-M3 |
+| T-32 | S | Código de lançamento da GUI reutilizado ou capturado do histórico do navegador | Código no fragmento da URL (não chega a logs de servidor), uso único, validade de 60 s | B4-T3 | R-M3 |
+| T-33 | D | Muitas requisições, corpos grandes ou páginas enormes derrubam o servidor | Limite de corpo, de taxa e de tamanho de página; conexões SSE limitadas | B4-T6 | — |
+| T-34 | I | API ligada a um endereço de rede por engano | `127.0.0.1` por padrão; outro endereço só por configuração explícita, com aviso na partida | B4-T2 | R-M3 |
+| T-35 | I | Erro da API expõe stack trace, caminhos ou dados internos | Problem Details com mensagem pública; detalhe só no log mascarado | B4-T6 | — |
+| T-36 | T | DocGen sobrescreve ou apaga uma nota pessoal do vault | Escrita só em `DocGen/`; nota com hash divergente nunca sobrescrita (vira proposta); desconectar não apaga nada | B5-T2 | R-M9 |
+| T-37 | I, T | Link simbólico ou caminho relativo no vault leva leitura ou escrita para fora | Mesma política de caminhos do guardião (`toRealPath`, `NOFOLLOW_LINKS`, contenção na raiz) | B5-T2 | R-12 |
+| T-38 | E | Nota do vault, arquivo ou memória com injeção de prompt muda o comportamento dos agentes | Conteúdo recuperado sempre delimitado como dado; políticas, ferramentas e permissões definidas no Java e nunca derivadas do conteúdo | B5-T5, B7-T1 | R-M5 |
+| T-39 | E | Modelo induz a execução de um comando arbitrário | Modelo só pede comandos pelo id; sem argumentos vindos do modelo; sem shell; aprovação por execução salvo pré-aprovação do usuário | B7-T5 | R-M4 |
+| T-40 | E | Repositório malicioso define os próprios comandos | Comandos guardados nas configurações do DocGen pelo usuário; nunca lidos de arquivos do repositório analisado | B7-T5 | R-M4 |
+| T-41 | D | Comando trava ou consome a máquina | Timeout com encerramento da árvore de processos; saída limitada | B7-T5 | R-M4 |
+| T-42 | I | Saída de comando com segredos vai para o log ou para o modelo | Máscara do `SensitiveDataMasker` e redação do `SecretRedactor` antes de guardar ou enviar | B7-T5 | R-11 |
+| T-43 | T | Conjunto de alterações escreve fora da raiz, em `.git` ou em arquivo sensível | `AuthorizedWriter` por arquivo; `.git` e arquivos sensíveis recusados | B7-T4 | R-13 |
+| T-44 | T | Arquivo muda entre a aprovação e a escrita | Hash esperado de todos os arquivos conferido antes da primeira escrita; qualquer divergência cancela o conjunto inteiro | B7-T4 | R-13 |
+| T-45 | R | Usuário não consegue saber o que os agentes fizeram | Trilha de auditoria de transições, aprovações, escritas e comandos | B3-T5 | — |
+| T-46 | T | Retomada depois de uma queda repete escritas ou comandos | Checkpoint por etapa; retomada só explícita, depois de conferir hashes (ADR 0013) | B3-T4 | — |
 
 ## 6. Riscos aceitos e limitações conhecidas
 
