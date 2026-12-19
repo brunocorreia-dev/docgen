@@ -112,4 +112,36 @@ describe('Tasks and Task Details feature', () => {
     });
     expect(screen.queryByRole('button', { name: /resume task/i })).not.toBeInTheDocument();
   });
+
+  it('requires a rejection comment and transitions a WAITING_APPROVAL task back to PLANNING', async () => {
+    const user = userEvent.setup();
+    renderTasksApp('/tasks/TSK-042');
+
+    expect(
+      await screen.findByRole('button', { name: /reject plan/i }),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /reject plan/i }));
+    expect(screen.getByText('Reject task plan?')).toBeInTheDocument();
+
+    // Submitting without comment must show validation error and keep dialog open
+    const confirmButtons = screen.getAllByRole('button', { name: /^reject plan$/i });
+    await user.click(confirmButtons[confirmButtons.length - 1]!);
+    expect(
+      screen.getByText(/comment explaining what should change is required/i),
+    ).toBeInTheDocument();
+
+    await user.type(
+      screen.getByLabelText(/rejection comment/i),
+      'Include SSE stream.reset recovery in step 3',
+    );
+    await user.click(confirmButtons[confirmButtons.length - 1]!);
+
+    await waitFor(() => {
+      expect(screen.queryByText('Reject task plan?')).not.toBeInTheDocument();
+    });
+
+    expect(screen.getByText('Include SSE stream.reset recovery in step 3')).toBeInTheDocument();
+    expect(screen.getByText('REJECTED')).toBeInTheDocument();
+  });
 });

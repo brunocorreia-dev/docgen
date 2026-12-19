@@ -11,7 +11,6 @@ import {
   MemoryOverviewSchema,
   ModelProviderDetailSchema,
   OpenApiAgentItemSchema,
-  OverviewSnapshotSchema,
   ProjectArchitectureViewSchema,
   ProjectDetailSchema,
   ProjectSummarySchema,
@@ -51,6 +50,7 @@ import {
   type TaskActionInput,
   type TaskDetail,
   type TaskFilterParams,
+  type TaskRejectionInput,
   type TaskSummary,
 } from '@/types/domain';
 import {
@@ -68,8 +68,30 @@ import {
   DEMO_TASK_DETAILS,
 } from '@/services/mocks/demoFixtures';
 import type { ApiRuntimeConfig } from './config';
-import { ApiError } from './errors';
+import { ApiError, isApiError } from './errors';
 import { HttpClient } from './httpClient';
+import {
+  OpenApiApprovalDecisionSchema,
+  OpenApiPlanSchema,
+  OpenApiProjectInspectionSchema,
+  OpenApiProjectPageSchema,
+  OpenApiProjectSchema,
+  OpenApiRejectionDecisionSchema,
+  OpenApiSystemStatusSchema,
+  OpenApiTaskPageSchema,
+  OpenApiTaskSchema,
+  OpenApiTaskTransitionSchema,
+  OpenApiVersionInfoSchema,
+  normalizeOpenApiProjectDetail,
+  normalizeOpenApiProjectSummary,
+  normalizeOpenApiSystemStatus,
+  normalizeOpenApiTaskDetail,
+  normalizeOpenApiTaskSummary,
+  type OpenApiPlan,
+  type OpenApiProjectInspection,
+  type OpenApiTaskTransition,
+  type OpenApiVersionInfo,
+} from './openapiAdapters';
 
 export interface DataEnvelope<T> {
   data: T;
@@ -79,6 +101,8 @@ export interface DataEnvelope<T> {
 export interface DocGenApiClient {
   readonly mode: DataMode;
   readonly baseUrl: string;
+  createSession(code: string): Promise<void>;
+  deleteSession(): Promise<void>;
   getOverview(signal?: AbortSignal): Promise<DataEnvelope<OverviewSnapshot>>;
   listProjects(signal?: AbortSignal): Promise<DataEnvelope<ProjectSummary[]>>;
   getProject(projectId: string, signal?: AbortSignal): Promise<DataEnvelope<ProjectDetail>>;
@@ -86,6 +110,7 @@ export interface DocGenApiClient {
   listTasks(filters?: TaskFilterParams, signal?: AbortSignal): Promise<DataEnvelope<TaskSummary[]>>;
   getTask(taskId: string, signal?: AbortSignal): Promise<DataEnvelope<TaskDetail>>;
   approveTask(taskId: string, input?: TaskActionInput): Promise<DataEnvelope<TaskDetail>>;
+  rejectTask(taskId: string, input: TaskRejectionInput): Promise<DataEnvelope<TaskDetail>>;
   cancelTask(taskId: string, input?: TaskActionInput): Promise<DataEnvelope<TaskDetail>>;
   resumeTask(taskId: string, input?: TaskActionInput): Promise<DataEnvelope<TaskDetail>>;
   listExecutions(
@@ -141,8 +166,19 @@ const AGENT_ID_TO_ROLE: Record<string, AgentRole> = {
   memory_agent: 'Memory Agent',
 };
 
+const ProjectListResponseSchema = z.union([
+  OpenApiProjectPageSchema,
+  z.array(ProjectSummarySchema),
+]);
+
+const ProjectSingleResponseSchema = z.union([ProjectDetailSchema, OpenApiProjectSchema]);
+
+const TaskListResponseSchema = z.union([OpenApiTaskPageSchema, z.array(TaskSummarySchema)]);
+
+const TaskSingleResponseSchema = z.union([TaskDetailSchema, OpenApiTaskSchema]);
+
 /**
- * Adapts an OpenAPI 0.1.0-draft `GET /api/v1/agents` item into `AgentDetail`.
+ * Adapts an OpenAPI 0.1.1-draft `GET /api/v1/agents` item into `AgentDetail`.
  * Enforces the operational invariant that an IDLE agent is never presented as actively working.
  */
 export function normalizeOpenApiAgent(item: OpenApiAgentItem): AgentDetail {
@@ -186,6 +222,9 @@ export function normalizeOpenApiAgent(item: OpenApiAgentItem): AgentDetail {
 
 /**
  * Live HTTP implementation targeting the local DocGen REST API exclusively.
+ * Aligned to OpenAPI 0.1.1-draft (System, Session, Projects, Tasks, Agents, Events)
+ * while keeping proposed REST clients ready for Backend phases B5–B8 (Executions, Reviews,
+ * Architecture, Documentation, Memory, Models, Settings).
  * Never contacts Ollama or local filesystem/vault paths directly from the browser.
  */
 class HttpDocGenClient implements DocGenApiClient {
@@ -202,43 +241,130 @@ class HttpDocGenClient implements DocGenApiClient {
     });
   }
 
+  async createSession(code: string): Promise<void> {
+    await this.http.request<void>('/api/v1/session', {
+      method: 'POST',
+      body: { code },
+    });
+  }
+
+  async deleteSession(): Promise<void> {
+    await this.http.request<void>('/api/v1/session', {
+      method: 'DELETE',
+    });
+  }
+
+  /**
+   * Composes the Overview workspace directly from OpenAPI 0.1.1-draft endpoints
+   * (`GET /system/status`, `/system/version`, `/projects`, `/tasks`, `/agents`).
+   */
   async getOverview(signal?: AbortSignal): Promise<DataEnvelope<OverviewSnapshot>> {
-    const data = await this.http.request<OverviewSnapshot>('/api/v1/overview', {
+    const systemStatus = await this.http.request('/api/v1/system/status', {
       method: 'GET',
       signal,
-      schema: OverviewSnapshotSchema,
+      schema: OpenApiSystemStatusSchema,
     });
-    return { data, source: 'live' };
+
+    const [versionResult, projectsEnvelope, tasksEnvelope, agentsEnvelope] = await Promise.all([
+      this.http
+        .request<OpenApiVersionInfo>('/api/v1/system/version', {
+          method: 'GET',
+          signal,
+          schema: OpenApiVersionInfoSchema,
+        })
+        .catch(() => null),
+      this.listProjects(signal),
+      this.listTasks(undefined, signal),
+      this.listAgents(signal),
+    ]);
+
+    const projectNames = new Map(projectsEnvelope.data.map((project) => [project.id, project.name]));
+    const recentTasks = tasksEnvelope.data.map((task) => ({
+      ...task,
+      projectName: projectNames.get(task.projectId) ?? task.projectName,
+    }));
+
+    return {
+      data: {
+        health: normalizeOpenApiSystemStatus(systemStatus, versionResult),
+        projects: projectsEnvelope.data,
+        recentTasks,
+        activeExecutions: [],
+        agents: agentsEnvelope.data.map((agent) => ({
+          role: agent.role,
+          responsibility: agent.responsibility,
+          available: agent.available,
+          state: agent.state,
+          currentTaskId: agent.currentTaskId,
+          currentActivity: agent.currentActivity,
+          lastResult: agent.lastResult,
+          lastActiveAt: agent.lastActiveAt,
+        })),
+        recentActivity: [],
+      },
+      source: 'live',
+    };
   }
 
   async listProjects(signal?: AbortSignal): Promise<DataEnvelope<ProjectSummary[]>> {
-    const data = await this.http.request<ProjectSummary[]>('/api/v1/projects', {
+    const raw = await this.http.request('/api/v1/projects', {
       method: 'GET',
       signal,
-      schema: z.array(ProjectSummarySchema),
+      schema: ProjectListResponseSchema,
     });
-    return { data, source: 'live' };
+    const projects = Array.isArray(raw)
+      ? raw
+      : raw.items.map((item) => normalizeOpenApiProjectSummary(item));
+    return { data: projects, source: 'live' };
   }
 
   async getProject(projectId: string, signal?: AbortSignal): Promise<DataEnvelope<ProjectDetail>> {
-    const data = await this.http.request<ProjectDetail>(
-      `/api/v1/projects/${encodeURIComponent(projectId)}`,
-      {
+    const encodedId = encodeURIComponent(projectId);
+    const raw = await this.http.request(`/api/v1/projects/${encodedId}`, {
+      method: 'GET',
+      signal,
+      schema: ProjectSingleResponseSchema,
+    });
+
+    if ('structure' in raw) {
+      return { data: raw, source: 'live' };
+    }
+
+    let inspection: OpenApiProjectInspection | null = null;
+    let repositoryUnavailable = false;
+    try {
+      inspection = await this.http.request(`/api/v1/projects/${encodedId}/inspection`, {
         method: 'GET',
         signal,
-        schema: ProjectDetailSchema,
-      },
-    );
-    return { data, source: 'live' };
+        schema: OpenApiProjectInspectionSchema,
+      });
+    } catch (error) {
+      if (isApiError(error) && error.code === 'REPOSITORY_UNAVAILABLE') {
+        repositoryUnavailable = true;
+      } else if (!isApiError(error) || error.kind !== 'NOT_FOUND') {
+        throw error;
+      }
+    }
+
+    return {
+      data: normalizeOpenApiProjectDetail(raw, inspection, { repositoryUnavailable }),
+      source: 'live',
+    };
   }
 
   async registerProject(input: RegisterProjectInput): Promise<DataEnvelope<ProjectDetail>> {
-    const data = await this.http.request<ProjectDetail>('/api/v1/projects', {
+    // OpenAPI 0.1.1-draft `ProjectCreate` enforces `additionalProperties: false` with `{ path, name }`.
+    const payload = {
+      path: input.repositoryPath,
+      name: input.name,
+    };
+    const raw = await this.http.request('/api/v1/projects', {
       method: 'POST',
-      body: input,
-      schema: ProjectDetailSchema,
+      body: payload,
+      schema: ProjectSingleResponseSchema,
     });
-    return { data, source: 'live' };
+    const detail = 'structure' in raw ? raw : normalizeOpenApiProjectDetail(raw);
+    return { data: detail, source: 'live' };
   }
 
   async listTasks(
@@ -247,64 +373,123 @@ class HttpDocGenClient implements DocGenApiClient {
   ): Promise<DataEnvelope<TaskSummary[]>> {
     const params = new URLSearchParams();
     if (filters?.projectId) params.set('projectId', filters.projectId);
-    if (filters?.status && filters.status !== 'ALL') params.set('status', filters.status);
-    if (filters?.query?.trim()) params.set('q', filters.query.trim());
+    // OpenAPI 0.1.1-draft `GET /tasks` filters by repeated `state` query parameter.
+    if (filters?.status && filters.status !== 'ALL') params.set('state', filters.status);
 
     const querySuffix = params.toString() ? `?${params.toString()}` : '';
-    const data = await this.http.request<TaskSummary[]>(`/api/v1/tasks${querySuffix}`, {
+    const raw = await this.http.request(`/api/v1/tasks${querySuffix}`, {
       method: 'GET',
       signal,
-      schema: z.array(TaskSummarySchema),
+      schema: TaskListResponseSchema,
     });
-    return { data, source: 'live' };
+
+    let tasks: TaskSummary[] = Array.isArray(raw)
+      ? raw
+      : raw.items.map((item) => normalizeOpenApiTaskSummary(item));
+
+    const queryText = filters?.query?.trim().toLowerCase() ?? '';
+    if (queryText) {
+      tasks = tasks.filter(
+        (task) =>
+          task.id.toLowerCase().includes(queryText) ||
+          task.title.toLowerCase().includes(queryText) ||
+          task.projectName.toLowerCase().includes(queryText),
+      );
+    }
+
+    return { data: tasks, source: 'live' };
   }
 
   async getTask(taskId: string, signal?: AbortSignal): Promise<DataEnvelope<TaskDetail>> {
-    const data = await this.http.request<TaskDetail>(
-      `/api/v1/tasks/${encodeURIComponent(taskId)}`,
-      {
-        method: 'GET',
-        signal,
-        schema: TaskDetailSchema,
-      },
-    );
-    return { data, source: 'live' };
+    const encodedId = encodeURIComponent(taskId);
+    const raw = await this.http.request(`/api/v1/tasks/${encodedId}`, {
+      method: 'GET',
+      signal,
+      schema: TaskSingleResponseSchema,
+    });
+
+    if ('allowedActions' in raw) {
+      return { data: raw, source: 'live' };
+    }
+
+    const [plan, transitions] = await Promise.all([
+      this.http
+        .request<OpenApiPlan>(`/api/v1/tasks/${encodedId}/plan`, {
+          method: 'GET',
+          signal,
+          schema: OpenApiPlanSchema,
+        })
+        .catch((error: unknown) => {
+          if (isApiError(error) && error.kind === 'NOT_FOUND') return null;
+          throw error;
+        }),
+      this.http
+        .request<OpenApiTaskTransition[]>(`/api/v1/tasks/${encodedId}/transitions`, {
+          method: 'GET',
+          signal,
+          schema: z.array(OpenApiTaskTransitionSchema),
+        })
+        .catch((error: unknown) => {
+          if (isApiError(error) && error.kind === 'NOT_FOUND') return [];
+          throw error;
+        }),
+    ]);
+
+    return {
+      data: normalizeOpenApiTaskDetail(raw, { plan, transitions }),
+      source: 'live',
+    };
   }
 
   async approveTask(taskId: string, input?: TaskActionInput): Promise<DataEnvelope<TaskDetail>> {
-    const data = await this.http.request<TaskDetail>(
-      `/api/v1/tasks/${encodeURIComponent(taskId)}/approve`,
-      {
-        method: 'POST',
-        body: { confirmed: true, note: input?.note ?? null },
-        schema: TaskDetailSchema,
-      },
-    );
-    return { data, source: 'live' };
+    // OpenAPI 0.1.1-draft `ApprovalDecision` enforces `additionalProperties: false` with `{ kind, version }`.
+    const body = OpenApiApprovalDecisionSchema.parse({
+      kind: input?.kind ?? 'PLAN',
+      version: input?.version ?? 1,
+    });
+    const raw = await this.http.request(`/api/v1/tasks/${encodeURIComponent(taskId)}/approve`, {
+      method: 'POST',
+      body,
+      schema: TaskSingleResponseSchema,
+    });
+    const detail = 'allowedActions' in raw ? raw : normalizeOpenApiTaskDetail(raw);
+    return { data: detail, source: 'live' };
   }
 
-  async cancelTask(taskId: string, input?: TaskActionInput): Promise<DataEnvelope<TaskDetail>> {
-    const data = await this.http.request<TaskDetail>(
-      `/api/v1/tasks/${encodeURIComponent(taskId)}/cancel`,
-      {
-        method: 'POST',
-        body: { confirmed: true, note: input?.note ?? null },
-        schema: TaskDetailSchema,
-      },
-    );
-    return { data, source: 'live' };
+  async rejectTask(taskId: string, input: TaskRejectionInput): Promise<DataEnvelope<TaskDetail>> {
+    // OpenAPI 0.1.1-draft `RejectionDecision` enforces `{ kind, version, comment }` (1..4000 chars).
+    const body = OpenApiRejectionDecisionSchema.parse({
+      kind: input.kind ?? 'PLAN',
+      version: input.version ?? 1,
+      comment: input.comment,
+    });
+    const raw = await this.http.request(`/api/v1/tasks/${encodeURIComponent(taskId)}/reject`, {
+      method: 'POST',
+      body,
+      schema: TaskSingleResponseSchema,
+    });
+    const detail = 'allowedActions' in raw ? raw : normalizeOpenApiTaskDetail(raw);
+    return { data: detail, source: 'live' };
   }
 
-  async resumeTask(taskId: string, input?: TaskActionInput): Promise<DataEnvelope<TaskDetail>> {
-    const data = await this.http.request<TaskDetail>(
-      `/api/v1/tasks/${encodeURIComponent(taskId)}/resume`,
-      {
-        method: 'POST',
-        body: { confirmed: true, note: input?.note ?? null },
-        schema: TaskDetailSchema,
-      },
-    );
-    return { data, source: 'live' };
+  async cancelTask(taskId: string): Promise<DataEnvelope<TaskDetail>> {
+    // OpenAPI 0.1.1-draft `POST /tasks/{taskId}/cancel` takes no body and responds with 202 + Task.
+    const raw = await this.http.request(`/api/v1/tasks/${encodeURIComponent(taskId)}/cancel`, {
+      method: 'POST',
+      schema: TaskSingleResponseSchema,
+    });
+    const detail = 'allowedActions' in raw ? raw : normalizeOpenApiTaskDetail(raw);
+    return { data: detail, source: 'live' };
+  }
+
+  async resumeTask(taskId: string): Promise<DataEnvelope<TaskDetail>> {
+    // OpenAPI 0.1.1-draft `POST /tasks/{taskId}/resume` takes no body and responds with 200 + Task.
+    const raw = await this.http.request(`/api/v1/tasks/${encodeURIComponent(taskId)}/resume`, {
+      method: 'POST',
+      schema: TaskSingleResponseSchema,
+    });
+    const detail = 'allowedActions' in raw ? raw : normalizeOpenApiTaskDetail(raw);
+    return { data: detail, source: 'live' };
   }
 
   async listExecutions(
@@ -756,8 +941,20 @@ class DemoDocGenClient implements DocGenApiClient {
     return { data: structuredClone(task), source: 'demo' };
   }
 
+  async createSession(): Promise<void> {
+    // Demo mode runs strictly on local in-memory fixtures without a backend session cookie.
+  }
+
+  async deleteSession(): Promise<void> {
+    // No-op in demo mode.
+  }
+
   async approveTask(taskId: string, input?: TaskActionInput): Promise<DataEnvelope<TaskDetail>> {
     return this.applyDemoTransition(taskId, 'APPROVED', input?.note);
+  }
+
+  async rejectTask(taskId: string, input: TaskRejectionInput): Promise<DataEnvelope<TaskDetail>> {
+    return this.applyDemoTransition(taskId, 'REJECTED', input.comment);
   }
 
   async cancelTask(taskId: string, input?: TaskActionInput): Promise<DataEnvelope<TaskDetail>> {
@@ -1207,7 +1404,7 @@ class DemoDocGenClient implements DocGenApiClient {
 
   private applyDemoTransition(
     taskId: string,
-    decision: 'APPROVED' | 'CANCELLED' | 'RESUMED',
+    decision: 'APPROVED' | 'REJECTED' | 'CANCELLED' | 'RESUMED',
     note?: string,
   ): DataEnvelope<TaskDetail> {
     const task = this.tasks.get(taskId);
@@ -1221,8 +1418,12 @@ class DemoDocGenClient implements DocGenApiClient {
       });
     }
 
+    const canReject =
+      task.allowedActions.canReject ??
+      (task.status === 'WAITING_APPROVAL' && task.allowedActions.canApprove);
     const canExecute =
       (decision === 'APPROVED' && task.allowedActions.canApprove) ||
+      (decision === 'REJECTED' && canReject) ||
       (decision === 'CANCELLED' && task.allowedActions.canCancel) ||
       (decision === 'RESUMED' && task.allowedActions.canResume);
 
@@ -1236,19 +1437,33 @@ class DemoDocGenClient implements DocGenApiClient {
       });
     }
 
+    if (decision === 'REJECTED' && !note?.trim()) {
+      throw new ApiError({
+        kind: 'VALIDATION_ERROR',
+        status: 400,
+        code: 'VALIDATION_FAILED',
+        message: 'A rejection comment is required.',
+        fieldErrors: [{ field: 'comment', message: 'must not be blank' }],
+        retryable: false,
+      });
+    }
+
     const now = new Date().toISOString();
     const previousStatus = task.status;
     const nextStatus =
       decision === 'APPROVED'
         ? 'APPROVED'
-        : decision === 'CANCELLED'
-          ? 'CANCELLED'
-          : 'EXECUTING';
+        : decision === 'REJECTED'
+          ? 'PLANNING'
+          : decision === 'CANCELLED'
+            ? 'CANCELLED'
+            : 'EXECUTING';
 
     const updated: TaskDetail = {
       ...task,
       status: nextStatus,
       updatedAt: now,
+      pendingApproval: null,
       approvals: [
         ...task.approvals,
         {
@@ -1274,6 +1489,7 @@ class DemoDocGenClient implements DocGenApiClient {
       ],
       allowedActions: {
         canApprove: false,
+        canReject: false,
         canCancel: nextStatus !== 'CANCELLED',
         canResume: nextStatus === 'CANCELLED',
       },

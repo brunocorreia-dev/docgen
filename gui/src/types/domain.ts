@@ -194,9 +194,26 @@ export const TaskIssueSchema = z.object({
 });
 export type TaskIssue = z.infer<typeof TaskIssueSchema>;
 
+export const ApprovalKindSchema = z.enum(['PLAN', 'OPERATION']);
+export type ApprovalKind = z.infer<typeof ApprovalKindSchema>;
+
+export const PendingApprovalSchema = z.object({
+  kind: ApprovalKindSchema,
+  version: z.number().int().min(1),
+  requestedAt: z.string(),
+});
+export type PendingApproval = z.infer<typeof PendingApprovalSchema>;
+
+export const TaskFailureSchema = z.object({
+  code: z.string(),
+  message: z.string(),
+  recoverable: z.boolean(),
+});
+export type TaskFailure = z.infer<typeof TaskFailureSchema>;
+
 export const TaskApprovalRecordSchema = z.object({
   id: z.string(),
-  decision: z.enum(['APPROVED', 'CANCELLED', 'RESUMED']),
+  decision: z.enum(['APPROVED', 'REJECTED', 'CANCELLED', 'RESUMED']),
   decidedBy: z.string(),
   decidedAt: z.string(),
   note: z.string().nullable().optional(),
@@ -214,17 +231,19 @@ export const TaskHistoryEventSchema = z.object({
 export type TaskHistoryEvent = z.infer<typeof TaskHistoryEventSchema>;
 
 /**
- * Capability flags advertised by the Backend for a specific task.
- * The GUI must never hardcode business transition rules independently of the API.
+ * Capability flags advertised by the Backend (or derived strictly from Backend state rules in
+ * docs/api/frontend-integration.md §6) for a specific task.
  */
 export const TaskAllowedActionsSchema = z.object({
   canApprove: z.boolean(),
+  canReject: z.boolean().optional(),
   canCancel: z.boolean(),
   canResume: z.boolean(),
 });
 export type TaskAllowedActions = z.infer<typeof TaskAllowedActionsSchema>;
 
 export const TaskPlanSchema = z.object({
+  version: z.number().int().min(1).optional(),
   summary: z.string(),
   approach: z.string(),
   generatedBy: AgentRoleSchema,
@@ -236,6 +255,8 @@ export const TaskDetailSchema = TaskSummarySchema.extend({
   objective: z.string(),
   context: z.string(),
   createdAt: z.string(),
+  pendingApproval: PendingApprovalSchema.nullable().optional(),
+  failure: TaskFailureSchema.nullable().optional(),
   plan: TaskPlanSchema.nullable(),
   acceptanceCriteria: z.array(AcceptanceCriterionSchema),
   steps: z.array(TaskStepSchema),
@@ -257,6 +278,14 @@ export interface TaskFilterParams {
 
 export interface TaskActionInput {
   note?: string;
+  kind?: ApprovalKind;
+  version?: number;
+}
+
+export interface TaskRejectionInput {
+  kind?: ApprovalKind;
+  version?: number;
+  comment: string;
 }
 
 export const ExecutionLogLevelSchema = z.enum(['DEBUG', 'INFO', 'WARN', 'ERROR']);

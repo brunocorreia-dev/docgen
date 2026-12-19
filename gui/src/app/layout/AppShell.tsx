@@ -1,13 +1,20 @@
-import { ChevronRight, FolderGit2, Menu, Terminal, X } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { ChevronRight, FolderGit2, LogOut, Menu, Terminal, X } from 'lucide-react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
-import { DemoModeBanner, OfflineBanner } from '@/components/feedback/StateViews';
+import {
+  DemoModeBanner,
+  LoadingState,
+  OfflineBanner,
+  SessionExpiredState,
+} from '@/components/feedback/StateViews';
 import { StatusDot, type StatusDotTone } from '@/components/shared/StatusDot';
 import { Badge } from '@/components/ui/Badge';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useWorkspace } from '@/app/providers/AppProviders';
 import { findNavItem, NAV_GROUPS } from '@/app/router/navigation';
 import { useOverview } from '@/hooks/useOverview';
 import { cn } from '@/lib/cn';
+import { isApiError } from '@/services/api/errors';
 import type { SseConnectionState } from '@/services/events/sseClient';
 
 function sseTone(state: SseConnectionState): StatusDotTone {
@@ -48,6 +55,8 @@ function sseLabel(state: SseConnectionState, attempt: number): string {
 export function AppShell({ children }: { children: ReactNode }) {
   const location = useLocation();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [confirmEndSessionOpen, setConfirmEndSessionOpen] = useState(false);
+  const [endingSession, setEndingSession] = useState(false);
   const {
     dataMode,
     activeProjectId,
@@ -55,6 +64,9 @@ export function AppShell({ children }: { children: ReactNode }) {
     sseState,
     sseReconnectAttempt,
     isOnline,
+    sessionStatus,
+    sessionError,
+    endSession,
   } = useWorkspace();
 
   const overviewQuery = useOverview();
@@ -63,6 +75,28 @@ export function AppShell({ children }: { children: ReactNode }) {
   const activeProject = projects.find((project) => project.id === activeProjectId) ?? null;
 
   const currentNav = findNavItem(location.pathname);
+
+  // Allow keyboard users to dismiss the mobile navigation drawer with Escape.
+  useEffect(() => {
+    if (!mobileNavOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setMobileNavOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mobileNavOpen]);
+
+  async function handleConfirmEndSession() {
+    setEndingSession(true);
+    try {
+      await endSession();
+    } finally {
+      setEndingSession(false);
+      setConfirmEndSessionOpen(false);
+    }
+  }
 
   const sidebarContent = (
     <div className="flex h-full flex-col bg-[var(--dg-bg-sidebar)]">
@@ -168,8 +202,39 @@ export function AppShell({ children }: { children: ReactNode }) {
     </div>
   );
 
+  let mainContent: ReactNode = children;
+  if (sessionStatus === 'exchanging') {
+    mainContent = <LoadingState label="Establishing local DocGen session…" />;
+  } else if (sessionStatus === 'unauthenticated') {
+    mainContent = (
+      <SessionExpiredState
+        title="Launch Code Rejected or Expired"
+        message={
+          isApiError(sessionError)
+            ? sessionError.message
+            : 'Could not establish a local DocGen session from the launch code.'
+        }
+        traceId={isApiError(sessionError) ? sessionError.traceId : undefined}
+      />
+    );
+  } else if (sessionStatus === 'ended') {
+    mainContent = (
+      <SessionExpiredState
+        title="Local Session Ended"
+        message="You ended this local GUI session. Run docgen ui in your terminal whenever you want to open a new session."
+      />
+    );
+  }
+
   return (
     <div className="flex h-full flex-col bg-[var(--dg-bg-canvas)] text-[var(--dg-text-primary)]">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-[var(--dg-radius-md)] focus:border focus:border-[var(--dg-accent)] focus:bg-[var(--dg-bg-elevated)] focus:px-3 focus:py-1.5 focus:text-[12px] focus:font-medium focus:text-[var(--dg-text-primary)]"
+      >
+        Skip to main content
+      </a>
+
       {dataMode === 'demo' && <DemoModeBanner />}
       {!isOnline && <OfflineBanner />}
 
@@ -181,7 +246,12 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         {/* Mobile Drawer */}
         {mobileNavOpen && (
-          <div className="fixed inset-0 z-40 flex lg:hidden" role="dialog" aria-modal="true" aria-label="Navigation">
+          <div
+            className="fixed inset-0 z-40 flex lg:hidden"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Navigation"
+          >
             <div
               className="fixed inset-0 bg-black/60"
               onClick={() => setMobileNavOpen(false)}
@@ -202,16 +272,23 @@ export function AppShell({ children }: { children: ReactNode }) {
                 type="button"
                 onClick={() => setMobileNavOpen(true)}
                 aria-label="Open navigation menu"
+                aria-expanded={mobileNavOpen}
                 className="rounded-[var(--dg-radius-md)] p-1.5 text-[var(--dg-text-secondary)] hover:bg-[var(--dg-bg-subtle)] hover:text-[var(--dg-text-primary)] lg:hidden"
               >
                 <Menu className="h-4 w-4" />
               </button>
 
-              <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5 text-[12px]">
+              <nav
+                aria-label="Breadcrumb"
+                className="flex min-w-0 items-center gap-1.5 text-[12px]"
+              >
                 <span className="text-[var(--dg-text-muted)]">
                   {currentNav?.group ?? 'Workspace'}
                 </span>
-                <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 text-[var(--dg-text-muted)]" />
+                <ChevronRight
+                  aria-hidden="true"
+                  className="h-3.5 w-3.5 text-[var(--dg-text-muted)]"
+                />
                 {currentNav && location.pathname !== currentNav.path ? (
                   <>
                     <NavLink
@@ -220,7 +297,10 @@ export function AppShell({ children }: { children: ReactNode }) {
                     >
                       {currentNav.label}
                     </NavLink>
-                    <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 text-[var(--dg-text-muted)]" />
+                    <ChevronRight
+                      aria-hidden="true"
+                      className="h-3.5 w-3.5 text-[var(--dg-text-muted)]"
+                    />
                     <span className="truncate font-mono font-medium text-[var(--dg-text-primary)]">
                       {decodeURIComponent(location.pathname.slice(currentNav.path.length + 1))}
                     </span>
@@ -252,8 +332,12 @@ export function AppShell({ children }: { children: ReactNode }) {
           </header>
 
           {/* Main scrollable view */}
-          <main className="min-h-0 flex-1 overflow-y-auto px-5 py-5 lg:px-6">
-            <div className="mx-auto max-w-[1440px]">{children}</div>
+          <main
+            id="main-content"
+            tabIndex={-1}
+            className="min-h-0 flex-1 overflow-y-auto px-5 py-5 outline-none lg:px-6"
+          >
+            <div className="mx-auto max-w-[1440px]">{mainContent}</div>
           </main>
         </div>
       </div>
@@ -267,24 +351,28 @@ export function AppShell({ children }: { children: ReactNode }) {
           <span className="inline-flex items-center gap-1.5">
             <StatusDot
               tone={
-                overviewQuery.isError
-                  ? 'danger'
-                  : dataMode === 'demo'
-                    ? 'warning'
-                    : health
-                      ? 'success'
-                      : 'neutral'
+                sessionStatus === 'unauthenticated' || sessionStatus === 'ended'
+                  ? 'warning'
+                  : overviewQuery.isError
+                    ? 'danger'
+                    : dataMode === 'demo'
+                      ? 'warning'
+                      : health
+                        ? 'success'
+                        : 'neutral'
               }
             />
             <span>
               Backend:{' '}
-              {overviewQuery.isError
-                ? 'unavailable'
-                : dataMode === 'demo'
-                  ? 'demo fixtures'
-                  : health
-                    ? health.status.toLowerCase()
-                    : 'checking'}
+              {sessionStatus === 'unauthenticated' || sessionStatus === 'ended'
+                ? 'session closed'
+                : overviewQuery.isError
+                  ? 'unavailable'
+                  : dataMode === 'demo'
+                    ? 'demo fixtures'
+                    : health
+                      ? health.status.toLowerCase()
+                      : 'checking'}
             </span>
           </span>
 
@@ -309,8 +397,29 @@ export function AppShell({ children }: { children: ReactNode }) {
               </span>
             </>
           )}
+          {dataMode === 'live' && sessionStatus === 'ready' && health && (
+            <button
+              type="button"
+              onClick={() => setConfirmEndSessionOpen(true)}
+              className="inline-flex items-center gap-1 rounded-[var(--dg-radius-sm)] px-1.5 py-0.5 text-[var(--dg-text-secondary)] hover:bg-[var(--dg-bg-subtle)] hover:text-[var(--dg-text-primary)]"
+            >
+              <LogOut aria-hidden="true" className="h-3 w-3" />
+              <span>End session</span>
+            </button>
+          )}
         </div>
       </footer>
+
+      <ConfirmDialog
+        open={confirmEndSessionOpen}
+        onOpenChange={setConfirmEndSessionOpen}
+        title="End local GUI session?"
+        description="This clears your local session cookie (DELETE /api/v1/session). You will need to run `docgen ui` again to open a new authenticated session."
+        confirmLabel="End Session"
+        destructive
+        pending={endingSession}
+        onConfirm={() => void handleConfirmEndSession()}
+      />
     </div>
   );
 }
