@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useWorkspace } from '@/app/providers/AppProviders';
 import type { ReviewFilterParams } from '@/types/domain';
 
@@ -16,6 +16,7 @@ export function useReviews(filters: ReviewFilterParams) {
       filters.query ?? '',
     ],
     queryFn: ({ signal }) => apiClient.listReviews(filters, signal),
+    placeholderData: keepPreviousData,
   });
 }
 
