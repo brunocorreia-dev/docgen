@@ -3,8 +3,8 @@
 | Campo | Valor |
 |---|---|
 | Documento | Guia da CLI `docgen` |
-| Status | Fase B4 em andamento: os comandos desta página funcionam; os demais ainda não existem |
-| Relacionados | [ADR 0011](../adr/0011-plataforma-cli-first-com-gui-web.md), [Decisões D-28 a D-44](../architecture/architecture-decisions.md), [Roadmap do backend](../implementation/backend-roadmap.md), [Contrato da API](../api/openapi.yaml) |
+| Status | Fase B5: os comandos desta página funcionam; os demais ainda não existem |
+| Relacionados | [ADR 0011](../adr/0011-plataforma-cli-first-com-gui-web.md), [Decisões D-28 a D-45](../architecture/architecture-decisions.md), [Roadmap do backend](../implementation/backend-roadmap.md), [Contrato da API](../api/openapi.yaml) |
 
 A CLI usa os mesmos serviços do Core que a API local e a interface gráfica. Os nomes de campo do JSON
 seguem o contrato em `docs/api/openapi.yaml`. Um script que hoje lê a saída da CLI poderá passar
@@ -29,6 +29,17 @@ para a API sem mudar o mapeamento.
 | `docgen plan show <tarefa>` | Mostra a versão mais recente do plano: resumo, etapas, riscos e critérios de aceitação | Sim | Não |
 | `docgen plan approve <tarefa> [--version=<n>]` | Aprova a versão do plano que você leu (seção 2.1) | Sim | Não |
 | `docgen plan reject <tarefa> --comment=<texto> [--version=<n>]` | Recusa o plano e diz o que mudar; a tarefa volta para `PLANNING` | Sim | Não |
+| `docgen memory status` | Vault conectado, notas ativas e propostas esperando aprovação, e onde as notas ficam | Sim | Não |
+| `docgen memory connect <vault-path> [--include-folder=<pasta>]... [--export-notes]` | Conecta um vault do Obsidian, ou muda as pastas lidas do vault conectado (seção 10) | Sim | Não |
+| `docgen memory disconnect` | Desconecta o vault. Os arquivos ficam; o DocGen esquece as notas lidas lá. Pede confirmação | Sim | Não |
+| `docgen memory sync` | Lê o vault de novo agora | Sim | Não |
+| `docgen memory search <palavras>... [--project=<projeto>] [--category=<categoria>] [--limit=<n>]` | Busca nas notas ativas, melhor resultado primeiro (padrão: 10, no máximo 50) | Sim | Não |
+| `docgen memory list [--project=<projeto>] [--category=<categoria>] [--state=<estado> \| --pending] [--limit=<n>] [--cursor=<c>]` | Lista as notas, uma página por vez, a mudança mais recente primeiro (padrão: 20) | Sim | Não |
+| `docgen memory show <nota>` | Uma nota: onde fica, quem escreveu, o texto e o próximo comando possível | Sim | Não |
+| `docgen memory add --category=<categoria> --title=<título> (--body=<texto> \| --body-file=<arquivo>) [--project=<projeto>]` | Escreve uma nota, que vale na hora | Sim | Não |
+| `docgen memory edit <nota> [--title=<título>] [--body=<texto> \| --body-file=<arquivo>] [--base-hash=<hash>]` | Muda o título ou o texto de uma nota que o DocGen escreveu, sem passar por cima de outra mudança | Sim | Não |
+| `docgen memory approve <nota>` | Aprova uma nota, ou uma mudança de nota, proposta por um agente | Sim | Não |
+| `docgen memory reject <nota>` | Recusa uma proposta, que é apagada. Pede confirmação | Sim | Não |
 | `docgen serve [--port=<porta>]` | Roda o servidor local: a API REST em `127.0.0.1`, para a interface gráfica. Fica rodando até `Ctrl+C` (seção 9) | Sim | Não |
 
 `<projeto>` aceita o id, o começo do id, o nome ou a pasta do projeto. Sem ele, vale o projeto da
@@ -36,13 +47,13 @@ pasta atual.
 
 `<tarefa>` aceita o id completo ou o começo dele, com pelo menos 4 caracteres (as tabelas mostram os
 8 primeiros). Um começo que serve para mais de uma tarefa é recusado com o código 2 e a lista das
-candidatas. Só letras de `a` a `f`, dígitos e hífen são aceitos.
+candidatas. Só letras de `a` a `f`, dígitos e hífen são aceitos. `<nota>` segue as mesmas regras.
 
 **Nenhum comando cria tarefas ainda.** Os comandos `task` e `plan` funcionam sobre o estado salvo no
 banco, mas a tarefa nasce de `docgen plan "<pedido>"`, que chega na fase B7 com o Planner. Até lá, os
 testes criam tarefas pelo serviço do Core.
 
-Os outros comandos da visão (`plan "<pedido>"`, `execute`, `review`, `debug`, `memory`, `agent`,
+Os outros comandos da visão (`plan "<pedido>"`, `execute`, `review`, `debug`, `agent`,
 `architecture`, `ui`) só aparecem na ajuda quando funcionarem. A fase de cada um está no
 [roadmap](../implementation/backend-roadmap.md).
 
@@ -63,7 +74,9 @@ Valem para todos os comandos:
 
 ### 2.1. Confirmações e aprovação de plano
 
-- `task cancel` pede confirmação. `--yes` responde "sim" antes; `--non-interactive` sem `--yes` sai
+- `task cancel`, `memory disconnect` e `memory reject` pedem confirmação. Antes de perguntar,
+  conferem se há o que fazer: sem vault conectado, ou com uma nota que não é proposta, saem com 4
+  sem perguntar nada. `--yes` responde "sim" antes; `--non-interactive` sem `--yes` sai
   com o código 6 sem mudar nada. Uma resposta "não" também sai com 6 ("Not confirmed: nothing
   changed.").
 - **`--yes` nunca aprova um plano** (decisão D-35). A aprovação precisa dizer qual versão foi lida:
@@ -94,6 +107,7 @@ Valem para todos os comandos:
 
   `code` usa o vocabulário de erros da API (`VALIDATION_FAILED`, `NOT_FOUND`, `PROJECT_EXISTS`,
   `INVALID_STATE`, `APPROVAL_OUTDATED`, `RESUME_CONFLICT`, `REPOSITORY_UNAVAILABLE`,
+  `NOTE_EXISTS`, `NOTE_CONFLICT`, `NOTE_READ_ONLY`, `VAULT_NOT_CONNECTED`, `VAULT_UNAVAILABLE`,
   `DEPENDENCY_UNAVAILABLE`, `INTERNAL_ERROR`). Cinco códigos são só da CLI: `INSTANCE_BUSY`,
   `SERVER_RUNNING`, `PORT_IN_USE`, `APPROVAL_REQUIRED` e `CANCELLED`.
 - Texto vindo de nomes de arquivo ou do modelo passa por um filtro: caracteres de controle não chegam
@@ -105,8 +119,8 @@ Valem para todos os comandos:
 | 1 | Erro inesperado (detalhe no arquivo de log) |
 | 2 | Argumentos inválidos |
 | 3 | Não encontrado (projeto, tarefa, nota) |
-| 4 | Estado inválido ou conflito (por exemplo, o DocGen já está aberto) |
-| 5 | Dependência indisponível (engine, Ollama, vault, ou o `docgen serve` que parou de responder) |
+| 4 | Estado inválido ou conflito (por exemplo, o DocGen já está aberto, a nota mudou desde a leitura, ou o vault não pode ser usado agora) |
+| 5 | Dependência indisponível (engine, Ollama, ou o `docgen serve` que parou de responder) |
 | 6 | Confirmação necessária em modo não interativo, ou recusada no terminal |
 | 130 | Interrompido (`Ctrl+C`) |
 
@@ -143,7 +157,7 @@ desligado, o estado é `DEGRADED`, e `docgen status && …` continua.
     { "name": "keyVault", "state": "UP", "detail": null },
     { "name": "engine", "state": "UP", "detail": "version 0.1.0" },
     { "name": "modelProvider", "state": "DOWN", "detail": "not reachable at 127.0.0.1:11434" },
-    { "name": "memory", "state": "DISABLED", "detail": "No vault connected." }
+    { "name": "memory", "state": "DISABLED", "detail": "No vault connected; notes are stored in the local database." }
   ],
   "projects": 1,
   "activeTasks": 0,
@@ -205,6 +219,18 @@ history` devolve uma lista de transições (schema `TaskTransition`), da mais an
 `plan show` devolve o plano (schema `Plan`): `taskId`, `version`, `summary`, `steps` (cada uma com
 `index`, `title`, `description` e `files`), `risks`, `acceptanceCriteria` e `createdAt`. `plan
 approve` e `plan reject` devolvem a tarefa depois da decisão.
+
+Os comandos `memory` devolvem os schemas da tag Memory do contrato:
+
+| Comando | Schema |
+|---|---|
+| `memory status`, `memory disconnect` | `MemoryStatus` |
+| `memory connect` | `VaultConnected` (o estado, a leitura feita e quantas notas foram exportadas) |
+| `memory sync` | `SyncReport` |
+| `memory search` | `SearchResult` |
+| `memory list` | `NotePage` |
+| `memory show`, `memory add`, `memory edit`, `memory approve` | `NoteDetail` |
+| `memory reject` | `{"id": "<id>", "rejected": true}`: a API responde 204 sem corpo, e a CLI devolve o id recusado |
 
 ## 4. Engine e modelo
 
@@ -347,8 +373,8 @@ Press Ctrl+C to stop it.
 
 ### 9.1. Os outros comandos com o servidor ligado (modo cliente)
 
-Com um `docgen serve` rodando na mesma pasta de dados, os comandos `project`, `task`, `plan` e
-`status` mandam o trabalho para ele pela API, em vez de abrir o banco (D-30, ADR 0013). Não há
+Com um `docgen serve` rodando na mesma pasta de dados, os comandos `project`, `task`, `plan`,
+`memory` e `status` mandam o trabalho para ele pela API, em vez de abrir o banco (D-30, ADR 0013). Não há
 opção para isso: a escolha é automática, a cada comando.
 
 - **Mesma saída.** Texto, JSON, mensagens de erro e códigos de saída são os mesmos nos dois modos.
@@ -375,3 +401,65 @@ opção para isso: a escolha é automática, a cada comando.
   redirecionamento: o token só vai para o endereço do arquivo de descoberta.
 - `init` e `analyze` ainda precisam do banco no próprio processo e, com o servidor ligado, saem com 4
   (`SERVER_RUNNING`). A análise passa a rodar no servidor quando os agentes chegarem (B7).
+
+## 10. Memória (`docgen memory`)
+
+A memória guarda o que vale lembrar entre uma tarefa e outra: preferências, convenções, decisões,
+contexto de cada projeto. Funciona sem Obsidian e sem vault (decisões D-38 a D-41 e D-45).
+
+**Onde as notas ficam.**
+
+- Sem vault, as notas ficam no banco criptografado do DocGen.
+- Com um vault conectado, as notas novas do DocGen viram arquivos Markdown em `DocGen/` dentro do
+  vault: `Global/` para as categorias globais, `Projects/<projeto>/` para as de projeto (as decisões
+  em `Projects/<projeto>/Decisions/`), `Sessions/` para progresso, problemas e sessões, e `Agents/`. As notas que já
+  estavam no banco só vão para o vault com `--export-notes`, porque lá elas ficam em texto puro.
+- `--include-folder <pasta>` deixa o DocGen ler e buscar notas de uma pasta do vault fora de
+  `DocGen/`. Essas notas são **só leitura**: o DocGen nunca muda um arquivo fora de `DocGen/`.
+  `memory edit` numa delas sai com 4 (`NOTE_READ_ONLY`).
+- O Obsidian não precisa estar aberto: o DocGen lê e escreve os arquivos direto. Uma nota mudada no
+  Obsidian é lida de novo no `memory sync`, e também antes de `memory search`, `memory list` e
+  `memory status` quando a última leitura tem mais de 10 segundos (`docgen.memory.sync-after`).
+- `memory disconnect` não apaga nenhum arquivo. O DocGen esquece as notas que leu no vault e as
+  propostas de mudança feitas a elas.
+
+**Categorias.** `PREFERENCE`, `PRINCIPLE` e `CONVENTION` são globais e não aceitam `--project`.
+`OBJECTIVE`, `STACK`, `ARCHITECTURE`, `CONTEXT` e `DECISION` são de um projeto: sem `--project`,
+vale o projeto da pasta atual. `PROGRESS`, `PROBLEM` e `SESSION` aceitam projeto ou não; sem
+`--project`, a nota é global. Uma nota com a mesma categoria, projeto e título de outra é recusada
+com 4 (`NOTE_EXISTS`), e a mensagem diz o id da que já existe.
+
+**Quem escreve.** O que você escreve com `memory add` e `memory edit` vale na hora. O que um agente
+escreve fica como **proposta** (`PROPOSED`) até você decidir com `memory approve` ou
+`memory reject`; a exceção são as categorias automáticas (por padrão, só `SESSION`). Propostas não
+aparecem na busca. `memory list --pending` mostra as que esperam decisão.
+
+**Mudar sem perder outra mudança.** `memory show` imprime o `Content hash`, o SHA-256 do texto da
+nota. `memory edit` aplica a mudança só se o texto ainda for aquele: com `--base-hash`, o da versão
+que você leu; sem ele, o da versão lida no começo do comando. Se o texto mudou no meio (no Obsidian,
+na interface gráfica, por outro comando), sai com 4 (`NOTE_CONFLICT`) e nada muda. O hash cobre só
+o texto: duas mudanças de título ao mesmo tempo não são detectadas, e vale a última.
+
+**Texto de arquivo.** `--body-file` lê um arquivo em UTF-8 de até 100.000 caracteres. Um arquivo em
+outra codificação é recusado com 2, em vez de virar caracteres trocados. A marca de ordem de bytes
+(BOM), que alguns editores põem no começo, é tirada.
+
+**Acentos no Linux.** A JVM lê os argumentos e os nomes de arquivo no locale em que o processo
+começou, e um contêiner, um `cron` ou um serviço muitas vezes começa sem nenhum. Sem um locale
+UTF-8:
+
+- um argumento com acento chegaria trocado, então o comando é recusado com 2 antes de gravar ou
+  buscar qualquer coisa. Isso vale para todos os comandos, não só para `memory`;
+- o vault conta como indisponível: a busca responde com a última leitura, e `connect`, `sync` e as
+  escritas no vault saem com 4 (`VAULT_UNAVAILABLE`). O DocGen não relê o vault nesse estado porque
+  tomaria cada nome com acento por outro arquivo e esqueceria as notas;
+- o texto na tela mostra `?` no lugar do que o terminal não representa, mas `-o json` sai com
+  escapes `\uXXXX` e não perde nada.
+
+A solução é começar o DocGen com um locale UTF-8, por exemplo `LC_ALL=C.UTF-8`. Para o
+`docgen serve`, vale o locale de quem o iniciou. Windows e macOS não têm esse problema com nomes de
+arquivo.
+
+**Busca.** `memory search` é lexical: acha as notas pelas palavras, com o ranking BM25, sem modelo e
+sem embeddings. Cada resultado mostra o id curto, a categoria, o título, a pontuação e um trecho. Uma
+nota lida de um arquivo sem o cabeçalho do DocGen não tem categoria e aparece com `-`.

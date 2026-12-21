@@ -50,13 +50,17 @@ para todos os endpoints, para que nenhum precise repeti-las.
 | Sem token, cookie ou código válido | `401` `UNAUTHENTICATED` |
 | `Host` ou `Origin` recusados | `403` `FORBIDDEN_ORIGIN` |
 | Recurso inexistente | `404` `NOT_FOUND` |
-| Conflito com o estado atual | `409` (`INVALID_STATE`, `APPROVAL_OUTDATED`, `RESUME_CONFLICT`, `PROJECT_EXISTS`, `REPOSITORY_UNAVAILABLE`, `TASK_ACTIVE`) |
+| Conflito com o estado atual | `409` (`INVALID_STATE`, `APPROVAL_OUTDATED`, `RESUME_CONFLICT`, `PROJECT_EXISTS`, `REPOSITORY_UNAVAILABLE`, `TASK_ACTIVE`, `NOTE_EXISTS`, `NOTE_CONFLICT`, `NOTE_READ_ONLY`, `VAULT_NOT_CONNECTED`, `VAULT_UNAVAILABLE`) |
 | Corpo grande demais | `413` `PAYLOAD_TOO_LARGE` |
 | Muitas requisições | `429` `RATE_LIMITED`, com `Retry-After` |
-| Dependência indisponível (engine, Ollama, vault) | `503` `DEPENDENCY_UNAVAILABLE` |
+| Dependência indisponível (engine, Ollama) | `503` `DEPENDENCY_UNAVAILABLE` |
 | Erro inesperado | `500` `INTERNAL_ERROR`, sem detalhe interno |
 
 `PATCH` usa semântica de *merge*: só os campos enviados mudam.
+
+Um vault que não pode ser usado é `409 VAULT_UNAVAILABLE`, não `503`: a causa está no computador do
+usuário (um disco desconectado, um servidor iniciado sem locale UTF-8), e tentar de novo sem mudar nada não resolve. `503` fica para os
+processos que o DocGen inicia e espera que voltem sozinhos, a engine e o Ollama.
 
 ## 4. Erros
 

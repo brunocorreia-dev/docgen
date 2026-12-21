@@ -365,6 +365,11 @@ Este documento continua a numeração do [registro de decisões](../arquitetura/
      `exportInternalNotes` na API). O ADR 0016 diz que conectar um vault exporta as notas; como o
      vault não é cifrado pelo DocGen (D-39), a cópia das notas do banco cifrado para ele acontece na
      conexão só quando o usuário pede. Sem o pedido, as notas internas continuam no H2 e na busca.
+  10. **Sem locale UTF-8, o vault fica indisponível.** No Linux a JVM escreve nomes de arquivo no
+     charset do locale. Num processo sem locale, cada nome com acento pareceria outro arquivo, e uma
+     leitura do vault apagaria do catálogo as notas e as propostas ligadas a elas. O vault inteiro
+     responde `VAULT_UNAVAILABLE` com a solução (`LC_ALL=C.UTF-8`), mesmo que hoje só tenha nomes
+     ASCII: funcionar até aparecer o primeiro acento seria pior.
 - **Alternativas descartadas:**
   - SnakeYAML: seria uma dependência direta nova e traria tipos e âncoras do YAML para um dado não
     confiável.
