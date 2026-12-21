@@ -81,6 +81,14 @@ public final class DataDirectory {
     return root.resolve("backups");
   }
 
+  /**
+   * Files that are valid only while a process runs, such as the server's discovery file (ADR 0013).
+   * Whoever writes here keeps the directory private to the user, as the keys directory.
+   */
+  public Path runtimeDirectory() {
+    return root.resolve("runtime");
+  }
+
   private static void restrictToOwner(Path directory) throws IOException {
     if (!Files.getFileStore(directory).supportsFileAttributeView("posix")) {
       return; // Windows: %LOCALAPPDATA% is already private to the user through its ACL.
