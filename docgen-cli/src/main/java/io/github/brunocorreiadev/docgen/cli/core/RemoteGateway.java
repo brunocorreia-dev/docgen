@@ -369,7 +369,12 @@ public final class RemoteGateway implements Gateway {
           RESUME_CONFLICT,
           PROJECT_EXISTS,
           REPOSITORY_UNAVAILABLE,
-          TASK_ACTIVE ->
+          TASK_ACTIVE,
+          NOTE_EXISTS,
+          NOTE_CONFLICT,
+          NOTE_READ_ONLY,
+          VAULT_NOT_CONNECTED,
+          VAULT_UNAVAILABLE ->
           ExitCodes.CONFLICT;
       case DEPENDENCY_UNAVAILABLE, RATE_LIMITED, UNAUTHENTICATED, FORBIDDEN_ORIGIN ->
           ExitCodes.UNAVAILABLE;

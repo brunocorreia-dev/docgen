@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: DocGen local API
-  version: 0.2.0-draft
+  version: 0.3.0-draft
   summary: Local REST API of the DocGen core, consumed by the Web GUI and by the CLI in client mode.
   description: |
     Source of truth for the communication between the DocGen backend and its frontends
@@ -48,6 +48,8 @@ tags:
     description: Specialised agents and their current activity.
   - name: Events
     description: Server-Sent Events stream for real-time updates.
+  - name: Memory
+    description: Persistent notes, the Obsidian vault and lexical search.
 
 paths:
   /system/health:
@@ -295,7 +297,10 @@ paths:
       tags: [Projects]
       operationId: removeProject
       summary: Remove the project registration
-      description: Deletes the project and its data stored by DocGen. Never deletes files in the repository.
+      description: |
+        Deletes the project and its data stored by DocGen, including its notes in the memory's
+        catalog. Never deletes files: not in the repository, and not the project's notes in the
+        vault, which the next scan of the vault lists again without a project.
       x-status: draft
       responses:
         "204":
@@ -675,6 +680,478 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
 
+  /memory:
+    get:
+      tags: [Memory]
+      operationId: getMemoryStatus
+      summary: State of the memory, its vault and its note counts
+      description: |
+        Without a vault, `vault` is null and the notes are kept in DocGen's encrypted database
+        (D-39): the memory works, nothing is missing. With a vault, a vault not scanned in the last
+        10 seconds is scanned first, so the counts include changes made in Obsidian.
+      x-status: draft
+      responses:
+        "200":
+          description: The memory's state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MemoryStatus"
+              example:
+                vault:
+                  path: /home/ana/Obsidian/Main
+                  includedFolders: [Journal]
+                  connectedAt: "2026-12-20T09:12:00Z"
+                  syncedAt: "2026-12-21T14:58:41Z"
+                  available: true
+                notes:
+                  active: 42
+                  proposed: 2
+                  internal: 2
+                  vault: 36
+                  folders: 6
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /memory/vault:
+    put:
+      tags: [Memory]
+      operationId: connectVault
+      summary: Connect an Obsidian vault, or change the included folders of the connected one
+      description: |
+        DocGen creates its `DocGen/` folder in the vault (with `Global/`, `Projects/`, `Agents/`
+        and `Sessions/`) and writes only there. It reads `DocGen/` and the `includedFolders` the
+        user opted into, which it never writes (D-40). Obsidian does not need to be running.
+
+        Notes kept in the database move to the vault only with `exportInternalNotes: true`: in the
+        vault they are plain files, outside DocGen's encryption, so the GUI must ask the user
+        first. New notes go to the vault from now on either way.
+
+        Sending the request again for the connected vault replaces its included folders. Another
+        vault while one is connected answers `409 INVALID_STATE`: disconnect first.
+      x-status: draft
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VaultConnect"
+            example:
+              path: /home/ana/Obsidian/Main
+              includedFolders: [Journal]
+              exportInternalNotes: false
+      responses:
+        "200":
+          description: Connected and scanned.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VaultConnected"
+              example:
+                status:
+                  vault:
+                    path: /home/ana/Obsidian/Main
+                    includedFolders: [Journal]
+                    connectedAt: "2026-12-20T09:12:00Z"
+                    syncedAt: "2026-12-20T09:12:01Z"
+                    available: true
+                  notes:
+                    active: 9
+                    proposed: 0
+                    internal: 3
+                    vault: 0
+                    folders: 6
+                exported: 0
+                sync:
+                  files: 6
+                  added: 6
+                  updated: 0
+                  removed: 0
+                  skipped: 0
+                  truncated: false
+                  syncedAt: "2026-12-20T09:12:01Z"
+        "400":
+          description: |
+            A field is invalid (`VALIDATION_FAILED`). `errors[].field` is `path` for a vault the
+            file guardian refuses (relative, missing, a system or personal folder, the DocGen data
+            folder, a `DocGen/` that is a link) and `includedFolders` for a folder that is not a
+            plain folder of the vault outside `DocGen/`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              example:
+                type: https://docgen.local/problems/validation-failed
+                title: Invalid request
+                status: 400
+                detail: One or more fields are invalid.
+                code: VALIDATION_FAILED
+                traceId: 2c4e6a8b0d1f3a5c
+                errors:
+                  - field: includedFolders
+                    message: "not a folder of the vault: Jornal"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/Conflict"
+    delete:
+      tags: [Memory]
+      operationId: disconnectVault
+      summary: Disconnect the vault
+      description: |
+        DocGen forgets the vault, its included folders, the notes found there and the pending
+        revisions of those notes. The files stay in the vault, untouched: connecting it again finds
+        them, with the same ids. Notes kept in the database stay.
+      x-status: draft
+      responses:
+        "200":
+          description: Disconnected; the memory's state now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MemoryStatus"
+              example:
+                vault: null
+                notes:
+                  active: 3
+                  proposed: 0
+                  internal: 3
+                  vault: 0
+                  folders: 0
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /memory/vault/sync:
+    post:
+      tags: [Memory]
+      operationId: syncVault
+      summary: Scan the vault now
+      description: |
+        Reads the changes made in Obsidian (notes created, edited, moved or deleted) at once,
+        instead of within the 10 seconds the reads wait for. `409 VAULT_NOT_CONNECTED` without a
+        vault, `409 VAULT_UNAVAILABLE` when its folder cannot be reached.
+      x-status: draft
+      responses:
+        "200":
+          description: What the scan found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SyncReport"
+              example:
+                files: 44
+                added: 1
+                updated: 2
+                removed: 0
+                skipped: 1
+                truncated: false
+                syncedAt: "2026-12-21T15:02:10Z"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /memory/search:
+    get:
+      tags: [Memory]
+      operationId: searchMemory
+      summary: Lexical search of the active notes
+      description: |
+        BM25 ranking over titles and bodies, case- and accent-insensitive (D-41); no semantic
+        search. Proposals are not searched: they are not knowledge until approved. With
+        `projectId`, the results are that project's notes plus the global ones (preferences,
+        principles, conventions, agent notes), which apply to every project.
+      x-status: draft
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: Words to look for.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 500
+        - name: projectId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: category
+          in: query
+          schema:
+            $ref: "#/components/schemas/NoteCategory"
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 10
+      responses:
+        "200":
+          description: The notes found, best first; `hits` is empty when nothing matches.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SearchResult"
+              example:
+                terms: [autenticacao, jwt]
+                hits:
+                  - note:
+                      id: 7b1e4c2a-9d3f-4a6b-8c5d-2e1f0a9b8c7d
+                      store: VAULT
+                      state: ACTIVE
+                      category: DECISION
+                      projectId: 3f0c1f8e-2d4b-4c55-9a43-7f0b8f1d2a10
+                      title: Autenticação com JWT
+                      origin: USER
+                      taskId: null
+                      managed: true
+                      editedOutside: false
+                      path: DocGen/Projects/docgen/Decisions/Autenticação com JWT.md
+                      contentHash: 9f2c4e6a8b0d1f3a5c7e9b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a1c3e5b7d9f1a
+                      revisionOf: null
+                      createdAt: "2026-12-20T10:00:00Z"
+                      updatedAt: "2026-12-20T10:00:00Z"
+                    score: 3.42
+                    snippet: Tokens JWT assinados com chave rotacionada a cada 30 dias.
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /memory/notes:
+    get:
+      tags: [Memory]
+      operationId: listNotes
+      summary: List notes, newest change first
+      description: |
+        Every filter is exact: `projectId` lists only that project's notes (unlike the search, it
+        does not add the global ones). `state=PROPOSED` lists what waits for the user's approval.
+      x-status: draft
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - name: limit
+          in: query
+          description: Page size.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: projectId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: category
+          in: query
+          schema:
+            $ref: "#/components/schemas/NoteCategory"
+        - name: state
+          in: query
+          schema:
+            $ref: "#/components/schemas/NoteState"
+      responses:
+        "200":
+          description: One page of notes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotePage"
+              example:
+                items:
+                  - id: 0c9d8e7f-6a5b-4c3d-9e2f-1a0b9c8d7e6f
+                    store: INTERNAL
+                    state: PROPOSED
+                    category: DECISION
+                    projectId: 3f0c1f8e-2d4b-4c55-9a43-7f0b8f1d2a10
+                    title: Autenticação com JWT
+                    origin: AGENT
+                    taskId: 5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d
+                    managed: true
+                    editedOutside: false
+                    path: null
+                    contentHash: 1b3d5f7a9c1e3b5d7f9a1c3e5b7d9f1a9f2c4e6a8b0d1f3a5c7e9b1d3f5a7c9e
+                    revisionOf: 7b1e4c2a-9d3f-4a6b-8c5d-2e1f0a9b8c7d
+                    createdAt: "2026-12-21T11:30:00Z"
+                    updatedAt: "2026-12-21T11:30:00Z"
+                nextCursor: null
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    post:
+      tags: [Memory]
+      operationId: createNote
+      summary: Write a note
+      description: |
+        A note the user writes: active at once, origin `USER`. It goes to the vault when one is
+        connected, otherwise to the database. Objective, stack, architecture, context and
+        decision notes need a `projectId`; preference, principle, convention and agent notes must
+        have none; progress, problem and session notes may have one. One note per category,
+        project and title: a second answers `409 NOTE_EXISTS`, with the existing note's id in
+        `detail`.
+      x-status: draft
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NoteCreate"
+            example:
+              category: CONVENTION
+              projectId: null
+              title: Mensagens de commit
+              body: Conventional Commits, em inglês, explicando o porquê.
+      responses:
+        "201":
+          description: The note, as stored.
+          headers:
+            Location:
+              description: URL of the new note.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NoteDetail"
+              example:
+                id: 2d4f6a8c-0e1b-4d3f-8a5c-7e9b1d3f5a7c
+                store: INTERNAL
+                state: ACTIVE
+                category: CONVENTION
+                projectId: null
+                title: Mensagens de commit
+                origin: USER
+                taskId: null
+                managed: true
+                editedOutside: false
+                path: null
+                contentHash: 5c7e9b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a1c3e5b7d9f1a9f2c4e6a8b0d1f3a
+                revisionOf: null
+                createdAt: "2026-12-21T15:10:00Z"
+                updatedAt: "2026-12-21T15:10:00Z"
+                body: Conventional Commits, em inglês, explicando o porquê.
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /memory/notes/{noteId}:
+    parameters:
+      - $ref: "#/components/parameters/NoteId"
+    get:
+      tags: [Memory]
+      operationId: getNote
+      summary: Get one note with its body
+      x-status: draft
+      responses:
+        "200":
+          description: The note.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NoteDetail"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      tags: [Memory]
+      operationId: updateNote
+      summary: Change a note's title or body
+      description: |
+        Send `baseHash`, the `contentHash` of the note as it was read, and the fields to change.
+        If the note changed since (in the GUI, the CLI or Obsidian), the answer is
+        `409 NOTE_CONFLICT` and nothing is written: read the note again and reapply the change.
+        Properties the user added in Obsidian (tags, aliases) are kept.
+
+        `409 NOTE_READ_ONLY` for a note DocGen did not write (`managed: false`, such as the notes
+        of an included folder): change it in Obsidian. `409 INVALID_STATE` for a proposal: approve
+        or reject it instead. `409 VAULT_UNAVAILABLE` when the note is in a vault that cannot be
+        reached.
+      x-status: draft
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NoteUpdate"
+            example:
+              body: Conventional Commits, em inglês, explicando o porquê e não o quê.
+              baseHash: 5c7e9b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a1c3e5b7d9f1a9f2c4e6a8b0d1f3a
+      responses:
+        "200":
+          description: The updated note.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NoteDetail"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /memory/notes/{noteId}/approve:
+    parameters:
+      - $ref: "#/components/parameters/NoteId"
+    post:
+      tags: [Memory]
+      operationId: approveNote
+      summary: Approve a note or a revision an agent proposed
+      description: |
+        A proposed note becomes active and searchable (and goes to the vault, if one is
+        connected). A proposed revision (`revisionOf` set) is applied to its note and disappears:
+        the answer is then the revised note, with the id of `revisionOf`. `409 NOTE_CONFLICT` when
+        that note changed after the revision was proposed; `409 INVALID_STATE` for a note that is
+        not a proposal.
+      x-status: draft
+      responses:
+        "200":
+          description: The note that is now active.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NoteDetail"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /memory/notes/{noteId}/reject:
+    parameters:
+      - $ref: "#/components/parameters/NoteId"
+    post:
+      tags: [Memory]
+      operationId: rejectNote
+      summary: Reject a proposal
+      description: |
+        Deletes the proposal; the audit trail keeps the decision. A note that is not a proposal
+        answers `409 INVALID_STATE`: notes are not deleted in this version.
+      x-status: draft
+      responses:
+        "204":
+          description: Rejected.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
   /events:
     get:
       tags: [Events]
@@ -786,6 +1263,13 @@ components:
       schema:
         type: string
         format: uuid
+    NoteId:
+      name: noteId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
     Cursor:
       name: cursor
       in: query
@@ -858,7 +1342,9 @@ components:
     Conflict:
       description: |
         The request conflicts with the current state. Codes: `INVALID_STATE` (transition not allowed),
-        `APPROVAL_OUTDATED`, `RESUME_CONFLICT`, `PROJECT_EXISTS`, `REPOSITORY_UNAVAILABLE`, `TASK_ACTIVE`.
+        `APPROVAL_OUTDATED`, `RESUME_CONFLICT`, `PROJECT_EXISTS`, `REPOSITORY_UNAVAILABLE`, `TASK_ACTIVE`,
+        and for the memory `NOTE_EXISTS`, `NOTE_CONFLICT`, `NOTE_READ_ONLY`, `VAULT_NOT_CONNECTED`,
+        `VAULT_UNAVAILABLE`.
       content:
         application/problem+json:
           schema:
@@ -1353,6 +1839,332 @@ components:
         currentTaskId:
           type: [string, "null"]
           format: uuid
+
+    NoteCategory:
+      type: string
+      description: |
+        Global: `PREFERENCE`, `PRINCIPLE`, `CONVENTION` (no project). Project: `OBJECTIVE`,
+        `STACK`, `ARCHITECTURE`, `CONTEXT` and decisions: `DECISION` (a project is required).
+        Operational: `PROGRESS`, `PROBLEM`, `SESSION` (project optional). `AGENT`: notes about
+        the agents themselves (no project).
+      enum:
+        - PREFERENCE
+        - PRINCIPLE
+        - CONVENTION
+        - OBJECTIVE
+        - STACK
+        - ARCHITECTURE
+        - CONTEXT
+        - DECISION
+        - PROGRESS
+        - PROBLEM
+        - SESSION
+        - AGENT
+
+    NoteState:
+      type: string
+      description: |
+        `ACTIVE` is knowledge: listed and searched. `PROPOSED` was written by an agent and waits
+        for the user's approval: listed, never searched, kept only in DocGen's database.
+      enum: [ACTIVE, PROPOSED]
+
+    Note:
+      type: object
+      description: A note without its body.
+      required:
+        - id
+        - store
+        - state
+        - category
+        - projectId
+        - title
+        - origin
+        - taskId
+        - managed
+        - editedOutside
+        - path
+        - contentHash
+        - revisionOf
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        store:
+          type: string
+          description: |
+            Where the note is kept: `INTERNAL` in DocGen's encrypted database, `VAULT` in the
+            vault's `DocGen/` folder, `FOLDER` in an included folder (read-only).
+          enum: [INTERNAL, VAULT, FOLDER]
+        state:
+          $ref: "#/components/schemas/NoteState"
+        category:
+          description: Null for a note of the vault without DocGen's frontmatter.
+          oneOf:
+            - $ref: "#/components/schemas/NoteCategory"
+            - type: "null"
+        projectId:
+          type: [string, "null"]
+          format: uuid
+          description: Null for a global note.
+        title:
+          type: string
+        origin:
+          type: string
+          description: |
+            Who wrote it: `USER` (through DocGen), `AGENT`, `TASK` (the task flow, from phase B7)
+            or `EXTERNAL` (a file of the vault DocGen did not write).
+          enum: [USER, AGENT, TASK, EXTERNAL]
+        taskId:
+          type: [string, "null"]
+          format: uuid
+          description: The task during which an agent wrote the note.
+        managed:
+          type: boolean
+          description: Whether DocGen wrote the note and may change it. False notes are read-only.
+        editedOutside:
+          type: boolean
+          description: |
+            Whether the user changed the note in Obsidian since DocGen last wrote it. An agent
+            never overwrites such a note: its change becomes a proposal.
+        path:
+          type: [string, "null"]
+          description: For a note in the vault, its path relative to the vault, `/`-separated.
+        contentHash:
+          type: string
+          pattern: "^[0-9a-f]{64}$"
+          description: SHA-256 of the body. Send it as `baseHash` to update the note.
+        revisionOf:
+          type: [string, "null"]
+          format: uuid
+          description: For a proposed revision, the note it would change.
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    NoteDetail:
+      description: |
+        A note with its body. The body is untrusted Markdown, from the user, an agent or a file of
+        the vault: render it as text or sanitized Markdown, never as raw HTML.
+      allOf:
+        - $ref: "#/components/schemas/Note"
+        - type: object
+          required: [body]
+          properties:
+            body:
+              type: string
+
+    NotePage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Note"
+        nextCursor:
+          type: [string, "null"]
+
+    NoteCreate:
+      type: object
+      required: [category, title, body]
+      additionalProperties: false
+      properties:
+        category:
+          $ref: "#/components/schemas/NoteCategory"
+        projectId:
+          type: [string, "null"]
+          format: uuid
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: One line, without control characters.
+        body:
+          type: string
+          minLength: 1
+          maxLength: 100000
+          description: Markdown.
+
+    NoteUpdate:
+      type: object
+      required: [baseHash]
+      additionalProperties: false
+      anyOf:
+        - required: [title]
+        - required: [body]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        body:
+          type: string
+          minLength: 1
+          maxLength: 100000
+        baseHash:
+          type: string
+          pattern: "^[0-9a-f]{64}$"
+          description: The `contentHash` of the note as it was read.
+
+    SearchResult:
+      type: object
+      required: [terms, hits]
+      properties:
+        terms:
+          type: array
+          description: The words looked up, lowercased and without accents, for highlighting.
+          items:
+            type: string
+        hits:
+          type: array
+          items:
+            $ref: "#/components/schemas/SearchHit"
+
+    SearchHit:
+      type: object
+      required: [note, score, snippet]
+      properties:
+        note:
+          $ref: "#/components/schemas/Note"
+        score:
+          type: number
+          description: BM25 score; only comparable between hits of the same search.
+        snippet:
+          type: string
+          description: One line of the body around a term. Untrusted text.
+
+    MemoryStatus:
+      type: object
+      required: [vault, notes]
+      properties:
+        vault:
+          description: Null while no vault is connected.
+          oneOf:
+            - $ref: "#/components/schemas/Vault"
+            - type: "null"
+        notes:
+          $ref: "#/components/schemas/NoteCounts"
+
+    Vault:
+      type: object
+      required: [path, includedFolders, connectedAt, syncedAt, available]
+      properties:
+        path:
+          type: string
+          description: Absolute path of the vault on this machine.
+        includedFolders:
+          type: array
+          description: Folders outside `DocGen/` that DocGen reads and never writes.
+          items:
+            type: string
+        connectedAt:
+          type: string
+          format: date-time
+        syncedAt:
+          type: [string, "null"]
+          format: date-time
+          description: End of the last complete scan.
+        available:
+          type: boolean
+          description: |
+            False when the vault's folder cannot be reached now (an unplugged disk). Searches use
+            the last scan; writes answer `409 VAULT_UNAVAILABLE`.
+
+    NoteCounts:
+      type: object
+      required: [active, proposed, internal, vault, folders]
+      description: "`active + proposed` equals `internal + vault + folders`."
+      properties:
+        active:
+          type: integer
+          minimum: 0
+        proposed:
+          type: integer
+          minimum: 0
+        internal:
+          type: integer
+          minimum: 0
+        vault:
+          type: integer
+          minimum: 0
+        folders:
+          type: integer
+          minimum: 0
+
+    VaultConnect:
+      type: object
+      required: [path]
+      additionalProperties: false
+      properties:
+        path:
+          type: string
+          minLength: 1
+          maxLength: 4096
+          description: Absolute path of the vault's folder.
+        includedFolders:
+          type: array
+          maxItems: 20
+          description: |
+            Folders of the vault outside `DocGen/` to read, relative to the vault (`Journal`,
+            `Work/Notes`). DocGen never writes them. Omit or send `[]` to read only `DocGen/`.
+          items:
+            type: string
+            minLength: 1
+            maxLength: 500
+        exportInternalNotes:
+          type: boolean
+          default: false
+          description: |
+            Move the notes kept in DocGen's encrypted database to the vault, as plain files. Only
+            on the user's explicit choice.
+
+    VaultConnected:
+      type: object
+      required: [status, exported, sync]
+      properties:
+        status:
+          $ref: "#/components/schemas/MemoryStatus"
+        exported:
+          type: integer
+          minimum: 0
+          description: Notes moved from the database to the vault.
+        sync:
+          $ref: "#/components/schemas/SyncReport"
+
+    SyncReport:
+      type: object
+      required: [files, added, updated, removed, skipped, truncated, syncedAt]
+      properties:
+        files:
+          type: integer
+          minimum: 0
+          description: Markdown files seen in `DocGen/` and the included folders.
+        added:
+          type: integer
+          minimum: 0
+        updated:
+          type: integer
+          minimum: 0
+          description: Notes whose content or place changed.
+        removed:
+          type: integer
+          minimum: 0
+          description: Notes whose file is gone.
+        skipped:
+          type: integer
+          minimum: 0
+          description: Files not read (too large, not UTF-8, unreadable).
+        truncated:
+          type: boolean
+          description: Whether the scan stopped at the maximum number of files.
+        syncedAt:
+          type: string
+          format: date-time
 
     EventType:
       type: string
