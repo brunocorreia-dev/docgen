@@ -41,21 +41,45 @@ public final class MemoryException extends RuntimeException {
     INVALID_VAULT_PATH
   }
 
+  /** The request field an {@code INVALID_VAULT_PATH} is about. */
+  public enum Field {
+    /** The vault's folder, or the {@code DocGen/} namespace in it. */
+    PATH,
+    /** One of the included folders. */
+    INCLUDED_FOLDERS
+  }
+
   private final Reason reason;
   private final List<UUID> noteIds;
+  private final Field field;
 
   MemoryException(Reason reason, String detail) {
     this(reason, detail, List.of());
   }
 
   MemoryException(Reason reason, String detail, List<UUID> noteIds) {
-    super(reason + ": " + detail);
+    this(reason, detail, noteIds, null, null);
+  }
+
+  private MemoryException(
+      Reason reason, String detail, List<UUID> noteIds, Field field, Throwable cause) {
+    super(reason + ": " + detail, cause);
     this.reason = Objects.requireNonNull(reason, "reason");
     this.noteIds = List.copyOf(noteIds);
+    this.field = field;
   }
 
   static MemoryException notFound(UUID id) {
     return new MemoryException(Reason.NOTE_NOT_FOUND, String.valueOf(id));
+  }
+
+  /**
+   * A path the memory cannot use. {@code cause} is the file guardian's refusal of the vault's path,
+   * when there is one: the API and the CLI word it as they word a refused repository path.
+   */
+  static MemoryException invalidPath(Field field, String detail, Throwable cause) {
+    return new MemoryException(
+        Reason.INVALID_VAULT_PATH, detail, List.of(), Objects.requireNonNull(field), cause);
   }
 
   static MemoryException invalid(String detail) {
@@ -67,6 +91,11 @@ public final class MemoryException extends RuntimeException {
   }
 
   /** For {@link Reason#NOTE_EXISTS}: the note that already exists. Empty otherwise. */
+  /** For {@link Reason#INVALID_VAULT_PATH}: the field at fault. Null otherwise. */
+  public Field field() {
+    return field;
+  }
+
   public List<UUID> noteIds() {
     return noteIds;
   }

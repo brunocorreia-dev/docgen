@@ -2,10 +2,13 @@ package io.github.brunocorreiadev.docgen.backend.memory;
 
 import static io.github.brunocorreiadev.docgen.backend.memory.MemoryServiceTest.refused;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assumptions.assumeThat;
 
 import io.github.brunocorreiadev.docgen.backend.BackendContext;
 import io.github.brunocorreiadev.docgen.backend.files.AuthorizedWriter;
+import io.github.brunocorreiadev.docgen.backend.files.RepositoryPathException;
+import io.github.brunocorreiadev.docgen.backend.memory.MemoryException.Field;
 import io.github.brunocorreiadev.docgen.backend.memory.MemoryException.Reason;
 import io.github.brunocorreiadev.docgen.backend.workspace.ProjectService;
 import java.io.IOException;
@@ -15,6 +18,7 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -286,9 +290,11 @@ class MemoryVaultTest {
     Files.createDirectories(vault.resolve("A/B"));
     Files.createDirectories(vault.resolve(".obsidian"));
 
-    refused(
-        () -> memory.connect(new VaultConnection("relative/vault", List.of(), false)),
-        Reason.INVALID_VAULT_PATH);
+    assertThatThrownBy(
+            () -> memory.connect(new VaultConnection("relative/vault", List.of(), false)))
+        .isInstanceOfSatisfying(
+            MemoryException.class, e -> assertThat(e.field()).isEqualTo(Field.PATH))
+        .hasCauseInstanceOf(RepositoryPathException.class);
     for (List<String> folders :
         List.of(
             List.of("../outside"),
@@ -299,9 +305,9 @@ class MemoryVaultTest {
             List.of("A", "A/B"),
             List.of(vault.resolve("A").toString()),
             Arrays.asList("A", null))) {
-      refused(
+      refusedPath(
           () -> memory.connect(new VaultConnection(vault.toString(), folders, false)),
-          Reason.INVALID_VAULT_PATH);
+          Field.INCLUDED_FOLDERS);
     }
     assertThat(memory.status().vault()).as("nothing was connected").isNull();
 
@@ -319,7 +325,7 @@ class MemoryVaultTest {
       assumeThat(false).as("symbolic links not available: " + e).isTrue();
     }
 
-    refused(() -> memory.connect(connection(vault)), Reason.INVALID_VAULT_PATH);
+    refusedPath(() -> memory.connect(connection(vault)), Field.PATH);
     assertThat(memory.status().vault()).isNull();
   }
 
@@ -365,5 +371,16 @@ class MemoryVaultTest {
   private static UUID newProject(String name) throws IOException {
     Path repository = Files.createDirectories(temp.resolve("repo-" + counter++));
     return projects.create(name, repository.toString()).id();
+  }
+
+  /** An {@code INVALID_VAULT_PATH} that names the field the API reports it on. */
+  private static void refusedPath(ThrowingCallable call, Field field) {
+    assertThatThrownBy(call)
+        .isInstanceOfSatisfying(
+            MemoryException.class,
+            e -> {
+              assertThat(e.reason()).isEqualTo(Reason.INVALID_VAULT_PATH);
+              assertThat(e.field()).isEqualTo(field);
+            });
   }
 }

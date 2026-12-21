@@ -696,8 +696,8 @@ public class MemoryService {
     try {
       return pathPolicy.validate(input);
     } catch (RepositoryPathException e) {
-      throw new MemoryException(
-          MemoryException.Reason.INVALID_VAULT_PATH, "the vault path is refused: " + e.problem());
+      throw MemoryException.invalidPath(
+          MemoryException.Field.PATH, "the vault path is refused: " + e.problem(), e);
     }
   }
 
@@ -772,21 +772,17 @@ public class MemoryService {
     try {
       for (Path folder : folders) {
         if (Files.isSymbolicLink(folder)) {
-          throw new MemoryException(
-              MemoryException.Reason.INVALID_VAULT_PATH,
+          throw namespaceRefused(
               "a DocGen folder of the vault is a link: " + root.relativize(folder));
         }
         if (!Files.exists(folder, LinkOption.NOFOLLOW_LINKS)) {
           Files.createDirectory(folder);
         } else if (!Files.isDirectory(folder, LinkOption.NOFOLLOW_LINKS)) {
-          throw new MemoryException(
-              MemoryException.Reason.INVALID_VAULT_PATH,
-              "not a folder: " + root.relativize(folder));
+          throw namespaceRefused("not a folder: " + root.relativize(folder));
         }
       }
       if (!namespace.toRealPath().startsWith(root)) {
-        throw new MemoryException(
-            MemoryException.Reason.INVALID_VAULT_PATH, "the DocGen folder leads outside the vault");
+        throw namespaceRefused("the DocGen folder leads outside the vault");
       }
     } catch (IOException e) {
       throw MarkdownVaultProvider.unavailable(e);
@@ -794,7 +790,12 @@ public class MemoryService {
   }
 
   private static MemoryException invalidFolder(String detail) {
-    return new MemoryException(MemoryException.Reason.INVALID_VAULT_PATH, detail);
+    return MemoryException.invalidPath(MemoryException.Field.INCLUDED_FOLDERS, detail, null);
+  }
+
+  /** The vault's own {@code DocGen/} folder is unusable: the vault path is at fault. */
+  private static MemoryException namespaceRefused(String detail) {
+    return MemoryException.invalidPath(MemoryException.Field.PATH, detail, null);
   }
 
   private static MemoryException notConnected() {
