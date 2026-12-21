@@ -4,7 +4,7 @@
 |---|---|
 | Documento | Como a GUI Web consome a API local |
 | Status | **Rascunho** (contrato `0.2.0-draft`) |
-| Data | 2026-12-19 |
+| Data | 2026-12-21 |
 | Público | Responsável pelo Frontend (Antigravity) |
 | Relacionados | [openapi.yaml](openapi.yaml), [Convenções](api-conventions.md), [Changelog do contrato](CHANGELOG.md), [Arquitetura de destino](../architecture/target-architecture.md) |
 
@@ -13,14 +13,19 @@
 | Parte | Estado |
 |---|---|
 | Contrato `openapi.yaml` (System, Projects, Tasks, Agents, Events) | **Rascunho** publicado; pode mudar até ser marcado como estável |
-| Servidor (`docgen serve`, `docgen ui`) | Ainda não implementado (fase B4 do [roadmap](../implementation/backend-roadmap.md)) |
-| Regras das tarefas (estados, aprovação, cancelamento, retomada) | Implementadas no Core (B3) e usáveis pela CLI (`docgen task`, `docgen plan`). Os endpoints chegam na B4 com as mesmas regras e os mesmos códigos de erro. Nenhuma tarefa é criada por pedido antes da B7 |
+| Servidor `docgen serve` | **Implementado (B4).** Serve System, Session, Projects, Tasks e Events (SSE) em `http://127.0.0.1:7311` |
+| Agents | Está no contrato como `x-status: planned`: `GET /agents` responde `404` até os agentes existirem (B7) |
+| `docgen ui` (abre o navegador com o código de sessão) e a GUI servida pelo Java | Ainda não implementado (B9). Até lá, use a sessão de desenvolvimento da seção 2.1 |
+| Regras das tarefas (estados, aprovação, cancelamento, retomada) | Implementadas no Core (B3) e servidas pelos endpoints de Tasks com os mesmos códigos de erro. Nenhuma tarefa é criada por pedido antes da B7: `POST /tasks` está como `x-status: planned` e responde `405` |
 | Memory, Architecture, Executions, Models | Ainda não estão no contrato; entram nas fases B5 a B8 |
 
-Até o servidor existir, use **mocks gerados do contrato**. Os exemplos do `openapi.yaml` servem de
-dados de mock.
+Os testes de conformidade do backend conferem cada resposta do servidor contra o `openapi.yaml`.
+Os exemplos do contrato continuam servindo de dados de mock para os testes da GUI.
 
 ## 1. Sessão
+
+Este é o fluxo da GUI entregue. O `docgen ui` chega na B9; até lá, use a sessão de
+desenvolvimento da [seção 2.1](#21-sessão-de-desenvolvimento-provisória-até-a-b9).
 
 1. O usuário roda `docgen ui`. O servidor sobe em `127.0.0.1:<porta>` e o navegador abre
    `http://127.0.0.1:<porta>/#code=<código>`.
@@ -37,13 +42,41 @@ legível por JavaScript, de propósito.
 
 ## 2. Desenvolvimento local
 
+- Rode o servidor com `docgen serve` (porta padrão `7311`; `--port <n>` escolhe outra, e
+  `--port 0` deixa o sistema escolher). Ele imprime o endereço quando está pronto e para com
+  `Ctrl+C` (ou `kill <PID>`).
+- O servidor grava `<pasta de dados>/runtime/server.json` (permissão `0600`) com endereço, porta,
+  PID, versão do contrato e o **token** de acesso. O arquivo some quando o servidor para. A pasta de
+  dados padrão é `~/.local/share/docgen` no Linux, `~/Library/Application Support/DocGen` no macOS e
+  `%LOCALAPPDATA%\DocGen` no Windows; `--data-dir` ou `DOCGEN_DATA_DIR` escolhem outra.
 - A API não tem CORS. Em desenvolvimento, configure o servidor do frontend para fazer **proxy** de
   `/api` para `http://127.0.0.1:<porta>` e mantenha a GUI na mesma origem.
 - O servidor confere `Host` e `Origin`: o proxy deve reescrever `Host` para `127.0.0.1:<porta>` e
   repassar `Origin` como `http://127.0.0.1:<porta>`. Caso contrário, o resultado é `403
-  FORBIDDEN_ORIGIN`.
+  FORBIDDEN_ORIGIN`. O proxy deve repassar `Sec-Fetch-Site` sem alterar: é essa conferência que
+  recusa um site de fora que tente usar o proxy.
 - Em produção, o Java serve os arquivos estáticos da GUI na mesma porta. A entrega do build (pasta e
   formato) será combinada antes da fase B9.
+
+### 2.1. Sessão de desenvolvimento (provisória, até a B9)
+
+Quem emite o código de sessão da seção 1 é o `docgen ui`, que chega na B9. Até lá, o navegador não
+consegue uma sessão no servidor real. A saída provisória fica **só no proxy de desenvolvimento**:
+
+1. O proxy lê `token` de `runtime/server.json` a cada requisição (o token muda a cada `serve`).
+2. O proxy acrescenta `Authorization: Bearer <token>` à requisição que repassa para `/api`.
+3. O token fica no processo do servidor de desenvolvimento. Ele **não** vai para o código do
+   navegador, para o `localStorage` nem para o bundle.
+
+Condições para usar essa saída:
+
+- O servidor de desenvolvimento escuta só em `127.0.0.1` e recusa `Host` desconhecido (proteção
+  contra DNS rebinding). Com o token no proxy, qualquer página servida por ele fala com a API.
+- Ela não existe no build de produção. O fluxo da seção 1 continua sendo o da GUI entregue.
+- O servidor não registra o token em log, e o proxy também não deve registrar.
+
+Com o token, `POST /api/v1/session` não é necessário. O `EventSource` passa pelo proxy e recebe o
+mesmo cabeçalho.
 
 ## 3. Cliente TypeScript
 

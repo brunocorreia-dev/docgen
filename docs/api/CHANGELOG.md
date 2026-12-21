@@ -4,10 +4,9 @@ Formato: cada versão lista o motivo, os endpoints afetados e se a mudança é c
 ([convenções §1](api-conventions.md#1-versão-e-compatibilidade)). Toda entrada é avisada ao
 responsável pelo Frontend antes do merge.
 
-## 0.2.0-draft — em andamento (fase B4)
+## 0.2.0-draft — 2026-12-21 (fase B4)
 
-Esta versão só vale quando a `backend` for mesclada na `main`; até lá, esta seção cresce a cada
-commit da B4.
+Vale a partir da mesclagem da `backend` na `main` (PR da B4).
 
 **Motivo:** a fase B4 implementa a API. Os endpoints de System, Projects e Tasks já respondem, e
 a implementação mostrou pontos que o rascunho deixava errados ou em aberto.
@@ -53,7 +52,10 @@ a implementação mostrou pontos que o rascunho deixava errados ou em aberto.
   `GET /system/status`, `GET|POST /projects`, `GET|PATCH|DELETE /projects/{projectId}`,
   `GET /projects/{projectId}/inspection`, `GET /tasks`, `GET /tasks/{taskId}`,
   `GET /tasks/{taskId}/transitions`, `GET /tasks/{taskId}/plan` e
-  `POST /tasks/{taskId}/approve|reject|cancel|resume` e `GET /events`.
+  `POST /tasks/{taskId}/approve|reject|cancel|resume`, `GET /events` e
+  `POST|DELETE /session`. Quem emite o código de `POST /session` é o `docgen ui`, que chega na B9.
+- Fora do contrato, sem mudança nele: a CLI passa a usar o servidor quando ele está rodando (modo
+  cliente, ADR 0013), pelos mesmos endpoints que a GUI usa.
 
 **Compatibilidade:** compatível (MINOR). Para o Frontend:
 
@@ -68,7 +70,11 @@ a implementação mostrou pontos que o rascunho deixava errados ou em aberto.
 - `POST /tasks/{taskId}/cancel` responde `202` com a tarefa no corpo: trate `202` como sucesso;
 - envie `version` como inteiro, exatamente o que o usuário leu;
 - abra o stream de eventos antes de carregar o estado pelo REST, recarregue ao receber
-  `stream.reset`, feche o `EventSource` depois do logout e não abra mais de 4 streams por sessão.
+  `stream.reset`, feche o `EventSource` depois do logout e não abra mais de 4 streams por sessão;
+- o servidor real roda com `docgen serve`, na porta 7311. Até a B9 não há quem emita o código de
+  sessão: em desenvolvimento, use a sessão provisória do
+  [guia de integração §2.1](frontend-integration.md#21-sessão-de-desenvolvimento-provisória-até-a-b9),
+  com o token só no proxy.
 
 ## 0.1.2-draft — 2026-12-19
 
