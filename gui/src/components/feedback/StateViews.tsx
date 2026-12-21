@@ -59,6 +59,10 @@ function problemRecoveryHint(code: string | undefined): string | null {
       return 'The plan or change set was updated since you opened it. Review the latest version before approving.';
     case 'INVALID_STATE':
       return 'This resource changed state outside this view (for example, via the CLI). Reload to inspect the current state.';
+    case 'RESUME_CONFLICT':
+      return 'Repository files changed after the interruption (listed above). Restore the modified files or cancel this task.';
+    case 'TASK_ACTIVE':
+      return 'This project still has an active task. Cancel or wait for active tasks to finish before removing the registration.';
     case 'DEPENDENCY_UNAVAILABLE':
       return 'A local dependency (engine, Ollama, or vault) is currently unavailable. Check System Status or Models.';
     case 'RATE_LIMITED':

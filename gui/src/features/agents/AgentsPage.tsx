@@ -80,6 +80,17 @@ export function AgentsPage() {
             message={agentsQuery.error.message}
             onRetry={() => void agentsQuery.refetch()}
           />
+        ) : isApiError(agentsQuery.error) && agentsQuery.error.kind === 'NOT_FOUND' ? (
+          <EmptyState
+            title="Agent runtime endpoint planned for Backend phase B7"
+            description="The connected DocGen server implements OpenAPI 0.2.0-draft where GET /api/v1/agents is marked x-status: planned (404). Specialized agent state will appear automatically once the Agent Engine ships in B7."
+            action={
+              <Button size="sm" variant="secondary" onClick={() => void agentsQuery.refetch()}>
+                <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />
+                Check Again
+              </Button>
+            }
+          />
         ) : (
           <ErrorState
             title="Could not load agents"

@@ -77,5 +77,44 @@ describe('Projects feature', () => {
       expect(screen.getByRole('heading', { name: 'ledger-api', level: 1 })).toBeInTheDocument();
     });
     expect(screen.getByText('Architecture not analyzed yet')).toBeInTheDocument();
+
+    // Rename project via PATCH
+    await user.click(screen.getByRole('button', { name: /rename/i }));
+    const renameInput = screen.getByLabelText('New Project Name');
+    await user.clear(renameInput);
+    await user.type(renameInput, 'ledger-core');
+    await user.click(screen.getByRole('button', { name: /save name/i }));
+
+    expect(
+      await screen.findByRole('heading', { name: 'ledger-core', level: 1 }),
+    ).toBeInTheDocument();
+
+    // Enable write policy with explicit confirmation
+    await user.click(screen.getByRole('button', { name: /allow writes/i }));
+    expect(screen.getByText(/allow approved writes to this repository/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /enable writes/i }));
+    expect(await screen.findByText('WRITE_ALLOWED')).toBeInTheDocument();
+
+    // Remove newly created project (no active tasks) and navigate back to Projects list
+    await user.click(screen.getByRole('button', { name: /^remove$/i }));
+    expect(screen.getByText(/no files inside the repository on disk are ever deleted/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /remove project/i }));
+
+    expect(await screen.findByRole('heading', { name: 'Projects', level: 1 })).toBeInTheDocument();
+  });
+
+  it('refuses removing a project with active tasks and displays 409 TASK_ACTIVE guidance', async () => {
+    const user = userEvent.setup();
+    renderProjectsApp('/projects/proj-docgen-core');
+
+    expect(
+      await screen.findByRole('heading', { name: 'docgen-core', level: 1 }),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /^remove$/i }));
+    await user.click(screen.getByRole('button', { name: /remove project/i }));
+
+    expect(await screen.findByText(/has active tasks/i)).toBeInTheDocument();
+    expect(screen.getByText(/code: task_active/i)).toBeInTheDocument();
   });
 });

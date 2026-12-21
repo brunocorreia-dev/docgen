@@ -208,6 +208,7 @@ function WorkspaceStateProvider({
       return;
     }
 
+    let previousState: SseConnectionState = 'idle';
     const sseClient = new SseClient({
       url: `${apiClient.baseUrl}/api/v1/events`,
       eventSourceFactory: sseEventSourceFactory,
@@ -218,6 +219,19 @@ function WorkspaceStateProvider({
         }
       },
       onStateChange: (nextState, attempt) => {
+        // Per docs/api/frontend-integration.md §5, reload REST state after a dropped stream
+        // reconnects so transitions committed during disconnection are never missed.
+        if (previousState === 'reconnecting' && nextState === 'connected') {
+          handleRealtimeEvent(queryClient, {
+            id: 'reconnect-sync',
+            type: 'stream.reset',
+            timestamp: new Date().toISOString(),
+            taskId: null,
+            executionId: null,
+            payload: {},
+          });
+        }
+        previousState = nextState;
         setSseState(nextState);
         setSseReconnectAttempt(attempt);
       },

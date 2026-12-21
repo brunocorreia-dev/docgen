@@ -366,4 +366,139 @@ describe('OpenAPI 0.1.1-draft contract compliance', () => {
 
     await client.deleteSession();
   });
+
+  it('supports OpenAPI 0.2.0-draft B4 server behavior: planned 404 /agents, PATCH/DELETE /projects, idPrefix, and bidi comment guard', async () => {
+    const projectId = '3f0c1f8e-2d4b-4c55-9a43-7f0b8f1d2a10';
+    const taskId = '9b2e4c11-5d0a-4f7e-8a3b-1c2d3e4f5a6b';
+
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = init?.method ?? 'GET';
+
+      if (method === 'GET' && url === '/api/v1/system/status') {
+        return jsonResponse({
+          overall: 'UP',
+          components: [
+            { name: 'database', state: 'UP', detail: null },
+            { name: 'keyVault', state: 'UP', detail: null },
+            { name: 'engine', state: 'DISABLED', detail: null },
+            { name: 'modelProvider', state: 'UP', detail: null },
+            { name: 'memory', state: 'DISABLED', detail: null },
+          ],
+          projects: 1,
+          activeTasks: 0,
+          checkedAt: '2026-12-21T04:00:00Z',
+        });
+      }
+      if (method === 'GET' && url === '/api/v1/system/version') {
+        return jsonResponse({
+          application: '0.2.0',
+          apiContract: '0.2.0-draft',
+          engineContract: '1',
+        });
+      }
+      if (method === 'GET' && url === '/api/v1/agents') {
+        // Per CHANGELOG 0.2.0-draft: GET /agents is x-status: planned (404) until B7
+        return new Response(
+          JSON.stringify({
+            type: 'https://docgen.local/problems/not-found',
+            title: 'Not Found',
+            status: 404,
+            detail: 'Agents endpoint is planned for phase B7.',
+            code: 'NOT_FOUND',
+          }),
+          { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
+        );
+      }
+      if (method === 'GET' && url === '/api/v1/projects') {
+        return jsonResponse({
+          items: [
+            {
+              id: projectId,
+              name: 'docgen',
+              repositoryPath: '/home/ana/code/docgen',
+              repositoryWriteAllowed: false,
+              createdAt: '2026-12-21T03:00:00Z',
+              updatedAt: '2026-12-21T03:00:00Z',
+            },
+          ],
+          nextCursor: 'cursor-page-2-opaque-token',
+        });
+      }
+      if (method === 'PATCH' && url === `/api/v1/projects/${projectId}`) {
+        // Strict JSON merge semantics (`ProjectUpdate` additionalProperties: false)
+        expect(init?.body).toBe(JSON.stringify({ repositoryWriteAllowed: true }));
+        return jsonResponse({
+          id: projectId,
+          name: 'docgen',
+          repositoryPath: '/home/ana/code/docgen',
+          repositoryWriteAllowed: true,
+          createdAt: '2026-12-21T03:00:00Z',
+          updatedAt: '2026-12-21T04:10:00Z',
+        });
+      }
+      if (method === 'DELETE' && url === `/api/v1/projects/${projectId}`) {
+        return new Response(null, { status: 204 });
+      }
+      if (method === 'GET' && url === '/api/v1/tasks') {
+        return jsonResponse({ items: [], nextCursor: null });
+      }
+      if (method === 'GET' && url === '/api/v1/tasks?idPrefix=9b2e4c11') {
+        return jsonResponse({
+          items: [
+            {
+              id: taskId,
+              projectId,
+              request: 'Short CLI id prefix search',
+              state: 'PLANNING',
+              pendingApproval: null,
+              progress: { completedSteps: 0, totalSteps: null, currentStep: null },
+              failure: null,
+              createdAt: '2026-12-21T03:10:00Z',
+              updatedAt: '2026-12-21T03:10:00Z',
+            },
+          ],
+          nextCursor: null,
+        });
+      }
+
+      throw new Error(`Unexpected 0.2.0-draft request: ${method} ${url}`);
+    });
+
+    const client = createDocGenClient(
+      { baseUrl: '', dataMode: 'live', requestTimeoutMs: 5_000 },
+      fetchMock,
+    );
+
+    // Overview must succeed cleanly even when GET /agents returns 404 (planned until B7)
+    const overview = await client.getOverview();
+    expect(overview.data.health.status).toBe('UP');
+    expect(overview.data.agents).toEqual([]);
+    expect(overview.data.projects).toHaveLength(1);
+
+    // Cursor metadata preserved from ProjectPage
+    const projectPage = await client.listProjects();
+    expect(projectPage.nextCursor).toBe('cursor-page-2-opaque-token');
+
+    // PATCH /projects/{id} sends only changed fields
+    const updated = await client.updateProject(projectId, { repositoryWriteAllowed: true });
+    expect(updated.data.repositoryWriteAllowed).toBe(true);
+
+    // DELETE /projects/{id} accepts 204 No Content
+    await client.removeProject(projectId);
+
+    // Short CLI hex ID uses server-side idPrefix query parameter
+    const prefixed = await client.listTasks({ query: '9b2e4c11' });
+    expect(prefixed.data).toHaveLength(1);
+    expect(prefixed.data[0]?.id).toBe(taskId);
+
+    // Rejection comment with bidi override character (U+202E) must be rejected before HTTP
+    await expect(
+      client.rejectTask(taskId, {
+        kind: 'PLAN',
+        version: 1,
+        comment: 'Hidden bidi \u202E override',
+      }),
+    ).rejects.toThrow();
+  });
 });

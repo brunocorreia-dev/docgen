@@ -5,6 +5,7 @@ import {
   RepositoryStatusSchema,
   TaskFailureSchema,
   TaskStatusSchema,
+  hasDisallowedCommentCharacters,
   type AffectedFile,
   type ProjectDetail,
   type ProjectSummary,
@@ -21,12 +22,14 @@ import {
 } from '@/types/domain';
 
 /**
- * Zod schemas and pure normalizers aligned to DocGen's local API contract (`0.1.1-draft`,
+ * Zod schemas and pure normalizers aligned to DocGen's local API contract (`0.2.0-draft`,
  * docs/api/openapi.yaml + docs/api/CHANGELOG.md + docs/api/frontend-integration.md).
  *
  * Unknown fields sent by future Backend versions are ignored by Zod's default strip behavior
  * per docs/api/api-conventions.md §1.
  */
+
+export const OPENAPI_TASK_ID_PREFIX_PATTERN = /^[0-9a-fA-F-]{1,36}$/;
 
 export const OpenApiHealthSchema = z.object({
   status: z.enum(['UP']),
@@ -69,7 +72,7 @@ export type OpenApiProject = z.infer<typeof OpenApiProjectSchema>;
 
 export const OpenApiProjectPageSchema = z.object({
   items: z.array(OpenApiProjectSchema),
-  nextCursor: z.string().nullable(),
+  nextCursor: z.string().max(1024).nullable(),
 });
 export type OpenApiProjectPage = z.infer<typeof OpenApiProjectPageSchema>;
 
@@ -114,7 +117,7 @@ export type OpenApiTask = z.infer<typeof OpenApiTaskSchema>;
 
 export const OpenApiTaskPageSchema = z.object({
   items: z.array(OpenApiTaskSchema),
-  nextCursor: z.string().nullable(),
+  nextCursor: z.string().max(1024).nullable(),
 });
 export type OpenApiTaskPage = z.infer<typeof OpenApiTaskPageSchema>;
 
@@ -153,7 +156,15 @@ export const OpenApiApprovalDecisionSchema = z.object({
 export const OpenApiRejectionDecisionSchema = z.object({
   kind: ApprovalKindSchema,
   version: z.number().int().min(1),
-  comment: z.string().trim().min(1).max(4000),
+  comment: z
+    .string()
+    .trim()
+    .min(1, 'Rejection comment must not be blank.')
+    .max(4000, 'Rejection comment must be at most 4000 characters.')
+    .refine(
+      (value) => !hasDisallowedCommentCharacters(value),
+      'Rejection comment cannot contain control or invisible formatting characters.',
+    ),
 });
 
 const EXTENSION_STACK_LABELS: Record<string, string> = {
@@ -226,7 +237,7 @@ export function normalizeOpenApiSystemStatus(
 
   return {
     status: overallStatus,
-    backendVersion: version?.application ?? '0.1.1-draft',
+    backendVersion: version?.application ?? '0.2.0-draft',
     provider: {
       provider: 'ollama',
       status: providerState,
@@ -296,7 +307,7 @@ export function normalizeOpenApiProjectDetail(
     ? 'MISSING'
     : summary.repositoryStatus;
 
-  // Per CHANGELOG 0.1.1-draft: `excluded.total` counts excluded paths (an ignored directory counts once),
+  // Per CHANGELOG 0.1.1-draft / 0.2.0-draft: `excluded.total` counts excluded paths (an ignored directory counts once),
   // never individual files inside excluded directories.
   const excludedReasons = inspection
     ? Object.entries(inspection.excluded.byReason)
@@ -324,6 +335,17 @@ export function normalizeOpenApiProjectDetail(
     createdAt: project.createdAt,
     structure,
     architecture: null,
+    inspection: inspection
+      ? {
+          includedFiles: inspection.includedFiles,
+          includedBytes: inspection.includedBytes,
+          truncated: inspection.truncated,
+          excludedPathsTotal: inspection.excluded.total,
+          excludedByReason: inspection.excluded.byReason,
+          extensions: inspection.extensions,
+          inspectedAt: inspection.inspectedAt,
+        }
+      : null,
     recentActivity: [],
     taskCount: options?.taskCount ?? 0,
     activeTaskCount: options?.activeTaskCount ?? 0,

@@ -17,6 +17,8 @@ export function createStubLiveClient(
     listProjects: unimplemented,
     getProject: unimplemented,
     registerProject: unimplemented,
+    updateProject: unimplemented,
+    removeProject: unimplemented,
     listTasks: unimplemented,
     getTask: unimplemented,
     approveTask: unimplemented,
