@@ -12,6 +12,7 @@ import io.github.brunocorreiadev.docgen.backend.workspace.WorkspaceException;
 import io.github.brunocorreiadev.docgen.cli.core.MemoryHints;
 import io.github.brunocorreiadev.docgen.cli.output.Output;
 import java.io.PrintWriter;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import org.slf4j.Logger;
@@ -45,6 +46,15 @@ final class ErrorReporter implements IExecutionExceptionHandler, IParameterExcep
   public int handleParseException(ParameterException ex, String[] args) {
     CommandLine command = ex.getCommandLine();
     Output output = context.output();
+    if (UndecodedArguments.in(Arrays.asList(args))) {
+      // Whatever Picocli found wrong (a path it cannot convert, say) follows from this.
+      output.error(
+          "VALIDATION_FAILED",
+          UndecodedArguments.MESSAGE,
+          UndecodedArguments.HINT,
+          ExitCodes.USAGE);
+      return ExitCodes.USAGE;
+    }
     String hint = "Run '" + command.getCommandSpec().qualifiedName() + " --help' for the usage.";
     if (ex instanceof UnmatchedArgumentException unmatched
         && !unmatched.getSuggestions().isEmpty()) {

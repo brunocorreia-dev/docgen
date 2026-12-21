@@ -4,6 +4,9 @@ import java.util.Arrays;
 import picocli.CommandLine;
 import picocli.CommandLine.Help;
 import picocli.CommandLine.Help.Ansi;
+import picocli.CommandLine.ParameterException;
+import picocli.CommandLine.ParseResult;
+import picocli.CommandLine.RunLast;
 
 /**
  * Builds the command tree for one invocation and runs it.
@@ -36,6 +39,7 @@ public final class Cli {
         .setOut(context.out())
         .setErr(context.err())
         .setColorScheme(Help.defaultColorScheme(ansi(context, args)))
+        .setExecutionStrategy(Cli::runReadable)
         .setExecutionExceptionHandler(reporter)
         .setParameterExceptionHandler(reporter)
         // "-o json" and "-o JSON" both work; abbreviations stay off so scripts keep working when
@@ -43,6 +47,14 @@ public final class Cli {
         .setCaseInsensitiveEnumValuesAllowed(true)
         .setAbbreviatedOptionsAllowed(false)
         .setAbbreviatedSubcommandsAllowed(false);
+  }
+
+  /** Runs the command, unless an argument arrived damaged: it would be stored or searched so. */
+  private static int runReadable(ParseResult parsed) {
+    if (UndecodedArguments.in(parsed.originalArgs())) {
+      throw new ParameterException(parsed.commandSpec().commandLine(), UndecodedArguments.MESSAGE);
+    }
+    return new RunLast().execute(parsed);
   }
 
   /**

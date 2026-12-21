@@ -84,6 +84,25 @@ class RootCommandTest {
   }
 
   @Test
+  void anArgumentTheJvmCouldNotDecodeIsRefusedBeforeTheCoreOpens() {
+    // "Decisão" as a JVM without a UTF-8 locale receives it.
+    String damaged = "Decis\uFFFD\uFFFDo";
+
+    Result title =
+        cli.run("memory", "add", "--category", "PRINCIPLE", "--title", damaged, "--body", "x");
+    Result withAnotherMistake = cli.run("-o", "json", "memory", "search", damaged, "--bogus");
+
+    assertThat(title.exitCode()).isEqualTo(ExitCodes.USAGE);
+    assertThat(title.err())
+        .contains("error: " + UndecodedArguments.MESSAGE)
+        .contains("hint: " + UndecodedArguments.HINT);
+    assertThat(withAnotherMistake.exitCode()).isEqualTo(ExitCodes.USAGE);
+    JsonNode error = JsonMapper.builder().build().readTree(withAnotherMistake.err()).get("error");
+    assertThat(error.get("code").asString()).isEqualTo("VALIDATION_FAILED");
+    assertThat(error.get("hint").asString()).isEqualTo(UndecodedArguments.HINT);
+  }
+
+  @Test
   void theOutputFormatIgnoresCase() {
     assertThat(cli.run("-o", "JSON", "--version").exitCode()).isZero();
     assertThat(cli.run("-o", "json", "--version").exitCode()).isZero();

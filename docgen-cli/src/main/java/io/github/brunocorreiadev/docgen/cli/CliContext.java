@@ -62,6 +62,7 @@ public final class CliContext implements AutoCloseable {
   private Gateway gateway;
   private boolean closed;
   private Output output;
+  private boolean asciiJson;
 
   // Cancellation state, shared with the shutdown hook's thread.
   private final List<Runnable> interruptActions = new CopyOnWriteArrayList<>();
@@ -118,16 +119,23 @@ public final class CliContext implements AutoCloseable {
     this.serverConnector = Objects.requireNonNull(serverConnector, "serverConnector");
   }
 
-  /** The context of the running JVM: real streams, environment, console and Core. */
-  public static CliContext system(PrintWriter out, PrintWriter err) {
-    return new CliContext(
-        out,
-        err,
-        System.getenv(),
-        Path.of(""),
-        Path.of(System.getProperty("user.home")),
-        Prompter.system(),
-        InProcessCore::open);
+  /**
+   * The context of the running JVM: real streams, environment, console and Core.
+   *
+   * @param asciiJson whether the streams cannot carry all of Unicode (see {@link Output})
+   */
+  public static CliContext system(PrintWriter out, PrintWriter err, boolean asciiJson) {
+    CliContext context =
+        new CliContext(
+            out,
+            err,
+            System.getenv(),
+            Path.of(""),
+            Path.of(System.getProperty("user.home")),
+            Prompter.system(),
+            InProcessCore::open);
+    context.asciiJson = asciiJson;
+    return context;
   }
 
   public GlobalOptions options() {
@@ -163,7 +171,7 @@ public final class CliContext implements AutoCloseable {
   public Output output() {
     synchronized (outputLock) {
       if (output == null) {
-        output = new Output(out, err, options.json(), colorEnabled());
+        output = new Output(out, err, options.json(), colorEnabled(), asciiJson);
       }
       return output;
     }
