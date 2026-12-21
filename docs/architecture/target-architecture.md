@@ -86,6 +86,17 @@ processos:
 | Nenhum DocGen ativo | A CLI executa **em processo**: adquire o bloqueio, inicia o contexto Spring sem servidor web, executa o comando e encerra. |
 | `docgen serve` / `docgen ui` ativo | O servidor detém o bloqueio e publica um **arquivo de descoberta** (`<dados>/runtime/server.json`, permissão `0600`, com porta, PID e token). A CLI detecta o servidor e passa a ser **cliente HTTP** da mesma API `/api/v1`. |
 | Arquivo de descoberta órfão (processo morto) | A CLI confere o PID e o bloqueio; arquivo inválido é removido e a execução segue em processo. |
+| Servidor de outra versão do contrato | A CLI sai com 4 (`SERVER_RUNNING`), com as duas versões na mensagem: não lê respostas de outro contrato nem abre o banco ao lado dele. |
+
+**Implementação (B4).** A CLI só acredita no arquivo de descoberta quando o PID está vivo **e** o
+endereço responde `GET /api/v1/system/version` com o token em até 5 s. Qualquer falha leva ao
+modo em processo, e quem pega o bloqueio apaga o arquivo que sobrou. No modo cliente, os comandos
+`project`, `task`, `plan` e `status` passam por uma interface `Gateway` com duas implementações
+(`LocalGateway`, `RemoteGateway`). Um teste roda os mesmos comandos nos dois modos e exige saída,
+erro e código de saída iguais. `init`, `analyze` e outro `serve` ainda precisam do Core no
+processo e saem com `SERVER_RUNNING` enquanto um servidor roda; a análise vai para o servidor com
+os agentes (B7). `Ctrl+C` no modo cliente para de esperar a resposta; o servidor conclui a
+transação em andamento.
 
 Comandos que não precisam do Core — `--version`, `--help` e erros de uso — respondem **sem
 iniciar o Spring**, para manter a CLI rápida e utilizável em scripts.

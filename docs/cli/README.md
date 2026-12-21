@@ -316,8 +316,8 @@ $ docgen serve
 DocGen server running at http://127.0.0.1:7311
 API:           http://127.0.0.1:7311/api/v1 (contract 0.2.0-draft)
 PID:           48213
-Data:          /home/ana/.local/share/DocGen
-Log:           /home/ana/.local/share/DocGen/logs/docgen.log
+Data:          /home/ana/.local/share/docgen
+Log:           /home/ana/.local/share/docgen/logs/docgen.log
 
 Other docgen commands on this data directory now send their work to this server.
 Press Ctrl+C to stop it.
@@ -339,7 +339,7 @@ Press Ctrl+C to stop it.
   pronto, e nada mais na saída padrão. Um script pode ler essa linha e seguir:
 
   ```json
-  {"url":"http://127.0.0.1:7311","port":7311,"pid":48213,"dataDirectory":"/home/ana/.local/share/DocGen","version":"0.1.0","apiContract":"0.2.0-draft"}
+  {"url":"http://127.0.0.1:7311","port":7311,"pid":48213,"dataDirectory":"/home/ana/.local/share/docgen","version":"0.1.0","apiContract":"0.2.0-draft"}
   ```
 
 - O log da API (requisições recusadas, falhas) vai para o mesmo `logs/docgen.log`; o terminal só
