@@ -732,7 +732,7 @@ public class MemoryService {
       if (raw == null || raw.isBlank()) {
         throw invalidFolder("an included folder is empty");
       }
-      String folder = raw.strip().replace('\\', '/').replaceAll("/+$", "");
+      String folder = NoteText.withoutTrailing(raw.strip().replace('\\', '/'), '/');
       if (folder.startsWith("/") || folder.matches("^[A-Za-z]:.*")) {
         throw invalidFolder("an included folder must be relative to the vault");
       }

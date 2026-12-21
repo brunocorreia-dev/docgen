@@ -1,7 +1,6 @@
 package io.github.brunocorreiadev.docgen.backend.memory;
 
 import io.github.brunocorreiadev.docgen.backend.files.AuthorizedWriter;
-import java.util.regex.Pattern;
 
 /**
  * Checks and normal forms for the text of a note. Text written through DocGen (by the user or an
@@ -62,10 +61,21 @@ final class NoteText {
    * make a note look edited by the user.
    */
   static String bodyHash(String body) {
-    return AuthorizedWriter.sha256(TRAILING_BREAKS.matcher(lineBreaks(body)).replaceFirst(""));
+    return AuthorizedWriter.sha256(withoutTrailing(lineBreaks(body), '\n'));
   }
 
-  private static final Pattern TRAILING_BREAKS = Pattern.compile("\\n+$");
+  /**
+   * The text without the {@code last} characters at its end. A loop and not the expression {@code
+   * "\n+$"}, which tries every character of a long run again: a file of blank lines in the vault
+   * would hold the memory for minutes.
+   */
+  static String withoutTrailing(String text, char last) {
+    int end = text.length();
+    while (end > 0 && text.charAt(end - 1) == last) {
+      end--;
+    }
+    return text.substring(0, end);
+  }
 
   /**
    * The title folded for comparison (case, accents, punctuation and spacing ignored): "Autenticação

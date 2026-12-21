@@ -35,9 +35,16 @@ final class Terms {
 
   private Terms() {}
 
-  /** Lower case, accents removed, every run of other characters turned into one space. */
+  /**
+   * Lower case, accents removed, every run of other characters turned into one space.
+   *
+   * <p>Accents written as separate marks go first: the normalizer sorts each run of marks, in time
+   * that grows with the square of the run, and nothing here needs them sorted. What is left are the
+   * few marks each accented letter decomposes to.
+   */
   static String fold(String text) {
-    String decomposed = Normalizer.normalize(text, Normalizer.Form.NFKD);
+    String bare = MARKS.matcher(text).replaceAll("");
+    String decomposed = Normalizer.normalize(bare, Normalizer.Form.NFKD);
     String plain = MARKS.matcher(decomposed).replaceAll("").toLowerCase(Locale.ROOT);
     return SEPARATORS.matcher(plain).replaceAll(" ").strip();
   }
