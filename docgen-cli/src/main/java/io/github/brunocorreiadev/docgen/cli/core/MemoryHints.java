@@ -22,7 +22,7 @@ public final class MemoryHints {
       "Connect one with 'docgen memory connect <vault-path>'.";
 
   public static final String VAULT_UNAVAILABLE =
-      "Make the vault's folder reachable again, or run 'docgen memory disconnect'.";
+      "Fix that, or run 'docgen memory disconnect' to go on without the vault.";
 
   public static final String INVALID_VAULT_PATH =
       "Choose the folder of your vault, and folders inside it with --include-folder.";

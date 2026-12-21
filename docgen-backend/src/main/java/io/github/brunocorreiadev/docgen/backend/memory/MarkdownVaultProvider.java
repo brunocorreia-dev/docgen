@@ -2,6 +2,7 @@ package io.github.brunocorreiadev.docgen.backend.memory;
 
 import io.github.brunocorreiadev.docgen.backend.files.AuthorizedWriter;
 import io.github.brunocorreiadev.docgen.backend.files.WriteRefusedException;
+import io.github.brunocorreiadev.docgen.backend.platform.FileNames;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -104,6 +105,7 @@ class MarkdownVaultProvider implements MemoryProvider {
    * replaced by a link to somewhere else, stops every write.
    */
   static Path available(VaultState vault) {
+    requireUnicodeFileNames();
     try {
       Path real = vault.root().toRealPath();
       if (!real.equals(vault.root())
@@ -114,6 +116,21 @@ class MarkdownVaultProvider implements MemoryProvider {
       return real;
     } catch (IOException e) {
       throw unavailable(e);
+    }
+  }
+
+  /**
+   * Refuses the whole vault in a process that cannot express its file names, even if the names it
+   * holds today are plain ASCII. A scan would take every accented name for another file: the notes
+   * would leave the catalog, and the proposals to change them would go too. Refused here, the vault
+   * is only out of reach: searches answer from the last scan and nothing is lost.
+   */
+  static void requireUnicodeFileNames() {
+    if (!FileNames.unicode()) {
+      throw new MemoryException(
+          MemoryException.Reason.VAULT_UNAVAILABLE,
+          "DocGen was started without a UTF-8 locale and cannot use file names with accents;"
+              + " start it with LC_ALL=C.UTF-8");
     }
   }
 

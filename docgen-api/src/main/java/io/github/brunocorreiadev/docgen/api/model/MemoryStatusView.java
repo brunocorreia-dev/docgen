@@ -18,7 +18,7 @@ public record MemoryStatusView(VaultView vault, NoteCountsView notes) {
         vault == null
             ? null
             : new VaultView(
-                vault.path().toString(),
+                vault.path(),
                 vault.includedFolders(),
                 vault.connectedAt().toString(),
                 Objects.toString(vault.syncedAt(), null),

@@ -10,6 +10,7 @@ import io.github.brunocorreiadev.docgen.backend.files.AuthorizedWriter;
 import io.github.brunocorreiadev.docgen.backend.files.RepositoryPathException;
 import io.github.brunocorreiadev.docgen.backend.memory.MemoryException.Field;
 import io.github.brunocorreiadev.docgen.backend.memory.MemoryException.Reason;
+import io.github.brunocorreiadev.docgen.backend.platform.FileNames;
 import io.github.brunocorreiadev.docgen.backend.workspace.ProjectService;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -70,7 +71,7 @@ class MemoryVaultTest {
     for (String folder : List.of("Global", "Projects", "Agents", "Sessions")) {
       assertThat(vault.resolve("DocGen").resolve(folder)).isDirectory();
     }
-    assertThat(connected.status().vault().path()).isEqualTo(vault);
+    assertThat(connected.status().vault().path()).isEqualTo(vault.toString());
     assertThat(connected.status().vault().available()).isTrue();
     assertThat(connected.exported()).isZero();
     NoteInfo info = note.info();
@@ -360,6 +361,37 @@ class MemoryVaultTest {
   }
 
   // ---------------------------------------------------------------------------------------------
+
+  /**
+   * Accents in the vault's folder, an included folder, a file DocGen names and one the user named:
+   * each is stored in the catalog as text and must lead back to the same file.
+   */
+  @Test
+  void accentedNamesLeadBackToTheirFiles() throws IOException {
+    assertThat(FileNames.unicode()).as("the tests run in a UTF-8 locale (parent POM)").isTrue();
+    Path vault =
+        Files.createDirectories(temp.resolve("Cofre de anotações-" + counter++)).toRealPath();
+    Path written = Files.createDirectories(vault.resolve("Reuniões")).resolve("Sessão — 日本.md");
+    Files.writeString(written, "Combinamos o cardápio.");
+
+    VaultConnected connected =
+        memory.connect(new VaultConnection(vault.toString(), List.of("Reuniões"), false));
+    NoteDetail note =
+        memory.create(new NoteContent(MemoryCategory.PRINCIPLE, null, "Decisão rápida", "Um."));
+    memory.update(note.info().id(), new NoteUpdate(null, "Dois.", note.info().contentHash()));
+    Files.writeString(written, "Combinamos o orçamento.");
+    SyncReport report = memory.sync();
+
+    assertThat(connected.status().vault().path()).isEqualTo(vault.toString());
+    assertThat(connected.sync().added()).isEqualTo(1);
+    assertThat(note.info().path()).isEqualTo("DocGen/Global/Decisão rápida.md");
+    assertThat(Files.readString(vault.resolve(note.info().path()))).endsWith("---\nDois.");
+    assertThat(report.updated()).isEqualTo(1);
+    assertThat(report.removed()).isZero();
+    assertThat(memory.search(MemorySearch.of("orcamento")).hits())
+        .extracting(hit -> hit.note().title())
+        .containsExactly("Sessão — 日本");
+  }
 
   private static VaultConnection connection(Path vault) {
     return new VaultConnection(vault.toString(), List.of(), false);

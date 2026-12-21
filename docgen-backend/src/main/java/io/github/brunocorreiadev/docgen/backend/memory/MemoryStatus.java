@@ -1,6 +1,5 @@
 package io.github.brunocorreiadev.docgen.backend.memory;
 
-import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
 
@@ -14,11 +13,11 @@ public record MemoryStatus(Vault vault, Counts notes) {
   /**
    * @param includedFolders folders outside {@code DocGen/} the user opted into, read-only (D-40)
    * @param syncedAt end of the last complete scan; null before the first
-   * @param available false when the vault's folder cannot be reached now (an unplugged disk): the
-   *     catalog still answers searches, writes are refused
+   * @param available false when the vault cannot be used now (an unplugged disk, a process that
+   *     cannot express its file names): the catalog still answers searches, writes are refused
    */
   public record Vault(
-      Path path,
+      String path,
       List<String> includedFolders,
       Instant connectedAt,
       Instant syncedAt,

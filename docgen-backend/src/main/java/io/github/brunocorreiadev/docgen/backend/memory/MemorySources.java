@@ -30,7 +30,7 @@ class MemorySources {
             (rs, row) ->
                 new VaultState(
                     rs.getObject(1, UUID.class),
-                    Path.of(rs.getString(2)),
+                    rs.getString(2),
                     rs.getObject(3, Timestamp.class).toInstant(),
                     instant(rs.getObject(4, Timestamp.class)),
                     folders(rs.getObject(1, UUID.class))));

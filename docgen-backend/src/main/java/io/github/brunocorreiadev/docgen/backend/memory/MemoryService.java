@@ -407,10 +407,12 @@ public class MemoryService {
    *
    * @throws MemoryException {@code INVALID_VAULT_PATH} for a path the file guardian refuses (a
    *     system folder, the home folder, the data folder) or an included folder that is not a plain
-   *     folder of the vault; {@code INVALID_STATE} when another vault is connected
+   *     folder of the vault; {@code INVALID_STATE} when another vault is connected; {@code
+   *     VAULT_UNAVAILABLE} when this process cannot express the names of its files
    */
   public VaultConnected connect(VaultConnection request) {
     Objects.requireNonNull(request, "request");
+    MarkdownVaultProvider.requireUnicodeFileNames();
     Path root = vaultPath(request.path());
     List<String> included = includedFolders(root, request.includedFolders());
     lock.lock();
@@ -635,7 +637,7 @@ public class MemoryService {
             .vault()
             .map(v ->
                 new MemoryStatus.Vault(
-                    v.root(),
+                    v.location(),
                     v.folders().stream().map(VaultState.Folder::location).toList(),
                     v.connectedAt(),
                     v.syncedAt(),
