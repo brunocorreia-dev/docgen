@@ -254,6 +254,9 @@ interfaces.
 **Testes:** vault temporário real (sem Obsidian), symlinks e caminhos fora do namespace, nota editada
 pelo usuário, nomes Unicode e caminhos do Windows, busca com ranking esperado.
 
+**Situação em 2026-12-21:** em andamento. O modelo das notas, o frontmatter e a escrita controlada
+estão na [D-45](../architecture/architecture-decisions.md#d-45).
+
 ### B6 — Knowledge Engine
 
 | Tarefa | Entrega |
