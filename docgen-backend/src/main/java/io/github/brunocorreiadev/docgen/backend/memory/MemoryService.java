@@ -5,10 +5,13 @@ import io.github.brunocorreiadev.docgen.backend.audit.AuditService;
 import io.github.brunocorreiadev.docgen.backend.workspace.ProjectService;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
@@ -30,6 +33,7 @@ public class MemoryService {
 
   private final MemoryNoteRepository notes;
   private final NoteSearch search;
+  private final LexicalIndex index;
   private final InternalMemoryProvider internal;
   private final ProjectFolders folders;
   private final ProjectService projects;
@@ -45,6 +49,7 @@ public class MemoryService {
   MemoryService(
       MemoryNoteRepository notes,
       NoteSearch search,
+      LexicalIndex index,
       InternalMemoryProvider internal,
       ProjectFolders folders,
       ProjectService projects,
@@ -53,6 +58,7 @@ public class MemoryService {
       PlatformTransactionManager transactionManager) {
     this.notes = notes;
     this.search = search;
+    this.index = index;
     this.internal = internal;
     this.folders = folders;
     this.projects = projects;
@@ -78,7 +84,7 @@ public class MemoryService {
           MemoryNote.managed(
               UUID.randomUUID(), NoteState.ACTIVE, checked, NoteOrigin.USER, null, now());
       place(note, null);
-      notes.save(note);
+      save(note);
       record(Actor.USER, "MEMORY_NOTE_CREATED", note);
       return NoteDetail.of(note);
     });
@@ -105,7 +111,52 @@ public class MemoryService {
     });
   }
 
+  /**
+   * Finds ACTIVE notes by their words, ranked by BM25 (D-41). The text is folded the same way as
+   * the notes, so "autenticacao" finds "Autenticação".
+   *
+   * @throws MemoryException {@code INVALID_INPUT} when the text has no searchable word, only stop
+   *     words or punctuation
+   */
+  public SearchResult search(MemorySearch query) {
+    Objects.requireNonNull(query, "query");
+    List<String> terms =
+        Terms.of(query.text()).stream().distinct().limit(LexicalIndex.MAX_QUERY_TERMS).toList();
+    if (terms.isEmpty()) {
+      throw MemoryException.invalid("the search text has no word to look for");
+    }
+    return reads.execute(status -> {
+      List<LexicalIndex.Scored> scored =
+          index.search(terms, query.projectId(), query.category(), query.limit());
+      Map<UUID, MemoryNote> found = new HashMap<>();
+      notes
+          .findAllById(scored.stream().map(LexicalIndex.Scored::noteId).toList())
+          .forEach(n -> found.put(n.id(), n));
+      Set<String> wanted = Set.copyOf(terms);
+      List<SearchResult.Hit> hits = new ArrayList<>(scored.size());
+      for (LexicalIndex.Scored s : scored) {
+        MemoryNote note = found.get(s.noteId());
+        if (note != null) {
+          hits.add(
+              new SearchResult.Hit(NoteInfo.of(note), s.score(), Snippets.of(note.body(), wanted)));
+        }
+      }
+      return new SearchResult(terms, hits);
+    });
+  }
+
   // ---------------------------------------------------------------------------------------------
+
+  /**
+   * Saves a note and its terms. The row is flushed first: the terms refer to it, and the index
+   * writes them with plain SQL in the same transaction.
+   */
+  private void save(MemoryNote note) {
+    IndexedText text = IndexedText.of(note.title(), note.body());
+    note.termCount(text.length());
+    notes.saveAndFlush(note);
+    index.write(note.id(), text);
+  }
 
   /** Checks text written through DocGen, the category's project rule and the project itself. */
   private NoteContent checked(NoteContent content) {
