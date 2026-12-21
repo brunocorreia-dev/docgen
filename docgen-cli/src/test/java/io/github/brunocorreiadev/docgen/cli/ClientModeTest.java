@@ -5,6 +5,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.sun.net.httpserver.HttpServer;
 import io.github.brunocorreiadev.docgen.api.server.ServerDiscovery;
 import io.github.brunocorreiadev.docgen.api.system.ApiVersion;
+import io.github.brunocorreiadev.docgen.backend.memory.MemoryCategory;
+import io.github.brunocorreiadev.docgen.backend.memory.MemoryService;
+import io.github.brunocorreiadev.docgen.backend.memory.NoteContent;
+import io.github.brunocorreiadev.docgen.backend.memory.NoteState;
 import io.github.brunocorreiadev.docgen.backend.platform.DataDirectory;
 import io.github.brunocorreiadev.docgen.backend.tasks.PlanDraft;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskService;
@@ -151,6 +155,193 @@ class ClientModeTest {
         .isEqualTo(ExitCodes.NOT_FOUND);
     assertThat(remote.get(List.of("plan", "approve", plannedId, "--version", "7")).exitCode())
         .isEqualTo(ExitCodes.CONFLICT);
+  }
+
+  @Test
+  void memoryCommandsGiveTheSameAnswersThroughTheServerAsInProcess() throws Exception {
+    Path repository = repository("billing");
+    Path vault = Files.createDirectories(temp.resolve("vault"));
+    ServerCore server = ServerCore.start(data(), 0);
+    resources.add(server);
+    UUID project =
+        server.service(ProjectService.class).create("billing", repository.toString()).id();
+    MemoryService memory = server.service(MemoryService.class);
+    String preference =
+        memory
+            .create(
+                new NoteContent(
+                    MemoryCategory.PREFERENCE, null, "Prefer records", "Use records for DTOs."))
+            .info()
+            .id()
+            .toString();
+    memory.create(
+        new NoteContent(
+            MemoryCategory.DECISION, project, "Records for events", "Events are records."));
+    String proposal =
+        memory
+            .agentWrite(
+                new NoteContent(
+                    MemoryCategory.CONVENTION, null, "Name tests by behavior", "Say what it does."),
+                null)
+            .info()
+            .id()
+            .toString();
+    String pref = preference.substring(0, 8);
+    String prop = proposal.substring(0, 8);
+
+    // Answers and refusals: the memory's own (Core) and the CLI's checks made before the gateway.
+    List<List<String>> commands =
+        List.of(
+            List.of("memory", "status"),
+            List.of("memory", "list"),
+            List.of("memory", "list", "--pending"),
+            List.of("memory", "list", "--category", "DECISION", "--project", "billing"),
+            List.of("memory", "search", "records"),
+            List.of("memory", "search", "records", "--project", "billing", "--limit", "5"),
+            List.of("memory", "show", pref),
+            List.of("memory", "show", prop),
+            List.of("memory", "show", "00000000-0000-4000-8000-000000000000"),
+            List.of("memory", "show", "zz"),
+            List.of(
+                "memory",
+                "add",
+                "--category",
+                "PREFERENCE",
+                "--title",
+                "Prefer records",
+                "--body",
+                "again"),
+            List.of(
+                "memory",
+                "add",
+                "--category",
+                "PREFERENCE",
+                "--project",
+                "billing",
+                "--title",
+                "Global",
+                "--body",
+                "text"),
+            List.of("memory", "edit", pref, "--body", "new", "--base-hash", "a".repeat(64)),
+            List.of("memory", "edit", prop, "--body", "new"),
+            List.of("memory", "approve", pref),
+            List.of("memory", "reject", pref, "--yes"),
+            List.of("memory", "sync"),
+            List.of("memory", "disconnect", "--yes"),
+            List.of("memory", "connect", temp.resolve("missing").toString()),
+            List.of("memory", "connect", vault.toString(), "--include-folder", "../outside"),
+            List.of("memory", "list", "--limit", "0"));
+    Map<List<String>, Result> remote = runAll(client(), commands);
+    server.close();
+
+    try (InProcessCore core = InProcessCore.open(data())) {
+      Map<List<String>, Result> local = runAll(client().sharedCore(core), commands);
+      for (List<String> command : commands) {
+        Result there = remote.get(command);
+        Result here = local.get(command);
+        assertThat(there.out()).as("standard output of %s", command).isEqualTo(here.out());
+        assertThat(there.err()).as("standard error of %s", command).isEqualTo(here.err());
+        assertThat(there.exitCode()).as("exit code of %s", command).isEqualTo(here.exitCode());
+      }
+    }
+    // The refusals are the Core's, mapped on each side, not one failure repeated.
+    Map<List<String>, Integer> expected = new LinkedHashMap<>();
+    expected.put(commands.get(8), ExitCodes.NOT_FOUND);
+    expected.put(commands.get(10), ExitCodes.CONFLICT);
+    expected.put(commands.get(11), ExitCodes.USAGE);
+    expected.put(commands.get(12), ExitCodes.CONFLICT);
+    expected.put(commands.get(13), ExitCodes.CONFLICT);
+    expected.put(commands.get(14), ExitCodes.CONFLICT);
+    expected.put(commands.get(16), ExitCodes.CONFLICT);
+    expected.put(commands.get(18), ExitCodes.USAGE);
+    expected.put(commands.get(19), ExitCodes.USAGE);
+    expected.forEach((command, exitCode) ->
+        assertThat(remote.get(command).exitCode()).as("%s", command).isEqualTo(exitCode));
+    assertThat(remote.get(commands.get(8)).err()).contains("No such note.");
+    assertThat(remote.get(commands.get(10)).err()).contains("NOTE_EXISTS", preference);
+    assertThat(remote.get(commands.get(12)).err()).contains("NOTE_CONFLICT");
+    assertThat(remote.get(commands.get(14)).err()).contains("this note is not a proposal");
+    assertThat(remote.get(commands.get(16)).err()).contains("VAULT_NOT_CONNECTED");
+    assertThat(remote.get(commands.get(18)).err()).contains("path must be an existing directory");
+    assertThat(remote.get(commands.get(19)).err()).contains("includedFolders");
+  }
+
+  @Test
+  void memoryChangesTypedInTheCliAreMadeByTheServer() throws Exception {
+    Path repository = repository("billing");
+    Path vault = Files.createDirectories(temp.resolve("vault"));
+    Files.createDirectories(vault.resolve("Notes"));
+    Files.writeString(vault.resolve("Notes/Ideas.md"), "# Ideas\n\nCache the invoices.\n");
+    ServerCore server = ServerCore.start(data(), 0);
+    resources.add(server);
+    server.service(ProjectService.class).create("billing", repository.toString());
+    MemoryService memory = server.service(MemoryService.class);
+    UUID kept =
+        memory
+            .agentWrite(
+                new NoteContent(MemoryCategory.PRINCIPLE, null, "Small steps", "One at a time."),
+                null)
+            .info()
+            .id();
+    UUID dropped =
+        memory
+            .agentWrite(
+                new NoteContent(MemoryCategory.PRINCIPLE, null, "Big bang", "All at once."), null)
+            .info()
+            .id();
+
+    Result connected =
+        client()
+            .run("-o", "json", "memory", "connect", vault.toString(), "--include-folder", "Notes");
+    assertThat(connected.exitCode()).as(connected.err()).isZero();
+    assertThat(JSON.readTree(connected.out()).get("status").get("notes").get("folders").asLong())
+        .isEqualTo(1);
+
+    Result added =
+        new CliRunner(repository)
+            .env(CliContext.DATA_DIR_ENV, data().toString())
+            .run(
+                "-o",
+                "json",
+                "memory",
+                "add",
+                "--category",
+                "DECISION",
+                "--title",
+                "Invoices are cached",
+                "--body",
+                "For an hour.");
+    assertThat(added.exitCode()).as(added.err()).isZero();
+    UUID note = UUID.fromString(JSON.readTree(added.out()).get("id").asString());
+
+    Result edited =
+        client().run("-o", "json", "memory", "edit", note.toString(), "--body", "For a day.");
+    Result approved = client().run("-o", "json", "memory", "approve", kept.toString());
+    Result rejected = client().run("-o", "json", "memory", "reject", dropped.toString(), "--yes");
+    Result found = client().run("-o", "json", "memory", "search", "invoices");
+
+    assertThat(edited.exitCode()).as(edited.err()).isZero();
+    assertThat(approved.exitCode()).as(approved.err()).isZero();
+    // 204 No Content through the server: the CLI prints the id it rejected.
+    assertThat(rejected.exitCode()).as(rejected.err()).isZero();
+    assertThat(JSON.readTree(rejected.out()).get("id").asString()).isEqualTo(dropped.toString());
+    assertThat(found.exitCode()).as(found.err()).isZero();
+    assertThat(JSON.readTree(found.out()).get("hits")).hasSize(2);
+
+    // The DECISION note was written into the vault and is about the directory's project.
+    assertThat(memory.get(note).body()).isEqualTo("For a day.");
+    assertThat(memory.get(note).info().projectId()).isNotNull();
+    assertThat(memory.get(note).info().path()).startsWith("DocGen/");
+    assertThat(memory.get(kept).info().state()).isEqualTo(NoteState.ACTIVE);
+    assertThat(memory.findByIdPrefix(dropped.toString(), 1)).isEmpty();
+
+    Path written = vault.resolve(memory.get(note).info().path());
+    Result disconnected = client().run("-o", "json", "memory", "disconnect", "--yes");
+    assertThat(disconnected.exitCode()).as(disconnected.err()).isZero();
+    assertThat(memory.status().vault()).isNull();
+    // DocGen forgets the vault's notes; the files stay.
+    assertThat(written).isRegularFile();
+    assertThat(vault.resolve("Notes/Ideas.md")).isRegularFile();
   }
 
   private static Map<List<String>, Result> runAll(CliRunner cli, List<List<String>> commands) {

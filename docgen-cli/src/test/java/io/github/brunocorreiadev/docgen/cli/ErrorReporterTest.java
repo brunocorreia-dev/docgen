@@ -8,13 +8,17 @@ import io.github.brunocorreiadev.docgen.backend.engine.EngineException;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineUnavailableException;
 import io.github.brunocorreiadev.docgen.backend.files.RepositoryPathException;
 import io.github.brunocorreiadev.docgen.backend.files.RepositoryPathException.Problem;
+import io.github.brunocorreiadev.docgen.backend.memory.MemoryException;
+import io.github.brunocorreiadev.docgen.backend.memory.MemoryExceptions;
 import io.github.brunocorreiadev.docgen.backend.persistence.DatabaseKeyException;
 import io.github.brunocorreiadev.docgen.backend.workspace.WorkspaceException.Reason;
 import io.github.brunocorreiadev.docgen.backend.workspace.WorkspaceExceptions;
 import io.github.brunocorreiadev.docgen.cli.ErrorReporter.Failure;
+import io.github.brunocorreiadev.docgen.cli.core.MemoryHints;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.nio.file.Path;
+import java.util.UUID;
 import java.util.concurrent.Callable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -75,6 +79,44 @@ class ErrorReporterTest {
     assertThat(failure.exitCode()).isEqualTo(ExitCodes.USAGE);
     assertThat(failure.code()).isEqualTo("VALIDATION_FAILED");
     assertThat(failure.message()).isNotBlank().doesNotContain(problem.name());
+  }
+
+  @ParameterizedTest
+  @EnumSource(MemoryException.Reason.class)
+  void everyMemoryFailureHasTheApisCodeAndASentence(MemoryException.Reason reason) {
+    Failure failure = reporter.classify(MemoryExceptions.of(reason, "the detail"));
+
+    // The same codes the API answers with (CoreProblemHandler), so a script reads one answer.
+    String expected =
+        switch (reason) {
+          case NOTE_NOT_FOUND -> "NOT_FOUND";
+          case INVALID_INPUT, INVALID_VAULT_PATH -> "VALIDATION_FAILED";
+          default -> reason.name();
+        };
+    assertThat(failure.code()).isEqualTo(expected);
+    assertThat(failure.exitCode()).isNotEqualTo(ExitCodes.FAILURE);
+    assertThat(failure.message()).isNotBlank().doesNotContain(reason.name());
+  }
+
+  @Test
+  void anExistingNoteIsNamedWithTheWayToChangeIt() {
+    UUID existing = UUID.randomUUID();
+    Failure failure = reporter.classify(MemoryExceptions.exists(existing));
+
+    assertThat(failure.exitCode()).isEqualTo(ExitCodes.CONFLICT);
+    assertThat(failure.message()).contains(existing.toString());
+    assertThat(failure.hint()).isEqualTo(MemoryHints.NOTE_EXISTS);
+  }
+
+  @Test
+  void anUnreachableVaultIsAConflictThatSaysWhatToDo() {
+    Failure failure =
+        reporter.classify(
+            MemoryExceptions.of(MemoryException.Reason.VAULT_UNAVAILABLE, "the folder is gone"));
+
+    assertThat(failure.exitCode()).isEqualTo(ExitCodes.CONFLICT);
+    assertThat(failure.message()).isEqualTo("The vault cannot be used now: the folder is gone.");
+    assertThat(failure.hint()).isEqualTo(MemoryHints.VAULT_UNAVAILABLE);
   }
 
   @Test
