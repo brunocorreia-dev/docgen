@@ -163,7 +163,7 @@ class MemoryWritingTest {
     Files.writeString(vault.resolve("DocGen/Global/Mine.md"), "My own words.");
     memory.sync();
     NoteInfo mine =
-        memory.list(new NoteQuery(null, null, null, 50, null)).items().stream()
+        memory.list(new NoteQuery(null, null, null, null, 50, null)).items().stream()
             .filter(n -> "DocGen/Global/Mine.md".equals(n.path()))
             .findFirst()
             .orElseThrow();
@@ -221,7 +221,8 @@ class MemoryWritingTest {
     assertThat(memory.search(MemorySearch.of("bucket")).hits())
         .as("a proposal is not part of the memory yet")
         .isEmpty();
-    assertThat(memory.list(new NoteQuery(project, null, NoteState.PROPOSED, 10, null)).items())
+    assertThat(
+            memory.list(new NoteQuery(project, null, NoteState.PROPOSED, null, 10, null)).items())
         .extracting(NoteInfo::id)
         .containsExactly(decision.info().id());
     refused(

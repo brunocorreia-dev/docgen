@@ -954,6 +954,17 @@ paths:
           in: query
           schema:
             $ref: "#/components/schemas/NoteState"
+        - name: idPrefix
+          in: query
+          description: |
+            Only notes whose id starts with this text, in any letter case: the short id the CLI
+            prints (its first 8 hex digits) finds its note. A full id finds at most one note.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 36
+            pattern: "^[0-9a-fA-F-]+$"
+          example: 3f2a9c1b
       responses:
         "200":
           description: One page of notes.

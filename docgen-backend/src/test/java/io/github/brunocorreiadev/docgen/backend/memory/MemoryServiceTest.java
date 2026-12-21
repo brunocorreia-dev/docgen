@@ -15,6 +15,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.AfterAll;
@@ -157,7 +158,8 @@ class MemoryServiceTest {
     String cursor = null;
     int pages = 0;
     do {
-      NotePage page = memory.list(new NoteQuery(project, MemoryCategory.PROGRESS, null, 2, cursor));
+      NotePage page =
+          memory.list(new NoteQuery(project, MemoryCategory.PROGRESS, null, null, 2, cursor));
       seen.addAll(page.items());
       cursor = page.nextCursor();
       pages++;
@@ -169,8 +171,30 @@ class MemoryServiceTest {
     assertThat(seen)
         .isSortedAccordingTo(
             Comparator.comparing(NoteInfo::updatedAt).thenComparing(NoteInfo::id).reversed());
-    assertThat(memory.list(new NoteQuery(project, null, NoteState.PROPOSED, 10, null)).items())
+    assertThat(
+            memory.list(new NoteQuery(project, null, NoteState.PROPOSED, null, 10, null)).items())
         .isEmpty();
+  }
+
+  @Test
+  void theStartOfAnIdFindsItsNoteInAnyLetterCase() {
+    NoteInfo note =
+        memory
+            .create(new NoteContent(MemoryCategory.PRINCIPLE, null, "Short ids", "8 hex digits"))
+            .info();
+    String shortId = note.id().toString().substring(0, 8);
+
+    assertThat(memory.findByIdPrefix(shortId, 5)).extracting(NoteInfo::id).contains(note.id());
+    assertThat(memory.findByIdPrefix(shortId.toUpperCase(Locale.ROOT), 5))
+        .extracting(NoteInfo::id)
+        .contains(note.id());
+    assertThat(memory.findByIdPrefix(note.id().toString(), 5))
+        .extracting(NoteInfo::id)
+        .containsExactly(note.id());
+    // "%" and "_" would be LIKE wildcards: only hex digits and dashes are accepted.
+    refused(() -> memory.findByIdPrefix("%", 5), Reason.INVALID_INPUT);
+    refused(() -> memory.findByIdPrefix("", 5), Reason.INVALID_INPUT);
+    refused(() -> memory.findByIdPrefix(null, 5), Reason.INVALID_INPUT);
   }
 
   @Test

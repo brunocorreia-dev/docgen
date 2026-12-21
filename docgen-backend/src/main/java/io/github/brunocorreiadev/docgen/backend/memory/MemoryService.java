@@ -315,6 +315,21 @@ public class MemoryService {
     return reads.execute(status -> NoteDetail.of(load(id)));
   }
 
+  /**
+   * Notes, proposals included, whose id starts with {@code prefix}, for the short ids the CLI
+   * prints. The same filter as {@code GET /memory/notes?idPrefix=}, so a short id resolves the same
+   * way in process and against the server. At most {@code max} come back: the caller only needs to
+   * tell "one" from "several".
+   *
+   * @throws MemoryException {@code INVALID_INPUT} for a prefix that is empty or not hex digits and
+   *     dashes
+   */
+  public List<NoteInfo> findByIdPrefix(String prefix, int max) {
+    // null would mean "every id"; here it is a prefix nobody typed, so it is refused like "".
+    String text = prefix == null ? "" : prefix;
+    return list(NoteQuery.firstPage().withLimit(max).withIdPrefix(text)).items();
+  }
+
   public NotePage list(NoteQuery query) {
     Objects.requireNonNull(query, "query");
     refresh();

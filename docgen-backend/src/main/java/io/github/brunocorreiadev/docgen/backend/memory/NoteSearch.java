@@ -40,6 +40,10 @@ class NoteSearch {
     if (query.state() != null) {
       where.add(cb.equal(note.get("state"), query.state()));
     }
+    if (query.idPrefix() != null) {
+      // NoteQuery allows only hex digits and dashes, so the text holds no LIKE wildcard.
+      where.add(cb.like(id.cast(String.class), query.idPrefix() + "%"));
+    }
     if (after != null) {
       where.add(
           cb.or(

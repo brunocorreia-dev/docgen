@@ -453,7 +453,9 @@ class ContractConformanceTest {
           "/memory/notes?projectId=" + project + "&category=DECISION&state=ACTIVE",
           200,
           null);
+      call("GET", "/memory/notes?idPrefix=" + note.toString().substring(0, 8), 200, null);
       call("GET", "/memory/notes?limit=0", 400, null);
+      call("GET", "/memory/notes?idPrefix=zz", 400, null);
       call("GET", "/memory/notes/{noteId}", 200, null, note);
       call("GET", "/memory/notes/{noteId}", 404, null, UUID.randomUUID());
 

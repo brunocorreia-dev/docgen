@@ -21,6 +21,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.net.URI;
 import java.util.UUID;
@@ -97,8 +98,13 @@ class MemoryController {
       @RequestParam(defaultValue = "20") @Min(1) @Max(NoteQuery.MAX_LIMIT) int limit,
       @RequestParam(required = false) UUID projectId,
       @RequestParam(required = false) MemoryCategory category,
-      @RequestParam(required = false) NoteState state) {
-    return NotePageView.of(memory.list(new NoteQuery(projectId, category, state, limit, cursor)));
+      @RequestParam(required = false) NoteState state,
+      @RequestParam(required = false)
+          @Size(min = 1, max = NoteQuery.MAX_ID_PREFIX_LENGTH)
+          @Pattern(regexp = "[0-9a-fA-F-]*", message = "must hold only hex digits and dashes")
+          String idPrefix) {
+    return NotePageView.of(
+        memory.list(new NoteQuery(projectId, category, state, idPrefix, limit, cursor)));
   }
 
   /** 201 with the new note and its URL in {@code Location}. */

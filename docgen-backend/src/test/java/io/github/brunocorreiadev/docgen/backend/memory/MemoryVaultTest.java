@@ -130,7 +130,7 @@ class MemoryVaultTest {
     assertThat(memory.get(note.info().id()).info().path()).isEqualTo("DocGen/Global/Style/Tabs.md");
     assertThat(afterCopy.added()).isEqualTo(1);
     NoteInfo copy =
-        memory.list(new NoteQuery(null, null, null, 50, null)).items().stream()
+        memory.list(new NoteQuery(null, null, null, null, 50, null)).items().stream()
             .filter(n -> "DocGen/Global/Tabs copy.md".equals(n.path()))
             .findFirst()
             .orElseThrow();
@@ -154,7 +154,8 @@ class MemoryVaultTest {
     SyncReport report = memory.sync();
 
     assertThat(report.added()).isEqualTo(2);
-    NoteInfo found = memory.list(new NoteQuery(project, null, null, 10, null)).items().getFirst();
+    NoteInfo found =
+        memory.list(new NoteQuery(project, null, null, null, 10, null)).items().getFirst();
     assertThat(found.title()).isEqualTo("Ideas");
     assertThat(found.projectId()).isEqualTo(project);
     assertThat(found.managed()).isFalse();
