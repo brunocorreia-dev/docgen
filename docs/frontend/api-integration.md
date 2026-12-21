@@ -3,44 +3,46 @@
 | Campo | Valor |
 |---|---|
 | Documento | Camada de comunicação HTTP/SSE e mapeamento de contratos |
-| Status | **Alinhado ao rascunho `0.1.1-draft` (System, Session, Projects, Tasks, Agents, Events); aguardando fases B4–B8 do Backend** |
+| Status | **Integrado ao servidor B4 real (`docs/api/openapi.yaml` `0.2.0-draft` em `main`); aguardando fases B5–B9 do Backend** |
 | Relacionados | [Arquitetura do Frontend](architecture.md), [Design System](design-system.md), [Roadmap](implementation-roadmap.md) |
 
 ---
 
 ## 1. Situação atual dos contratos no repositório
 
-A inspeção da branch `main` e da branch paralela de Backend (`feat/backend-core`, somente leitura) identificou:
+O contrato oficial da API local já está publicado em `main` (`docs/api/`) com o servidor **B4 (`docgen serve`)** operacional:
 
-| Arquivo de contrato esperado | Status em `main` | Status em `feat/backend-core` | Ação no Frontend |
-|---|---|---|---|
-| `docs/api/openapi.yaml` | Ausente | **Rascunho `0.1.1-draft`** (System, Session, Projects, Tasks, Agents, Events; `x-status: draft`) | **Alinhado integralmente** na camada `live` (`openapiAdapters.ts`, `docgenClient.ts`, `session.ts`) com testes de contrato usando os exemplos literais do OpenAPI (`openapiContract.test.ts`). |
-| `docs/api/api-conventions.md` | Ausente | **Rascunho `0.1.0-draft`** | Adotadas regras de erro RFC 9457 (`code` + `traceId` + `errors[]`), paginação por cursor (`items`/`nextCursor`), validação `additionalProperties: false` nos payloads enviados e descarte de campos desconhecidos nas respostas. |
-| `docs/api/frontend-integration.md` | Ausente | **Rascunho `0.1.0-draft`** | Implementado fluxo completo de sessão (`#code=...` → `history.replaceState` → `POST /api/v1/session` + `DELETE /api/v1/session` via cookie `HttpOnly`), proxy Vite `/api` reescrevendo `Host`/`Origin`, `SessionExpiredState` (`docgen ui`), `stream.reset`, e `ApprovalDecision`/`RejectionDecision`. |
-| `docs/api/CHANGELOG.md` | Ausente | **Atualizado até `0.1.1-draft`** | Regras de `0.1.1-draft` incorporadas: componentes `DISABLED` (`engine`, `memory`) nunca rebaixam o estado geral, e `ProjectInspection.excluded.total` é apresentado como contagem de caminhos excluídos. |
-| `contracts/engine-api/v1/openapi.yaml` | Presente (v1.4) | Presente (v1.4) | Contrato **interno** Java Backend ↔ Python Engine. **Nunca consumido pela GUI.** |
+| Arquivo de contrato | Status em `main` | Ação no Frontend |
+|---|---|---|
+| `docs/api/openapi.yaml` | **Publicado (`0.2.0-draft`, fase B4)** — System, Session, Projects (CRUD + Inspection), Tasks (leitura + approve/reject/cancel/resume) e Events (SSE) respondendo no servidor real; `GET /agents` e `POST /tasks` em `x-status: planned` até B7. | **Integrado e validado ao vivo contra o servidor Java `docgen serve`** (`openapiAdapters.ts`, `docgenClient.ts`, `session.ts`, `dev/serverDiscovery.ts`, `openapiContract.test.ts`). |
+| `docs/api/api-conventions.md` | **Publicado** | Erros RFC 9457 (`code`, `traceId`, `errors[]`), cursores opacos até 1024 caracteres, validação `additionalProperties: false` nos envios e descarte de campos desconhecidos nas respostas. |
+| `docs/api/frontend-integration.md` | **Publicado (`0.2.0-draft`)** | Fluxo definitivo de sessão (`#code=...` → `POST /api/v1/session` + `DELETE /api/v1/session` via cookie `HttpOnly` para B9) **e** sessão provisória de desenvolvimento (§2.1) via proxy Vite lendo `runtime/server.json` por requisição. |
+| `docs/api/CHANGELOG.md` | **Atualizado até `0.2.0-draft`** | Regras de `0.1.1` (`DISABLED` não rebaixa saúde; `excluded.total` conta caminhos), `0.1.2` (`Plan.version`, `cancel` 202, `RESUME_CONFLICT`) e `0.2.0` (`GET /agents` 404 planejado, `idPrefix`, comentários sem bidi/controle, SSE 16 dígitos) implementadas. |
+| `contracts/engine-api/v1/openapi.yaml` | Presente (v1.4) | Contrato **interno** Java Backend ↔ Python Engine. **Nunca consumido pela GUI.** |
 
-> **Observação do rascunho `0.1.1-draft`:** o próprio `frontend-integration.md` do Backend registra que o servidor (`docgen serve`/`docgen ui`) entra na fase B4 e que **Memory, Architecture, Executions e Models** entram nas fases B5 a B8. Esses domínios permanecem com clientes `live` preparados sobre proposta REST aguardando publicação oficial.
+> **Fases pendentes do Backend:** `Agents` e `POST /tasks` entram na fase **B7**; `Memory`, `Architecture`, `Executions` e `Models` entram nas fases **B5–B8**; `docgen ui` (emissão do código de sessão e entrega estática de `gui/dist/`) entra na fase **B9**.
 
-### Regras de conformidade adotadas pelo Frontend
+### Regras de conformidade e desenvolvimento local (§2 e §2.1)
 
-1. **Nenhum arquivo de contrato compartilhado foi alterado unilateralmente.** O Frontend não toca em `docs/api/` da branch de Backend.
-2. **Nenhuma chamada direta ao Ollama ou à engine Python.** A GUI utiliza mesma origem (`''` → `/api/v1/...`, com proxy Vite `/api` em desenvolvimento apontando para `DOCGEN_BACKEND_URL`, padrão `http://127.0.0.1:7311`, reescrevendo `Host` e `Origin` para evitar `403 FORBIDDEN_ORIGIN`).
-3. **Sessão exclusivamente por cookie `HttpOnly`.** Ao abrir via `docgen ui` (`/#code=<código>`), o código é extraído do fragmento, removido imediatamente da barra de endereço (`history.replaceState`) e trocado via `POST /api/v1/session`. Nenhum token é gravado em `localStorage`, `sessionStorage` ou variável global.
-4. **Sem acesso a banco de dados ou filesystem local.** Operações de projetos, memória (H2 / Obsidian), documentação e aprovações dependem 100% de endpoints autorizados no Backend.
+1. **Nenhum arquivo de contrato compartilhado foi alterado unilateralmente.** O Frontend não toca em `docs/api/` nem nos módulos Java/Python.
+2. **Proxy local sem CORS e sem vazamento de token (`gui/vite.config.ts` + `gui/dev/serverDiscovery.ts`):**
+   - Em produção (B9), o Java servirá `gui/dist/` na mesma origem de `/api/v1/...` (`baseUrl = ''`).
+   - Em desenvolvimento local contra `docgen serve`, o Vite escuta exclusivamente em `127.0.0.1` com `allowedHosts: ['127.0.0.1', 'localhost']` (proteção contra DNS rebinding), reescreve `Host`/`Origin`, mantém `Sec-Fetch-Site` intacto, faz flush imediato de headers `text/event-stream` para o `EventSource` abrir sem aguardar o keep-alive de 15s e, provisoriamente até B9 (§2.1), lê `token` de `<data-dir>/runtime/server.json` a cada requisição no processo Node (rejeitando symlinks, arquivos >4 KiB, hosts não-loopback e tokens malformados) sem jamais expor o token ao navegador, logs ou bundle `dist/`.
+3. **Sessão definitiva exclusivamente por cookie `HttpOnly` (§1):** ao abrir via `docgen ui` (`/#code=<código>`), o código é extraído do fragmento, removido via `history.replaceState` e trocado em `POST /api/v1/session`. Nenhum token é gravado em `localStorage`, `sessionStorage` ou variável global.
+4. **Sem acesso direto ao Ollama, banco H2 ou filesystem local.** Toda operação passa exclusivamente pela API `/api/v1`.
 
 ---
 
 ## 2. Modos de dados (`live` vs. `demo`)
 
-Para permitir desenvolvimento e validação visual sem apresentar dados fictícios como reais, a camada `gui/src/services/api/` suporta dois modos explícitos:
+Para permitir desenvolvimento e validação visual das telas cujos endpoints ainda chegam nas fases B5–B8 sem apresentar dados fictícios como reais, a camada `gui/src/services/api/` suporta dois modos explícitos:
 
 | Modo | Configuração | Comportamento | Uso permitido |
 |---|---|---|---|
-| `live` (padrão em build de produção) | `VITE_DOCGEN_DATA_MODE=live` (ou omitido) | Executa requisições HTTP reais contra mesma origem `/api/v1/...` (ou `VITE_DOCGEN_API_BASE_URL`) e abre stream SSE real após troca de sessão. Se o Backend não responder, exibe `BackendUnavailableState`; em `401`, exibe `SessionExpiredState` (`docgen ui`). | Produção e integração com Backend |
-| `demo` (somente desenvolvimento) | `VITE_DOCGEN_DATA_MODE=demo` | Serve fixtures tipadas de `gui/src/services/mocks/`. Exibe obrigatoriamente o banner persistente `DEMO MODE` no topo e o selo `DEMO` na barra de status. | Desenvolvimento local antes da disponibilidade do servidor/endpoint |
+| `live` (padrão em `npm run dev` e forçado em `PROD=true`) | `VITE_DOCGEN_DATA_MODE=live` (ou omitido) | Executa requisições HTTP reais contra mesma origem `/api/v1/...` (proxy Vite → `docgen serve` em dev) e abre stream SSE real. Exibe `BackendUnavailableState` se o servidor estiver offline, `SessionExpiredState` (`docgen ui`) em `401`, e estado informativo em endpoints `x-status: planned` (`404` em `/agents`). | Produção e desenvolvimento integrado ao `docgen serve` |
+| `demo` (somente desenvolvimento) | `VITE_DOCGEN_DATA_MODE=demo` (`npm run dev:demo`) | Serve fixtures tipadas de `gui/src/services/mocks/`. Exibe obrigatoriamente o banner persistente `DEMO MODE` no topo e o selo `DEMO` na barra de status. | Validação visual dos domínios B5–B8 antes da publicação no OpenAPI |
 
-> **Regra de segurança de build:** em `import.meta.env.PROD`, o modo é sempre `live` (verificado por teste unitário e teste E2E Playwright contra o bundle de produção `vite preview`).
+> **Regra de segurança de build:** em `import.meta.env.PROD`, o modo é sempre `live` e a leitura provisória de `runtime/server.json` não existe no bundle `dist/` (verificado por Vitest e Playwright contra `vite preview`).
 
 ---
 
@@ -48,22 +50,15 @@ Para permitir desenvolvimento e validação visual sem apresentar dados fictíci
 
 ### 3.1. Cliente HTTP centralizado (`services/api/httpClient.ts`)
 
-- Base URL padrão de mesma origem (`''`), configurável via `VITE_DOCGEN_API_BASE_URL`; em desenvolvimento o Vite faz proxy de `/api` para `http://127.0.0.1:7311` com reescrita de `Host` e `Origin`.
+- Base URL padrão de mesma origem (`''`), configurável via `VITE_DOCGEN_API_BASE_URL`; em desenvolvimento o Vite faz proxy de `/api` para `DOCGEN_BACKEND_URL` ou para a porta descoberta em `runtime/server.json` (padrão `http://127.0.0.1:7311`).
 - `credentials: 'same-origin'` para envio automático do cookie `docgen_session`.
 - Timeout configurável por requisição via `AbortController` (padrão `15s`) e cancelamento integrado ao `AbortSignal` do TanStack Query.
-- Normalização de erros RFC 9457 (`application/problem+json`) em `ApiError` (`code`, `traceId`, `fieldErrors[]`) com categorias tipadas:
-  - `BACKEND_UNAVAILABLE` (erro de rede / conexão recusada / timeout)
-  - `UNAUTHORIZED` (`401` `UNAUTHENTICATED` → `SessionExpiredState`) / `PERMISSION_DENIED` (`403` `FORBIDDEN_ORIGIN`)
-  - `NOT_FOUND` (`404`)
-  - `CONFLICT` (`409` `INVALID_STATE`, `APPROVAL_OUTDATED`, `RESUME_CONFLICT`, `PROJECT_EXISTS`, `REPOSITORY_UNAVAILABLE`, `TASK_ACTIVE`)
-  - `VALIDATION_ERROR` (`400` / `422` com `errors[]` por campo)
-  - `RATE_LIMITED` (`429`) / `DEPENDENCY_UNAVAILABLE` (`503`) / `SERVER_ERROR` (`5xx`)
-  - `CONTRACT_MISMATCH` (falha na validação Zod do payload recebido)
+- Normalização de erros RFC 9457 (`application/problem+json`) em `ApiError` (`code`, `traceId`, `fieldErrors[]`) com dicas de recuperação dedicadas para `UNAUTHENTICATED`, `APPROVAL_OUTDATED`, `INVALID_STATE`, `RESUME_CONFLICT`, `TASK_ACTIVE`, `DEPENDENCY_UNAVAILABLE` e `RATE_LIMITED`.
 - Nenhum componente React importa `fetch` diretamente.
 
 ### 3.2. Adaptadores e validação de contrato com Zod (`services/api/openapiAdapters.ts`)
 
-Cada resposta passa por schema Zod antes de entrar no cache do TanStack Query. Os adaptadores de `openapiAdapters.ts` normalizam os payloads do contrato `0.1.1-draft` (`SystemStatus`, `VersionInfo`, `ProjectPage`, `ProjectInspection`, `TaskPage`, `Task`, `Plan`, `TaskTransition`, `Agent`) ignorando campos futuros desconhecidos (`api-conventions.md` §1) e enviando payloads estritos (`additionalProperties: false`) em `POST /projects`, `POST /tasks/{id}/approve`, `POST /tasks/{id}/reject` e `POST /session`.
+Cada resposta passa por schema Zod antes de entrar no cache do TanStack Query. Os adaptadores de `openapiAdapters.ts` normalizam os payloads do contrato **`0.2.0-draft`** (`SystemStatus`, `VersionInfo`, `ProjectPage`, `ProjectInspection` com contagem de caminhos excluídos, `TaskPage`, `Task`, `Plan`, `TaskTransition`, `Agent`) ignorando campos futuros desconhecidos (`api-conventions.md` §1) e enviando payloads estritos (`additionalProperties: false`) em `POST /projects`, `PATCH /projects/{id}`, `POST /tasks/{id}/approve`, `POST /tasks/{id}/reject` (validando ausência de caracteres de controle/bidi) e `POST /session`.
 
 ### 3.3. Cliente SSE em tempo real (`services/events/sseClient.ts`)
 
