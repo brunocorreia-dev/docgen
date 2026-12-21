@@ -56,10 +56,10 @@ vault não pode ser usado agora; o `detail` diz o motivo). Um caminho de vault r
   mudou.
 - Resposta `Conflict`: lista os cinco códigos novos.
 
-**Sem mudança no contrato, mas corrigido nos clientes Java:** a CLI em modo cliente mandava
-`"empty": false` no corpo de `PATCH /projects/{projectId}` e `PATCH /memory/notes/{noteId}`, que o
-servidor recusa como campo desconhecido, e mandava `null` em campos opcionais que o schema não
-aceita como `null`. O teste de conformidade agora confere também os corpos de requisição.
+**Sem mudança no contrato:** os records Java dos corpos de `PATCH /projects/{projectId}` e
+`PATCH /memory/notes/{noteId}` geravam um campo `empty` a mais e `null` nos campos ausentes, que o
+servidor recusa. Foi corrigido antes de algum comando da CLI usar esses corpos, e o Frontend não é
+afetado. O teste de conformidade agora confere também os corpos de requisição.
 
 **Ainda não:** mudanças na memória não geram eventos SSE. Os eventos `memory.*` entram na B7, com o
 Memory Agent; até lá, a GUI atualiza a memória lendo de novo depois de cada ação.
