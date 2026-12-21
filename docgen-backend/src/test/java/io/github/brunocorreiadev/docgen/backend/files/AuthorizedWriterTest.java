@@ -217,6 +217,61 @@ class AuthorizedWriterTest {
   }
 
   @Test
+  void writesVaultNotesOnlyInsideTheNamespaceCreatingFoldersOneByOne() throws IOException {
+    java.util.List<Object> published = new java.util.ArrayList<>();
+    AuthorizedWriter reporting =
+        new AuthorizedWriter(
+            DataDirectory.ensureCreated(data), java.util.List.of(), published::add);
+    Path namespace = Files.createDirectories(temp.resolve("vault/DocGen")).toRealPath();
+
+    AuthorizedWriter.WriteResult first =
+        reporting.writeToVault(namespace, "Projects/billing/Decisions/Use JWT.md", "v1", null);
+    Path file = namespace.resolve("Projects/billing/Decisions/Use JWT.md");
+
+    assertThat(file).hasContent("v1");
+    assertThat(published)
+        .containsExactly(FileWritten.toVault(file, AuthorizedWriter.sha256("v1"), 2));
+    assertThat(
+            problemOf(() ->
+                reporting.writeToVault(
+                    namespace, "Projects/billing/Decisions/Use JWT.md", "v2", null)))
+        .as("a new note never replaces a file")
+        .isEqualTo(Problem.CONFLICT);
+    reporting.writeToVault(
+        namespace, "Projects/billing/Decisions/Use JWT.md", "v2", first.sha256());
+    assertThat(file).hasContent("v2");
+    assertThat(problemOf(() -> reporting.writeToVault(namespace, "../escape.md", "x", null)))
+        .isEqualTo(Problem.OUTSIDE_ROOT);
+    assertThat(problemOf(() -> reporting.writeToVault(Path.of("DocGen"), "a.md", "x", null)))
+        .isEqualTo(Problem.NO_PARENT_DIRECTORY);
+    assertThat(temp.resolve("vault/escape.md")).doesNotExist();
+  }
+
+  @Test
+  void neverWritesAVaultNoteThroughALink() throws IOException {
+    Path vault = Files.createDirectories(temp.resolve("vault")).toRealPath();
+    Path namespace = Files.createDirectories(vault.resolve("DocGen"));
+    Path outside = Files.createDirectories(temp.resolve("outside"));
+    try {
+      Files.createSymbolicLink(namespace.resolve("Global"), outside);
+      Files.createSymbolicLink(vault.resolve("Linked"), namespace);
+    } catch (UnsupportedOperationException | IOException e) {
+      assumeThat(false).as("symbolic links not available: " + e).isTrue();
+    }
+
+    assertThat(problemOf(() -> writer.writeToVault(namespace, "Global/a.md", "x", null)))
+        .isEqualTo(Problem.SYMBOLIC_LINK);
+    assertThat(problemOf(() -> writer.writeToVault(namespace, "Global/new/a.md", "x", null)))
+        .isEqualTo(Problem.SYMBOLIC_LINK);
+    assertThat(problemOf(() -> writer.writeToVault(vault.resolve("Linked"), "a.md", "x", null)))
+        .as("the namespace itself is a link")
+        .isEqualTo(Problem.NO_PARENT_DIRECTORY);
+    try (Stream<Path> files = Files.list(outside)) {
+      assertThat(files).isEmpty();
+    }
+  }
+
+  @Test
   void refusesAMissingDirectoryAndADirectoryAsTarget() throws IOException {
     Files.createDirectories(root.resolve("folder"));
 

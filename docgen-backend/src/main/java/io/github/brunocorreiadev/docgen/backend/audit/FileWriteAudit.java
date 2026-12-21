@@ -31,11 +31,18 @@ class FileWriteAudit {
     detail.put("sha256", written.sha256());
     detail.put("bytes", written.bytes());
     String action =
-        written.kind() == FileWritten.Kind.REPOSITORY ? "FILE_WRITTEN" : "FILE_EXPORTED";
+        switch (written.kind()) {
+          case REPOSITORY -> "FILE_WRITTEN";
+          case EXPORT -> "FILE_EXPORTED";
+          case VAULT -> "MEMORY_FILE_WRITTEN";
+        };
+    // A repository write or an export follows the user's confirmation (D-36); the Executor's
+    // writes in B7 will name their task and the AGENT actor. A vault note is written by the memory
+    // on behalf of whoever changed the note, which the memory's own record names (USER or AGENT):
+    // this record only says that the file was written.
+    Actor actor = written.kind() == FileWritten.Kind.VAULT ? Actor.SYSTEM : Actor.USER;
     try {
-      // Every write today follows the user's confirmation (D-36); the Executor's writes in B7
-      // will name their task and the AGENT actor.
-      audit.recordCompleted(Actor.USER, action, written.projectId(), null, detail);
+      audit.recordCompleted(actor, action, written.projectId(), null, detail);
     } catch (RuntimeException e) {
       // The file is written whatever happens here. Failing the caller would invite a second,
       // duplicate write, so the missing record is reported in the log instead.
