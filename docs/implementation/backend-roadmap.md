@@ -227,11 +227,19 @@ Fica para depois:
   `RESUME_CONFLICT` e as aprovações de operação pela CLI (B7, herdados da B3);
 - o atalho `docgen.cmd` no Windows (B10).
 
-Testes: 381 no backend, 175 na API e 151 na CLI, sem falhas. Os 5 ignorados no backend são os
+Testes: 381 no backend, 181 na API e 151 na CLI, sem falhas. Os 5 ignorados no backend são os
 mesmos da B3 (dependem do sistema). Em relação à B3, entram 31 no backend, a API inteira e 30 na
 CLI. Os da API e os do modo cliente sobem um servidor real numa porta livre; o modo cliente roda os
 mesmos comandos nos dois modos e compara saída, erro e código de saída. O teste de fumaça do pacote
 (app-image de Linux) cobre `serve`, o modo cliente e a parada por `SIGTERM`.
+
+A primeira execução do CI no PR apontou três coisas, corrigidas na B4. O CodeQL marcou dois logs
+que gravavam o método e o caminho da requisição como o cliente mandou: agora passam por
+`LogValues`, que deixa só ASCII visível e corta em 200 caracteres. Marcou também uma soma sem
+limite no cliente HTTP dos testes. E o teste que confere o endereço do servidor falhou no Ubuntu do
+GitHub, que tem IPv6: lá o kernel mostra 127.0.0.1 como `::ffff:127.0.0.1`. O servidor estava certo;
+o teste passou a aceitar as duas formas, e continua recusando um socket aberto em todas as
+interfaces.
 
 ### B5 — Memory Engine
 
