@@ -3,6 +3,7 @@ package io.github.brunocorreiadev.docgen.api.server;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import io.github.brunocorreiadev.docgen.backend.platform.DataDirectory;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -160,5 +161,15 @@ class ServerDiscoveryTest {
     assertThat(ServerDiscovery.deleteIfOwnedBy(file(), TOKEN)).isTrue();
     assertThat(file()).doesNotExist();
     assertThat(ServerDiscovery.deleteIfOwnedBy(file(), TOKEN)).isFalse();
+  }
+
+  @Test
+  void theHolderOfTheLockRemovesAFileLeftByAServerThatDied() throws IOException {
+    DataDirectory directory = DataDirectory.ensureCreated(data);
+    discovery("127.0.0.1", TOKEN).write(ServerDiscovery.file(directory));
+
+    assertThat(ServerDiscovery.deleteStale(directory)).isTrue();
+    assertThat(ServerDiscovery.file(directory)).doesNotExist();
+    assertThat(ServerDiscovery.deleteStale(directory)).isFalse();
   }
 }

@@ -173,6 +173,18 @@ public record ServerDiscovery(
     return Files.deleteIfExists(file);
   }
 
+  /**
+   * Deletes the discovery file a server left behind when it did not stop cleanly (killed, power
+   * cut). Returns whether there was one.
+   *
+   * <p>Call it only while holding the data directory's instance lock: no server of this data
+   * directory can run then, so any file found is stale. Without the cleanup, every command would
+   * read the file, find its process gone and ignore it, but a later process could reuse the PID.
+   */
+  public static boolean deleteStale(DataDirectory dataDirectory) throws IOException {
+    return Files.deleteIfExists(file(dataDirectory));
+  }
+
   /** Without the token, so the record can be logged. */
   @Override
   public String toString() {
