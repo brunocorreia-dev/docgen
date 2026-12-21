@@ -33,7 +33,7 @@ suporte de longo prazo, sem novas atualizações).
 
    | Componente | Versão | Licença | Uso |
    |---|---|---|---|
-   | Spring Boot (parent) | 4.2.0 | Apache-2.0 | Execução |
+   | Spring Boot (parent) | 4.2.1 (era 4.2.0; ver [Atualizações](#atualizações)) | Apache-2.0 | Execução |
    | OpenJFX (`javafx-controls`) | 21.0.13.1 | GPLv2 + Classpath Exception | Execução |
    | Maven (via Wrapper 3.3.4) | 3.9.11 | Apache-2.0 | Build |
    | spotless-maven-plugin / google-java-format | 3.12.0 / 2.0.0 | Apache-2.0 | Build |
@@ -79,3 +79,9 @@ suporte de longo prazo, sem novas atualizações).
 - `./mvnw verify` passa nos três sistemas com estas versões (CI `java.yml`).
 - O Maven Enforcer exige Java `[21,22)` e Maven `3.9+`.
 - O runtime do `jlink` contém `javafx.controls` e o app empacotado passa no teste de fumaça.
+
+## Atualizações
+
+| Data | Mudança | Motivo |
+|---|---|---|
+| 2026-12-21 | Spring Boot 4.2.0 → 4.2.1 | Traz o Tomcat 11.0.30. O 11.0.27, que vinha com o 4.2.0, tem o CVE-2026-118028 (`RewriteValve`), que o OSV classifica como crítico. O DocGen não usa essa válvula, mas a versão afetada iria no pacote. |
