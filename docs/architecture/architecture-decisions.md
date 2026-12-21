@@ -74,6 +74,10 @@ Este documento continua a numeração do [registro de decisões](../arquitetura/
   validação, serialização e tratamento de erros.
 - **Impacto:** o banimento do enforcer sai do `pom.xml` raiz e é reaplicado no `docgen-backend`
   (o Core continua sem servidor). ADR 0012.
+  - *Ajuste na B4 (2026-12-19):* o banimento ficou no `pom.xml` raiz, valendo por padrão para
+    todo módulo; só `docgen-api` e `docgen-cli` o desligam, porque a CLI depende da API para
+    `docgen serve`. Nos modos CLI e desktop, o bootstrap fixa "sem servidor web". Detalhes na
+    nota do ADR 0012.
 
 ### D-30
 **Modelo de processo e coordenação de instância**
@@ -290,6 +294,25 @@ Este documento continua a numeração do [registro de decisões](../arquitetura/
   servidor ativo, a partir da B4.
 - **Decisão (2026-12-19):** aceita como recomendada. O tempo atual fica na B2 e na B3; a B4 mede de
   novo com o servidor ativo.
+- **Medição da B4 (2026-12-21):** mesmo contêiner e mesmo método (app-image de Linux, mediana de 7
+  execuções).
+
+  | Comando | Sem servidor | Com `docgen serve` ativo |
+  |---|---|---|
+  | `--version` | 0,51 s | — |
+  | `project list` | 5,9 s | **1,0 s** |
+  | `task list` | — | **1,1 s** |
+  | `status` | 7,1 s (inclui a engine) | **1,0 s** |
+
+  - Com o servidor ativo, a meta de ~2 s da D-43 é cumprida: o comando não inicia o Spring, só lê
+    o arquivo de descoberta e faz duas requisições.
+  - Sem servidor, a partida subiu cerca de 1 s em relação à B2. Não vem da pilha web: no modo CLI o
+    Tomcat não sobe e só ~70 das 17.567 classes carregadas são da web. O Hibernate responde por
+    5.148 delas. O Core cresceu na B3 (tarefas, transições, planos, aprovações, auditoria e a
+    recuperação na partida); a B3 não foi medida isoladamente, e parte da diferença pode ser
+    variação do contêiner.
+  - A recomendação continua: reavaliar as opções 2 e 3 só se a partida sem servidor atrapalhar o
+    uso real.
 
 ---
 

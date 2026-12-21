@@ -52,7 +52,7 @@ class DocGenBootstrapTest {
 
   @Test
   void noWebServerOrSecurityOnTheClasspath() {
-    // D-01: the Java application never accepts connections.
+    // The Core never carries a web server (D-32): only docgen-api does, for the server mode.
     assertThat(
             Stream.of(
                 "org.springframework.web.servlet.DispatcherServlet",

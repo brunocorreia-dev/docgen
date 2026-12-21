@@ -9,7 +9,11 @@ public final class WorkspaceException extends RuntimeException {
   public enum Reason {
     PROJECT_NOT_FOUND,
     INVALID_NAME,
-    REPOSITORY_ALREADY_REGISTERED
+    REPOSITORY_ALREADY_REGISTERED,
+    /** A list query the Core cannot run: a bad cursor, limit or filter. */
+    INVALID_QUERY,
+    /** The project still has a task that is not over; cancel it before removing the project. */
+    PROJECT_HAS_ACTIVE_TASKS
   }
 
   private final Reason reason;

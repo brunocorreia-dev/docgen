@@ -12,7 +12,12 @@ final class Formats {
   private Formats() {}
 
   static String shortId(UUID id) {
-    return id.toString().substring(0, SHORT_ID);
+    return shortId(id.toString());
+  }
+
+  /** The start of an id as the API writes it (a UUID in its canonical, lower-case form). */
+  static String shortId(String id) {
+    return id.length() <= SHORT_ID ? id : id.substring(0, SHORT_ID);
   }
 
   /** Bytes in binary units, one decimal: {@code 512 B}, {@code 1.5 KiB}, {@code 3.2 MiB}. */

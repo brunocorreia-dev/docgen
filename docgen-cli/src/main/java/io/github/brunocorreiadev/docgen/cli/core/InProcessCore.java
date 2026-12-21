@@ -1,5 +1,6 @@
 package io.github.brunocorreiadev.docgen.cli.core;
 
+import io.github.brunocorreiadev.docgen.api.server.ServerDiscovery;
 import io.github.brunocorreiadev.docgen.backend.bootstrap.ApplicationLifecycle;
 import io.github.brunocorreiadev.docgen.backend.bootstrap.RuntimeMode;
 import io.github.brunocorreiadev.docgen.backend.platform.DataDirectory;
@@ -9,12 +10,16 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Objects;
 import java.util.Optional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * The Core started inside the CLI process (ADR 0013, case 1): this process takes the instance lock,
  * starts Spring in {@link RuntimeMode#CLI} and stops it when the command ends.
  */
 public final class InProcessCore implements CoreAccess {
+
+  private static final Logger log = LoggerFactory.getLogger(InProcessCore.class);
 
   private final ApplicationLifecycle lifecycle;
 
@@ -34,24 +39,30 @@ public final class InProcessCore implements CoreAccess {
     try {
       started = ApplicationLifecycle.start(CliApplication.class, dataDirectory, RuntimeMode.CLI);
     } catch (IOException e) {
-      // A data directory that cannot be created or written (permissions, read-only disk) is an
-      // environment problem the user can fix, not a bug: say where and why.
-      throw new CliException(
-          ExitCodes.UNAVAILABLE,
-          "DEPENDENCY_UNAVAILABLE",
-          "The data directory cannot be used: " + dataDirectory + " (" + e.getMessage() + ")",
-          "Check its permissions, or choose another one with --data-dir.");
+      throw StartFailures.dataDirectoryUnusable(dataDirectory, e);
     }
-    // Only one process may open the database (ADR 0013). Until the local server exists (B4), the
-    // only holders are the desktop application and another CLI command.
-    return started
-        .map(InProcessCore::new)
-        .orElseThrow(() ->
-            new CliException(
-                ExitCodes.CONFLICT,
-                "INSTANCE_BUSY",
-                "Another DocGen process is using the data directory " + dataDirectory + ".",
-                "Close the DocGen desktop app, or wait for the other docgen command to finish."));
+    // Only one process may open the database (ADR 0013): the desktop application, another
+    // command or the local server.
+    InProcessCore core =
+        started.map(InProcessCore::new).orElseThrow(() -> StartFailures.busy(dataDirectory));
+    removeStaleDiscovery(core.dataDirectory());
+    return core;
+  }
+
+  /**
+   * This process holds the lock now, so no server of this data directory runs: a discovery file is
+   * what a server that died left behind (ADR 0013, case 3). Leaving it would cost every later
+   * command a look at a dead PID, or worse, a PID reused by another program.
+   */
+  private static void removeStaleDiscovery(DataDirectory dataDirectory) {
+    try {
+      if (ServerDiscovery.deleteStale(dataDirectory)) {
+        log.info("Removed the discovery file of a server that did not stop cleanly");
+      }
+    } catch (IOException e) {
+      // Harmless: the next server replaces the file, and clients check the PID before using it.
+      log.warn("Could not remove a stale discovery file: {}", e.toString());
+    }
   }
 
   @Override

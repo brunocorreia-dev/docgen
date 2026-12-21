@@ -21,6 +21,16 @@ usuários da máquina, e o `EventSource` do navegador não envia cabeçalhos per
    servidor (`docgen serve`, `docgen ui`), no módulo `docgen-api`. Os comandos da CLI continuam sem
    servidor web. A proibição do enforcer sai do `pom.xml` raiz e passa a valer para o
    `docgen-backend` e o `docgen-cli`.
+
+   > **Nota (2026-12-19, fase B4):** o `docgen-cli` depende do `docgen-api` para rodar
+   > `docgen serve` (ADR 0011, D-32), então não pode proibir Spring Web no build. Ficou assim:
+   > a proibição continua no `pom.xml` raiz e vale por padrão para todo módulo (`docgen-backend`,
+   > `docgen-desktop` e os que vierem); só `docgen-api` e `docgen-cli` a desligam, e os dois
+   > continuam proibindo Spring Security, WebFlux, Jetty, Undertow e o WebSocket do Tomcat. A
+   > garantia de que um comando da CLI não abre porta passa a ser de execução: o
+   > `DocGenBootstrap` fixa o tipo de aplicação web de cada `RuntimeMode` acima de qualquer outra
+   > configuração, e só o modo `SERVER` usa servlet. O `RuntimeModeWebServerTest` (no
+   > `docgen-api`) verifica isso pelos sockets abertos no sistema operacional.
 2. **Endereço:** `127.0.0.1` por padrão; outro endereço só por configuração explícita, com aviso.
 3. **Autenticação (filtro próprio, sem Spring Security):**
    - CLI em modo cliente: `Authorization: Bearer <token>`, lido do arquivo de descoberta (ADR 0013).
@@ -63,7 +73,9 @@ usuários da máquina, e o `EventSource` do navegador não envia cabeçalhos per
 
 ## Critérios de validação
 
-- Enforcer: Spring Web, Tomcat e Jetty proibidos fora do `docgen-api`.
+- Enforcer: Spring Web e Tomcat proibidos fora do `docgen-api` e do `docgen-cli` (ver a nota da
+  decisão 1); Jetty, Undertow, WebFlux, Spring Security e WebSocket proibidos em todos.
+- Modos `CLI` e `DESKTOP` não abrem porta mesmo com Spring Web no class path (teste de sockets).
 - Testes de segurança: requisição sem token → 401; `Host` estranho → 403 antes de qualquer
   processamento; `Origin` estranho em `POST` → 403; código de lançamento reutilizado → 401.
 - Testes de conformidade do contrato verdes no CI.

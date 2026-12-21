@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>io.github.brunocorreiadev</groupId>
+        <artifactId>docgen-parent</artifactId>
+        <version>0.1.0</version>
+    </parent>
+
+    <artifactId>docgen-api</artifactId>
+    <name>DocGen API</name>
+    <description>Local REST API and event stream for the Web GUI and the CLI in client mode (ADR 0012). Runs only in server mode.</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>io.github.brunocorreiadev</groupId>
+            <artifactId>docgen-backend</artifactId>
+        </dependency>
+        <!-- Spring Web MVC on embedded Tomcat with virtual threads (D-29, ADR 0012). The Core is
+             blocking (JPA, files, HttpClient), so the servlet model fits, and the event stream is
+             a blocking write on a virtual thread, without the reactive stack. Versions come from
+             the Spring Boot BOM. -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-webmvc</artifactId>
+            <exclusions>
+                <!-- Real-time updates use SSE (D-34); there is no WebSocket endpoint, so Tomcat's
+                     WebSocket support stays out of the server and the installer. -->
+                <exclusion>
+                    <groupId>org.apache.tomcat.embed</groupId>
+                    <artifactId>tomcat-embed-websocket</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+        <!-- Bean Validation for request bodies and parameters (contract limits, api-conventions). -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-validation</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- Contract conformance (D-33): the real responses and the contract's own examples are
+             validated against the schemas of docs/api/openapi.yaml. OpenAPI 3.1 schemas are JSON
+             Schema 2020-12, which needs a validator; writing one by hand would test the tests.
+             Test scope: nothing of it reaches the server or the installer. -->
+        <dependency>
+            <groupId>com.networknt</groupId>
+            <artifactId>json-schema-validator</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <resources>
+            <!-- Only the version file is filtered (GET /system/version reads it), so no other
+                 resource can pick up a Maven property by accident. -->
+            <resource>
+                <directory>src/main/resources</directory>
+                <filtering>true</filtering>
+                <includes>
+                    <include>docgen-api-version.properties</include>
+                </includes>
+            </resource>
+            <resource>
+                <directory>src/main/resources</directory>
+                <filtering>false</filtering>
+                <excludes>
+                    <exclude>docgen-api-version.properties</exclude>
+                </excludes>
+            </resource>
+        </resources>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-enforcer-plugin</artifactId>
+                <executions>
+                    <!-- This module is the one place with a web server (ADR 0012), so the parent's
+                         blanket ban is off here and replaced by a narrower one below. -->
+                    <execution>
+                        <id>enforce-no-web-server</id>
+                        <phase>none</phase>
+                    </execution>
+                    <execution>
+                        <id>enforce-api-dependencies</id>
+                        <goals>
+                            <goal>enforce</goal>
+                        </goals>
+                        <configuration>
+                            <rules>
+                                <bannedDependencies>
+                                    <message>docgen-api is Spring Web MVC on Tomcat only: no command line framework, no JavaFX (D-32), no Spring Security (D-31: own filter), no reactive stack, no WebSocket (D-34) and no other server (D-29).</message>
+                                    <excludes>
+                                        <exclude>org.apache.tomcat.embed:tomcat-embed-websocket</exclude>
+                                        <exclude>info.picocli</exclude>
+                                        <exclude>org.openjfx</exclude>
+                                        <exclude>org.springframework.security</exclude>
+                                        <exclude>org.springframework:spring-webflux</exclude>
+                                        <exclude>org.eclipse.jetty</exclude>
+                                        <exclude>io.undertow</exclude>
+                                        <exclude>io.projectreactor.netty</exclude>
+                                    </excludes>
+                                </bannedDependencies>
+                            </rules>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+</project>

@@ -10,6 +10,7 @@ on:
       - "mvnw.cmd"
       - ".mvn/**"
       - "docgen-backend/**"
+      - "docgen-api/**"
       - "docgen-cli/**"
       - "docgen-desktop/**"
       - "infrastructure/packaging/desktop/**"
@@ -22,6 +23,8 @@ on:
       - "docgen-ai/**"
       - "infrastructure/packaging/engine/**"
       - "contracts/**"
+      # The conformance tests of docgen-api read the public API contract (D-33).
+      - "docs/api/**"
   push:
     branches: [main]
     paths:
@@ -30,6 +33,7 @@ on:
       - "mvnw.cmd"
       - ".mvn/**"
       - "docgen-backend/**"
+      - "docgen-api/**"
       - "docgen-cli/**"
       - "docgen-desktop/**"
       - "infrastructure/packaging/desktop/**"
@@ -42,6 +46,8 @@ on:
       - "docgen-ai/**"
       - "infrastructure/packaging/engine/**"
       - "contracts/**"
+      # The conformance tests of docgen-api read the public API contract (D-33).
+      - "docs/api/**"
   workflow_dispatch:
   # release.yml builds the installers of a version tag with these same jobs.
   workflow_call:

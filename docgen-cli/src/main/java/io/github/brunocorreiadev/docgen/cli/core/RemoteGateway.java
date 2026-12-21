@@ -1,0 +1,459 @@
+package io.github.brunocorreiadev.docgen.cli.core;
+
+import io.github.brunocorreiadev.docgen.api.error.ErrorCode;
+import io.github.brunocorreiadev.docgen.api.error.Problem;
+import io.github.brunocorreiadev.docgen.api.model.ApprovalDecision;
+import io.github.brunocorreiadev.docgen.api.model.InspectionView;
+import io.github.brunocorreiadev.docgen.api.model.PlanView;
+import io.github.brunocorreiadev.docgen.api.model.ProjectCreate;
+import io.github.brunocorreiadev.docgen.api.model.ProjectPageView;
+import io.github.brunocorreiadev.docgen.api.model.ProjectView;
+import io.github.brunocorreiadev.docgen.api.model.RejectionDecision;
+import io.github.brunocorreiadev.docgen.api.model.StatusView;
+import io.github.brunocorreiadev.docgen.api.model.TaskPageView;
+import io.github.brunocorreiadev.docgen.api.model.TaskTransitionView;
+import io.github.brunocorreiadev.docgen.api.model.TaskView;
+import io.github.brunocorreiadev.docgen.api.model.VersionInfo;
+import io.github.brunocorreiadev.docgen.api.server.ServerDiscovery;
+import io.github.brunocorreiadev.docgen.backend.tasks.TaskState;
+import io.github.brunocorreiadev.docgen.cli.CliException;
+import io.github.brunocorreiadev.docgen.cli.ExitCodes;
+import java.io.IOException;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.StringJoiner;
+import java.util.UUID;
+import java.util.stream.Collectors;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.JavaType;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * The gateway of a CLI that found a running {@code docgen serve}: every call is a request to the
+ * local API, authenticated with the token of the discovery file (D-30, ADR 0013).
+ *
+ * <p>The answers are the API's own documents, read into the same records the server wrote, so the
+ * commands print exactly what they print in process. A refusal comes back as Problem Details; it
+ * becomes a {@link CliException} with the same {@code code} the API sent and the exit code the CLI
+ * gives that code in process, so a script cannot tell which side did the work.
+ *
+ * <p>Three choices are about the token, which grants everything the server can do:
+ *
+ * <ul>
+ *   <li>no proxy, whatever the environment says: the server is on the loopback, and a corporate
+ *       proxy must never see the {@code Authorization} header;
+ *   <li>no redirects followed, so the token is only ever sent to the address of the discovery file;
+ *   <li>the token is never put in a message, a log line or an exception.
+ * </ul>
+ */
+public final class RemoteGateway implements Gateway {
+
+  /** The server is on this machine: if it does not accept a connection quickly, it is not up. */
+  static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(2);
+
+  /**
+   * Longest wait for one answer. Inspection of a large repository is the slowest call today; the
+   * long work of agents (B7) runs in the background and is followed through events, not here.
+   */
+  static final Duration REQUEST_TIMEOUT = Duration.ofMinutes(2);
+
+  /**
+   * Wait for the answer to {@link #version()}, the check made before every command. A process that
+   * accepts connections but does not answer (a server stuck at a breakpoint, or another program on
+   * a reused port) must not hold the command for {@link #REQUEST_TIMEOUT}.
+   */
+  static final Duration PING_TIMEOUT = Duration.ofSeconds(5);
+
+  /** {@code GET /projects} returns at most this many per page. */
+  static final int PAGE_LIMIT = 100;
+
+  /** Guard against a server that keeps answering with a cursor: 1000 pages are 100 000 projects. */
+  static final int MAX_PAGES = 1000;
+
+  /** Longest wait the CLI accepts from {@code Retry-After} before its single retry. */
+  static final long MAX_RETRY_AFTER_SECONDS = 5;
+
+  private static final String API = "/api/v1";
+
+  private static final JsonMapper JSON =
+      JsonMapper.builder().disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).build();
+
+  private final String baseUrl;
+  private final String token;
+  private final String userAgent;
+  private final HttpClient http;
+
+  /**
+   * @param server the discovery file of the running server
+   * @param cliVersion the version of this CLI, sent as the {@code User-Agent}
+   */
+  public RemoteGateway(ServerDiscovery server, String cliVersion) {
+    Objects.requireNonNull(server, "server");
+    this.baseUrl = server.baseUrl();
+    this.token = server.token();
+    this.userAgent = "docgen-cli/" + Objects.requireNonNull(cliVersion, "cliVersion");
+    this.http =
+        HttpClient.newBuilder()
+            .proxy(HttpClient.Builder.NO_PROXY)
+            .followRedirects(HttpClient.Redirect.NEVER)
+            .connectTimeout(CONNECT_TIMEOUT)
+            .build();
+  }
+
+  /**
+   * The server's versions. The CLI asks for it before it trusts a discovery file, to be sure the
+   * address answers as a DocGen server with the same contract.
+   */
+  public VersionInfo version() {
+    HttpRequest request = request("/system/version").timeout(PING_TIMEOUT).GET().build();
+    return send(request, JSON.getTypeFactory().constructType(VersionInfo.class));
+  }
+
+  @Override
+  public ProjectView addProject(String name, String path) {
+    return post("/projects", new ProjectCreate(path, name), ProjectView.class);
+  }
+
+  @Override
+  public List<ProjectView> projects() {
+    List<ProjectView> all = new ArrayList<>();
+    String cursor = null;
+    for (int page = 0; page < MAX_PAGES; page++) {
+      Query query = new Query().add("limit", PAGE_LIMIT).add("cursor", cursor);
+      ProjectPageView answer = get("/projects" + query, ProjectPageView.class);
+      all.addAll(answer.items());
+      cursor = answer.nextCursor();
+      if (cursor == null) {
+        return List.copyOf(all);
+      }
+    }
+    throw new CliException(
+        ExitCodes.FAILURE,
+        "INTERNAL_ERROR",
+        "The DocGen server kept returning pages of projects after " + MAX_PAGES + " pages.",
+        "Restart the server ('docgen serve') and run the command again.");
+  }
+
+  @Override
+  public ProjectView project(UUID id) {
+    return get("/projects/" + id, ProjectView.class);
+  }
+
+  @Override
+  public InspectionView inspect(UUID projectId) {
+    return get("/projects/" + projectId + "/inspection", InspectionView.class);
+  }
+
+  @Override
+  public TaskPageView tasks(TaskFilter filter) {
+    Query query =
+        new Query()
+            .add("limit", filter.limit())
+            .add("sort", filter.byUpdated() ? "updatedAt" : "createdAt")
+            .add("order", filter.descending() ? "desc" : "asc")
+            .add("projectId", filter.projectId())
+            .add("cursor", filter.cursor());
+    // Sorted so the same filter is always the same URL, which keeps the server's log readable.
+    filter.states().stream().map(TaskState::name).sorted().forEach(s -> query.add("state", s));
+    return get("/tasks" + query, TaskPageView.class);
+  }
+
+  @Override
+  public List<TaskView> tasksByIdPrefix(String prefix, int limit) {
+    Query query = new Query().add("idPrefix", prefix).add("limit", limit);
+    return get("/tasks" + query, TaskPageView.class).items();
+  }
+
+  @Override
+  public TaskView task(UUID id) {
+    return get("/tasks/" + id, TaskView.class);
+  }
+
+  @Override
+  public List<TaskTransitionView> transitions(UUID taskId) {
+    return send(
+        request("/tasks/" + taskId + "/transitions").GET().build(),
+        new TypeReference<List<TaskTransitionView>>() {});
+  }
+
+  @Override
+  public PlanView plan(UUID taskId) {
+    return get("/tasks/" + taskId + "/plan", PlanView.class);
+  }
+
+  @Override
+  public TaskView approvePlan(UUID taskId, int version) {
+    return post(
+        "/tasks/" + taskId + "/approve", new ApprovalDecision("PLAN", version), TaskView.class);
+  }
+
+  @Override
+  public TaskView rejectPlan(UUID taskId, int version, String comment) {
+    return post(
+        "/tasks/" + taskId + "/reject",
+        new RejectionDecision("PLAN", version, comment),
+        TaskView.class);
+  }
+
+  /** 202 Accepted: the body is the task as it stands, which may not be cancelled yet (B7). */
+  @Override
+  public TaskView cancel(UUID taskId) {
+    return post("/tasks/" + taskId + "/cancel", null, TaskView.class);
+  }
+
+  @Override
+  public TaskView resume(UUID taskId) {
+    return post("/tasks/" + taskId + "/resume", null, TaskView.class);
+  }
+
+  @Override
+  public StatusView status() {
+    return get("/system/status", StatusView.class);
+  }
+
+  @Override
+  public Optional<String> server() {
+    return Optional.of(baseUrl);
+  }
+
+  /**
+   * Stops the request in flight at once, for Ctrl+C. The server finishes what it was doing on its
+   * own: a refusal or an answer that nobody reads is harmless, and every change is a transaction.
+   */
+  public void abort() {
+    http.shutdownNow();
+  }
+
+  @Override
+  public void close() {
+    http.close();
+  }
+
+  private <T> T get(String path, Class<T> type) {
+    return send(request(path).GET().build(), JSON.getTypeFactory().constructType(type));
+  }
+
+  private <T> T post(String path, Object body, Class<T> type) {
+    HttpRequest.BodyPublisher publisher;
+    HttpRequest.Builder builder = request(path);
+    if (body == null) {
+      publisher = HttpRequest.BodyPublishers.noBody();
+    } else {
+      builder.header("Content-Type", "application/json");
+      publisher = HttpRequest.BodyPublishers.ofByteArray(JSON.writeValueAsBytes(body));
+    }
+    return send(builder.POST(publisher).build(), JSON.getTypeFactory().constructType(type));
+  }
+
+  private HttpRequest.Builder request(String path) {
+    return HttpRequest.newBuilder(URI.create(baseUrl + API + path))
+        .timeout(REQUEST_TIMEOUT)
+        .header("Authorization", "Bearer " + token)
+        .header("Accept", "application/json")
+        .header("User-Agent", userAgent);
+  }
+
+  private <T> T send(HttpRequest request, TypeReference<T> type) {
+    return send(request, JSON.getTypeFactory().constructType(type));
+  }
+
+  private <T> T send(HttpRequest request, JavaType type) {
+    HttpResponse<byte[]> response = exchange(request);
+    if (response.statusCode() == 429) {
+      // The server allows a burst of 40 requests per token, then 20 a second. Only a long listing
+      // or a script in a tight loop gets here: waiting as told once is better than failing.
+      pause(retryAfter(response));
+      response = exchange(request);
+    }
+    int status = response.statusCode();
+    if (status >= 200 && status < 300) {
+      try {
+        return JSON.readValue(response.body(), type);
+      } catch (JacksonException e) {
+        throw new CliException(
+            ExitCodes.FAILURE,
+            "INTERNAL_ERROR",
+            "The DocGen server at " + baseUrl + " sent an answer this CLI cannot read.",
+            "Use the 'docgen' of the same installation as the server.");
+      }
+    }
+    throw refusal(request.uri().getPath(), status, response.body());
+  }
+
+  private HttpResponse<byte[]> exchange(HttpRequest request) {
+    try {
+      return http.send(request, HttpResponse.BodyHandlers.ofByteArray());
+    } catch (HttpTimeoutException e) {
+      long seconds = request.timeout().orElse(REQUEST_TIMEOUT).toSeconds();
+      throw unavailable("did not answer in " + seconds + " seconds");
+    } catch (IOException e) {
+      throw unavailable("stopped answering");
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw cancelled();
+    }
+  }
+
+  /** Seconds of {@code Retry-After}, between 1 and {@value #MAX_RETRY_AFTER_SECONDS}. */
+  static long retryAfter(HttpResponse<?> response) {
+    long seconds;
+    try {
+      seconds = Long.parseLong(response.headers().firstValue("Retry-After").orElse("1").strip());
+    } catch (NumberFormatException httpDate) {
+      seconds = 1;
+    }
+    return Math.clamp(seconds, 1, MAX_RETRY_AFTER_SECONDS);
+  }
+
+  private static void pause(long seconds) {
+    try {
+      Thread.sleep(Duration.ofSeconds(seconds));
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw cancelled();
+    }
+  }
+
+  private static CliException cancelled() {
+    return new CliException(ExitCodes.INTERRUPTED, "CANCELLED", "The command was cancelled.", null);
+  }
+
+  /**
+   * A Problem becomes the failure the CLI reports in process for the same code. A body that is not
+   * a Problem (a proxy, another program on the port) is reported by its HTTP status.
+   */
+  private CliException refusal(String path, int status, byte[] body) {
+    Problem problem;
+    try {
+      problem = JSON.readValue(body, Problem.class);
+    } catch (JacksonException e) {
+      problem = null;
+    }
+    if (problem == null || problem.code() == null) {
+      return new CliException(
+          ExitCodes.FAILURE,
+          "INTERNAL_ERROR",
+          "The DocGen server at " + baseUrl + " answered HTTP " + status + ".",
+          "Check that the address belongs to 'docgen serve'.");
+    }
+    String code = problem.code();
+    String message = message(problem, status);
+    return new CliException(exitCode(code), code, message, hint(code, path, problem));
+  }
+
+  /** The exit code the CLI gives each code of the contract, as {@code ErrorReporter} does. */
+  static int exitCode(String code) {
+    ErrorCode known;
+    try {
+      known = ErrorCode.valueOf(code);
+    } catch (IllegalArgumentException unknownCode) {
+      return ExitCodes.FAILURE;
+    }
+    return switch (known) {
+      case VALIDATION_FAILED, PAYLOAD_TOO_LARGE -> ExitCodes.USAGE;
+      case NOT_FOUND -> ExitCodes.NOT_FOUND;
+      case INVALID_STATE,
+          APPROVAL_OUTDATED,
+          RESUME_CONFLICT,
+          PROJECT_EXISTS,
+          REPOSITORY_UNAVAILABLE,
+          TASK_ACTIVE ->
+          ExitCodes.CONFLICT;
+      case DEPENDENCY_UNAVAILABLE, RATE_LIMITED, UNAUTHENTICATED, FORBIDDEN_ORIGIN ->
+          ExitCodes.UNAVAILABLE;
+      case METHOD_NOT_ALLOWED, NOT_ACCEPTABLE, UNSUPPORTED_MEDIA_TYPE, INTERNAL_ERROR ->
+          ExitCodes.FAILURE;
+    };
+  }
+
+  /**
+   * The detail, followed by the fields it is about when the request was invalid. The contract
+   * always sends a detail; a server of another version may not, and the user still gets a sentence.
+   */
+  private static String message(Problem problem, int status) {
+    String detail =
+        problem.detail() != null
+            ? problem.detail()
+            : problem.title() != null
+                ? problem.title()
+                : "The DocGen server refused the request (HTTP " + status + ").";
+    if (problem.errors().isEmpty()) {
+      return detail;
+    }
+    String fields =
+        problem.errors().stream()
+            .map(e -> e.field() + " " + e.message())
+            .collect(Collectors.joining("; "));
+    return detail.endsWith(".")
+        ? detail.substring(0, detail.length() - 1) + ": " + fields + "."
+        : detail + ": " + fields;
+  }
+
+  /** The same advice the CLI gives in process; the resource comes from the path asked for. */
+  private static String hint(String code, String path, Problem problem) {
+    boolean task = path.startsWith(API + "/tasks");
+    return switch (code) {
+      case "NOT_FOUND" ->
+          path.endsWith("/plan")
+              ? "Run 'docgen task show <task>' to see its state."
+              : task
+                  ? "Run 'docgen task list' to see the tasks."
+                  : "Run 'docgen project list' to see the registered projects.";
+      case "INVALID_STATE" -> "Run 'docgen task show <task>' to see its state.";
+      case "APPROVAL_OUTDATED" ->
+          "Read the current plan with 'docgen plan show <task>' and use its version.";
+      case "RESUME_CONFLICT" -> "Restore those files and resume again, or cancel the task.";
+      case "REPOSITORY_UNAVAILABLE" ->
+          "Put the repository back where it was registered and run the command again.";
+      case "PROJECT_EXISTS" -> "Run 'docgen project list' to find it.";
+      case "TASK_ACTIVE" -> "Cancel it with 'docgen task cancel <task>' first.";
+      case "RATE_LIMITED" -> "Wait a few seconds and run the command again.";
+      case "DEPENDENCY_UNAVAILABLE" -> "Run 'docgen status' to see why.";
+      case "UNAUTHENTICATED" ->
+          "The server's discovery file is out of date: restart 'docgen serve'.";
+      case "INTERNAL_ERROR" ->
+          problem.traceId() != null
+              ? "The server's log has the details under trace id " + problem.traceId() + "."
+              : "The server's log has the details.";
+      default -> null;
+    };
+  }
+
+  private CliException unavailable(String what) {
+    return new CliException(
+        ExitCodes.UNAVAILABLE,
+        "DEPENDENCY_UNAVAILABLE",
+        "The DocGen server at " + baseUrl + " " + what + ".",
+        "Check the terminal running 'docgen serve', or stop it to work without a server.");
+  }
+
+  /** Query parameters, encoded; a null value is left out, so optional filters read naturally. */
+  private static final class Query {
+
+    private final StringJoiner joiner = new StringJoiner("&", "?", "").setEmptyValue("");
+
+    Query add(String name, Object value) {
+      if (value != null) {
+        joiner.add(name + "=" + URLEncoder.encode(value.toString(), StandardCharsets.UTF_8));
+      }
+      return this;
+    }
+
+    @Override
+    public String toString() {
+      return joiner.toString();
+    }
+  }
+}

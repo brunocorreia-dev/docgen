@@ -140,6 +140,15 @@ final class ErrorReporter implements IExecutionExceptionHandler, IParameterExcep
               "PROJECT_EXISTS",
               "This repository is already a project: " + detail(e),
               "Run 'docgen project list' to find it.");
+      case INVALID_QUERY ->
+          new Failure(
+              ExitCodes.USAGE, "VALIDATION_FAILED", "Invalid input: " + detail(e) + ".", null);
+      case PROJECT_HAS_ACTIVE_TASKS ->
+          new Failure(
+              ExitCodes.CONFLICT,
+              "TASK_ACTIVE",
+              "The project has a task that is not over.",
+              "Cancel it with 'docgen task cancel <task>' first.");
     };
   }
 

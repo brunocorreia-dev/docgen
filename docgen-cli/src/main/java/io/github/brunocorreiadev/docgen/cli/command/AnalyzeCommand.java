@@ -1,5 +1,6 @@
 package io.github.brunocorreiadev.docgen.cli.command;
 
+import io.github.brunocorreiadev.docgen.api.model.ProjectView;
 import io.github.brunocorreiadev.docgen.backend.ai.AiOperations;
 import io.github.brunocorreiadev.docgen.backend.ai.AiTicket;
 import io.github.brunocorreiadev.docgen.backend.ai.ProjectContext;
@@ -11,18 +12,18 @@ import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ProjectFac
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.StreamEvent;
 import io.github.brunocorreiadev.docgen.backend.files.ContextPackage;
 import io.github.brunocorreiadev.docgen.backend.files.ExcludedEntry;
-import io.github.brunocorreiadev.docgen.backend.workspace.ProjectInfo;
-import io.github.brunocorreiadev.docgen.backend.workspace.ProjectService;
 import io.github.brunocorreiadev.docgen.cli.CliContext;
 import io.github.brunocorreiadev.docgen.cli.CliException;
 import io.github.brunocorreiadev.docgen.cli.ExitCodes;
 import io.github.brunocorreiadev.docgen.cli.core.CoreAccess;
+import io.github.brunocorreiadev.docgen.cli.core.LocalGateway;
 import io.github.brunocorreiadev.docgen.cli.output.Output;
 import io.github.brunocorreiadev.docgen.cli.output.Output.Style;
 import io.github.brunocorreiadev.docgen.cli.view.AnalysisView;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletionException;
 import java.util.function.Consumer;
@@ -78,9 +79,10 @@ public final class AnalyzeCommand implements Callable<Integer> {
     CoreAccess core = context.core();
     // Cheap checks first: a missing model or an unknown project must not wait for the engine.
     String chosenModel = chooseModel(core.service(ProjectContext.class));
-    ProjectInfo project =
-        new ProjectResolver(core.service(ProjectService.class), context.workingDirectory())
-            .resolve(reference);
+    // analyze runs only in this process (it streams the engine's events), so it resolves the
+    // project over the local Core even when the gateway of other commands is a server.
+    ProjectView project =
+        new ProjectResolver(new LocalGateway(core), context.workingDirectory()).resolve(reference);
     SystemCheck.requireEngine(context);
 
     Output output = context.output();
@@ -117,9 +119,10 @@ public final class AnalyzeCommand implements Callable<Integer> {
    * {@code CANCELLED}.
    */
   private AnalysisReportInfo run(
-      CoreAccess core, ProjectInfo project, String chosenModel, Consumer<StreamEvent> onEvent) {
+      CoreAccess core, ProjectView project, String chosenModel, Consumer<StreamEvent> onEvent) {
     AiTicket<AnalysisReportInfo> ticket =
-        core.service(AnalysisService.class).analyze(project.id(), chosenModel, onEvent);
+        core.service(AnalysisService.class)
+            .analyze(UUID.fromString(project.id()), chosenModel, onEvent);
     AiOperations ai = core.service(AiOperations.class);
     try (CliContext.Registration cancel =
         context.onInterrupt(() -> ai.cancel(ticket.operationId()))) {
@@ -134,7 +137,7 @@ public final class AnalyzeCommand implements Callable<Integer> {
     }
   }
 
-  private static void print(Output output, ProjectInfo project, AnalysisReportInfo report) {
+  private static void print(Output output, ProjectView project, AnalysisReportInfo report) {
     AnalysisNarrative narrative = report.result().narrative();
     output.field("Project", project.name() + " (" + project.id() + ")");
     output.field("Model", report.model());

@@ -124,7 +124,7 @@ Cada uma entra no `NOTICE` e na revisão de licenças da release.
 | `info.picocli:picocli` (núcleo, sem o starter Spring) | `docgen-cli` | Apache-2.0 | Exigida pelo pedido; o núcleo evita depender da compatibilidade do starter com o Boot 4 — uma `IFactory` de poucas linhas liga o Picocli ao contexto Spring. |
 | Starter Spring Web MVC (nome exato a conferir no BOM do Boot 4.2) | `docgen-api` | Apache-2.0 | API REST e SSE (D-29). Tomcat embarcado, threads virtuais. |
 | `spring-boot-starter-validation` | `docgen-api` (e serviços que validam entrada) | Apache-2.0 | Bean Validation, exigido pelo pedido. |
-| Validador de JSON Schema (somente teste, a escolher compatível com Jackson 3) | `docgen-api` | a confirmar | Teste (b) do D-33. Se nenhum for compatível, o teste compara contra os DTOs e os exemplos sem validador genérico. |
+| `com.networknt:json-schema-validator` 3.0.9 (somente teste), com `com.ethlo.time:itu`, `jackson-dataformat-yaml` e `snakeyaml-engine` | `docgen-api` | Apache-2.0 (as quatro) | Teste (b) do D-33: valida as respostas reais e os exemplos do contrato contra os schemas (JSON Schema 2020-12, dialeto OpenAPI 3.1). A linha 3.x usa o Jackson 3 do projeto. Escopo de teste: não vai para o instalador nem para o `NOTICE`. |
 
 **Não entram:** Spring Security (D-31: um filtro próprio cobre token, cookie e `Host`/`Origin`),
 springdoc/geradores (D-33), WebSocket (SSE basta, D-34), Lucene ou banco vetorial (D-41),

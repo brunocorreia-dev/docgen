@@ -2,12 +2,15 @@ package io.github.brunocorreiadev.docgen.backend.workspace;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import io.github.brunocorreiadev.docgen.backend.BackendContext;
 import io.github.brunocorreiadev.docgen.backend.files.RepositoryPathException;
 import io.github.brunocorreiadev.docgen.backend.operations.OperationService;
 import io.github.brunocorreiadev.docgen.backend.settings.Settings;
 import io.github.brunocorreiadev.docgen.backend.settings.SettingsService;
+import io.github.brunocorreiadev.docgen.backend.tasks.TaskInfo;
+import io.github.brunocorreiadev.docgen.backend.tasks.TaskService;
 import io.github.brunocorreiadev.docgen.backend.workspace.WorkspaceException.Reason;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -16,7 +19,9 @@ import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
@@ -92,6 +97,145 @@ class ProjectServiceTest {
   }
 
   @Test
+  void withoutANameTheProjectIsNamedAfterItsDirectory() throws IOException {
+    assertThat(projects.create(null, repository.toString()).name()).isEqualTo("app");
+  }
+
+  @Test
+  void theDefaultNameComesFromTheRealPathNotFromALink() throws IOException {
+    Path link = temp.resolve("repos/shortcut");
+    try {
+      Files.createSymbolicLink(link, repository);
+    } catch (IOException | UnsupportedOperationException e) {
+      assumeTrue(false, "symbolic links are not available here: " + e);
+    }
+
+    assertThat(projects.create(null, link.toString()).name()).isEqualTo("app");
+  }
+
+  @Test
+  void aChosenNameIsCheckedBeforeThePath() {
+    // An invalid name must not make DocGen resolve a path it will not use.
+    assertReason(() -> projects.create(" ", "relative/path"), Reason.INVALID_NAME);
+  }
+
+  @Test
+  void pagesByNameIgnoringCaseWithAStableCursor() throws IOException {
+    for (String name : List.of("beta", "Alpha", "delta", "alpha", "Gamma")) {
+      register(name);
+    }
+    ProjectQuery query = ProjectQuery.firstPage().withLimit(2);
+
+    ProjectPage first = projects.page(query);
+    // Registered after the first page was read, and ordered before its cursor: must not shift the
+    // next page.
+    register("aardvark");
+    List<String> rest = names(query.after(first.nextCursor()));
+
+    assertThat(first.items()).extracting(ProjectInfo::name).containsExactly("Alpha", "alpha");
+    assertThat(rest).containsExactly("beta", "delta", "Gamma");
+    assertThat(names(query.withOrder(ProjectQuery.Sort.NAME, true)))
+        .containsExactly("Gamma", "delta", "beta", "alpha", "Alpha", "aardvark");
+  }
+
+  @Test
+  void filtersByNameIgnoringCase() throws IOException {
+    for (String name : List.of("Alpha", "beta", "Gamma", "alphabet")) {
+      register(name);
+    }
+
+    assertThat(names(ProjectQuery.firstPage().withNameContaining("ALPH")))
+        .containsExactly("Alpha", "alphabet");
+    assertThat(names(ProjectQuery.firstPage().withNameContaining("zz"))).isEmpty();
+  }
+
+  @Test
+  void pagesByCreationAndUpdateTimeOneProjectAtATime() throws IOException {
+    for (String name : List.of("one", "two", "three")) {
+      register(name);
+    }
+    UUID touched = projects.list().getFirst().id();
+    projects.rename(touched, "renamed");
+
+    ProjectQuery byCreation = ProjectQuery.firstPage().withLimit(1);
+    byCreation = byCreation.withOrder(ProjectQuery.Sort.CREATED_AT, false);
+    ProjectQuery byUpdate = byCreation.withOrder(ProjectQuery.Sort.UPDATED_AT, true);
+
+    assertThat(names(byCreation)).hasSize(3).doesNotHaveDuplicates();
+    assertThat(names(byUpdate).getFirst()).isEqualTo("renamed");
+  }
+
+  @Test
+  void aNameWithTheSeparatorOrManyBytesStillMakesAValidCursor() throws IOException {
+    register("a|b");
+    // 100 characters, 298 bytes in UTF-8; the 'm' keeps it between the other two names.
+    register("m" + "\u8a9e".repeat(ProjectService.MAX_NAME_LENGTH - 1));
+    register("z");
+    ProjectQuery query = ProjectQuery.firstPage().withLimit(1);
+
+    String afterPipe = projects.page(query).nextCursor();
+    String afterLongName = projects.page(query.after(afterPipe)).nextCursor();
+
+    assertThat(afterLongName.length()).isLessThanOrEqualTo(ProjectCursor.MAX_LENGTH);
+    assertThat(projects.page(query.after(afterLongName)).items())
+        .extracting(ProjectInfo::name)
+        .containsExactly("z");
+  }
+
+  @Test
+  void refusesABadCursorLimitOrFilter() throws IOException {
+    register("one");
+    register("two");
+    String byName = projects.page(ProjectQuery.firstPage().withLimit(1)).nextCursor();
+    ProjectQuery byCreation =
+        ProjectQuery.firstPage().withOrder(ProjectQuery.Sort.CREATED_AT, false);
+
+    assertReason(() -> projects.page(byCreation.after(byName)), Reason.INVALID_QUERY);
+    assertReason(() -> projects.page(byCreation.after("not a cursor")), Reason.INVALID_QUERY);
+    assertReason(
+        () -> projects.page(byCreation.after("a".repeat(ProjectCursor.MAX_LENGTH + 1))),
+        Reason.INVALID_QUERY);
+    assertReason(() -> ProjectQuery.firstPage().withLimit(0), Reason.INVALID_QUERY);
+    assertReason(
+        () -> ProjectQuery.firstPage().withLimit(ProjectQuery.MAX_LIMIT + 1), Reason.INVALID_QUERY);
+    assertReason(
+        () -> ProjectQuery.firstPage().withNameContaining("x".repeat(101)), Reason.INVALID_QUERY);
+  }
+
+  @Test
+  void updatesTheNameAndTheWritePermissionTogetherOrOneAtATime() {
+    UUID id = projects.create("app", repository.toString()).id();
+
+    ProjectInfo both = projects.update(id, "Application", true);
+    ProjectInfo onlyWrite = projects.update(id, null, false);
+
+    assertThat(both.name()).isEqualTo("Application");
+    assertThat(both.repositoryWriteAllowed()).isTrue();
+    assertThat(onlyWrite.name()).isEqualTo("Application");
+    assertThat(onlyWrite.repositoryWriteAllowed()).isFalse();
+    assertReason(() -> projects.update(id, "", true), Reason.INVALID_NAME);
+    assertThat(projects.open(id).project().repositoryWriteAllowed()).isFalse();
+    assertReason(() -> projects.update(UUID.randomUUID(), "x", null), Reason.PROJECT_NOT_FOUND);
+  }
+
+  @Test
+  void aProjectWithATaskThatIsNotOverCannotBeRemoved() {
+    UUID id = projects.create("app", repository.toString()).id();
+    TaskService tasks = backend.bean(TaskService.class);
+    TaskInfo task = tasks.create(id, "Add a health check");
+
+    assertReason(() -> projects.remove(id), Reason.PROJECT_HAS_ACTIVE_TASKS);
+    assertThat(projects.list()).hasSize(1);
+
+    assertThat(tasks.cancel(task.id()).state().isFinal()).isTrue();
+    projects.remove(id);
+
+    assertThat(projects.list()).isEmpty();
+    JdbcTemplate jdbc = backend.bean(JdbcTemplate.class);
+    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM task", Integer.class)).isZero();
+  }
+
+  @Test
   void openReportsWhetherTheRepositoryIsStillThere() throws IOException {
     Path disposable = Files.createDirectories(temp.resolve("repos/disposable"));
     UUID id = projects.create("disposable", disposable.toString()).id();
@@ -142,6 +286,23 @@ class ProjectServiceTest {
     backend = BackendContext.start(temp.resolve("data"));
 
     assertThat(backend.bean(ProjectService.class).list()).containsExactly(created);
+  }
+
+  private void register(String name) throws IOException {
+    Path directory = Files.createDirectories(temp.resolve("repos/r" + projects.count()));
+    projects.create(name, directory.toString());
+  }
+
+  /** Names of every project the query reaches, following the cursors. */
+  private List<String> names(ProjectQuery query) {
+    List<String> names = new ArrayList<>();
+    ProjectPage page = projects.page(query);
+    page.items().forEach(p -> names.add(p.name()));
+    while (page.nextCursor() != null) {
+      page = projects.page(query.after(page.nextCursor()));
+      page.items().forEach(p -> names.add(p.name()));
+    }
+    return names;
   }
 
   private static void assertReason(Runnable action, Reason reason) {

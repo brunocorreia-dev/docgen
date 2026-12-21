@@ -15,7 +15,10 @@ import java.util.UUID;
  */
 final class TaskCursor {
 
-  /** Same bound as the contract's {@code cursor} parameter. */
+  /**
+   * A task cursor is under 100 characters, so anything longer is not one of ours. The contract
+   * allows 1024 because a project cursor carries the last project's name.
+   */
   static final int MAX_LENGTH = 200;
 
   private static final String VERSION = "t1";

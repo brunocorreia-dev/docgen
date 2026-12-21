@@ -1,17 +1,24 @@
 openapi: 3.1.0
 info:
   title: DocGen local API
-  version: 0.1.2-draft
+  version: 0.2.0-draft
   summary: Local REST API of the DocGen core, consumed by the Web GUI and by the CLI in client mode.
   description: |
     Source of truth for the communication between the DocGen backend and its frontends
     (ADR 0012, decision D-33). Written by hand; the backend tests that its controllers and
     responses conform to it.
 
-    **Status: draft.** Operations marked `x-status: draft` may still change before the
-    backend implements them. Every change is recorded in `docs/api/CHANGELOG.md` and
+    **Status: draft.** Operations marked `x-status: draft` may still change. Operations marked
+    `x-status: planned` are described so the frontend can plan for them, but the server does
+    not serve them yet: a call answers `404 NOT_FOUND`, or `405 METHOD_NOT_ALLOWED` when the
+    path serves other methods. Every change is recorded in `docs/api/CHANGELOG.md` and
     announced to the frontend owner. Conventions: `docs/api/api-conventions.md`.
     Integration guide (sessions, SSE, errors): `docs/api/frontend-integration.md`.
+
+    Besides the responses each operation lists, any operation can answer `400 VALIDATION_FAILED`
+    (with `errors[].field` naming the parameter) when an id in the path is not a UUID, and the
+    errors that do not depend on the operation: `403`, `413`, `429` and `500`
+    (`api-conventions.md`, section 3).
 
     The server listens on `127.0.0.1` only, in server mode (`docgen serve`, `docgen ui`).
   license:
@@ -76,8 +83,8 @@ paths:
                 $ref: "#/components/schemas/VersionInfo"
               example:
                 application: 0.2.0
-                apiContract: 0.1.0-draft
-                engineContract: "1.4"
+                apiContract: 0.2.0-draft
+                engineContract: "1"
         "401":
           $ref: "#/components/responses/Unauthorized"
 
@@ -366,6 +373,17 @@ paths:
             type: array
             items:
               $ref: "#/components/schemas/TaskState"
+        - name: idPrefix
+          in: query
+          description: |
+            Only tasks whose id starts with this text, in any letter case: the short id the CLI
+            prints (its first 8 hex digits) finds its task. A full id finds at most one task.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 36
+            pattern: "^[0-9a-fA-F-]+$"
+          example: 9b2e4c11
         - name: sort
           in: query
           schema:
@@ -388,8 +406,13 @@ paths:
       tags: [Tasks]
       operationId: createTask
       summary: Create a task from a request in natural language
-      description: The task starts in `CREATED`; analysis and planning run in the background and are reported by events.
-      x-status: draft
+      description: |
+        The task starts in `CREATED`; analysis and planning run in the background and are reported
+        by events.
+
+        **Planned for backend phase B7**, when the agents that analyse and plan a task exist. Until
+        then the server answers `405 METHOD_NOT_ALLOWED`, because `GET /tasks` is served.
+      x-status: planned
       requestBody:
         required: true
         content:
@@ -629,7 +652,10 @@ paths:
       tags: [Agents]
       operationId: listAgents
       summary: List the registered agents and what each is doing
-      x-status: draft
+      description: |
+        **Planned for backend phase B7**, with the Agent Engine. Until then the server answers
+        `404 NOT_FOUND`.
+      x-status: planned
       responses:
         "200":
           description: Agents.
@@ -656,22 +682,40 @@ paths:
       summary: Real-time event stream (Server-Sent Events)
       description: |
         Each SSE message has `id` (the event id), `event` (the event type) and `data` (one JSON
-        `Event`). Reconnect with `Last-Event-ID` to replay what was missed while the events are still
-        kept; if they are not, the first message is a `stream.reset` event and the client should
-        reload the state it shows. A `: keep-alive` comment is sent every 15 seconds.
+        `Event` on a single line). Ids are 16 decimal digits, zero-padded, and grow with the order
+        in which the changes were committed; they can skip numbers.
+
+        Where the stream starts:
+        - without `Last-Event-ID`: at the newest event, so only what happens next is sent;
+        - with an id the server still keeps: right after it, so what was missed is replayed, in
+          order, before the live events;
+        - with an id the server cannot replay from (malformed, newer than any event of this
+          server, or older than the events kept, which cover at least the last 10 000 ids): one
+          `stream.reset` event first. Its `id` is the newest event's, so a reconnection after it
+          resumes from there. The client reloads the state it shows through the REST endpoints.
+
+        A `: keep-alive` comment is sent after 15 seconds without events. The stream ends when the
+        client closes it, when the session that opened it ends (`DELETE /session`) or when the
+        server stops; the browser's `EventSource` reconnects by itself, with `Last-Event-ID`.
+        A client holds at most 4 streams at a time.
+
+        The types sent today are `task.created`, `task.state_changed`, `task.failed`,
+        `task.completed` and `stream.reset`; the others arrive with the agents (backend phase B7).
+        Payloads: `docs/api/frontend-integration.md`, section 5.
       x-status: draft
       parameters:
         - name: taskId
           in: query
-          description: Only events of this task.
+          description: Only events of this task. An unknown task answers `404`.
           schema:
             type: string
             format: uuid
         - name: Last-Event-ID
           in: header
-          description: Id of the last event received.
+          description: Id of the last event received; the browser's `EventSource` sends it.
           schema:
             type: string
+            pattern: "^[0-9]{16}$"
       responses:
         "200":
           description: Event stream.
@@ -680,12 +724,40 @@ paths:
               schema:
                 type: string
               example: |
-                id: 01JFQ3Z8K2M4N6P8R0S2T4V6X8
+                id: 0000000000000042
                 event: task.state_changed
-                data: {"id":"01JFQ3Z8K2M4N6P8R0S2T4V6X8","type":"task.state_changed","timestamp":"2026-12-19T14:10:41Z","taskId":"9b2e4c11-5d0a-4f7e-8a3b-1c2d3e4f5a6b","executionId":null,"payload":{"from":"PLANNING","to":"WAITING_APPROVAL","reason":"Plan version 2 ready"}}
+                data: {"id":"0000000000000042","type":"task.state_changed","timestamp":"2026-12-19T14:10:41.512304Z","taskId":"9b2e4c11-5d0a-4f7e-8a3b-1c2d3e4f5a6b","executionId":null,"payload":{"from":"PLANNING","to":"WAITING_APPROVAL","reason":"Plan version 2 ready","actor":"AGENT"}}
 
+                : keep-alive
+
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "406":
+          description: |
+            The request's `Accept` header excludes `text/event-stream` (`code` NOT_ACCEPTABLE).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "429":
+          description: |
+            The client already holds 4 streams (`code` RATE_LIMITED), or went over the request
+            rate. Close a stream before opening another.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              example:
+                type: https://docgen.local/problems/rate-limited
+                title: Too many requests
+                status: 429
+                detail: At most 4 event streams at a time; close one first.
+                code: RATE_LIMITED
+                traceId: 3c5e7a9b1d2f4a6c
 
 components:
   securitySchemes:
@@ -717,10 +789,13 @@ components:
     Cursor:
       name: cursor
       in: query
-      description: Opaque cursor from `nextCursor` of the previous page.
+      description: |
+        Opaque cursor from `nextCursor` of the previous page, valid only with the same `sort` and
+        `order`. A project cursor carries the last project's name, so it can be longer than a task
+        cursor.
       schema:
         type: string
-        maxLength: 200
+        maxLength: 1024
     Limit:
       name: limit
       in: query
@@ -847,10 +922,15 @@ components:
       properties:
         application:
           type: string
+          description: Version of the DocGen build.
         apiContract:
           type: string
+          description: Version of this contract (`info.version`) the server implements.
         engineContract:
           type: string
+          description: |
+            MAJOR version of the engine contract this build speaks, such as `1`. It does not say
+            whether the engine is running: that is the `engine` component of `/system/status`.
 
     ComponentState:
       type: string
@@ -1231,6 +1311,8 @@ components:
         version:
           type: integer
           minimum: 1
+          description: |
+            The version the user read. A number with a fraction (`1.5`) is refused, not rounded.
 
     RejectionDecision:
       type: object
@@ -1246,6 +1328,9 @@ components:
           type: string
           minLength: 1
           maxLength: 4000
+          description: |
+            Not blank. Line breaks and tabs are kept; other control characters and invisible
+            format characters (such as bidi overrides) are refused with `400 VALIDATION_FAILED`.
 
     Agent:
       type: object
@@ -1287,11 +1372,17 @@ components:
 
     Event:
       type: object
-      required: [id, type, timestamp, payload]
+      description: |
+        The `data` of an SSE message. Every property is present; `taskId` and `executionId` are
+        null when they do not apply (`executionId` stays null until the Executor, phase B7).
+      required: [id, type, timestamp, taskId, executionId, payload]
       properties:
         id:
           type: string
-          description: Monotonic, sortable id; use it as `Last-Event-ID`.
+          pattern: "^[0-9]{16}$"
+          description: |
+            Position in the event log, as 16 zero-padded decimal digits: it sorts the same as
+            text and as a number. Equal to the SSE `id` of the message.
         type:
           $ref: "#/components/schemas/EventType"
         timestamp:
@@ -1305,4 +1396,7 @@ components:
           format: uuid
         payload:
           type: object
-          description: Type-specific data; unknown fields must be ignored by clients.
+          description: |
+            Type-specific data, `{}` for `stream.reset`; unknown fields must be ignored by
+            clients. Text fields can hold text from repositories or models: show it as text,
+            never as HTML.

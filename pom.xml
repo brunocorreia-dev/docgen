@@ -29,6 +29,7 @@
 
     <modules>
         <module>docgen-backend</module>
+        <module>docgen-api</module>
         <module>docgen-cli</module>
         <module>docgen-desktop</module>
     </modules>
@@ -54,6 +55,10 @@
              no transitive dependencies. Core jar only: picocli-spring-boot-starter is not used, the
              CLI starts Spring itself and only when a command needs the Core. -->
         <picocli.version>4.7.7</picocli.version>
+        <!-- Phase B4 (D-33, ADR 0012): JSON Schema 2020-12 validator for the contract conformance
+             tests of docgen-api. Test scope only, never packaged. License: Apache-2.0. The 3.x line
+             is built on Jackson 3, the Jackson the project already uses (same 3.1 version). -->
+        <json-schema-validator.version>3.0.9</json-schema-validator.version>
     </properties>
 
     <dependencyManagement>
@@ -64,9 +69,19 @@
                 <version>${project.version}</version>
             </dependency>
             <dependency>
+                <groupId>io.github.brunocorreiadev</groupId>
+                <artifactId>docgen-api</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
                 <groupId>info.picocli</groupId>
                 <artifactId>picocli</artifactId>
                 <version>${picocli.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.networknt</groupId>
+                <artifactId>json-schema-validator</artifactId>
+                <version>${json-schema-validator.version}</version>
             </dependency>
             <dependency>
                 <groupId>org.openjfx</groupId>
@@ -113,7 +128,7 @@
         </pluginManagement>
 
         <plugins>
-            <!-- Build guards: JDK/Maven versions and banned dependencies (D-01, ADR 0002) -->
+            <!-- Build guards: JDK/Maven versions (ADR 0001) and where a web server may exist (D-32, ADR 0012) -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-enforcer-plugin</artifactId>
@@ -134,8 +149,23 @@
                                     <version>[3.9,)</version>
                                 </requireMavenVersion>
                                 <banDuplicatePomDependencyVersions/>
+                            </rules>
+                        </configuration>
+                    </execution>
+                    <!-- Secure by default: every module is built without a web server. Only
+                         docgen-api (the local API, ADR 0012) and docgen-cli (which runs
+                         `docgen serve`, D-32) switch this execution off, and both still ban
+                         everything but Spring Web MVC on Tomcat. At run time the CLI and desktop
+                         modes are pinned to no web server (RuntimeMode). -->
+                    <execution>
+                        <id>enforce-no-web-server</id>
+                        <goals>
+                            <goal>enforce</goal>
+                        </goals>
+                        <configuration>
+                            <rules>
                                 <bannedDependencies>
-                                    <message>No web server in the Java application (D-01): Spring Web, Spring Security and embedded servers are not allowed.</message>
+                                    <message>No web server in this module (D-32, ADR 0012): Spring Web, Spring Security and embedded servers belong to docgen-api only.</message>
                                     <excludes>
                                         <exclude>org.springframework:spring-web</exclude>
                                         <exclude>org.springframework:spring-webmvc</exclude>

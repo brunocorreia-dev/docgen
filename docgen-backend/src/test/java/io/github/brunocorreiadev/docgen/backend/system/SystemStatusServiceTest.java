@@ -9,10 +9,13 @@ import io.github.brunocorreiadev.docgen.backend.persistence.KeyProtection;
 import io.github.brunocorreiadev.docgen.backend.system.ComponentStatus.Component;
 import io.github.brunocorreiadev.docgen.backend.system.ComponentStatus.State;
 import io.github.brunocorreiadev.docgen.backend.system.SystemStatus.Overall;
+import io.github.brunocorreiadev.docgen.backend.tasks.TaskInfo;
+import io.github.brunocorreiadev.docgen.backend.tasks.TaskService;
 import io.github.brunocorreiadev.docgen.backend.workspace.ProjectService;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -50,6 +53,22 @@ class SystemStatusServiceTest {
       backend.bean(ProjectService.class).create("repo", repository.toString());
 
       assertThat(backend.bean(SystemStatusService.class).status().projects()).isEqualTo(1);
+    }
+  }
+
+  @Test
+  void countsTheTasksThatAreNotOver() throws Exception {
+    try (BackendContext backend = BackendContext.start(temp.resolve("data"))) {
+      Path repository = Files.createDirectories(temp.resolve("repo"));
+      UUID project = backend.bean(ProjectService.class).create("repo", repository.toString()).id();
+      TaskService tasks = backend.bean(TaskService.class);
+      TaskInfo first = tasks.create(project, "Add a health endpoint");
+      tasks.create(project, "Document the API");
+
+      assertThat(backend.bean(SystemStatusService.class).status().activeTasks()).isEqualTo(2);
+
+      tasks.cancel(first.id());
+      assertThat(backend.bean(SystemStatusService.class).status().activeTasks()).isEqualTo(1);
     }
   }
 

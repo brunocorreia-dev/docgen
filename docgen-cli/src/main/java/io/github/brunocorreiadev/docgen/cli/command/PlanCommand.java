@@ -1,17 +1,15 @@
 package io.github.brunocorreiadev.docgen.cli.command;
 
-import io.github.brunocorreiadev.docgen.backend.tasks.ApprovalKind;
-import io.github.brunocorreiadev.docgen.backend.tasks.PlanInfo;
-import io.github.brunocorreiadev.docgen.backend.tasks.TaskInfo;
-import io.github.brunocorreiadev.docgen.backend.tasks.TaskService;
+import io.github.brunocorreiadev.docgen.api.model.PlanView;
+import io.github.brunocorreiadev.docgen.api.model.TaskView;
 import io.github.brunocorreiadev.docgen.cli.CliContext;
 import io.github.brunocorreiadev.docgen.cli.CliException;
 import io.github.brunocorreiadev.docgen.cli.ExitCodes;
+import io.github.brunocorreiadev.docgen.cli.core.Gateway;
 import io.github.brunocorreiadev.docgen.cli.output.Output;
 import io.github.brunocorreiadev.docgen.cli.output.Output.Style;
-import io.github.brunocorreiadev.docgen.cli.view.PlanView;
-import io.github.brunocorreiadev.docgen.cli.view.TaskView;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.Callable;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Model.CommandSpec;
@@ -57,12 +55,12 @@ public final class PlanCommand implements Callable<Integer> {
 
     @Override
     public Integer call() {
-      TaskService tasks = context.core().service(TaskService.class);
-      TaskInfo task = new TaskResolver(tasks).resolve(reference);
-      PlanInfo plan = tasks.plan(task.id());
+      Gateway gateway = context.gateway();
+      TaskView task = new TaskResolver(gateway).resolve(reference);
+      PlanView plan = gateway.plan(UUID.fromString(task.id()));
       Output output = context.output();
       if (output.json()) {
-        output.json(PlanView.of(plan));
+        output.json(plan);
         return ExitCodes.OK;
       }
       print(output, task, plan);
@@ -104,8 +102,9 @@ public final class PlanCommand implements Callable<Integer> {
 
     @Override
     public Integer call() {
-      TaskService tasks = context.core().service(TaskService.class);
-      TaskInfo task = new TaskResolver(tasks).resolve(reference);
+      Gateway gateway = context.gateway();
+      TaskView task = new TaskResolver(gateway).resolve(reference);
+      UUID taskId = UUID.fromString(task.id());
       String id = Formats.shortId(task.id());
       requirePendingPlan(task);
       int approved;
@@ -125,7 +124,7 @@ public final class PlanCommand implements Callable<Integer> {
                   + id
                   + " --version <n>'.");
         }
-        PlanInfo plan = tasks.plan(task.id());
+        PlanView plan = gateway.plan(taskId);
         print(context.output(), task, plan);
         context.output().line();
         if (!context.ask("Approve version " + plan.version() + " of this plan?")) {
@@ -135,10 +134,10 @@ public final class PlanCommand implements Callable<Integer> {
         // Core refuses it rather than approving a plan nobody read.
         approved = plan.version();
       }
-      TaskInfo after = tasks.approve(task.id(), ApprovalKind.PLAN, approved);
+      TaskView after = gateway.approvePlan(taskId, approved);
       Output output = context.output();
       if (output.json()) {
-        output.json(TaskView.of(after));
+        output.json(after);
       } else {
         output.line(
             Style.GREEN,
@@ -187,14 +186,14 @@ public final class PlanCommand implements Callable<Integer> {
 
     @Override
     public Integer call() {
-      TaskService tasks = context.core().service(TaskService.class);
-      TaskInfo task = new TaskResolver(tasks).resolve(reference);
+      Gateway gateway = context.gateway();
+      TaskView task = new TaskResolver(gateway).resolve(reference);
       requirePendingPlan(task);
       int rejected = version != null ? version : task.pendingApproval().version();
-      TaskInfo after = tasks.reject(task.id(), ApprovalKind.PLAN, rejected, comment);
+      TaskView after = gateway.rejectPlan(UUID.fromString(task.id()), rejected, comment);
       Output output = context.output();
       if (output.json()) {
-        output.json(TaskView.of(after));
+        output.json(after);
       } else {
         output.line(
             Style.GREEN,
@@ -211,18 +210,16 @@ public final class PlanCommand implements Callable<Integer> {
   }
 
   /** Whether the task waits for the approval of this version of its plan. */
-  private static boolean awaits(TaskInfo task, int version) {
-    TaskInfo.PendingApproval pending = task.pendingApproval();
-    return pending != null && pending.kind() == ApprovalKind.PLAN && pending.version() == version;
+  private static boolean awaits(TaskView task, int version) {
+    return TaskFormats.awaitsPlan(task) && task.pendingApproval().version() == version;
   }
 
   /**
    * Refuses early, with the task's state, when no plan waits for a decision: the Core would refuse
    * too, but only after the command had shown a plan and asked about it.
    */
-  private static void requirePendingPlan(TaskInfo task) {
-    TaskInfo.PendingApproval pending = task.pendingApproval();
-    if (pending == null || pending.kind() != ApprovalKind.PLAN) {
+  private static void requirePendingPlan(TaskView task) {
+    if (!TaskFormats.awaitsPlan(task)) {
       throw new CliException(
           ExitCodes.CONFLICT,
           "INVALID_STATE",
@@ -236,7 +233,7 @@ public final class PlanCommand implements Callable<Integer> {
   }
 
   /** The plan as text: summary, steps with their files, risks and acceptance criteria. */
-  static void print(Output output, TaskInfo task, PlanInfo plan) {
+  static void print(Output output, TaskView task, PlanView plan) {
     output.line(
         Style.BOLD,
         "Plan v"
@@ -251,7 +248,7 @@ public final class PlanCommand implements Callable<Integer> {
     output.block(TaskFormats.indent(plan.summary()));
     output.line();
     output.line(Style.BOLD, "Steps");
-    for (PlanInfo.Step step : plan.steps()) {
+    for (PlanView.StepView step : plan.steps()) {
       output.line("  " + step.index() + ". " + step.title());
       step.description().lines().forEach(line -> output.line("     " + line));
       if (!step.files().isEmpty()) {

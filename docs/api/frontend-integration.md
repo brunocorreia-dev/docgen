@@ -3,8 +3,8 @@
 | Campo | Valor |
 |---|---|
 | Documento | Como a GUI Web consome a API local |
-| Status | **Rascunho** (contrato `0.1.2-draft`) |
-| Data | 2026-12-19 |
+| Status | **Rascunho** (contrato `0.2.0-draft`) |
+| Data | 2026-12-21 |
 | Público | Responsável pelo Frontend (Antigravity) |
 | Relacionados | [openapi.yaml](openapi.yaml), [Convenções](api-conventions.md), [Changelog do contrato](CHANGELOG.md), [Arquitetura de destino](../architecture/target-architecture.md) |
 
@@ -13,14 +13,19 @@
 | Parte | Estado |
 |---|---|
 | Contrato `openapi.yaml` (System, Projects, Tasks, Agents, Events) | **Rascunho** publicado; pode mudar até ser marcado como estável |
-| Servidor (`docgen serve`, `docgen ui`) | Ainda não implementado (fase B4 do [roadmap](../implementation/backend-roadmap.md)) |
-| Regras das tarefas (estados, aprovação, cancelamento, retomada) | Implementadas no Core (B3) e usáveis pela CLI (`docgen task`, `docgen plan`). Os endpoints chegam na B4 com as mesmas regras e os mesmos códigos de erro. Nenhuma tarefa é criada por pedido antes da B7 |
+| Servidor `docgen serve` | **Implementado (B4).** Serve System, Session, Projects, Tasks e Events (SSE) em `http://127.0.0.1:7311` |
+| Agents | Está no contrato como `x-status: planned`: `GET /agents` responde `404` até os agentes existirem (B7) |
+| `docgen ui` (abre o navegador com o código de sessão) e a GUI servida pelo Java | Ainda não implementado (B9). Até lá, use a sessão de desenvolvimento da seção 2.1 |
+| Regras das tarefas (estados, aprovação, cancelamento, retomada) | Implementadas no Core (B3) e servidas pelos endpoints de Tasks com os mesmos códigos de erro. Nenhuma tarefa é criada por pedido antes da B7: `POST /tasks` está como `x-status: planned` e responde `405` |
 | Memory, Architecture, Executions, Models | Ainda não estão no contrato; entram nas fases B5 a B8 |
 
-Até o servidor existir, use **mocks gerados do contrato**. Os exemplos do `openapi.yaml` servem de
-dados de mock.
+Os testes de conformidade do backend conferem cada resposta do servidor contra o `openapi.yaml`.
+Os exemplos do contrato continuam servindo de dados de mock para os testes da GUI.
 
 ## 1. Sessão
+
+Este é o fluxo da GUI entregue. O `docgen ui` chega na B9; até lá, use a sessão de
+desenvolvimento da [seção 2.1](#21-sessão-de-desenvolvimento-provisória-até-a-b9).
 
 1. O usuário roda `docgen ui`. O servidor sobe em `127.0.0.1:<porta>` e o navegador abre
    `http://127.0.0.1:<porta>/#code=<código>`.
@@ -37,13 +42,41 @@ legível por JavaScript, de propósito.
 
 ## 2. Desenvolvimento local
 
+- Rode o servidor com `docgen serve` (porta padrão `7311`; `--port <n>` escolhe outra, e
+  `--port 0` deixa o sistema escolher). Ele imprime o endereço quando está pronto e para com
+  `Ctrl+C` (ou `kill <PID>`).
+- O servidor grava `<pasta de dados>/runtime/server.json` (permissão `0600`) com endereço, porta,
+  PID, versão do contrato e o **token** de acesso. O arquivo some quando o servidor para. A pasta de
+  dados padrão é `~/.local/share/docgen` no Linux, `~/Library/Application Support/DocGen` no macOS e
+  `%LOCALAPPDATA%\DocGen` no Windows; `--data-dir` ou `DOCGEN_DATA_DIR` escolhem outra.
 - A API não tem CORS. Em desenvolvimento, configure o servidor do frontend para fazer **proxy** de
   `/api` para `http://127.0.0.1:<porta>` e mantenha a GUI na mesma origem.
 - O servidor confere `Host` e `Origin`: o proxy deve reescrever `Host` para `127.0.0.1:<porta>` e
   repassar `Origin` como `http://127.0.0.1:<porta>`. Caso contrário, o resultado é `403
-  FORBIDDEN_ORIGIN`.
+  FORBIDDEN_ORIGIN`. O proxy deve repassar `Sec-Fetch-Site` sem alterar: é essa conferência que
+  recusa um site de fora que tente usar o proxy.
 - Em produção, o Java serve os arquivos estáticos da GUI na mesma porta. A entrega do build (pasta e
   formato) será combinada antes da fase B9.
+
+### 2.1. Sessão de desenvolvimento (provisória, até a B9)
+
+Quem emite o código de sessão da seção 1 é o `docgen ui`, que chega na B9. Até lá, o navegador não
+consegue uma sessão no servidor real. A saída provisória fica **só no proxy de desenvolvimento**:
+
+1. O proxy lê `token` de `runtime/server.json` a cada requisição (o token muda a cada `serve`).
+2. O proxy acrescenta `Authorization: Bearer <token>` à requisição que repassa para `/api`.
+3. O token fica no processo do servidor de desenvolvimento. Ele **não** vai para o código do
+   navegador, para o `localStorage` nem para o bundle.
+
+Condições para usar essa saída:
+
+- O servidor de desenvolvimento escuta só em `127.0.0.1` e recusa `Host` desconhecido (proteção
+  contra DNS rebinding). Com o token no proxy, qualquer página servida por ele fala com a API.
+- Ela não existe no build de produção. O fluxo da seção 1 continua sendo o da GUI entregue.
+- O servidor não registra o token em log, e o proxy também não deve registrar.
+
+Com o token, `POST /api/v1/session` não é necessário. O `EventSource` passa pelo proxy e recebe o
+mesmo cabeçalho.
 
 ## 3. Cliente TypeScript
 
@@ -77,22 +110,44 @@ source.addEventListener('task.state_changed', (e) => {
 });
 ```
 
-- O `EventSource` reconecta sozinho e envia `Last-Event-ID`; o servidor repete o que foi perdido
-  enquanto ainda guarda os eventos.
+- O `EventSource` reconecta sozinho e envia `Last-Event-ID`; o servidor repete, em ordem, o que
+  foi perdido enquanto ainda guarda os eventos (pelo menos os últimos 10 000 ids), e depois segue
+  ao vivo.
+- Sem `Last-Event-ID`, o stream começa no evento mais novo: só chega o que acontecer depois.
+  Carregue o estado inicial pelos endpoints REST **depois** de abrir o stream, para não perder
+  nada entre as duas coisas.
 - Se receber **`stream.reset`**, recarregue o que está na tela pelos endpoints REST: houve eventos
-  que não podem mais ser repetidos.
+  que não podem mais ser repetidos (id malformado, de outro servidor ou antigo demais). O `id` do
+  reset é o do evento mais novo, então a próxima reconexão continua dali.
 - O estado de verdade está nos endpoints REST; os eventos dizem **quando** recarregar ou atualizar.
+- Ids têm 16 dígitos decimais (`0000000000000042`), crescem na ordem em que as mudanças foram
+  gravadas e podem pular números. Compare como texto ou como número; não presuma que são
+  consecutivos.
+- Após 15 s sem eventos chega um comentário `: keep-alive`, que o `EventSource` ignora.
+- O stream termina quando a sessão termina (`DELETE /session`) ou o servidor para. O
+  `EventSource` tenta reconectar; depois de um logout, feche-o (`source.close()`).
+- Cada sessão abre no máximo **4** streams. O 5º recebe `429 RATE_LIMITED`, e o `EventSource`
+  dispara `error` sem reconectar. Prefira um stream geral e filtre por `taskId` no cliente;
+  use `?taskId=` só numa tela dedicada a uma tarefa.
+- Erros antes do primeiro byte vêm como Problem Details: `401` sem sessão, `404` para um `taskId`
+  que não existe, `400` para um `taskId` que não é UUID, `406` se o `Accept` excluir
+  `text/event-stream`.
 
 ### 5.1. Envelope e tipos
 
-Todo evento tem `id`, `type`, `timestamp`, `taskId`, `executionId` e `payload`. Os payloads abaixo
-são o **mínimo garantido**; podem ganhar campos.
+Todo evento tem `id`, `type`, `timestamp`, `taskId`, `executionId` e `payload`, sempre presentes;
+`taskId` e `executionId` vêm `null` quando não se aplicam. Os payloads abaixo são o **mínimo
+garantido**; podem ganhar campos.
+
+**Emitidos hoje:** `stream.reset`, `task.created`, `task.state_changed`, `task.failed` e
+`task.completed`. Os outros chegam com os agentes (B7); trate-os desde já, mas não espere recebê-los
+antes disso.
 
 | `type` | Quando | `payload` |
 |---|---|---|
 | `stream.reset` | Replay impossível | `{}` |
 | `task.created` | Tarefa criada | `{ "projectId", "request" }` |
-| `task.state_changed` | Toda transição | `{ "from", "to", "reason" }` |
+| `task.state_changed` | Toda transição | `{ "from", "to", "reason", "actor" }`; `actor` é `USER`, `AGENT` ou `SYSTEM` e `reason` pode ser `null` |
 | `task.step_started` | Etapa do plano começou | `{ "index", "title" }` |
 | `task.step_completed` | Etapa terminou | `{ "index", "title", "outcome": "SUCCEEDED" \| "FAILED" \| "SKIPPED" }` |
 | `task.progress` | Progresso dentro de uma etapa | `{ "completedSteps", "totalSteps", "message" }` |

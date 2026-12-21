@@ -86,6 +86,17 @@ processos:
 | Nenhum DocGen ativo | A CLI executa **em processo**: adquire o bloqueio, inicia o contexto Spring sem servidor web, executa o comando e encerra. |
 | `docgen serve` / `docgen ui` ativo | O servidor detém o bloqueio e publica um **arquivo de descoberta** (`<dados>/runtime/server.json`, permissão `0600`, com porta, PID e token). A CLI detecta o servidor e passa a ser **cliente HTTP** da mesma API `/api/v1`. |
 | Arquivo de descoberta órfão (processo morto) | A CLI confere o PID e o bloqueio; arquivo inválido é removido e a execução segue em processo. |
+| Servidor de outra versão do contrato | A CLI sai com 4 (`SERVER_RUNNING`), com as duas versões na mensagem: não lê respostas de outro contrato nem abre o banco ao lado dele. |
+
+**Implementação (B4).** A CLI só acredita no arquivo de descoberta quando o PID está vivo **e** o
+endereço responde `GET /api/v1/system/version` com o token em até 5 s. Qualquer falha leva ao
+modo em processo, e quem pega o bloqueio apaga o arquivo que sobrou. No modo cliente, os comandos
+`project`, `task`, `plan` e `status` passam por uma interface `Gateway` com duas implementações
+(`LocalGateway`, `RemoteGateway`). Um teste roda os mesmos comandos nos dois modos e exige saída,
+erro e código de saída iguais. `init`, `analyze` e outro `serve` ainda precisam do Core no
+processo e saem com `SERVER_RUNNING` enquanto um servidor roda; a análise vai para o servidor com
+os agentes (B7). `Ctrl+C` no modo cliente para de esperar a resposta; o servidor conclui a
+transação em andamento.
 
 Comandos que não precisam do Core — `--version`, `--help` e erros de uso — respondem **sem
 iniciar o Spring**, para manter a CLI rápida e utilizável em scripts.
@@ -206,7 +217,7 @@ Regras (implementadas em código, como o `OperationState` da v0.1):
 | Aprovação | `WAITING_APPROVAL` guarda o **tipo** da aprovação (`PLAN` ou `OPERATION`) e o objeto aprovado (versão do plano, conjunto de alterações, comando). Aprovar ou recusar uma versão que não é a pendente é recusado (`APPROVAL_OUTDATED`). Plano aprovado → `APPROVED`; plano recusado → `PLANNING`, com o comentário como entrada; operação aprovada ou recusada → `EXECUTING`, que segue com a resposta. A aprovação de plano nunca é dada por `--yes` (D-35). |
 | Correção | `VALIDATING → EXECUTING` e `REVIEWING → EXECUTING` contam iterações; acima do limite configurado → `FAILED(ITERATION_LIMIT)`. |
 | Finais | `COMPLETED` e `CANCELLED` são finais. `FAILED` é final, exceto por **retomada** explícita quando `recoverable = true` [D-42]. |
-| Auditoria | Toda transição grava `task_transition` (de, para, motivo, ator, instante): é o histórico de estados da tarefa. As decisões e os efeitos fora do banco (tarefa criada, plano enviado, aprovação pedida, concedida ou recusada, cancelamento, falha, retomada, arquivo escrito) vão para `audit_event`, sem conteúdo de arquivo, prompt ou segredo. A publicação de cada transição como evento (SSE) entra na B4. |
+| Auditoria | Toda transição grava `task_transition` (de, para, motivo, ator, instante): é o histórico de estados da tarefa. As decisões e os efeitos fora do banco (tarefa criada, plano enviado, aprovação pedida, concedida ou recusada, cancelamento, falha, retomada, arquivo escrito) vão para `audit_event`, sem conteúdo de arquivo, prompt ou segredo. Cada transição também vira evento de domínio (`domain_event`) na mesma transação: `task.created`, `task.state_changed` e, conforme o destino, `task.failed` ou `task.completed`. A API os transmite por SSE (§10). |
 
 ### 5.3. Persistência e recuperação [D-42]
 
@@ -346,7 +357,7 @@ escrito à mão, em rascunho desde 2026-12-19), [`api-conventions.md`](../api/ap
 | Formato | JSON, `camelCase`, IDs UUID, instantes ISO 8601 em UTC, enums em `UPPER_SNAKE_CASE`. |
 | Erros | Problem Details (RFC 9457) com `code` estável, `traceId` e erros de validação por campo. |
 | Listas | Paginação por cursor, `limit` máximo, ordenação e filtros explícitos por recurso. |
-| Tempo real | **SSE** [D-34]: `GET /api/v1/events` (e por tarefa), evento com `id`, `type`, `timestamp`, `taskId`, `executionId`, `payload`; replay limitado por `Last-Event-ID`. Sem WebSocket. |
+| Tempo real | **SSE** [D-34]: `GET /api/v1/events` (e `?taskId=`), evento com `id`, `type`, `timestamp`, `taskId`, `executionId`, `payload`. Os eventos ficam na tabela `domain_event`, gravados na mesma transação da mudança; o id segue a ordem dos commits, então quem lê nunca vê um id maior antes de um menor. Replay por `Last-Event-ID` sobre pelo menos os últimos 10 000 ids; fora disso, `stream.reset` e a GUI recarrega pelo REST. Cada stream roda na sua thread virtual e espera o próximo commit, sem fila em memória; termina com o logout da sessão ou a parada do servidor. No máximo 4 streams por cliente. Sem WebSocket. |
 | Limites | Tamanho máximo de corpo, limite de taxa por sessão, timeouts. |
 | Compatibilidade | Mudanças registradas em changelog do contrato e comunicadas ao Frontend antes do merge. |
 

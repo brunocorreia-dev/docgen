@@ -3,7 +3,11 @@ package io.github.brunocorreiadev.docgen.cli;
 import io.github.brunocorreiadev.docgen.backend.platform.DataDirectoryResolver;
 import io.github.brunocorreiadev.docgen.backend.platform.OperatingSystem;
 import io.github.brunocorreiadev.docgen.cli.core.CoreAccess;
+import io.github.brunocorreiadev.docgen.cli.core.Gateway;
 import io.github.brunocorreiadev.docgen.cli.core.InProcessCore;
+import io.github.brunocorreiadev.docgen.cli.core.LocalGateway;
+import io.github.brunocorreiadev.docgen.cli.core.RemoteGateway;
+import io.github.brunocorreiadev.docgen.cli.core.ServerLocator;
 import io.github.brunocorreiadev.docgen.cli.output.Output;
 import java.io.PrintWriter;
 import java.nio.file.Path;
@@ -11,6 +15,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -50,9 +55,11 @@ public final class CliContext implements AutoCloseable {
   private final Path userHome;
   private final Prompter prompter;
   private final Function<Path, CoreAccess> coreOpener;
+  private final Function<Path, Optional<RemoteGateway>> serverConnector;
   private final GlobalOptions options = new GlobalOptions();
   private final Object outputLock = new Object();
   private CoreAccess core;
+  private Gateway gateway;
   private boolean closed;
   private Output output;
 
@@ -61,8 +68,11 @@ public final class CliContext implements AutoCloseable {
   private final CountDownLatch finished = new CountDownLatch(1);
   private final AtomicBoolean cancellationReported = new AtomicBoolean();
   private volatile boolean interrupted;
+  private volatile String interruptNotice = "Cancelling...";
 
   /**
+   * A context that finds a running server with {@link ServerLocator#connect}.
+   *
    * @param prompter the terminal, or null when there is none (scripts, pipes, CI)
    * @param coreOpener starts the Core on a data directory; {@link InProcessCore#open} in production
    */
@@ -74,6 +84,30 @@ public final class CliContext implements AutoCloseable {
       Path userHome,
       Prompter prompter,
       Function<Path, CoreAccess> coreOpener) {
+    this(
+        out,
+        err,
+        environment,
+        workingDirectory,
+        userHome,
+        prompter,
+        coreOpener,
+        ServerLocator::connect);
+  }
+
+  /**
+   * @param serverConnector a gateway to the server of a data directory, or empty to run the Core in
+   *     this process
+   */
+  public CliContext(
+      PrintWriter out,
+      PrintWriter err,
+      Map<String, String> environment,
+      Path workingDirectory,
+      Path userHome,
+      Prompter prompter,
+      Function<Path, CoreAccess> coreOpener,
+      Function<Path, Optional<RemoteGateway>> serverConnector) {
     this.out = Objects.requireNonNull(out, "out");
     this.err = Objects.requireNonNull(err, "err");
     this.environment = Map.copyOf(Objects.requireNonNull(environment, "environment"));
@@ -81,6 +115,7 @@ public final class CliContext implements AutoCloseable {
     this.userHome = Objects.requireNonNull(userHome, "userHome");
     this.prompter = prompter;
     this.coreOpener = Objects.requireNonNull(coreOpener, "coreOpener");
+    this.serverConnector = Objects.requireNonNull(serverConnector, "serverConnector");
   }
 
   /** The context of the running JVM: real streams, environment, console and Core. */
@@ -175,6 +210,16 @@ public final class CliContext implements AutoCloseable {
    *     and one that finished opening after it is closed at once
    */
   public synchronized CoreAccess core() {
+    return core(coreOpener);
+  }
+
+  /**
+   * Opens the Core with {@code opener} on first use, for {@code docgen serve}, which starts it as a
+   * server; later calls, with any opener, return the same instance. The Core is closed with the
+   * invocation and by Ctrl+C like the one of {@link #core()}.
+   */
+  public synchronized CoreAccess core(Function<Path, ? extends CoreAccess> opener) {
+    Objects.requireNonNull(opener, "opener");
     if (interrupted) {
       throw cancelled();
     }
@@ -182,7 +227,7 @@ public final class CliContext implements AutoCloseable {
       throw new IllegalStateException("This invocation is over; its Core is closed");
     }
     if (core == null) {
-      core = coreOpener.apply(dataDirectory());
+      core = opener.apply(dataDirectory());
       if (interrupted) {
         // Ctrl+C arrived while Spring was starting, which cannot be cut short.
         close();
@@ -190,6 +235,36 @@ public final class CliContext implements AutoCloseable {
       }
     }
     return core;
+  }
+
+  /**
+   * What the project, task and plan commands work through: the documents of the API, whoever
+   * produces them (D-30, ADR 0013). Chosen on first use: the running {@code docgen serve} of the
+   * data directory when there is one, else the Core of this process.
+   *
+   * <p>Against a server, Ctrl+C stops waiting for the answer at once. The server finishes what it
+   * was doing on its own: each change is one transaction, so it is either made or not.
+   */
+  public synchronized Gateway gateway() {
+    if (interrupted) {
+      throw cancelled();
+    }
+    if (closed) {
+      throw new IllegalStateException("This invocation is over; its gateway is closed");
+    }
+    if (gateway == null) {
+      // A Core already open here holds the lock, so no server can be running.
+      Optional<RemoteGateway> server =
+          core == null ? serverConnector.apply(dataDirectory()) : Optional.empty();
+      if (server.isPresent()) {
+        RemoteGateway remote = server.get();
+        onInterrupt(remote::abort);
+        gateway = remote;
+      } else {
+        gateway = new LocalGateway(core());
+      }
+    }
+    return gateway;
   }
 
   /** Whether the Core was opened by this invocation (for status reporting and cleanup). */
@@ -281,6 +356,14 @@ public final class CliContext implements AutoCloseable {
     void close();
   }
 
+  /**
+   * What Ctrl+C prints before it stops the command; {@code Cancelling...} unless the command says
+   * otherwise. For {@code docgen serve} Ctrl+C is the normal way to stop, not a cancellation.
+   */
+  public void interruptNotice(String notice) {
+    this.interruptNotice = Objects.requireNonNull(notice, "notice");
+  }
+
   /** Whether the user pressed Ctrl+C during this invocation. */
   public boolean interrupted() {
     return interrupted;
@@ -297,8 +380,9 @@ public final class CliContext implements AutoCloseable {
   }
 
   /**
-   * Stops the command on Ctrl+C. Called on the shutdown hook's thread; the JVM exits with 130 once
-   * this returns, whatever the command does next.
+   * Stops the command on Ctrl+C or a stop signal (SIGTERM, sent by {@code kill} and by service
+   * managers). Called on the shutdown hook's thread; once this returns the JVM exits with 130 after
+   * Ctrl+C and 143 after SIGTERM, whatever the command does next.
    *
    * <p>A hook also runs on a normal exit, after {@link #finish()}: then there is nothing to do.
    *
@@ -309,8 +393,8 @@ public final class CliContext implements AutoCloseable {
       return;
     }
     interrupted = true;
-    log.info("Ctrl+C: cancelling the command");
-    output().notice("Cancelling...");
+    log.info("Interrupted (Ctrl+C or a stop signal): cancelling the command");
+    output().notice(interruptNotice);
     interruptActions.forEach(CliContext::runQuietly);
     if (await(grace)) {
       return;
@@ -363,6 +447,13 @@ public final class CliContext implements AutoCloseable {
   @Override
   public synchronized void close() {
     closed = true;
+    if (gateway != null) {
+      try {
+        gateway.close();
+      } finally {
+        gateway = null;
+      }
+    }
     if (core != null) {
       try {
         core.close();

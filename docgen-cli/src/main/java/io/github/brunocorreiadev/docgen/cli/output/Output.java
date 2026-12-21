@@ -72,6 +72,17 @@ public final class Output {
     out.flush();
   }
 
+  /**
+   * Writes the value as one JSON document on a single line, for a command that keeps running after
+   * it reports ({@code docgen serve}): a script reads the line while the process lives, without a
+   * streaming parser. Same escaping as {@link #json(Object)}.
+   */
+  public void jsonLine(Object value) {
+    out.println(
+        JSON.writer().without(SerializationFeature.INDENT_OUTPUT).writeValueAsString(value));
+    out.flush();
+  }
+
   /** Writes one line of text on standard output, made safe. */
   public void line(String text) {
     print(safe(text));
