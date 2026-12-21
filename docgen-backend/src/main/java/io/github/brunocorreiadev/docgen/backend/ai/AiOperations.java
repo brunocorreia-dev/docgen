@@ -320,9 +320,15 @@ public class AiOperations implements AutoCloseable {
       return true;
     }
 
-    /** Takes no more jobs, and hands back the ones that were waiting. */
+    /**
+     * Takes no more jobs, and hands back the ones that were waiting. The running one is marked in
+     * the same step: marked later, it could end in between and be recorded as a success.
+     */
     synchronized List<Job<?>> close() {
       stopped = true;
+      if (running != null) {
+        running.cancelRequested = true;
+      }
       List<Job<?>> waiting = List.copyOf(pending);
       pending.clear();
       notifyAll();
@@ -330,11 +336,7 @@ public class AiOperations implements AutoCloseable {
     }
 
     synchronized Optional<UUID> runningId() {
-      if (running != null) {
-        running.cancelRequested = true;
-        return Optional.of(running.id());
-      }
-      return Optional.empty();
+      return Optional.ofNullable(running).map(Job::id);
     }
 
     synchronized Optional<Job<?>> removePending(UUID id) {

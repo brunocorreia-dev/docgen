@@ -245,6 +245,44 @@ class AiOperationsTest {
   }
 
   @Test
+  void anOperationThatEndsWhileTheLaneClosesIsStillCancelled() throws Exception {
+    try (BackendContext backend = AiTestBackend.start(temp.resolve("data"))) {
+      AiOperations ai = backend.bean(AiOperations.class);
+      OperationService operations = backend.bean(OperationService.class);
+      CountDownLatch running = new CountDownLatch(1);
+      CountDownLatch release = new CountDownLatch(1);
+      EngineCall<String> blocking =
+          (client, id, events) -> {
+            running.countDown();
+            try {
+              release.await(30, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+              Thread.currentThread().interrupt();
+            }
+            return "done";
+          };
+      AiTicket<String> first = ai.submit(Lane.INFERENCE, null, "TEST", null, null, blocking, null);
+      AiTicket<String> waiting =
+          ai.submit(Lane.INFERENCE, null, "TEST", null, null, (c, id, e) -> "never", null);
+      assertThat(running.await(10, TimeUnit.SECONDS)).isTrue();
+      // Runs inside close(), as soon as it cancels the queue: the first operation ends right there.
+      waiting
+          .result()
+          .whenComplete((value, failure) -> {
+            release.countDown();
+            first.result().handle((v, e) -> v).orTimeout(10, TimeUnit.SECONDS).join();
+          });
+
+      ai.close();
+
+      assertThat(failureOf(first))
+          .isInstanceOfSatisfying(
+              EngineException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.CANCELLED));
+      assertThat(operations.get(first.operationId()).state()).isEqualTo(OperationState.CANCELLED);
+    }
+  }
+
+  @Test
   void queueIsClearedBeforeTheTicketCompletes() throws Exception {
     try (BackendContext backend = AiTestBackend.start(temp.resolve("data"))) {
       AiOperations ai = backend.bean(AiOperations.class);
