@@ -7,7 +7,11 @@
 #   - `project add` and `project list` open the database (H2 and Flyway in the jlink runtime);
 #   - `status` starts the packaged engine, reports it UP, and leaves no engine process behind;
 #   - `analyze` sends a project through the packaged engine, with its fake model, and the secret
-#     in the project's .env stays out of what it sends (the file guardian, ADR 0008).
+#     in the project's .env stays out of what it sends (the file guardian, ADR 0008);
+#   - `serve` runs the API, other commands send their work to it (D-30), and once it stops the
+#     commands open the database again. On Linux and macOS SIGTERM stops it and it removes its
+#     discovery file; on Windows it is killed, so this checks that the file left behind is
+#     removed by the next command.
 #
 # Usage: infrastructure/packaging/desktop/cli-smoke-test.sh [APP_IMAGE_DIR | LAUNCHER]
 #   default: docgen-desktop/target/package/app-image
@@ -35,7 +39,19 @@ engine="$app_dir/engine/docgen-engine"
 [[ -x "$engine" ]] || { echo "packaged engine not found: $engine" >&2; exit 1; }
 
 work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT
+server_pid=""
+cleanup() {
+  # A failed step must not leave the server of step 6 running.
+  if [[ -n "$server_pid" ]]; then
+    if [[ "$os" == windows ]]; then
+      taskkill //F //PID "$server_pid" >/dev/null 2>&1 || true
+    else
+      kill -9 "$server_pid" 2>/dev/null || true
+    fi
+  fi
+  rm -rf "$work"
+}
+trap cleanup EXIT
 data_dir="$work/data"
 mkdir -p "$data_dir"
 
@@ -142,5 +158,61 @@ run "docgen-cli analyze" env DOCGEN_ENGINE_COMMAND="$(native "$engine"),--fake-p
 grep -q '"path":"src/app.js"' <<<"$(compact)" || fail "src/app.js not among the files sent"
 grep -q '"path":".env"' <<<"$(compact)" || fail ".env not among the excluded files"
 ! grep -q "$secret" "$work/out" "$log" || fail "the secret left the project"
+
+# 6. The local server, and the same commands as its clients.
+step="docgen-cli serve"
+"$launcher" serve --port 0 -o json >"$work/serve.out" 2>"$work/serve.err" &
+serve_job=$!
+for _ in $(seq 1 120); do
+  grep -q '^{' "$work/serve.out" 2>/dev/null && break
+  kill -0 "$serve_job" 2>/dev/null || break
+  sleep 1
+done
+ready="$(grep -m 1 '^{' "$work/serve.out" | tr -d ' \r')" || {
+  cp "$work/serve.err" "$work/err"
+  fail "the server did not become ready"
+}
+# The PID the server reports is the JVM's; on Windows it differs from the shell's job.
+server_pid="$(sed -n 's/.*"pid":\([0-9][0-9]*\).*/\1/p' <<<"$ready")"
+url="$(sed -n 's/.*"url":"\([^"]*\)".*/\1/p' <<<"$ready")"
+[[ -n "$server_pid" && -n "$url" ]] || fail "unexpected ready line: $ready"
+echo "$step: ready at $url (PID $server_pid)"
+[[ -f "$data_dir/runtime/server.json" ]] || fail "no discovery file"
+! grep -q '"token"' "$work/serve.out" || fail "the token reached standard output"
+
+run "docgen-cli project list (client)" "$launcher" project list -o json
+[[ "$status" -eq 0 ]] || fail "exit status $status"
+grep -q '"name":"sample"' <<<"$(compact)" || fail "project not listed by the server"
+run "docgen-cli status (client)" "$launcher" status
+[[ "$status" -eq 0 ]] || fail "exit status $status"
+grep -q "$url" "$work/out" || fail "status did not go through the server"
+run "docgen-cli init (refused while serving)" "$launcher" init -o json
+[[ "$status" -eq 4 ]] || fail "exit status $status, expected 4"
+grep -q SERVER_RUNNING "$work/err" || fail "no SERVER_RUNNING"
+
+step="stop the server"
+if [[ "$os" == windows ]]; then
+  # Git Bash cannot send Ctrl+C to a native program: kill it, as a crash would.
+  taskkill //F //PID "$server_pid" >/dev/null
+  wait "$serve_job" || true
+  [[ -f "$data_dir/runtime/server.json" ]] || fail "a killed server cannot remove its file"
+else
+  # SIGTERM, as kill and service managers send it. Not SIGINT: a job that a script starts in the
+  # background ignores SIGINT (POSIX), and the JVM keeps a signal ignored that was ignored at its
+  # start, so a SIGINT here would never arrive. Both run the same shutdown hook.
+  kill -TERM "$server_pid"
+  set +e
+  wait "$serve_job"
+  serve_status=$?
+  set -e
+  [[ "$serve_status" -eq 143 ]] || fail "serve exited $serve_status after SIGTERM, expected 143"
+  [[ ! -f "$data_dir/runtime/server.json" ]] || fail "the server left its discovery file"
+fi
+server_pid=""
+
+run "docgen-cli project list (after the server)" "$launcher" project list -o json
+[[ "$status" -eq 0 ]] || fail "exit status $status"
+grep -q '"name":"sample"' <<<"$(compact)" || fail "project not listed"
+[[ ! -f "$data_dir/runtime/server.json" ]] || fail "the stale discovery file is still there"
 
 echo "CLI smoke test passed: $launcher"
