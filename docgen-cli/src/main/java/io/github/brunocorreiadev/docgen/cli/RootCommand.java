@@ -4,6 +4,7 @@ import io.github.brunocorreiadev.docgen.cli.command.AnalyzeCommand;
 import io.github.brunocorreiadev.docgen.cli.command.InitCommand;
 import io.github.brunocorreiadev.docgen.cli.command.PlanCommand;
 import io.github.brunocorreiadev.docgen.cli.command.ProjectCommand;
+import io.github.brunocorreiadev.docgen.cli.command.ServeCommand;
 import io.github.brunocorreiadev.docgen.cli.command.StatusCommand;
 import io.github.brunocorreiadev.docgen.cli.command.TaskCommand;
 import java.util.concurrent.Callable;
@@ -37,6 +38,7 @@ import picocli.CommandLine.Spec;
       TaskCommand.class,
       PlanCommand.class,
       StatusCommand.class,
+      ServeCommand.class,
       HelpCommand.class
     },
     footerHeading = "%nExit codes:%n",

@@ -60,6 +60,14 @@ class OutputTest {
   }
 
   @Test
+  void aJsonLineIsOneCompactDocumentWithTheSameEscaping() {
+    json().jsonLine(Map.of("name", "a\u001B[2Jb", "items", List.of(1, 2)));
+
+    assertThat(out.toString().lines()).hasSize(1);
+    assertThat(out.toString()).doesNotContain("\u001B").contains("\\u001B");
+  }
+
+  @Test
   void stylesApplyOnlyWithColors() {
     assertThat(text(false).style(Style.RED, "x")).isEqualTo("x");
     assertThat(text(true).style(Style.RED, "x")).isEqualTo("\u001B[31mx\u001B[0m");

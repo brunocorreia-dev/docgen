@@ -34,24 +34,11 @@ public final class InProcessCore implements CoreAccess {
     try {
       started = ApplicationLifecycle.start(CliApplication.class, dataDirectory, RuntimeMode.CLI);
     } catch (IOException e) {
-      // A data directory that cannot be created or written (permissions, read-only disk) is an
-      // environment problem the user can fix, not a bug: say where and why.
-      throw new CliException(
-          ExitCodes.UNAVAILABLE,
-          "DEPENDENCY_UNAVAILABLE",
-          "The data directory cannot be used: " + dataDirectory + " (" + e.getMessage() + ")",
-          "Check its permissions, or choose another one with --data-dir.");
+      throw StartFailures.dataDirectoryUnusable(dataDirectory, e);
     }
-    // Only one process may open the database (ADR 0013). Until the local server exists (B4), the
-    // only holders are the desktop application and another CLI command.
-    return started
-        .map(InProcessCore::new)
-        .orElseThrow(() ->
-            new CliException(
-                ExitCodes.CONFLICT,
-                "INSTANCE_BUSY",
-                "Another DocGen process is using the data directory " + dataDirectory + ".",
-                "Close the DocGen desktop app, or wait for the other docgen command to finish."));
+    // Only one process may open the database (ADR 0013): the desktop application, another
+    // command or the local server.
+    return started.map(InProcessCore::new).orElseThrow(() -> StartFailures.busy(dataDirectory));
   }
 
   @Override

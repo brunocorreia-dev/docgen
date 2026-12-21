@@ -61,6 +61,7 @@ public final class CliContext implements AutoCloseable {
   private final CountDownLatch finished = new CountDownLatch(1);
   private final AtomicBoolean cancellationReported = new AtomicBoolean();
   private volatile boolean interrupted;
+  private volatile String interruptNotice = "Cancelling...";
 
   /**
    * @param prompter the terminal, or null when there is none (scripts, pipes, CI)
@@ -175,6 +176,16 @@ public final class CliContext implements AutoCloseable {
    *     and one that finished opening after it is closed at once
    */
   public synchronized CoreAccess core() {
+    return core(coreOpener);
+  }
+
+  /**
+   * Opens the Core with {@code opener} on first use, for {@code docgen serve}, which starts it as a
+   * server; later calls, with any opener, return the same instance. The Core is closed with the
+   * invocation and by Ctrl+C like the one of {@link #core()}.
+   */
+  public synchronized CoreAccess core(Function<Path, ? extends CoreAccess> opener) {
+    Objects.requireNonNull(opener, "opener");
     if (interrupted) {
       throw cancelled();
     }
@@ -182,7 +193,7 @@ public final class CliContext implements AutoCloseable {
       throw new IllegalStateException("This invocation is over; its Core is closed");
     }
     if (core == null) {
-      core = coreOpener.apply(dataDirectory());
+      core = opener.apply(dataDirectory());
       if (interrupted) {
         // Ctrl+C arrived while Spring was starting, which cannot be cut short.
         close();
@@ -281,6 +292,14 @@ public final class CliContext implements AutoCloseable {
     void close();
   }
 
+  /**
+   * What Ctrl+C prints before it stops the command; {@code Cancelling...} unless the command says
+   * otherwise. For {@code docgen serve} Ctrl+C is the normal way to stop, not a cancellation.
+   */
+  public void interruptNotice(String notice) {
+    this.interruptNotice = Objects.requireNonNull(notice, "notice");
+  }
+
   /** Whether the user pressed Ctrl+C during this invocation. */
   public boolean interrupted() {
     return interrupted;
@@ -310,7 +329,7 @@ public final class CliContext implements AutoCloseable {
     }
     interrupted = true;
     log.info("Ctrl+C: cancelling the command");
-    output().notice("Cancelling...");
+    output().notice(interruptNotice);
     interruptActions.forEach(CliContext::runQuietly);
     if (await(grace)) {
       return;
