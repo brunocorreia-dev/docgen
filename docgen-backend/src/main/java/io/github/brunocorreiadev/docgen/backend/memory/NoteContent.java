@@ -9,4 +9,11 @@ import java.util.UUID;
  * @param projectId the project the note is about; null for a global note
  * @param body Markdown, with {@code \n} line breaks
  */
-public record NoteContent(MemoryCategory category, UUID projectId, String title, String body) {}
+public record NoteContent(MemoryCategory category, UUID projectId, String title, String body) {
+
+  /** Longest title written through DocGen, as the contract's {@code NoteCreate.title}. */
+  public static final int MAX_TITLE_LENGTH = NoteText.MAX_TITLE_LENGTH;
+
+  /** Longest body written through DocGen, as the contract's {@code NoteCreate.body}. */
+  public static final int MAX_BODY_LENGTH = NoteText.MAX_BODY_LENGTH;
+}

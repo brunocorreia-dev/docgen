@@ -90,12 +90,12 @@ public final class MemoryException extends RuntimeException {
     return reason;
   }
 
-  /** For {@link Reason#NOTE_EXISTS}: the note that already exists. Empty otherwise. */
   /** For {@link Reason#INVALID_VAULT_PATH}: the field at fault. Null otherwise. */
   public Field field() {
     return field;
   }
 
+  /** For {@link Reason#NOTE_EXISTS}: the note that already exists. Empty otherwise. */
   public List<UUID> noteIds() {
     return noteIds;
   }
