@@ -376,6 +376,15 @@ public class MemoryService {
   }
 
   /**
+   * The memory's state as the catalog has it, without a scan. For the system status, which the GUI
+   * polls: a scan there would walk the vault on every poll. Whether the vault is reachable is still
+   * checked, with one look at its folder.
+   */
+  public MemoryStatus snapshot() {
+    return reads.execute(status -> statusNow());
+  }
+
+  /**
    * Connects a vault (target architecture §7.2, D-40), or changes the included folders of the
    * connected one. DocGen creates its {@code DocGen/} namespace and the four folders in it, then
    * scans the vault. Notes kept in the database move to the vault only if the request says so; new

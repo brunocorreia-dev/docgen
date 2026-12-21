@@ -5,6 +5,8 @@ import io.github.brunocorreiadev.docgen.backend.ai.OllamaStatus;
 import io.github.brunocorreiadev.docgen.backend.concurrency.ThreadGuard;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineProcessManager;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineStatus;
+import io.github.brunocorreiadev.docgen.backend.memory.MemoryService;
+import io.github.brunocorreiadev.docgen.backend.memory.MemoryStatus;
 import io.github.brunocorreiadev.docgen.backend.persistence.KeyProtection;
 import io.github.brunocorreiadev.docgen.backend.system.ComponentStatus.Component;
 import io.github.brunocorreiadev.docgen.backend.system.ComponentStatus.State;
@@ -41,6 +43,7 @@ public class SystemStatusService {
   private final ModelService models;
   private final ProjectService projects;
   private final TaskService tasks;
+  private final MemoryService memory;
   private final Clock clock;
 
   SystemStatusService(
@@ -50,6 +53,7 @@ public class SystemStatusService {
       ModelService models,
       ProjectService projects,
       TaskService tasks,
+      MemoryService memory,
       Clock clock) {
     this.dataSource = dataSource;
     this.keyProtection = keyProtection;
@@ -57,6 +61,7 @@ public class SystemStatusService {
     this.models = models;
     this.projects = projects;
     this.tasks = tasks;
+    this.memory = memory;
     this.clock = clock;
   }
 
@@ -73,8 +78,7 @@ public class SystemStatusService {
             keyVault(),
             engine(engineStatus),
             modelProvider(engineStatus),
-            // Memory (Obsidian vault) arrives with the Memory Engine; until then none is connected.
-            new ComponentStatus(Component.MEMORY, State.DISABLED, "No vault connected."));
+            memory(databaseUp));
     return new SystemStatus(
         overall(components), components, projectCount, activeTasks, clock.instant());
   }
@@ -131,6 +135,30 @@ public class SystemStatusService {
               status.engineVersion() == null ? null : "version " + status.engineVersion());
       case FAILED -> new ComponentStatus(Component.ENGINE, State.DOWN, status.detail());
     };
+  }
+
+  /**
+   * The memory works without a vault (D-39): its notes are kept in the database. So no vault is
+   * {@code DISABLED}, not a failure. A connected vault that cannot be reached (an unplugged disk)
+   * is {@code DEGRADED}: the catalog still answers searches, writes are refused.
+   */
+  private ComponentStatus memory(boolean databaseUp) {
+    if (!databaseUp) {
+      return new ComponentStatus(Component.MEMORY, State.DOWN, "Needs the database.");
+    }
+    MemoryStatus.Vault vault = memory.snapshot().vault();
+    if (vault == null) {
+      return new ComponentStatus(
+          Component.MEMORY,
+          State.DISABLED,
+          "No vault connected; notes are stored in the local database.");
+    }
+    return vault.available()
+        ? new ComponentStatus(Component.MEMORY, State.UP, null)
+        : new ComponentStatus(
+            Component.MEMORY,
+            State.DEGRADED,
+            "The vault cannot be reached; searches use the last scan and writes are refused.");
   }
 
   /** Ollama is reached through the engine, so it can only be checked while the engine runs. */
