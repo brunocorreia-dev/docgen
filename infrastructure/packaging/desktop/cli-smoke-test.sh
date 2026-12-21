@@ -75,15 +75,18 @@ run() {
   echo "$step: exit $status"
 }
 # The JSON output, without white space, so a field can be matched whatever the indentation.
+# Matched with `grep -q PATTERN <<<"$(compact)"`, not through a pipe: under pipefail, grep -q
+# can exit at the first match while the writer still writes, and the writer's SIGPIPE would
+# fail a step that passed.
 compact() { tr -d ' \r\n\t' <"$work/out"; }
 
 # 1. --version, without the Core.
 run "docgen-cli --version" "$launcher" --version
 [[ "$status" -eq 0 ]] || fail "exit status $status"
-head -n 1 "$work/out" | grep -Eq '^docgen [0-9]+\.[0-9]+\.[0-9]+' || fail "no version line"
+grep -Eq '^docgen [0-9]+\.[0-9]+\.[0-9]+' <<<"$(head -n 1 "$work/out")" || fail "no version line"
 version_file="$repo_root/docgen-desktop/target/package/app-version"
 if [[ -f "$version_file" ]]; then
-  head -n 1 "$work/out" | grep -qx "docgen $(cat "$version_file")" || fail "version differs"
+  grep -qx "docgen $(cat "$version_file")" <<<"$(head -n 1 "$work/out")" || fail "version differs"
 fi
 [[ -z "$(ls -A "$data_dir")" ]] || fail "--version wrote to the data directory"
 
@@ -109,18 +112,18 @@ run "docgen-cli project add" "$launcher" project add "$(native "$repository")"
 [[ "$status" -eq 0 ]] || fail "exit status $status"
 run "docgen-cli project list" "$launcher" project list -o json
 [[ "$status" -eq 0 ]] || fail "exit status $status"
-compact | grep -q '"name":"sample"' || fail "project not listed"
+grep -q '"name":"sample"' <<<"$(compact)" || fail "project not listed"
 
 # 4. The packaged engine, found through -Ddocgen.engine.directory=$APPDIR/engine.
 run "docgen-cli status" "$launcher" status -o json
 [[ "$status" -eq 0 ]] || fail "exit status $status"
-compact | grep -q '"name":"engine","state":"UP"' || fail "engine not UP"
+grep -q '"name":"engine","state":"UP"' <<<"$(compact)" || fail "engine not UP"
 log="$data_dir/logs/docgen.log"
 pid="$(sed -n 's/.*Engine .* available on .*pid \([0-9][0-9]*\)).*/\1/p' "$log" | tail -n 1)"
 [[ -n "$pid" ]] || fail "engine pid not logged"
 engine_alive() {
   if command -v tasklist >/dev/null 2>&1; then
-    tasklist //FI "PID eq $pid" //NH 2>/dev/null | grep -q " $pid "
+    grep -q " $pid " <<<"$(tasklist //FI "PID eq $pid" //NH 2>/dev/null)"
   else
     kill -0 "$pid" 2>/dev/null
   fi
@@ -136,8 +139,8 @@ done
 run "docgen-cli analyze" env DOCGEN_ENGINE_COMMAND="$(native "$engine"),--fake-provider" \
   "$launcher" analyze "$(native "$repository")" --model fake-model -o json
 [[ "$status" -eq 0 ]] || fail "exit status $status"
-compact | grep -q '"path":"src/app.js"' || fail "src/app.js not among the files sent"
-compact | grep -q '"path":".env"' || fail ".env not among the excluded files"
+grep -q '"path":"src/app.js"' <<<"$(compact)" || fail "src/app.js not among the files sent"
+grep -q '"path":".env"' <<<"$(compact)" || fail ".env not among the excluded files"
 ! grep -q "$secret" "$work/out" "$log" || fail "the secret left the project"
 
 echo "CLI smoke test passed: $launcher"

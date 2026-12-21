@@ -72,7 +72,7 @@ fi
 
 engine_alive() {
   if command -v tasklist >/dev/null 2>&1; then
-    tasklist //FI "PID eq $pid" //NH 2>/dev/null | grep -q " $pid "
+    grep -q " $pid " <<<"$(tasklist //FI "PID eq $pid" //NH 2>/dev/null)"
   else
     kill -0 "$pid" 2>/dev/null
   fi
