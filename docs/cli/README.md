@@ -106,7 +106,7 @@ Valem para todos os comandos:
 | 2 | Argumentos inválidos |
 | 3 | Não encontrado (projeto, tarefa, nota) |
 | 4 | Estado inválido ou conflito (por exemplo, o DocGen já está aberto) |
-| 5 | Dependência indisponível (engine, Ollama, vault) |
+| 5 | Dependência indisponível (engine, Ollama, vault, ou o `docgen serve` que parou de responder) |
 | 6 | Confirmação necessária em modo não interativo, ou recusada no terminal |
 | 130 | Interrompido (`Ctrl+C`) |
 
@@ -242,9 +242,9 @@ Detalhes que valem para scripts:
 
 - Só um processo abre o banco por vez. Se o aplicativo desktop ou outro comando `docgen` estiver
   usando a mesma pasta de dados, o comando sai com 4 (`INSTANCE_BUSY`). Se quem está usando é um
-  `docgen serve`, o código é `SERVER_RUNNING`, e a mensagem diz o endereço e o PID do servidor.
-  Por enquanto, os outros comandos não rodam com o servidor ligado; na sequência da fase B4 eles
-  passam a enviar o trabalho para ele, em vez de abrir o banco (D-30).
+  `docgen serve`, os comandos de projeto, tarefa e plano e o `status` enviam o trabalho para ele
+  (seção 9.1). Os que precisam abrir o banco no próprio processo (`init`, `analyze`, outro
+  `serve`) saem com 4 (`SERVER_RUNNING`), e a mensagem diz o endereço e o PID do servidor.
 - A pasta de dados é a mesma do aplicativo desktop (veja a
   [seção 6 da instalação](../usuario/instalacao.md)). `--data-dir` ou `DOCGEN_DATA_DIR` escolhem outra.
 - O log fica em `<pasta de dados>/logs/docgen.log`. Segredos são mascarados antes de chegar ao log (ameaça T-09).
@@ -316,6 +316,7 @@ PID:           48213
 Data:          /home/ana/.local/share/DocGen
 Log:           /home/ana/.local/share/DocGen/logs/docgen.log
 
+Other docgen commands on this data directory now send their work to this server.
 Press Ctrl+C to stop it.
 ```
 
@@ -340,3 +341,34 @@ Press Ctrl+C to stop it.
 
 - O log da API (requisições recusadas, falhas) vai para o mesmo `logs/docgen.log`; o terminal só
   mostra o aviso de partida e de parada.
+
+### 9.1. Os outros comandos com o servidor ligado (modo cliente)
+
+Com um `docgen serve` rodando na mesma pasta de dados, os comandos `project`, `task`, `plan` e
+`status` mandam o trabalho para ele pela API, em vez de abrir o banco (D-30, ADR 0013). Não há
+opção para isso: a escolha é automática, a cada comando.
+
+- **Mesma saída.** Texto, JSON, mensagens de erro e códigos de saída são os mesmos nos dois modos.
+  Um teste roda os mesmos comandos contra o servidor e no próprio processo e compara as saídas
+  (`ClientModeTest`).
+- **Mais rápido.** O comando não inicia o Spring nem abre o banco: só faz requisições HTTP ao
+  servidor que já está aberto.
+- **Como a CLI decide.** Ela lê `runtime/server.json`, confere se o PID ainda existe e pergunta a
+  versão ao servidor (`GET /api/v1/system/version`, com o token, esperando no máximo 5 segundos).
+  Se o arquivo não existe, o PID morreu ou o endereço não responde, o comando roda no próprio
+  processo. Ao abrir o banco, ele apaga o arquivo que um servidor encerrado à força deixou para trás.
+- **Outra versão.** Se o servidor fala outra versão do contrato da API, o comando sai com 4
+  (`SERVER_RUNNING`) e diz as duas versões. Use o `docgen` da mesma instalação do servidor.
+- **`status`** mostra a linha `Server` com o endereço e o estado visto pelo servidor. A engine é a
+  do servidor; este processo não inicia outra.
+- **`Ctrl+C`** para de esperar a resposta na hora e sai com 130. O servidor termina o que estava
+  fazendo: cada mudança é uma transação, que acontece inteira ou não acontece. Confira o resultado
+  com `docgen task show`.
+- **Servidor sem resposta.** Se ele para de responder, ou leva mais de 2 minutos numa resposta, o
+  comando sai com 5 (`DEPENDENCY_UNAVAILABLE`) e sugere olhar o terminal do `docgen serve`.
+- **Limite de requisições.** Se o servidor responder 429 (`RATE_LIMITED`), a CLI espera o tempo
+  pedido em `Retry-After` (no máximo 5 segundos) e tenta mais uma vez.
+- **Rede.** A CLI ignora configurações de proxy para falar com o servidor local e nunca segue um
+  redirecionamento: o token só vai para o endereço do arquivo de descoberta.
+- `init` e `analyze` ainda precisam do banco no próprio processo e, com o servidor ligado, saem com 4
+  (`SERVER_RUNNING`). A análise passa a rodar no servidor quando os agentes chegarem (B7).

@@ -29,6 +29,8 @@ import picocli.CommandLine.Option;
     name = "serve",
     description = {
       "Run the local DocGen server: the REST API on 127.0.0.1, for the GUI.",
+      "While it runs, the project, task, plan and status commands of the same data directory send"
+          + " their work to it.",
       "Stop it with Ctrl+C."
     })
 public final class ServeCommand implements Callable<Integer> {
@@ -98,6 +100,7 @@ public final class ServeCommand implements Callable<Integer> {
     output.field("Data", server.dataDirectory().root().toString());
     output.field("Log", server.dataDirectory().logFile().toString());
     output.line();
+    output.line("Other docgen commands on this data directory now send their work to this server.");
     output.line("Press Ctrl+C to stop it.");
   }
 }

@@ -69,6 +69,13 @@ public final class RemoteGateway implements Gateway {
    */
   static final Duration REQUEST_TIMEOUT = Duration.ofMinutes(2);
 
+  /**
+   * Wait for the answer to {@link #version()}, the check made before every command. A process that
+   * accepts connections but does not answer (a server stuck at a breakpoint, or another program on
+   * a reused port) must not hold the command for {@link #REQUEST_TIMEOUT}.
+   */
+  static final Duration PING_TIMEOUT = Duration.ofSeconds(5);
+
   /** {@code GET /projects} returns at most this many per page. */
   static final int PAGE_LIMIT = 100;
 
@@ -110,7 +117,8 @@ public final class RemoteGateway implements Gateway {
    * address answers as a DocGen server with the same contract.
    */
   public VersionInfo version() {
-    return get("/system/version", VersionInfo.class);
+    HttpRequest request = request("/system/version").timeout(PING_TIMEOUT).GET().build();
+    return send(request, JSON.getTypeFactory().constructType(VersionInfo.class));
   }
 
   @Override
@@ -288,7 +296,8 @@ public final class RemoteGateway implements Gateway {
     try {
       return http.send(request, HttpResponse.BodyHandlers.ofByteArray());
     } catch (HttpTimeoutException e) {
-      throw unavailable("did not answer in " + REQUEST_TIMEOUT.toSeconds() + " seconds");
+      long seconds = request.timeout().orElse(REQUEST_TIMEOUT).toSeconds();
+      throw unavailable("did not answer in " + seconds + " seconds");
     } catch (IOException e) {
       throw unavailable("stopped answering");
     } catch (InterruptedException e) {

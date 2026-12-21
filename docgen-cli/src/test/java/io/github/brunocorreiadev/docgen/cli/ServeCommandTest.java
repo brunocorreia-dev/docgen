@@ -115,7 +115,7 @@ class ServeCommandTest {
       assertThat(serve.out.toString())
           .contains("DocGen server running at " + discovery.baseUrl())
           .contains("PID", Long.toString(ProcessHandle.current().pid()))
-          .contains("Press Ctrl+C")
+          .contains("send their work to this server", "Press Ctrl+C")
           .doesNotContain(discovery.token());
 
       assertThat(serve.ctrlC()).isEqualTo(ExitCodes.INTERRUPTED);

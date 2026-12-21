@@ -6,6 +6,8 @@ import io.github.brunocorreiadev.docgen.cli.core.CoreAccess;
 import io.github.brunocorreiadev.docgen.cli.core.Gateway;
 import io.github.brunocorreiadev.docgen.cli.core.InProcessCore;
 import io.github.brunocorreiadev.docgen.cli.core.LocalGateway;
+import io.github.brunocorreiadev.docgen.cli.core.RemoteGateway;
+import io.github.brunocorreiadev.docgen.cli.core.ServerLocator;
 import io.github.brunocorreiadev.docgen.cli.output.Output;
 import java.io.PrintWriter;
 import java.nio.file.Path;
@@ -13,6 +15,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -52,6 +55,7 @@ public final class CliContext implements AutoCloseable {
   private final Path userHome;
   private final Prompter prompter;
   private final Function<Path, CoreAccess> coreOpener;
+  private final Function<Path, Optional<RemoteGateway>> serverConnector;
   private final GlobalOptions options = new GlobalOptions();
   private final Object outputLock = new Object();
   private CoreAccess core;
@@ -67,6 +71,8 @@ public final class CliContext implements AutoCloseable {
   private volatile String interruptNotice = "Cancelling...";
 
   /**
+   * A context that finds a running server with {@link ServerLocator#connect}.
+   *
    * @param prompter the terminal, or null when there is none (scripts, pipes, CI)
    * @param coreOpener starts the Core on a data directory; {@link InProcessCore#open} in production
    */
@@ -78,6 +84,30 @@ public final class CliContext implements AutoCloseable {
       Path userHome,
       Prompter prompter,
       Function<Path, CoreAccess> coreOpener) {
+    this(
+        out,
+        err,
+        environment,
+        workingDirectory,
+        userHome,
+        prompter,
+        coreOpener,
+        ServerLocator::connect);
+  }
+
+  /**
+   * @param serverConnector a gateway to the server of a data directory, or empty to run the Core in
+   *     this process
+   */
+  public CliContext(
+      PrintWriter out,
+      PrintWriter err,
+      Map<String, String> environment,
+      Path workingDirectory,
+      Path userHome,
+      Prompter prompter,
+      Function<Path, CoreAccess> coreOpener,
+      Function<Path, Optional<RemoteGateway>> serverConnector) {
     this.out = Objects.requireNonNull(out, "out");
     this.err = Objects.requireNonNull(err, "err");
     this.environment = Map.copyOf(Objects.requireNonNull(environment, "environment"));
@@ -85,6 +115,7 @@ public final class CliContext implements AutoCloseable {
     this.userHome = Objects.requireNonNull(userHome, "userHome");
     this.prompter = prompter;
     this.coreOpener = Objects.requireNonNull(coreOpener, "coreOpener");
+    this.serverConnector = Objects.requireNonNull(serverConnector, "serverConnector");
   }
 
   /** The context of the running JVM: real streams, environment, console and Core. */
@@ -208,11 +239,30 @@ public final class CliContext implements AutoCloseable {
 
   /**
    * What the project, task and plan commands work through: the documents of the API, whoever
-   * produces them (D-30). Opened on first use, like the Core.
+   * produces them (D-30, ADR 0013). Chosen on first use: the running {@code docgen serve} of the
+   * data directory when there is one, else the Core of this process.
+   *
+   * <p>Against a server, Ctrl+C stops waiting for the answer at once. The server finishes what it
+   * was doing on its own: each change is one transaction, so it is either made or not.
    */
   public synchronized Gateway gateway() {
+    if (interrupted) {
+      throw cancelled();
+    }
+    if (closed) {
+      throw new IllegalStateException("This invocation is over; its gateway is closed");
+    }
     if (gateway == null) {
-      gateway = new LocalGateway(core());
+      // A Core already open here holds the lock, so no server can be running.
+      Optional<RemoteGateway> server =
+          core == null ? serverConnector.apply(dataDirectory()) : Optional.empty();
+      if (server.isPresent()) {
+        RemoteGateway remote = server.get();
+        onInterrupt(remote::abort);
+        gateway = remote;
+      } else {
+        gateway = new LocalGateway(core());
+      }
     }
     return gateway;
   }

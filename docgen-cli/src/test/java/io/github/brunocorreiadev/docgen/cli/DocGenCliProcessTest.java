@@ -113,6 +113,52 @@ class DocGenCliProcessTest {
     assertThat(dataDirectory.resolve("logs").resolve("docgen.log")).isNotEmptyFile();
   }
 
+  /**
+   * D-30 with two real processes: while {@code docgen serve} runs, another {@code docgen} sends its
+   * commands to it; once the server is killed without a chance to clean up, the next command opens
+   * the Core itself and removes the discovery file the server left behind.
+   */
+  @Test
+  void commandsGoToARunningServerAndRunHereOnceItIsKilled() throws Exception {
+    Path repository = Files.createDirectories(workspace.resolve("shop"));
+    Files.writeString(repository.resolve("README.md"), "# Shop\n");
+    Path discovery = dataDirectory.resolve("runtime").resolve("server.json");
+    Process serve = start(List.of(), "serve", "--port", "0", "--output", "json");
+    Lines serveOut = new Lines(serve.getInputStream());
+    Lines serveErr = new Lines(serve.getErrorStream());
+    try {
+      assertThat(serveOut.await(line -> line.startsWith("{"), Duration.ofSeconds(90)))
+          .as("serve became ready: %s", serveErr)
+          .isTrue();
+      String ready =
+          serveOut.lines.stream().filter(l -> l.startsWith("{")).findFirst().orElseThrow();
+      String url = JSON.readTree(ready).get("url").asString();
+
+      Run added = docgen("project", "add", repository.toString(), "--output", "json");
+      Run status = docgen("status");
+
+      assertThat(added.exitCode()).as(added.err()).isZero();
+      assertThat(status.exitCode()).as(status.err()).isZero();
+      // Only a client shows the server it used.
+      assertThat(status.out()).contains("Server", url);
+
+      serve.destroyForcibly();
+      assertThat(serve.waitFor(30, TimeUnit.SECONDS)).isTrue();
+      assertThat(discovery).exists();
+
+      Run list = docgen("project", "list", "--output", "json");
+
+      assertThat(list.exitCode()).as(list.err()).isZero();
+      assertThat(JSON.readTree(list.out()).get("items"))
+          .singleElement()
+          .satisfies(project -> assertThat(project.get("name").asString()).isEqualTo("shop"));
+      assertThat(discovery).doesNotExist();
+    } finally {
+      serve.destroyForcibly();
+      serve.waitFor(30, TimeUnit.SECONDS);
+    }
+  }
+
   @Test
   void statusStartsTheRealEngineAndChecksTheModelProviderThroughIt() throws Exception {
     Path python = enginePython();
