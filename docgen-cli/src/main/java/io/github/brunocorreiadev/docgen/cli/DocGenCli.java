@@ -26,7 +26,9 @@ public final class DocGenCli {
     PrintWriter out = writer(System.out);
     PrintWriter err = writer(System.err);
     CliContext context = CliContext.system(out, err);
-    // Ctrl+C (SIGINT, or CTRL_C_EVENT on Windows) runs the shutdown hooks and then exits with 130.
+    // Ctrl+C (SIGINT, or CTRL_C_EVENT on Windows) runs the shutdown hooks and then exits with 130;
+    // SIGTERM does the same and exits with 143. A process started in the background by a script
+    // ignores SIGINT (POSIX), and the JVM keeps it ignored: there, only SIGTERM stops it cleanly.
     // Spring's own hook is off in CLI mode, so this one decides the order: cancel, report, close.
     Runtime.getRuntime()
         .addShutdownHook(new Thread(() -> context.interrupt(INTERRUPT_GRACE), "docgen-interrupt"));

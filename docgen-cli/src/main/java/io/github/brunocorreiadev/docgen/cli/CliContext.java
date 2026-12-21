@@ -380,8 +380,9 @@ public final class CliContext implements AutoCloseable {
   }
 
   /**
-   * Stops the command on Ctrl+C. Called on the shutdown hook's thread; the JVM exits with 130 once
-   * this returns, whatever the command does next.
+   * Stops the command on Ctrl+C or a stop signal (SIGTERM, sent by {@code kill} and by service
+   * managers). Called on the shutdown hook's thread; once this returns the JVM exits with 130 after
+   * Ctrl+C and 143 after SIGTERM, whatever the command does next.
    *
    * <p>A hook also runs on a normal exit, after {@link #finish()}: then there is nothing to do.
    *
@@ -392,7 +393,7 @@ public final class CliContext implements AutoCloseable {
       return;
     }
     interrupted = true;
-    log.info("Ctrl+C: cancelling the command");
+    log.info("Interrupted (Ctrl+C or a stop signal): cancelling the command");
     output().notice(interruptNotice);
     interruptActions.forEach(CliContext::runQuietly);
     if (await(grace)) {

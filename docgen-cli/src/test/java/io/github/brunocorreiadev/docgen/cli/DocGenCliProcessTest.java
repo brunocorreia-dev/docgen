@@ -256,7 +256,8 @@ class DocGenCliProcessTest {
     // file tells what happened, in order.
     assertThat(Files.readString(dataDirectory.resolve("logs").resolve("docgen.log")))
         .containsSubsequence(
-            "Ctrl+C: cancelling the command", "Command 'docgen analyze' cancelled");
+            "Interrupted (Ctrl+C or a stop signal): cancelling the command",
+            "Command 'docgen analyze' cancelled");
     // The lock and the database were released: the next command runs.
     assertThat(docgen("project", "list", "-o", "json").exitCode()).isZero();
   }

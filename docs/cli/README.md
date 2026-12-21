@@ -236,7 +236,8 @@ Detalhes que valem para scripts:
 - Em `docgen serve`, `Ctrl+C` é o jeito normal de parar: o aviso é "Stopping the server...", as
   requisições em andamento terminam, os streams de eventos fecham e o comando sai com 130.
 - Um comando iniciado em segundo plano (`&`) num shell não interativo ignora o `SIGINT`, como
-  qualquer programa. Para cancelar, use `kill -TERM <pid>`, que segue o mesmo caminho.
+  qualquer programa. Para cancelar, use `kill -TERM <pid>`, que segue o mesmo caminho e sai com
+  143 (128 + 15, como `SIGTERM`). É assim que o teste de fumaça do pacote para o `docgen serve`.
 
 ## 6. Uma instância por vez, pasta de dados e logs
 
@@ -289,19 +290,21 @@ isso é feito com `-Xlog:disable -Xlog:all=warning:stderr`.
 
 ## 8. Tempo de partida
 
-Medido com o lançador instalado (app-image de Linux), num contêiner de 4 núcleos Xeon a 2,1 GHz,
-com mediana de 5 a 7 execuções:
+Medido com o lançador do app-image de Linux, num contêiner de 4 núcleos Xeon a 2,1 GHz, com mediana
+de 7 execuções (B4, 2026-12-21):
 
-| Comando | Tempo |
-|---|---|
-| `--version`, `--help` | 0,36–0,49 s |
-| `project list` | 3,9–5,2 s |
-| `status` (inclui partida e parada da engine) | 4,8 s |
+| Comando | Sem servidor | Com `docgen serve` ativo |
+|---|---|---|
+| `--version`, `--help` | 0,5 s | 0,5 s |
+| `project list` | 5,9 s | 1,0 s |
+| `task list` | — | 1,1 s |
+| `status` | 7,1 s (inclui partida e parada da engine) | 1,0 s |
 
-Os comandos que abrem o Core passam da meta de ~2 s da D-43. A avaliação de CDS e as opções para
-reduzir esse tempo estão na [D-44](../architecture/architecture-decisions.md#d-44), aceita: o
-tempo atual fica até a B4, quando a CLI passa a usar o servidor local se ele estiver rodando. Um computador de desenvolvimento comum costuma ser mais rápido que esse contêiner, mas isso
-ainda não foi medido.
+Sem servidor, os comandos que abrem o Core passam da meta de ~2 s da D-43. Com um `docgen serve`
+rodando, eles só falam com ele (seção 9.1) e ficam dentro da meta. As técnicas avaliadas para a
+partida sem servidor e a medição completa estão na
+[D-44](../architecture/architecture-decisions.md#d-44). Um computador de desenvolvimento comum
+costuma ser mais rápido que esse contêiner, mas isso ainda não foi medido.
 
 ## 9. Servidor local (`docgen serve`)
 
