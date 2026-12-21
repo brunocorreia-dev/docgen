@@ -2,6 +2,7 @@ package io.github.brunocorreiadev.docgen.api.web;
 
 import io.github.brunocorreiadev.docgen.api.error.ApiException;
 import io.github.brunocorreiadev.docgen.api.error.ErrorCode;
+import io.github.brunocorreiadev.docgen.api.error.LogValues;
 import io.github.brunocorreiadev.docgen.api.error.Problem;
 import io.github.brunocorreiadev.docgen.api.error.Problem.FieldError;
 import io.github.brunocorreiadev.docgen.api.error.ProblemWriter;
@@ -151,12 +152,7 @@ class ProblemExceptionHandler {
   @ExceptionHandler(Exception.class)
   ResponseEntity<Problem> unexpected(Exception e, HttpServletRequest request) {
     String traceId = TraceIds.of(request);
-    log.error(
-        "Unexpected error in {} {} (traceId {})",
-        request.getMethod(),
-        request.getRequestURI(),
-        traceId,
-        e);
+    log.error("Unexpected error in {} (traceId {})", LogValues.requestLine(request), traceId, e);
     return problem(
         ErrorCode.INTERNAL_ERROR,
         "Unexpected error. Report the trace id; the log has the details.",

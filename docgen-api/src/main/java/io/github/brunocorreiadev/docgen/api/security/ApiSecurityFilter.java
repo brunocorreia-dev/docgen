@@ -1,6 +1,7 @@
 package io.github.brunocorreiadev.docgen.api.security;
 
 import io.github.brunocorreiadev.docgen.api.error.ErrorCode;
+import io.github.brunocorreiadev.docgen.api.error.LogValues;
 import io.github.brunocorreiadev.docgen.api.error.Problem;
 import io.github.brunocorreiadev.docgen.api.error.ProblemWriter;
 import io.github.brunocorreiadev.docgen.api.error.TraceIds;
@@ -204,12 +205,8 @@ final class ApiSecurityFilter extends OncePerRequestFilter {
       String detail,
       String traceId)
       throws IOException {
-    log.warn(
-        "Rejected {} {}: {} (traceId {})",
-        request.getMethod(),
-        request.getRequestURI(),
-        code,
-        traceId);
+    // The request line comes from a client not yet authenticated: written through LogValues.
+    log.warn("Rejected {}: {} (traceId {})", LogValues.requestLine(request), code, traceId);
     problems.write(response, Problem.of(code, detail, traceId));
   }
 
