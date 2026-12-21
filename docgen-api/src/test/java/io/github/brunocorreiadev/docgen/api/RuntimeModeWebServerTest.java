@@ -98,8 +98,11 @@ class RuntimeModeWebServerTest {
         assertThat(socket.isConnected()).isTrue();
       }
       if (linux) {
-        String expected = String.format("0100007F:%04X", port);
-        assertThat(ListeningSockets.openedSince(before).values()).containsExactly(expected);
+        // One new listening socket, on 127.0.0.1 (as IPv4 or IPv4-mapped IPv6), never on every
+        // interface.
+        assertThat(ListeningSockets.openedSince(before).values())
+            .singleElement()
+            .isIn(ListeningSockets.ipv4Loopback(port));
       }
     }
   }
