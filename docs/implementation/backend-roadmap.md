@@ -192,6 +192,47 @@ O contrato passou para `0.1.2-draft`, só com descrições ([changelog](../api/C
 publicados; mudanças seguem o processo de compatibilidade (atualizar contrato, motivo, endpoints
 afetados, exemplos, aviso ao Frontend).
 
+**Situação em 2026-12-21:**
+
+| Tarefa | Situação |
+|---|---|
+| B4-T1 | **Feito.** Contrato `0.2.0-draft`, convenções, [guia do Frontend](../api/frontend-integration.md) (com a sessão de desenvolvimento provisória) e [changelog](../api/CHANGELOG.md) |
+| B4-T2 | **Feito.** `docgen serve [--port]` em `127.0.0.1` (porta 7311 por padrão); arquivo de descoberta `runtime/server.json` (`0600`, com o token). Com o servidor rodando, `project`, `task`, `plan` e `status` passam por ele, com a mesma saída do modo em processo. Um arquivo deixado por um servidor morto é removido por quem pega o bloqueio; um servidor de outro contrato sai com `SERVER_RUNNING`. `init`, `analyze` e um segundo `serve` saem com `SERVER_RUNNING` enquanto um servidor roda |
+| B4-T3 | **Feito, com uma lacuna.** Token para a CLI e cookie de sessão por código de lançamento; `Host`, `Origin` e `Sec-Fetch-Site` conferidos; sem CORS; corpo de até 1 MiB; 20 requisições/s com rajada de 40. Nenhum comando emite o código de lançamento antes do `docgen ui` (B9) |
+| B4-T4 | **Feito.** System (`health`, `version`, `status`), Projects (listar, criar, detalhar, alterar, remover com `TASK_ACTIVE`, inspecionar) e Tasks (listar com `idPrefix`, detalhar, transições, plano, aprovar, recusar, cancelar, retomar). `POST /tasks` e `GET /agents` ficam `planned` até a B7 |
+| B4-T5 | **Feito.** `GET /events` com replay por `Last-Event-ID`, ids na ordem dos commits e `stream.reset` quando o replay não alcança. Por enquanto só saem os eventos de tarefa |
+| B4-T6 | **Feito.** Problem Details com `code` estável, Bean Validation, cursor opaco ligado à ordenação, filtros e ordenação |
+| B4-T7 | **Feito.** `ContractConformanceTest` passa por todas as operações servidas num servidor real, com sucesso e erro, e valida cada resposta contra o schema; confere também os exemplos e que as rotas mapeadas são exatamente as operações que não estão `planned`. Testes de segurança para `Host` (DNS rebinding), `Origin`, token, sessão e limites |
+
+Aceite: os tipos gerados do contrato com `openapi-typescript` 7.13 compilam com `tsc --strict`
+(conferido em 2026-12-21, fora do repositório); os endpoints publicados respondem como o contrato
+diz, conferido pelos testes de conformidade; as mudanças do contrato estão no changelog, com motivo,
+endpoints afetados e o que muda para o Frontend.
+
+Tempo de partida medido de novo, como pedia a [D-44](../architecture/architecture-decisions.md#d-44):
+com o servidor ativo, os comandos levam ~1 s; sem ele, 5,9 s (`project list`) e 7,1 s (`status`).
+
+**Critério ainda não atendido:** o marco da B4 na seção 3 fala em contrato estável, e ele continua
+`0.2.0-draft`. Promover System, Session, Projects, Tasks e Events a estáveis (`1.0.0`, sem
+`x-status: draft`) muda o compromisso de compatibilidade com o Frontend, então depende da decisão do
+autor. A recomendação é promover depois que o Frontend validar esses endpoints contra o servidor
+real, com a sessão de desenvolvimento.
+
+Fica para depois:
+
+- `docgen ui`, que emite o código de sessão e abre o navegador, e a GUI servida pelo Java (B9);
+- a análise pelo servidor: `init` e `analyze` continuam exigindo o Core no processo (B7);
+- `POST /tasks`, `GET /agents` e os demais tipos de evento, que dependem dos agentes (B7);
+- o cancelamento de uma etapa em andamento, o ator `AGENT`, o replanejamento depois de
+  `RESUME_CONFLICT` e as aprovações de operação pela CLI (B7, herdados da B3);
+- o atalho `docgen.cmd` no Windows (B10).
+
+Testes: 381 no backend, 175 na API e 151 na CLI, sem falhas. Os 5 ignorados no backend são os
+mesmos da B3 (dependem do sistema). Em relação à B3, entram 31 no backend, a API inteira e 30 na
+CLI. Os da API e os do modo cliente sobem um servidor real numa porta livre; o modo cliente roda os
+mesmos comandos nos dois modos e compara saída, erro e código de saída. O teste de fumaça do pacote
+(app-image de Linux) cobre `serve`, o modo cliente e a parada por `SIGTERM`.
+
 ### B5 — Memory Engine
 
 | Tarefa | Entrega |
