@@ -1,4 +1,4 @@
-package io.github.brunocorreiadev.docgen.api.events;
+package io.github.brunocorreiadev.docgen.api;
 
 import java.io.IOException;
 import java.net.URI;
@@ -21,12 +21,12 @@ import java.util.stream.Stream;
  * browser's EventSource does, and hands over whole messages. {@code RawHttp} cannot do this: it
  * reads a response to the end.
  */
-final class SseClient implements AutoCloseable {
+public final class SseClient implements AutoCloseable {
 
   /** One SSE message, or a comment ({@code event} is {@link #COMMENT}, the text in data). */
-  record Message(String id, String event, String data) {}
+  public record Message(String id, String event, String data) {}
 
-  static final String COMMENT = ":";
+  public static final String COMMENT = ":";
 
   /** Put in the queue when the server ends the stream. */
   private static final Message END = new Message(null, null, null);
@@ -48,7 +48,7 @@ final class SseClient implements AutoCloseable {
   }
 
   /** Opens {@code target} (a path with its query) with the given headers. */
-  static SseClient open(int port, String target, Map<String, String> headers)
+  public static SseClient open(int port, String target, Map<String, String> headers)
       throws IOException, InterruptedException {
     HttpRequest.Builder request =
         HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + target))
@@ -58,16 +58,16 @@ final class SseClient implements AutoCloseable {
     return new SseClient(HTTP.send(request.build(), HttpResponse.BodyHandlers.ofLines()));
   }
 
-  int status() {
+  public int status() {
     return response.statusCode();
   }
 
-  Optional<String> header(String name) {
+  public Optional<String> header(String name) {
     return response.headers().firstValue(name);
   }
 
   /** The next message or comment, or empty when none comes in time or the stream ended. */
-  Optional<Message> next(Duration timeout) throws InterruptedException {
+  public Optional<Message> next(Duration timeout) throws InterruptedException {
     Message message = messages.poll(timeout.toMillis(), TimeUnit.MILLISECONDS);
     if (message == END) {
       messages.add(END); // stays ended for later calls
@@ -77,7 +77,7 @@ final class SseClient implements AutoCloseable {
   }
 
   /** The next message that is not a comment; fails when none comes in time. */
-  Message nextEvent(Duration timeout) throws InterruptedException {
+  public Message nextEvent(Duration timeout) throws InterruptedException {
     long deadline = System.nanoTime() + timeout.toNanos();
     while (true) {
       Duration left = Duration.ofNanos(deadline - System.nanoTime());
@@ -94,7 +94,7 @@ final class SseClient implements AutoCloseable {
    * The events that arrive within {@code quiet} of each other, comments left out. Only an event
    * restarts the wait: keep-alive comments come more often than {@code quiet} in the tests.
    */
-  List<Message> drain(Duration quiet) throws InterruptedException {
+  public List<Message> drain(Duration quiet) throws InterruptedException {
     List<Message> events = new ArrayList<>();
     long deadline = System.nanoTime() + quiet.toNanos();
     while (true) {
@@ -114,7 +114,7 @@ final class SseClient implements AutoCloseable {
   }
 
   /** Whether the server ended the stream within {@code timeout}. */
-  boolean awaitEnd(Duration timeout) throws InterruptedException {
+  public boolean awaitEnd(Duration timeout) throws InterruptedException {
     reader.join(timeout);
     return !reader.isAlive();
   }

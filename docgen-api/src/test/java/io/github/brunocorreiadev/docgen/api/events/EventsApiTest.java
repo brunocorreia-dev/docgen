@@ -5,8 +5,9 @@ import static io.github.brunocorreiadev.docgen.api.TestServer.problem;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.brunocorreiadev.docgen.api.RawHttp;
+import io.github.brunocorreiadev.docgen.api.SseClient;
+import io.github.brunocorreiadev.docgen.api.SseClient.Message;
 import io.github.brunocorreiadev.docgen.api.TestServer;
-import io.github.brunocorreiadev.docgen.api.events.SseClient.Message;
 import io.github.brunocorreiadev.docgen.api.model.EventView;
 import io.github.brunocorreiadev.docgen.api.security.ApiCredentials;
 import io.github.brunocorreiadev.docgen.backend.events.EventLog;

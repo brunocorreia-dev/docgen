@@ -1,0 +1,564 @@
+package io.github.brunocorreiadev.docgen.api.contract;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.networknt.schema.Schema;
+import io.github.brunocorreiadev.docgen.api.RawHttp;
+import io.github.brunocorreiadev.docgen.api.RawHttp.Response;
+import io.github.brunocorreiadev.docgen.api.SseClient;
+import io.github.brunocorreiadev.docgen.api.TestServer;
+import io.github.brunocorreiadev.docgen.api.model.ApprovalDecision;
+import io.github.brunocorreiadev.docgen.api.model.EventView;
+import io.github.brunocorreiadev.docgen.api.model.InspectionView;
+import io.github.brunocorreiadev.docgen.api.model.PlanView;
+import io.github.brunocorreiadev.docgen.api.model.ProjectCreate;
+import io.github.brunocorreiadev.docgen.api.model.ProjectPageView;
+import io.github.brunocorreiadev.docgen.api.model.ProjectUpdate;
+import io.github.brunocorreiadev.docgen.api.model.ProjectView;
+import io.github.brunocorreiadev.docgen.api.model.RejectionDecision;
+import io.github.brunocorreiadev.docgen.api.model.StatusView;
+import io.github.brunocorreiadev.docgen.api.model.TaskPageView;
+import io.github.brunocorreiadev.docgen.api.model.TaskTransitionView;
+import io.github.brunocorreiadev.docgen.api.model.TaskView;
+import io.github.brunocorreiadev.docgen.api.model.VersionInfo;
+import io.github.brunocorreiadev.docgen.api.security.ApiCredentials;
+import io.github.brunocorreiadev.docgen.api.system.ApiVersion;
+import io.github.brunocorreiadev.docgen.api.system.Health;
+import io.github.brunocorreiadev.docgen.backend.audit.Actor;
+import io.github.brunocorreiadev.docgen.backend.events.EventLog;
+import io.github.brunocorreiadev.docgen.backend.tasks.CheckpointDraft;
+import io.github.brunocorreiadev.docgen.backend.tasks.PlanDraft;
+import io.github.brunocorreiadev.docgen.backend.tasks.TaskService;
+import io.github.brunocorreiadev.docgen.backend.tasks.TaskState;
+import io.github.brunocorreiadev.docgen.backend.tasks.TaskWorkflow;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.web.method.HandlerMethod;
+import org.springframework.web.servlet.mvc.method.RequestMappingInfo;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * The contract and the server agree (D-33): {@code docs/api/openapi.yaml} is written by hand, so
+ * these tests are what keeps it true.
+ *
+ * <ul>
+ *   <li>the routes the controllers map are exactly the contract's operations that are not {@code
+ *       x-status: planned};
+ *   <li>every example of the contract matches its own schema, and reads into the DTO the server
+ *       uses for it;
+ *   <li>a real server, driven through every operation, answers only statuses the contract lists,
+ *       with bodies that match their schemas, events included.
+ * </ul>
+ */
+class ContractConformanceTest {
+
+  private static final Contract CONTRACT = Contract.load();
+
+  /** Statuses any operation may answer (the contract's description, api-conventions §3). */
+  private static final Set<Integer> ANY_OPERATION = Set.of(400, 403, 413, 429, 500);
+
+  // The DTO each schema reads into. Problem is Spring's ProblemDetail; TaskCreate and Agent have
+  // no DTO before their operations are served (B7).
+  private static final Map<String, Class<?>> DTOS =
+      Map.ofEntries(
+          Map.entry("Health", Health.class),
+          Map.entry("VersionInfo", VersionInfo.class),
+          Map.entry("SystemStatus", StatusView.class),
+          Map.entry("SessionRequest", sessionRequest()),
+          Map.entry("Project", ProjectView.class),
+          Map.entry("ProjectCreate", ProjectCreate.class),
+          Map.entry("ProjectUpdate", ProjectUpdate.class),
+          Map.entry("ProjectPage", ProjectPageView.class),
+          Map.entry("ProjectInspection", InspectionView.class),
+          Map.entry("Task", TaskView.class),
+          Map.entry("TaskPage", TaskPageView.class),
+          Map.entry("TaskTransition", TaskTransitionView.class),
+          Map.entry("Plan", PlanView.class),
+          Map.entry("ApprovalDecision", ApprovalDecision.class),
+          Map.entry("RejectionDecision", RejectionDecision.class),
+          Map.entry("Event", EventView.class));
+
+  private static final Pattern REF = Pattern.compile("#/components/schemas/(\\w+)");
+  private static final JsonMapper JSON = JsonMapper.builder().build();
+  // Fails on a property the DTO does not have: the contract and the DTO name the same fields.
+  private static final JsonMapper STRICT =
+      JsonMapper.builder().enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).build();
+
+  @TempDir Path temp;
+
+  @Test
+  void theServerImplementsTheContractsVersion() {
+    assertThat(ApiVersion.CONTRACT).isEqualTo(CONTRACT.version());
+  }
+
+  @Test
+  void theControllersMapExactlyTheOperationsThatAreNotPlanned() throws IOException {
+    Set<String> mapped = new TreeSet<>();
+    try (TestServer server = TestServer.start(temp.resolve("data"))) {
+      Map<RequestMappingInfo, HandlerMethod> handlers =
+          server.bean(RequestMappingHandlerMapping.class).getHandlerMethods();
+      handlers.forEach((info, handler) -> {
+        for (String pattern : info.getPatternValues()) {
+          if (!pattern.startsWith(Contract.PREFIX)) {
+            continue; // the error controller
+          }
+          assertThat(info.getMethodsCondition().getMethods())
+              .as("%s maps every method", handler)
+              .isNotEmpty();
+          info.getMethodsCondition()
+              .getMethods()
+              .forEach(method -> mapped.add(method.name() + " " + pattern));
+        }
+      });
+    }
+
+    assertThat(mapped).isEqualTo(CONTRACT.operations(false));
+    assertThat(mapped).doesNotContainAnyElementsOf(CONTRACT.operations(true));
+  }
+
+  @Test
+  void everyExampleMatchesItsSchemaAndReadsIntoItsDto() {
+    List<Example> examples = examples();
+    assertThat(examples).hasSizeGreaterThan(15);
+    List<String> failures = new ArrayList<>();
+    for (Example example : examples) {
+      if (example.mediaType().equals("text/event-stream")) {
+        // An SSE example is text: each data line is one Event.
+        for (String line : example.value().asString().split("\n")) {
+          if (line.startsWith("data: ")) {
+            check(example.where(), CONTRACT.component("Event"), JSON.readTree(line.substring(6)))
+                .forEach(failures::add);
+          }
+        }
+        continue;
+      }
+      if (example.schema() == null) {
+        failures.add(example.where() + ": an example without a schema");
+        continue;
+      }
+      check(example.where(), CONTRACT.schema(example.schema()), example.value())
+          .forEach(failures::add);
+      dto(example).ifPresent(type -> readsInto(example, type).forEach(failures::add));
+    }
+    assertThat(failures).isEmpty();
+  }
+
+  @Test
+  void theServerAnswersOnlyWhatTheContractDescribes() throws Exception {
+    try (TestServer server = TestServer.start(temp.resolve("data"))) {
+      Walk walk = new Walk(server);
+      walk.everyOperation();
+      assertThat(walk.problems).isEmpty();
+      // Each operation the server serves was seen succeeding at least once.
+      assertThat(walk.succeeded).isEqualTo(CONTRACT.operations(false));
+    }
+  }
+
+  /** Drives a real server through every served operation and checks each answer. */
+  private final class Walk {
+
+    private final TestServer server;
+    private final TaskService tasks;
+    private final TaskWorkflow workflow;
+    private final Set<String> succeeded = new TreeSet<>();
+    private final List<String> problems = new ArrayList<>();
+    private int repositories;
+
+    Walk(TestServer server) {
+      this.server = server;
+      this.tasks = server.bean(TaskService.class);
+      this.workflow = server.bean(TaskWorkflow.class);
+    }
+
+    void everyOperation() throws Exception {
+      system();
+      UUID project = projects();
+      tasks(project);
+      events();
+    }
+
+    private void system() throws IOException {
+      call("GET", "/system/health", 200, null);
+      call("GET", "/system/version", 200, null);
+      call("GET", "/system/status", 200, null);
+      answer(
+          "GET",
+          "/system/version",
+          401,
+          RawHttp.to(server.port()).request("GET", Contract.PREFIX + "/system/version").send());
+
+      ApiCredentials credentials = server.bean(ApiCredentials.class);
+      call("POST", "/session", 204, "{\"code\":\"" + credentials.issueLaunchCode() + "\"}");
+      call("POST", "/session", 401, "{\"code\":\"" + "0".repeat(32) + "\"}");
+      call("POST", "/session", 400, "{}");
+      call("DELETE", "/session", 204, null);
+    }
+
+    private UUID projects() throws IOException {
+      Path repository = newRepository();
+      String body = "{\"path\":" + JSON.writeValueAsString(repository.toString()) + "}";
+      UUID project = id(call("POST", "/projects", 201, body));
+      call("POST", "/projects", 409, body);
+      call("POST", "/projects", 400, "{\"path\":\"relative/path\"}");
+      call("GET", "/projects", 200, null);
+      call("GET", "/projects?limit=0", 400, null);
+      call("GET", "/projects/{projectId}", 200, null, project);
+      call("GET", "/projects/{projectId}", 404, null, UUID.randomUUID());
+      call("GET", "/projects/{projectId}", 400, null, "not-a-uuid");
+      call("PATCH", "/projects/{projectId}", 200, "{\"name\":\"Renamed\"}", project);
+      call("PATCH", "/projects/{projectId}", 400, "{\"name\":\"\"}", project);
+      call("GET", "/projects/{projectId}/inspection", 200, null, project);
+
+      UUID removable = id(call("POST", "/projects", 201, newProjectBody()));
+      UUID busy = tasks.create(removable, "keeps the project").id();
+      call("DELETE", "/projects/{projectId}", 409, null, removable);
+      tasks.cancel(busy);
+      call("DELETE", "/projects/{projectId}", 204, null, removable);
+      call("DELETE", "/projects/{projectId}", 404, null, removable);
+      return project;
+    }
+
+    private void tasks(UUID project) throws IOException {
+      UUID task = tasks.create(project, "Expose the health of the service").id();
+      workflow.advance(task, TaskState.ANALYZING, "analysing");
+      workflow.advance(task, TaskState.PLANNING, "planning");
+      workflow.submitPlan(task, plan());
+
+      call("GET", "/tasks", 200, null);
+      call("GET", "/tasks?projectId=" + project + "&state=WAITING_APPROVAL", 200, null);
+      call("GET", "/tasks?limit=500", 400, null);
+      call("GET", "/tasks/{taskId}", 200, null, task);
+      call("GET", "/tasks/{taskId}", 404, null, UUID.randomUUID());
+      call("GET", "/tasks/{taskId}/plan", 200, null, task);
+      call("POST", "/tasks/{taskId}/reject", 400, "{\"kind\":\"PLAN\",\"version\":1}", task);
+      call(
+          "POST",
+          "/tasks/{taskId}/reject",
+          200,
+          "{\"kind\":\"PLAN\",\"version\":1,\"comment\":\"Keep the old endpoint\"}",
+          task);
+      workflow.submitPlan(task, plan());
+      call("POST", "/tasks/{taskId}/approve", 409, "{\"kind\":\"PLAN\",\"version\":1}", task);
+      call("POST", "/tasks/{taskId}/approve", 400, "{\"kind\":\"PLAN\",\"version\":1.5}", task);
+      call("POST", "/tasks/{taskId}/approve", 200, "{\"kind\":\"PLAN\",\"version\":2}", task);
+
+      workflow.advance(task, TaskState.EXECUTING, "executing");
+      workflow.checkpoint(task, new CheckpointDraft("step-1", 1, null, Map.of()));
+      workflow.fail(task, TaskWorkflow.INTERRUPTED, "the server stopped", true, Actor.SYSTEM);
+      call("GET", "/tasks/{taskId}", 200, null, task); // with its failure
+      call("POST", "/tasks/{taskId}/resume", 200, null, task);
+      call("POST", "/tasks/{taskId}/resume", 409, null, task);
+      call("GET", "/tasks/{taskId}/transitions", 200, null, task);
+      call("POST", "/tasks/{taskId}/cancel", 202, null, task);
+      call("POST", "/tasks/{taskId}/cancel", 409, null, task);
+      call("GET", "/tasks/{taskId}/plan", 200, null, task);
+
+      UUID fresh = tasks.create(project, "no plan yet").id();
+      call("GET", "/tasks/{taskId}/plan", 404, null, fresh);
+    }
+
+    private void events() throws Exception {
+      Schema event = CONTRACT.component("Event");
+      // From just below the oldest event kept: removing a project pruned the events of its tasks,
+      // and an id before a pruned one would (rightly) get a stream.reset instead of the replay.
+      long oldest = server.bean(EventLog.class).oldest().orElseThrow();
+      Map<String, String> headers =
+          Map.of(
+              "Authorization",
+              "Bearer " + server.token(),
+              "Last-Event-ID",
+              EventView.id(oldest - 1));
+      try (SseClient stream = SseClient.open(server.port(), Contract.PREFIX + "/events", headers)) {
+        assertThat(stream.status()).isEqualTo(200);
+        assertThat(stream.header("Content-Type"))
+            .hasValueSatisfying(type -> assertThat(type).startsWith("text/event-stream"));
+        List<SseClient.Message> events = stream.drain(Duration.ofMillis(700));
+        assertThat(events).hasSizeGreaterThan(10);
+        for (SseClient.Message message : events) {
+          check("GET /events " + message.event(), event, JSON.readTree(message.data()))
+              .forEach(problems::add);
+        }
+      }
+      try (SseClient stream =
+          SseClient.open(
+              server.port(),
+              Contract.PREFIX + "/events",
+              Map.of("Authorization", "Bearer " + server.token(), "Last-Event-ID", "x"))) {
+        SseClient.Message reset = stream.nextEvent(Duration.ofSeconds(5));
+        assertThat(reset.event()).isEqualTo(EventView.STREAM_RESET);
+        check("GET /events stream.reset", event, JSON.readTree(reset.data()))
+            .forEach(problems::add);
+      }
+      succeeded.add("GET " + Contract.PREFIX + "/events");
+      call("GET", "/events?taskId=" + UUID.randomUUID(), 404, null);
+      answer(
+          "GET",
+          "/events",
+          406,
+          server
+              .call("GET", Contract.PREFIX + "/events")
+              .header("Accept", "application/json")
+              .send());
+    }
+
+    /**
+     * Calls {@code path} (the contract's, with an optional query) with the ids in place of its
+     * parameters, checks the status and the answer, and returns the body.
+     */
+    private JsonNode call(String method, String path, int status, String body, Object... ids)
+        throws IOException {
+      String target = path;
+      for (Object id : ids) {
+        target = target.replaceFirst("\\{\\w+}", id.toString());
+      }
+      RawHttp request = server.call(method, Contract.PREFIX + target);
+      if (body != null) {
+        request.json(body);
+      }
+      Response response = request.send();
+      assertThat(response.status())
+          .as("%s %s: %s", method, target, response.body())
+          .isEqualTo(status);
+      answer(method, path.replaceFirst("\\?.*", ""), status, response);
+      return response.body().isEmpty() ? null : JSON.readTree(response.body());
+    }
+
+    /** Checks one answer against what the contract declares for its operation and status. */
+    private void answer(String method, String path, int status, Response response) {
+      String operation = method + " " + Contract.PREFIX + path;
+      // Each client may send 20 requests a second (a burst of 40): stay under it.
+      pause();
+      Optional<JsonNode> declared = CONTRACT.response(method, path, status);
+      if (declared.isEmpty() && !ANY_OPERATION.contains(status)) {
+        problems.add(operation + " answered " + status + ", which the contract does not list");
+        return;
+      }
+      if (status < 300) {
+        succeeded.add(operation);
+      }
+      JsonNode content =
+          declared.map(found -> found.path("content")).orElseGet(JSON::createObjectNode);
+      String mediaType =
+          response
+              .header("Content-Type")
+              .map(type -> type.replaceFirst(";.*", "").strip())
+              .orElse(null);
+      if (declared.isPresent() && content.isEmpty()) {
+        if (!response.body().isEmpty()) {
+          problems.add(operation + " " + status + " has a body the contract does not declare");
+        }
+        return;
+      }
+      if (declared.isEmpty()) {
+        // A status any operation may answer: always a Problem Details.
+        if (!"application/problem+json".equals(mediaType)) {
+          problems.add(operation + " " + status + " is " + mediaType + ", not a problem");
+          return;
+        }
+        check(
+                operation + " " + status,
+                CONTRACT.component("Problem"),
+                JSON.readTree(response.body()))
+            .forEach(problems::add);
+        return;
+      }
+      JsonNode media = mediaType == null ? null : content.get(mediaType);
+      if (media == null) {
+        problems.add(
+            operation
+                + " "
+                + status
+                + " is "
+                + mediaType
+                + ", not one of "
+                + content.propertyNames());
+        return;
+      }
+      check(
+              operation + " " + status,
+              CONTRACT.schema(media.get("schema")),
+              JSON.readTree(response.body()))
+          .forEach(problems::add);
+    }
+
+    private String newProjectBody() throws IOException {
+      return "{\"path\":" + JSON.writeValueAsString(newRepository().toString()) + "}";
+    }
+
+    private Path newRepository() throws IOException {
+      return Files.createDirectories(temp.resolve("repos").resolve("r" + repositories++));
+    }
+  }
+
+  private static PlanDraft plan() {
+    return new PlanDraft(
+        "Expose the health of the service",
+        List.of(
+            new PlanDraft.Step(
+                "Add the endpoint", "Return 200 with the version", List.of("src/Health.java")),
+            new PlanDraft.Step("Document it", "Describe the endpoint in the README", null)),
+        List.of("Clients may cache the answer"),
+        List.of("GET /health answers 200"));
+  }
+
+  /** One example of the contract and the schema it is declared with. */
+  private record Example(
+      String where, String mediaType, JsonNode schema, JsonNode value, boolean request) {}
+
+  /** The examples of the request bodies and responses, shared responses included. */
+  private static List<Example> examples() {
+    List<Example> examples = new ArrayList<>();
+    CONTRACT
+        .document()
+        .get("paths")
+        .properties()
+        .forEach(path ->
+            path.getValue()
+                .properties()
+                .forEach(operation -> {
+                  String where = operation.getKey().toUpperCase(Locale.ROOT) + " " + path.getKey();
+                  JsonNode request = operation.getValue().path("requestBody");
+                  collect(where + " request", request.path("content"), true, examples);
+                  operation
+                      .getValue()
+                      .path("responses")
+                      .properties()
+                      .forEach(response ->
+                          collect(
+                              where + " " + response.getKey(),
+                              CONTRACT.resolve(response.getValue()).path("content"),
+                              false,
+                              examples));
+                }));
+    CONTRACT
+        .document()
+        .at("/components/responses")
+        .properties()
+        .forEach(response ->
+            collect(
+                "components/responses/" + response.getKey(),
+                response.getValue().path("content"),
+                false,
+                examples));
+    return examples;
+  }
+
+  private static void collect(
+      String where, JsonNode content, boolean request, List<Example> examples) {
+    content
+        .properties()
+        .forEach(media -> {
+          JsonNode schema = media.getValue().get("schema");
+          JsonNode single = media.getValue().get("example");
+          if (single != null) {
+            examples.add(new Example(where, media.getKey(), schema, single, request));
+          }
+          media
+              .getValue()
+              .path("examples")
+              .properties()
+              .forEach(named ->
+                  examples.add(
+                      new Example(
+                          where + " (" + named.getKey() + ")",
+                          media.getKey(),
+                          schema,
+                          CONTRACT.resolve(named.getValue()).get("value"),
+                          request)));
+        });
+  }
+
+  /** The DTO of an example whose schema is a {@code $ref} to a schema with one. */
+  private static Optional<Class<?>> dto(Example example) {
+    JsonNode ref = example.schema().get("$ref");
+    if (ref == null) {
+      ref = example.schema().path("items").get("$ref");
+    }
+    if (ref == null) {
+      return Optional.empty();
+    }
+    Matcher name = REF.matcher(ref.asString());
+    return name.matches() ? Optional.ofNullable(DTOS.get(name.group(1))) : Optional.empty();
+  }
+
+  /**
+   * Reads an example into its DTO, failing on any field the DTO lacks. A response DTO must also
+   * write it back in a form the schema accepts: the server sends what the DTO writes.
+   */
+  private static List<String> readsInto(Example example, Class<?> type) {
+    List<String> failures = new ArrayList<>();
+    List<JsonNode> values = new ArrayList<>();
+    if (example.value().isArray() && example.schema().has("items")) {
+      example.value().forEach(values::add);
+    } else {
+      values.add(example.value());
+    }
+    for (JsonNode value : values) {
+      Object read;
+      try {
+        read = STRICT.treeToValue(value, type);
+      } catch (RuntimeException e) {
+        failures.add(
+            example.where()
+                + ": does not read into "
+                + type.getSimpleName()
+                + ": "
+                + e.getMessage());
+        continue;
+      }
+      if (!example.request()) {
+        JsonNode written = JSON.valueToTree(read);
+        Schema schema =
+            example.schema().has("$ref")
+                ? CONTRACT.schema(example.schema())
+                : CONTRACT.schema(example.schema().get("items"));
+        check(example.where() + " written back by " + type.getSimpleName(), schema, written)
+            .forEach(failures::add);
+      }
+    }
+    return failures;
+  }
+
+  private static List<String> check(String where, Schema schema, JsonNode instance) {
+    return Contract.errors(schema, instance).stream().map(error -> where + ": " + error).toList();
+  }
+
+  private static Class<?> sessionRequest() {
+    try {
+      return Class.forName(
+          "io.github.brunocorreiadev.docgen.api.security.SessionController$SessionRequest");
+    } catch (ClassNotFoundException e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
+  private static UUID id(JsonNode body) {
+    return UUID.fromString(body.get("id").asString());
+  }
+
+  private static void pause() {
+    try {
+      Thread.sleep(55);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException(e);
+    }
+  }
+}
