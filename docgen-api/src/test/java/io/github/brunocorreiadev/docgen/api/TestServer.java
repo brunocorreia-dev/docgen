@@ -33,13 +33,25 @@ public final class TestServer implements AutoCloseable {
     this.token = app.context().getBean(ApiCredentials.class).serverToken();
   }
 
-  public static TestServer start(Path dataDirectory) throws IOException {
+  public static TestServer start(Path dataDirectory, String... properties) throws IOException {
+    String[] args = new String[properties.length + 1];
+    args[0] = "--server.port=0";
+    System.arraycopy(properties, 0, args, 1, properties.length);
     return new TestServer(
         DocGenBootstrap.start(
             ApiApplication.class,
             DataDirectory.ensureCreated(dataDirectory),
             RuntimeMode.SERVER,
-            "--server.port=0"));
+            args));
+  }
+
+  public int port() {
+    return port;
+  }
+
+  /** The bearer token of this run, for clients other than {@link RawHttp}. */
+  public String token() {
+    return token;
   }
 
   public <T> T bean(Class<T> type) {

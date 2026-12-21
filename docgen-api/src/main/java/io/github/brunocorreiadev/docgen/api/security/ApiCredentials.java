@@ -100,9 +100,19 @@ public class ApiCredentials {
     }
     String hash = hash(cookieValue);
     return sessions.containsKey(hash)
-        ? Optional.of(
-            new ApiPrincipal(ApiPrincipal.Kind.SESSION, "session:" + hash.substring(0, 12)))
+        ? Optional.of(new ApiPrincipal(ApiPrincipal.Kind.SESSION, sessionKey(hash)))
         : Optional.empty();
+  }
+
+  /**
+   * Whether {@code principal} still holds: the token lasts as long as the server, a session until
+   * it ends. A long request, such as an event stream, checks this to end with its session.
+   */
+  public synchronized boolean isActive(ApiPrincipal principal) {
+    if (principal.kind() == ApiPrincipal.Kind.TOKEN) {
+      return true;
+    }
+    return sessions.keySet().stream().anyMatch(hash -> sessionKey(hash).equals(principal.key()));
   }
 
   /** Ends a session; unknown values are ignored. */
@@ -128,6 +138,11 @@ public class ApiCredentials {
       oldest.next();
       oldest.remove();
     }
+  }
+
+  // The principal's key names the session without being its secret: a prefix of its hash.
+  private static String sessionKey(String hash) {
+    return "session:" + hash.substring(0, 12);
   }
 
   private static String randomSecret(int bytes) {

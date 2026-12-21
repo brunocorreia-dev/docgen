@@ -7,6 +7,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.time.Duration;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
@@ -30,9 +31,11 @@ import org.springframework.web.bind.annotation.RestController;
 class SessionController {
 
   private final ApiCredentials credentials;
+  private final ApplicationEventPublisher publisher;
 
-  SessionController(ApiCredentials credentials) {
+  SessionController(ApiCredentials credentials, ApplicationEventPublisher publisher) {
     this.credentials = credentials;
+    this.publisher = publisher;
   }
 
   @PostMapping
@@ -53,6 +56,7 @@ class SessionController {
   @DeleteMapping
   ResponseEntity<Void> delete(HttpServletRequest request) {
     credentials.endSession(ApiSecurityFilter.sessionCookie(request));
+    publisher.publishEvent(new SessionEnded());
     return ResponseEntity.noContent()
         .header(HttpHeaders.SET_COOKIE, cookie("", Duration.ZERO).toString())
         .build();
