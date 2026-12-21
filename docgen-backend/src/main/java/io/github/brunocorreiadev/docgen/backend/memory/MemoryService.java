@@ -2,7 +2,15 @@ package io.github.brunocorreiadev.docgen.backend.memory;
 
 import io.github.brunocorreiadev.docgen.backend.audit.Actor;
 import io.github.brunocorreiadev.docgen.backend.audit.AuditService;
+import io.github.brunocorreiadev.docgen.backend.files.AuthorizedWriter;
+import io.github.brunocorreiadev.docgen.backend.files.RepositoryPathException;
+import io.github.brunocorreiadev.docgen.backend.files.RepositoryPathPolicy;
 import io.github.brunocorreiadev.docgen.backend.workspace.ProjectService;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -11,10 +19,14 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -31,10 +43,21 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 public class MemoryService {
 
+  private static final Logger log = LoggerFactory.getLogger(MemoryService.class);
+
+  /** Most folders outside {@code DocGen/} a user may include (D-40). */
+  public static final int MAX_INCLUDED_FOLDERS = 20;
+
   private final MemoryNoteRepository notes;
   private final NoteSearch search;
   private final LexicalIndex index;
+  private final NoteCatalog catalog;
   private final InternalMemoryProvider internal;
+  private final MarkdownVaultProvider vaultProvider;
+  private final MemorySources sources;
+  private final VaultScanner scanner;
+  private final RepositoryPathPolicy pathPolicy;
+  private final MemoryProperties properties;
   private final ProjectFolders folders;
   private final ProjectService projects;
   private final AuditService audit;
@@ -50,7 +73,13 @@ public class MemoryService {
       MemoryNoteRepository notes,
       NoteSearch search,
       LexicalIndex index,
+      NoteCatalog catalog,
       InternalMemoryProvider internal,
+      MarkdownVaultProvider vaultProvider,
+      MemorySources sources,
+      VaultScanner scanner,
+      RepositoryPathPolicy pathPolicy,
+      MemoryProperties properties,
       ProjectFolders folders,
       ProjectService projects,
       AuditService audit,
@@ -59,7 +88,13 @@ public class MemoryService {
     this.notes = notes;
     this.search = search;
     this.index = index;
+    this.catalog = catalog;
     this.internal = internal;
+    this.vaultProvider = vaultProvider;
+    this.sources = sources;
+    this.scanner = scanner;
+    this.pathPolicy = pathPolicy;
+    this.properties = properties;
     this.folders = folders;
     this.projects = projects;
     this.audit = audit;
@@ -97,6 +132,7 @@ public class MemoryService {
 
   public NotePage list(NoteQuery query) {
     Objects.requireNonNull(query, "query");
+    refresh();
     NoteCursor.Position after = query.cursor() == null ? null : NoteCursor.decode(query.cursor());
     return reads.execute(status -> {
       List<MemoryNote> rows = search.page(query, after);
@@ -125,6 +161,7 @@ public class MemoryService {
     if (terms.isEmpty()) {
       throw MemoryException.invalid("the search text has no word to look for");
     }
+    refresh();
     return reads.execute(status -> {
       List<LexicalIndex.Scored> scored =
           index.search(terms, query.projectId(), query.category(), query.limit());
@@ -145,6 +182,93 @@ public class MemoryService {
     });
   }
 
+  // --- The vault ---------------------------------------------------------------------------------
+
+  /** The memory's state. With a vault connected, a scan older than the sync interval runs first. */
+  public MemoryStatus status() {
+    refresh();
+    return reads.execute(status -> statusNow());
+  }
+
+  /**
+   * Connects a vault (target architecture §7.2, D-40), or changes the included folders of the
+   * connected one. DocGen creates its {@code DocGen/} namespace and the four folders in it, then
+   * scans the vault. Notes kept in the database move to the vault only if the request says so; new
+   * notes go to the vault from now on.
+   *
+   * @throws MemoryException {@code INVALID_VAULT_PATH} for a path the file guardian refuses (a
+   *     system folder, the home folder, the data folder) or an included folder that is not a plain
+   *     folder of the vault; {@code INVALID_STATE} when another vault is connected
+   */
+  public VaultConnected connect(VaultConnection request) {
+    Objects.requireNonNull(request, "request");
+    Path root = vaultPath(request.path());
+    List<String> included = includedFolders(root, request.includedFolders());
+    lock.lock();
+    try {
+      VaultState current = reads.execute(status -> sources.vault().orElse(null));
+      if (current != null && !current.root().equals(root)) {
+        throw new MemoryException(
+            MemoryException.Reason.INVALID_STATE,
+            "another vault is connected; disconnect it first");
+      }
+      prepareNamespace(root);
+      transactions.executeWithoutResult(status -> {
+        UUID id = current == null ? sources.addVault(root, now()) : current.id();
+        sources.replaceFolders(id, included, now());
+      });
+      int exported = request.exportInternalNotes() ? exportInternalNotes() : 0;
+      VaultState vault = reads.execute(status -> sources.vault().orElseThrow());
+      SyncReport sync = scanner.scan(vault);
+      return transactions.execute(status -> {
+        Map<String, Object> detail = new LinkedHashMap<>();
+        detail.put("reconnected", current != null);
+        detail.put("includedFolders", included.size());
+        detail.put("exported", exported);
+        audit.record(Actor.USER, "MEMORY_VAULT_CONNECTED", null, null, detail);
+        return new VaultConnected(statusNow(), exported, sync);
+      });
+    } finally {
+      lock.unlock();
+    }
+  }
+
+  /**
+   * Disconnects the vault: DocGen forgets it, its included folders and the notes found in them. The
+   * files stay in the vault, untouched; connecting it again finds them, with the same ids. Notes
+   * kept in the database stay.
+   */
+  public MemoryStatus disconnect() {
+    return locked(() -> {
+      VaultState vault = sources.vault().orElseThrow(MemoryService::notConnected);
+      long forgotten =
+          notes.findBySourceId(vault.id()).size()
+              + vault.folders().stream().mapToLong(f -> notes.findBySourceId(f.id()).size()).sum();
+      sources.removeVault(vault.id());
+      Map<String, Object> detail = new LinkedHashMap<>();
+      detail.put("forgottenNotes", forgotten);
+      audit.record(Actor.USER, "MEMORY_VAULT_DISCONNECTED", null, null, detail);
+      return statusNow();
+    });
+  }
+
+  /**
+   * Scans the vault now: notes created, edited, moved or removed in Obsidian reach the catalog.
+   *
+   * @throws MemoryException {@code VAULT_NOT_CONNECTED}, or {@code VAULT_UNAVAILABLE} when the
+   *     vault cannot be read
+   */
+  public SyncReport sync() {
+    lock.lock();
+    try {
+      VaultState vault =
+          reads.execute(status -> sources.vault()).orElseThrow(MemoryService::notConnected);
+      return scanner.scan(vault);
+    } finally {
+      lock.unlock();
+    }
+  }
+
   // ---------------------------------------------------------------------------------------------
 
   /**
@@ -152,10 +276,7 @@ public class MemoryService {
    * writes them with plain SQL in the same transaction.
    */
   private void save(MemoryNote note) {
-    IndexedText text = IndexedText.of(note.title(), note.body());
-    note.termCount(text.length());
-    notes.saveAndFlush(note);
-    index.write(note.id(), text);
+    catalog.save(note);
   }
 
   /** Checks text written through DocGen, the category's project rule and the project itself. */
@@ -209,12 +330,204 @@ public class MemoryService {
     }
   }
 
-  /** Writes the note where new content goes now, and records where it went. */
+  /**
+   * Writes the note where new content goes now, and records where it went: the file it already has,
+   * else the vault if one is connected, else the database.
+   */
   private void place(MemoryNote note, Placement current) {
-    MemoryProvider target = internal;
+    boolean inVault =
+        (current != null && current.store() != NoteStore.INTERNAL) || sources.vault().isPresent();
+    MemoryProvider target = inVault ? vaultProvider : internal;
     Placement placed = target.write(NoteDocument.of(note, folders.of(note.projectId())), current);
     note.placedIn(placed.store(), placed.sourceId(), placed.path(), placed.file());
     note.written();
+  }
+
+  private MemoryStatus statusNow() {
+    MemoryStatus.Vault vault =
+        sources
+            .vault()
+            .map(v ->
+                new MemoryStatus.Vault(
+                    v.root(),
+                    v.folders().stream().map(VaultState.Folder::location).toList(),
+                    v.connectedAt(),
+                    v.syncedAt(),
+                    reachable(v)))
+            .orElse(null);
+    MemoryStatus.Counts counts =
+        new MemoryStatus.Counts(
+            notes.countByState(NoteState.ACTIVE),
+            notes.countByState(NoteState.PROPOSED),
+            notes.countByStore(NoteStore.INTERNAL),
+            notes.countByStore(NoteStore.VAULT),
+            notes.countByStore(NoteStore.FOLDER));
+    return new MemoryStatus(vault, counts);
+  }
+
+  private static boolean reachable(VaultState vault) {
+    try {
+      MarkdownVaultProvider.available(vault);
+      return true;
+    } catch (MemoryException e) {
+      return false;
+    }
+  }
+
+  /**
+   * Scans the vault when the last scan is older than {@code docgen.memory.sync-after}, so that
+   * edits made in Obsidian show up without an explicit sync. Skipped while a write holds the lock,
+   * and never fatal: an unreachable vault leaves the catalog as it was, and the answer comes from
+   * it.
+   */
+  private void refresh() {
+    if (!lock.tryLock()) {
+      return;
+    }
+    try {
+      Optional<VaultState> vault = reads.execute(status -> sources.vault());
+      if (vault.isEmpty()) {
+        return;
+      }
+      Instant synced = vault.get().syncedAt();
+      if (synced != null && synced.plus(properties.syncAfter()).isAfter(now())) {
+        return;
+      }
+      scanner.scan(vault.get());
+    } catch (MemoryException e) {
+      log.warn("memory: the vault was not scanned ({}); answering from the catalog", e.reason());
+    } catch (UncheckedIOException e) {
+      log.warn("memory: the vault was not scanned; answering from the catalog");
+    } finally {
+      lock.unlock();
+    }
+  }
+
+  /** Moves the ACTIVE notes kept in the database to the vault, one transaction per note. */
+  private int exportInternalNotes() {
+    List<UUID> ids =
+        reads.execute(status ->
+            notes.findByStoreAndState(NoteStore.INTERNAL, NoteState.ACTIVE).stream()
+                .map(MemoryNote::id)
+                .toList());
+    for (UUID id : ids) {
+      transactions.executeWithoutResult(status -> {
+        MemoryNote note = load(id);
+        place(note, Placement.of(note));
+        notes.saveAndFlush(note);
+      });
+    }
+    return ids.size();
+  }
+
+  /** The vault's real path, checked by the same policy as a repository (no system folder...). */
+  private Path vaultPath(String input) {
+    try {
+      return pathPolicy.validate(input);
+    } catch (RepositoryPathException e) {
+      throw new MemoryException(
+          MemoryException.Reason.INVALID_VAULT_PATH, "the vault path is refused: " + e.problem());
+    }
+  }
+
+  /**
+   * Checks the included folders (D-40): plain folders of the vault given relative to it, not
+   * hidden, not {@code DocGen/} (read already), not inside one another, no link on the way. Returns
+   * them '/'-separated and sorted.
+   */
+  static List<String> includedFolders(Path root, List<String> requested) {
+    if (requested.size() > MAX_INCLUDED_FOLDERS) {
+      throw invalidFolder("at most " + MAX_INCLUDED_FOLDERS + " folders");
+    }
+    Set<String> clean = new TreeSet<>();
+    for (String raw : requested) {
+      if (raw == null || raw.isBlank()) {
+        throw invalidFolder("an included folder is empty");
+      }
+      String folder = raw.strip().replace('\\', '/').replaceAll("/+$", "");
+      if (folder.startsWith("/") || folder.matches("^[A-Za-z]:.*")) {
+        throw invalidFolder("an included folder must be relative to the vault");
+      }
+      if (folder.length() > 500 || !AuthorizedWriter.isValidRelativePath(folder)) {
+        throw invalidFolder("an included folder has an invalid name");
+      }
+      String[] segments = folder.split("/", -1);
+      for (String segment : segments) {
+        if (segment.isEmpty() || segment.startsWith(".")) {
+          throw invalidFolder("an included folder has an empty, relative or hidden part");
+        }
+      }
+      if (segments[0].equalsIgnoreCase(NoteFiles.NAMESPACE)) {
+        throw invalidFolder(NoteFiles.NAMESPACE + "/ is always read; include folders outside it");
+      }
+      Path current = root;
+      for (String segment : segments) {
+        current = current.resolve(segment);
+        if (Files.isSymbolicLink(current)) {
+          throw invalidFolder("an included folder is a link: " + folder);
+        }
+      }
+      if (!Files.isDirectory(current, LinkOption.NOFOLLOW_LINKS)) {
+        throw invalidFolder("not a folder of the vault: " + folder);
+      }
+      try {
+        if (!current.toRealPath().startsWith(root)) {
+          throw invalidFolder("an included folder leads outside the vault: " + folder);
+        }
+      } catch (IOException e) {
+        throw invalidFolder("not a folder of the vault: " + folder);
+      }
+      clean.add(folder);
+    }
+    for (String a : clean) {
+      for (String b : clean) {
+        if (!a.equals(b) && b.startsWith(a + "/")) {
+          throw invalidFolder(b + " is inside " + a);
+        }
+      }
+    }
+    return List.copyOf(clean);
+  }
+
+  /**
+   * Creates {@code DocGen/} and its four folders. Refuses a namespace that is a link or a file: a
+   * link could send every later write outside the vault.
+   */
+  private static void prepareNamespace(Path root) {
+    Path namespace = root.resolve(NoteFiles.NAMESPACE);
+    List<Path> folders = new ArrayList<>();
+    folders.add(namespace);
+    MemoryCategory.TOP_FOLDERS.forEach(f -> folders.add(namespace.resolve(f)));
+    try {
+      for (Path folder : folders) {
+        if (Files.isSymbolicLink(folder)) {
+          throw new MemoryException(
+              MemoryException.Reason.INVALID_VAULT_PATH,
+              "a DocGen folder of the vault is a link: " + root.relativize(folder));
+        }
+        if (!Files.exists(folder, LinkOption.NOFOLLOW_LINKS)) {
+          Files.createDirectory(folder);
+        } else if (!Files.isDirectory(folder, LinkOption.NOFOLLOW_LINKS)) {
+          throw new MemoryException(
+              MemoryException.Reason.INVALID_VAULT_PATH,
+              "not a folder: " + root.relativize(folder));
+        }
+      }
+      if (!namespace.toRealPath().startsWith(root)) {
+        throw new MemoryException(
+            MemoryException.Reason.INVALID_VAULT_PATH, "the DocGen folder leads outside the vault");
+      }
+    } catch (IOException e) {
+      throw MarkdownVaultProvider.unavailable(e);
+    }
+  }
+
+  private static MemoryException invalidFolder(String detail) {
+    return new MemoryException(MemoryException.Reason.INVALID_VAULT_PATH, detail);
+  }
+
+  private static MemoryException notConnected() {
+    return new MemoryException(MemoryException.Reason.VAULT_NOT_CONNECTED, "no vault is connected");
   }
 
   private MemoryNote load(UUID id) {

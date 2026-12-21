@@ -14,6 +14,10 @@ interface MemoryNoteRepository extends JpaRepository<MemoryNote, UUID> {
 
   List<MemoryNote> findBySourceId(UUID sourceId);
 
+  boolean existsBySourceIdAndPath(UUID sourceId, String path);
+
+  long countByStore(NoteStore store);
+
   List<MemoryNote> findByRevisionOf(UUID revisionOf);
 
   /** Notes with the natural key of D-45 (category, project, folded title). */

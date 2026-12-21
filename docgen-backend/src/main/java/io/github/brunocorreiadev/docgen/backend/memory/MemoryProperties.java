@@ -1,5 +1,6 @@
 package io.github.brunocorreiadev.docgen.backend.memory;
 
+import java.time.Duration;
 import java.util.EnumSet;
 import java.util.Set;
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -15,12 +16,15 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  *     counted
  * @param maxFiles most files read in one scan, so that a vault pointed at a huge folder cannot
  *     exhaust memory or time
+ * @param syncAfter how old the last scan of the vault may be before a search, a list or the status
+ *     scans it again; edits made in Obsidian show up within this time without an explicit sync
  */
 @ConfigurationProperties("docgen.memory")
 public record MemoryProperties(
     @DefaultValue("SESSION") Set<MemoryCategory> automaticCategories,
     @DefaultValue("524288") int maxFileBytes,
-    @DefaultValue("20000") int maxFiles) {
+    @DefaultValue("20000") int maxFiles,
+    @DefaultValue("10s") Duration syncAfter) {
 
   public MemoryProperties {
     automaticCategories =
@@ -30,6 +34,9 @@ public record MemoryProperties(
     }
     if (maxFiles < 1 || maxFiles > 1_000_000) {
       throw new IllegalArgumentException("docgen.memory.max-files must be 1 to 1000000");
+    }
+    if (syncAfter.isNegative()) {
+      throw new IllegalArgumentException("docgen.memory.sync-after must not be negative");
     }
   }
 }

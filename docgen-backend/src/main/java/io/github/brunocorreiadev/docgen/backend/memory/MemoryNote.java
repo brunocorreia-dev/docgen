@@ -121,6 +121,21 @@ class MemoryNote {
     return note;
   }
 
+  /**
+   * A note DocGen wrote that a scan finds in the vault without a row: after the vault is connected
+   * again, or when a commit failed after the file was written. The caller sets its content with
+   * {@link #found} and its file with {@link #placedIn}.
+   */
+  static MemoryNote adopted(UUID id, NoteOrigin origin, UUID taskId, Instant created, Instant now) {
+    if (origin == NoteOrigin.EXTERNAL) {
+      throw new IllegalArgumentException("A managed note has an author inside DocGen");
+    }
+    MemoryNote note = new MemoryNote(id, NoteState.ACTIVE, origin, taskId, now);
+    note.createdAt = created;
+    note.managed = true;
+    return note;
+  }
+
   /** A note found in the vault that DocGen did not write: indexed, never rewritten. */
   static MemoryNote external(UUID id, NoteStore store, UUID sourceId, Instant now) {
     MemoryNote note = new MemoryNote(id, NoteState.ACTIVE, NoteOrigin.EXTERNAL, null, now);

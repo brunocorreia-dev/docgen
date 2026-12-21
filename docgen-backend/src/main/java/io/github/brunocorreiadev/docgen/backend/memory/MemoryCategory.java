@@ -1,5 +1,7 @@
 package io.github.brunocorreiadev.docgen.backend.memory;
 
+import java.util.List;
+
 /**
  * What a note is about (D-45). Each category belongs to one group of the request (global, project,
  * decisions, operational, agents), has a fixed folder in the vault's {@code DocGen/} namespace and
@@ -35,6 +37,12 @@ public enum MemoryCategory {
     OPTIONAL
   }
 
+  /** The folder of the project notes inside {@code DocGen/}. */
+  static final String PROJECTS_FOLDER = "Projects";
+
+  /** The folders DocGen creates in {@code DocGen/} when a vault is connected (target §7.2). */
+  static final List<String> TOP_FOLDERS = List.of("Global", PROJECTS_FOLDER, "Agents", "Sessions");
+
   private final Group group;
   private final ProjectRule projectRule;
 
@@ -59,8 +67,8 @@ public enum MemoryCategory {
   String folder(String projectFolder) {
     return switch (group) {
       case GLOBAL -> "Global";
-      case PROJECT -> "Projects/" + projectFolder;
-      case DECISIONS -> "Projects/" + projectFolder + "/Decisions";
+      case PROJECT -> PROJECTS_FOLDER + "/" + projectFolder;
+      case DECISIONS -> PROJECTS_FOLDER + "/" + projectFolder + "/Decisions";
       case OPERATIONAL -> "Sessions";
       case AGENTS -> "Agents";
     };
