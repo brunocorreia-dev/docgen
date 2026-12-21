@@ -530,8 +530,7 @@ class ContractConformanceTest {
   }
 
   /** One example of the contract and the schema it is declared with. */
-  private record Example(
-      String where, String mediaType, JsonNode schema, JsonNode value, boolean request) {}
+  private record Example(String where, String mediaType, JsonNode schema, JsonNode value) {}
 
   /** The examples of the request bodies and responses, shared responses included. */
   private static List<Example> examples() {
@@ -546,7 +545,7 @@ class ContractConformanceTest {
                 .forEach(operation -> {
                   String where = operation.getKey().toUpperCase(Locale.ROOT) + " " + path.getKey();
                   JsonNode request = operation.getValue().path("requestBody");
-                  collect(where + " request", request.path("content"), true, examples);
+                  collect(where + " request", request.path("content"), examples);
                   operation
                       .getValue()
                       .path("responses")
@@ -555,7 +554,6 @@ class ContractConformanceTest {
                           collect(
                               where + " " + response.getKey(),
                               CONTRACT.resolve(response.getValue()).path("content"),
-                              false,
                               examples));
                 }));
     CONTRACT
@@ -566,20 +564,18 @@ class ContractConformanceTest {
             collect(
                 "components/responses/" + response.getKey(),
                 response.getValue().path("content"),
-                false,
                 examples));
     return examples;
   }
 
-  private static void collect(
-      String where, JsonNode content, boolean request, List<Example> examples) {
+  private static void collect(String where, JsonNode content, List<Example> examples) {
     content
         .properties()
         .forEach(media -> {
           JsonNode schema = media.getValue().get("schema");
           JsonNode single = media.getValue().get("example");
           if (single != null) {
-            examples.add(new Example(where, media.getKey(), schema, single, request));
+            examples.add(new Example(where, media.getKey(), schema, single));
           }
           media
               .getValue()
@@ -591,8 +587,7 @@ class ContractConformanceTest {
                           where + " (" + named.getKey() + ")",
                           media.getKey(),
                           schema,
-                          CONTRACT.resolve(named.getValue()).get("value"),
-                          request)));
+                          CONTRACT.resolve(named.getValue()).get("value"))));
         });
   }
 
@@ -610,8 +605,10 @@ class ContractConformanceTest {
   }
 
   /**
-   * Reads an example into its DTO, failing on any field the DTO lacks. A response DTO must also
-   * write it back in a form the schema accepts: the server sends what the DTO writes.
+   * Reads an example into its DTO, failing on any field the DTO lacks, then writes it back and
+   * checks that against the schema. A response DTO is what the server sends; a request DTO is what
+   * the CLI sends in client mode, and the server refuses a field the schema does not name (a getter
+   * such as {@code isEmpty()} would otherwise reach the wire as {@code "empty"}).
    */
   private static List<String> readsInto(Example example, Class<?> type) {
     List<String> failures = new ArrayList<>();
@@ -634,15 +631,13 @@ class ContractConformanceTest {
                 + e.getMessage());
         continue;
       }
-      if (!example.request()) {
-        JsonNode written = JSON.valueToTree(read);
-        Schema schema =
-            example.schema().has("$ref")
-                ? CONTRACT.schema(example.schema())
-                : CONTRACT.schema(example.schema().get("items"));
-        check(example.where() + " written back by " + type.getSimpleName(), schema, written)
-            .forEach(failures::add);
-      }
+      JsonNode written = JSON.valueToTree(read);
+      Schema schema =
+          example.schema().has("$ref")
+              ? CONTRACT.schema(example.schema())
+              : CONTRACT.schema(example.schema().get("items"));
+      check(example.where() + " written back by " + type.getSimpleName(), schema, written)
+          .forEach(failures::add);
     }
     return failures;
   }
