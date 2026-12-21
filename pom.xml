@@ -55,6 +55,10 @@
              no transitive dependencies. Core jar only: picocli-spring-boot-starter is not used, the
              CLI starts Spring itself and only when a command needs the Core. -->
         <picocli.version>4.7.7</picocli.version>
+        <!-- Phase B4 (D-33, ADR 0012): JSON Schema 2020-12 validator for the contract conformance
+             tests of docgen-api. Test scope only, never packaged. License: Apache-2.0. The 3.x line
+             is built on Jackson 3, the Jackson the project already uses (same 3.1 version). -->
+        <json-schema-validator.version>3.0.9</json-schema-validator.version>
     </properties>
 
     <dependencyManagement>
@@ -73,6 +77,11 @@
                 <groupId>info.picocli</groupId>
                 <artifactId>picocli</artifactId>
                 <version>${picocli.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.networknt</groupId>
+                <artifactId>json-schema-validator</artifactId>
+                <version>${json-schema-validator.version}</version>
             </dependency>
             <dependency>
                 <groupId>org.openjfx</groupId>

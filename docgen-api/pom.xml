@@ -20,8 +20,9 @@
             <artifactId>docgen-backend</artifactId>
         </dependency>
         <!-- Spring Web MVC on embedded Tomcat with virtual threads (D-29, ADR 0012). The Core is
-             blocking (JPA, files, HttpClient), so the servlet model fits and SseEmitter covers the
-             event stream without the reactive stack. Versions come from the Spring Boot BOM. -->
+             blocking (JPA, files, HttpClient), so the servlet model fits, and the event stream is
+             a blocking write on a virtual thread, without the reactive stack. Versions come from
+             the Spring Boot BOM. -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-webmvc</artifactId>
@@ -42,6 +43,15 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- Contract conformance (D-33): the real responses and the contract's own examples are
+             validated against the schemas of docs/api/openapi.yaml. OpenAPI 3.1 schemas are JSON
+             Schema 2020-12, which needs a validator; writing one by hand would test the tests.
+             Test scope: nothing of it reaches the server or the installer. -->
+        <dependency>
+            <groupId>com.networknt</groupId>
+            <artifactId>json-schema-validator</artifactId>
             <scope>test</scope>
         </dependency>
     </dependencies>
