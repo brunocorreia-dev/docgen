@@ -1,6 +1,7 @@
 package io.github.brunocorreiadev.docgen.backend.memory;
 
 import io.github.brunocorreiadev.docgen.backend.files.AuthorizedWriter;
+import java.util.regex.Pattern;
 
 /**
  * Checks and normal forms for the text of a note. Text written through DocGen (by the user or an
@@ -55,10 +56,16 @@ final class NoteText {
     return text.indexOf('\r') < 0 ? text : text.replace("\r\n", "\n").replace('\r', '\n');
   }
 
-  /** The {@code docgen_hash} of a body: SHA-256 of its UTF-8 bytes, line breaks normalized. */
+  /**
+   * The {@code docgen_hash} of a body: SHA-256 of its UTF-8 bytes, line breaks normalized and line
+   * breaks at the end ignored. Many editors add a final line break on save; that alone must not
+   * make a note look edited by the user.
+   */
   static String bodyHash(String body) {
-    return AuthorizedWriter.sha256(lineBreaks(body));
+    return AuthorizedWriter.sha256(TRAILING_BREAKS.matcher(lineBreaks(body)).replaceFirst(""));
   }
+
+  private static final Pattern TRAILING_BREAKS = Pattern.compile("\\n+$");
 
   /**
    * The title folded for comparison (case, accents, punctuation and spacing ignored): "Autenticação
@@ -67,6 +74,18 @@ final class NoteText {
   static String titleKey(String title) {
     String key = Terms.fold(title);
     return key.length() > MAX_TITLE_LENGTH ? key.substring(0, MAX_TITLE_LENGTH) : key;
+  }
+
+  /**
+   * A title read from a file, made safe to show and store: control and invisible characters become
+   * spaces, blanks are collapsed, and the result is cut to {@link #MAX_TITLE_LENGTH}. Not refused,
+   * since refusing would hide the user's note; empty when nothing visible is left.
+   */
+  static String shown(String raw) {
+    StringBuilder out = new StringBuilder(raw.length());
+    raw.codePoints().forEach(c -> out.appendCodePoint(refused(c, false) ? ' ' : c));
+    String collapsed = out.toString().replaceAll("\\s+", " ").strip();
+    return truncate(collapsed, MAX_TITLE_LENGTH).strip();
   }
 
   /** Text read from a file, cut to {@code max} characters without splitting a surrogate pair. */
