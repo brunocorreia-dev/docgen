@@ -346,7 +346,7 @@ escrito à mão, em rascunho desde 2026-12-19), [`api-conventions.md`](../api/ap
 | Formato | JSON, `camelCase`, IDs UUID, instantes ISO 8601 em UTC, enums em `UPPER_SNAKE_CASE`. |
 | Erros | Problem Details (RFC 9457) com `code` estável, `traceId` e erros de validação por campo. |
 | Listas | Paginação por cursor, `limit` máximo, ordenação e filtros explícitos por recurso. |
-| Tempo real | **SSE** [D-34]: `GET /api/v1/events` (e por tarefa), evento com `id`, `type`, `timestamp`, `taskId`, `executionId`, `payload`; replay limitado por `Last-Event-ID`. Sem WebSocket. |
+| Tempo real | **SSE** [D-34]: `GET /api/v1/events` (e `?taskId=`), evento com `id`, `type`, `timestamp`, `taskId`, `executionId`, `payload`. Os eventos ficam na tabela `domain_event`, gravados na mesma transação da mudança; o id segue a ordem dos commits, então quem lê nunca vê um id maior antes de um menor. Replay por `Last-Event-ID` sobre pelo menos os últimos 10 000 ids; fora disso, `stream.reset` e a GUI recarrega pelo REST. Cada stream roda na sua thread virtual e espera o próximo commit, sem fila em memória; termina com o logout da sessão ou a parada do servidor. No máximo 4 streams por cliente. Sem WebSocket. |
 | Limites | Tamanho máximo de corpo, limite de taxa por sessão, timeouts. |
 | Compatibilidade | Mudanças registradas em changelog do contrato e comunicadas ao Frontend antes do merge. |
 

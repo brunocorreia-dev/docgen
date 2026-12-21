@@ -3,7 +3,7 @@
 | Campo | Valor |
 |---|---|
 | Documento | Como a GUI Web consome a API local |
-| Status | **Rascunho** (contrato `0.1.2-draft`) |
+| Status | **Rascunho** (contrato `0.2.0-draft`) |
 | Data | 2026-12-19 |
 | Público | Responsável pelo Frontend (Antigravity) |
 | Relacionados | [openapi.yaml](openapi.yaml), [Convenções](api-conventions.md), [Changelog do contrato](CHANGELOG.md), [Arquitetura de destino](../architecture/target-architecture.md) |
@@ -77,22 +77,44 @@ source.addEventListener('task.state_changed', (e) => {
 });
 ```
 
-- O `EventSource` reconecta sozinho e envia `Last-Event-ID`; o servidor repete o que foi perdido
-  enquanto ainda guarda os eventos.
+- O `EventSource` reconecta sozinho e envia `Last-Event-ID`; o servidor repete, em ordem, o que
+  foi perdido enquanto ainda guarda os eventos (pelo menos os últimos 10 000 ids), e depois segue
+  ao vivo.
+- Sem `Last-Event-ID`, o stream começa no evento mais novo: só chega o que acontecer depois.
+  Carregue o estado inicial pelos endpoints REST **depois** de abrir o stream, para não perder
+  nada entre as duas coisas.
 - Se receber **`stream.reset`**, recarregue o que está na tela pelos endpoints REST: houve eventos
-  que não podem mais ser repetidos.
+  que não podem mais ser repetidos (id malformado, de outro servidor ou antigo demais). O `id` do
+  reset é o do evento mais novo, então a próxima reconexão continua dali.
 - O estado de verdade está nos endpoints REST; os eventos dizem **quando** recarregar ou atualizar.
+- Ids têm 16 dígitos decimais (`0000000000000042`), crescem na ordem em que as mudanças foram
+  gravadas e podem pular números. Compare como texto ou como número; não presuma que são
+  consecutivos.
+- Após 15 s sem eventos chega um comentário `: keep-alive`, que o `EventSource` ignora.
+- O stream termina quando a sessão termina (`DELETE /session`) ou o servidor para. O
+  `EventSource` tenta reconectar; depois de um logout, feche-o (`source.close()`).
+- Cada sessão abre no máximo **4** streams. O 5º recebe `429 RATE_LIMITED`, e o `EventSource`
+  dispara `error` sem reconectar. Prefira um stream geral e filtre por `taskId` no cliente;
+  use `?taskId=` só numa tela dedicada a uma tarefa.
+- Erros antes do primeiro byte vêm como Problem Details: `401` sem sessão, `404` para um `taskId`
+  que não existe, `400` para um `taskId` que não é UUID, `406` se o `Accept` excluir
+  `text/event-stream`.
 
 ### 5.1. Envelope e tipos
 
-Todo evento tem `id`, `type`, `timestamp`, `taskId`, `executionId` e `payload`. Os payloads abaixo
-são o **mínimo garantido**; podem ganhar campos.
+Todo evento tem `id`, `type`, `timestamp`, `taskId`, `executionId` e `payload`, sempre presentes;
+`taskId` e `executionId` vêm `null` quando não se aplicam. Os payloads abaixo são o **mínimo
+garantido**; podem ganhar campos.
+
+**Emitidos hoje:** `stream.reset`, `task.created`, `task.state_changed`, `task.failed` e
+`task.completed`. Os outros chegam com os agentes (B7); trate-os desde já, mas não espere recebê-los
+antes disso.
 
 | `type` | Quando | `payload` |
 |---|---|---|
 | `stream.reset` | Replay impossível | `{}` |
 | `task.created` | Tarefa criada | `{ "projectId", "request" }` |
-| `task.state_changed` | Toda transição | `{ "from", "to", "reason" }` |
+| `task.state_changed` | Toda transição | `{ "from", "to", "reason", "actor" }`; `actor` é `USER`, `AGENT` ou `SYSTEM` e `reason` pode ser `null` |
 | `task.step_started` | Etapa do plano começou | `{ "index", "title" }` |
 | `task.step_completed` | Etapa terminou | `{ "index", "title", "outcome": "SUCCEEDED" \| "FAILED" \| "SKIPPED" }` |
 | `task.progress` | Progresso dentro de uma etapa | `{ "completedSteps", "totalSteps", "message" }` |

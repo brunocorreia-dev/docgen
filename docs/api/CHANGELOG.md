@@ -35,11 +35,25 @@ a implementação mostrou pontos que o rascunho deixava errados ou em aberto.
 - Cabeçalho do contrato: qualquer operação pode responder `400 VALIDATION_FAILED` quando um id no
   caminho não é UUID (o campo do erro é o nome do parâmetro), além dos erros que não dependem da
   operação (`403`, `413`, `429`, `500`).
+- `GET /events` (SSE), agora implementado:
+  - o id do evento tem 16 dígitos decimais (`0000000000000042`, padrão `^[0-9]{16}$`), cresce na
+    ordem dos commits e pode pular números; o exemplo usava um ULID;
+  - o `stream.reset` tem o id do evento mais novo, então a reconexão seguinte continua dali, e
+    `payload` `{}`;
+  - sem `Last-Event-ID`, o stream começa no evento mais novo;
+  - `Event` passa a exigir `taskId` e `executionId`, que sempre vêm, `null` quando não se aplicam;
+  - `task.state_changed` ganha `actor` (`USER`, `AGENT`, `SYSTEM`) no payload, e `reason` pode
+    ser `null`;
+  - novas respostas documentadas: `400` (`taskId` que não é UUID), `404` (tarefa desconhecida),
+    `406` (`Accept` sem `text/event-stream`) e `429` (quinto stream do mesmo cliente);
+  - o stream termina quando a sessão que o abriu termina (`DELETE /session`) ou o servidor para;
+  - por enquanto só saem `stream.reset`, `task.created`, `task.state_changed`, `task.failed` e
+    `task.completed`; os demais tipos chegam com os agentes (B7).
 - Já implementados, com o comportamento descrito no contrato: `GET /system/version`,
   `GET /system/status`, `GET|POST /projects`, `GET|PATCH|DELETE /projects/{projectId}`,
   `GET /projects/{projectId}/inspection`, `GET /tasks`, `GET /tasks/{taskId}`,
   `GET /tasks/{taskId}/transitions`, `GET /tasks/{taskId}/plan` e
-  `POST /tasks/{taskId}/approve|reject|cancel|resume`.
+  `POST /tasks/{taskId}/approve|reject|cancel|resume` e `GET /events`.
 
 **Compatibilidade:** compatível (MINOR). Para o Frontend:
 
@@ -52,7 +66,9 @@ a implementação mostrou pontos que o rascunho deixava errados ou em aberto.
 - não ofereça criar tarefa nem listar agentes antes da B7: as operações `planned` ainda não
   respondem;
 - `POST /tasks/{taskId}/cancel` responde `202` com a tarefa no corpo: trate `202` como sucesso;
-- envie `version` como inteiro, exatamente o que o usuário leu.
+- envie `version` como inteiro, exatamente o que o usuário leu;
+- abra o stream de eventos antes de carregar o estado pelo REST, recarregue ao receber
+  `stream.reset`, feche o `EventSource` depois do logout e não abra mais de 4 streams por sessão.
 
 ## 0.1.2-draft — 2026-12-19
 

@@ -682,22 +682,40 @@ paths:
       summary: Real-time event stream (Server-Sent Events)
       description: |
         Each SSE message has `id` (the event id), `event` (the event type) and `data` (one JSON
-        `Event`). Reconnect with `Last-Event-ID` to replay what was missed while the events are still
-        kept; if they are not, the first message is a `stream.reset` event and the client should
-        reload the state it shows. A `: keep-alive` comment is sent every 15 seconds.
+        `Event` on a single line). Ids are 16 decimal digits, zero-padded, and grow with the order
+        in which the changes were committed; they can skip numbers.
+
+        Where the stream starts:
+        - without `Last-Event-ID`: at the newest event, so only what happens next is sent;
+        - with an id the server still keeps: right after it, so what was missed is replayed, in
+          order, before the live events;
+        - with an id the server cannot replay from (malformed, newer than any event of this
+          server, or older than the events kept, which cover at least the last 10 000 ids): one
+          `stream.reset` event first. Its `id` is the newest event's, so a reconnection after it
+          resumes from there. The client reloads the state it shows through the REST endpoints.
+
+        A `: keep-alive` comment is sent after 15 seconds without events. The stream ends when the
+        client closes it, when the session that opened it ends (`DELETE /session`) or when the
+        server stops; the browser's `EventSource` reconnects by itself, with `Last-Event-ID`.
+        A client holds at most 4 streams at a time.
+
+        The types sent today are `task.created`, `task.state_changed`, `task.failed`,
+        `task.completed` and `stream.reset`; the others arrive with the agents (backend phase B7).
+        Payloads: `docs/api/frontend-integration.md`, section 5.
       x-status: draft
       parameters:
         - name: taskId
           in: query
-          description: Only events of this task.
+          description: Only events of this task. An unknown task answers `404`.
           schema:
             type: string
             format: uuid
         - name: Last-Event-ID
           in: header
-          description: Id of the last event received.
+          description: Id of the last event received; the browser's `EventSource` sends it.
           schema:
             type: string
+            pattern: "^[0-9]{16}$"
       responses:
         "200":
           description: Event stream.
@@ -706,12 +724,40 @@ paths:
               schema:
                 type: string
               example: |
-                id: 01JFQ3Z8K2M4N6P8R0S2T4V6X8
+                id: 0000000000000042
                 event: task.state_changed
-                data: {"id":"01JFQ3Z8K2M4N6P8R0S2T4V6X8","type":"task.state_changed","timestamp":"2026-12-19T14:10:41Z","taskId":"9b2e4c11-5d0a-4f7e-8a3b-1c2d3e4f5a6b","executionId":null,"payload":{"from":"PLANNING","to":"WAITING_APPROVAL","reason":"Plan version 2 ready"}}
+                data: {"id":"0000000000000042","type":"task.state_changed","timestamp":"2026-12-19T14:10:41.512304Z","taskId":"9b2e4c11-5d0a-4f7e-8a3b-1c2d3e4f5a6b","executionId":null,"payload":{"from":"PLANNING","to":"WAITING_APPROVAL","reason":"Plan version 2 ready","actor":"AGENT"}}
 
+                : keep-alive
+
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "406":
+          description: |
+            The request's `Accept` header excludes `text/event-stream` (`code` NOT_ACCEPTABLE).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "429":
+          description: |
+            The client already holds 4 streams (`code` RATE_LIMITED), or went over the request
+            rate. Close a stream before opening another.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+              example:
+                type: https://docgen.local/problems/rate-limited
+                title: Too many requests
+                status: 429
+                detail: At most 4 event streams at a time; close one first.
+                code: RATE_LIMITED
+                traceId: 3c5e7a9b1d2f4a6c
 
 components:
   securitySchemes:
@@ -1326,11 +1372,17 @@ components:
 
     Event:
       type: object
-      required: [id, type, timestamp, payload]
+      description: |
+        The `data` of an SSE message. Every property is present; `taskId` and `executionId` are
+        null when they do not apply (`executionId` stays null until the Executor, phase B7).
+      required: [id, type, timestamp, taskId, executionId, payload]
       properties:
         id:
           type: string
-          description: Monotonic, sortable id; use it as `Last-Event-ID`.
+          pattern: "^[0-9]{16}$"
+          description: |
+            Position in the event log, as 16 zero-padded decimal digits: it sorts the same as
+            text and as a number. Equal to the SSE `id` of the message.
         type:
           $ref: "#/components/schemas/EventType"
         timestamp:
@@ -1344,4 +1396,7 @@ components:
           format: uuid
         payload:
           type: object
-          description: Type-specific data; unknown fields must be ignored by clients.
+          description: |
+            Type-specific data, `{}` for `stream.reset`; unknown fields must be ignored by
+            clients. Text fields can hold text from repositories or models: show it as text,
+            never as HTML.
