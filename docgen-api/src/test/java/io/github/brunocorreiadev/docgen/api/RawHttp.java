@@ -185,12 +185,21 @@ public final class RawHttp {
       int position = 0;
       while (true) {
         int lineEnd = text.indexOf("\r\n", position);
+        if (lineEnd < 0) {
+          throw new IllegalStateException("Chunked body without a size line at " + position);
+        }
         int size = Integer.parseInt(text.substring(position, lineEnd).split(";")[0].trim(), 16);
         if (size == 0) {
           return out.toByteArray();
         }
-        out.write(chunked, lineEnd + 2, size);
-        position = lineEnd + 2 + size + 2;
+        // The size comes from the wire: one larger than what is left (or negative) is a malformed
+        // answer, and adding it to the position below could overflow.
+        int dataStart = lineEnd + 2;
+        if (size < 0 || size > chunked.length - dataStart) {
+          throw new IllegalStateException("Chunk of " + size + " bytes past the end of the body");
+        }
+        out.write(chunked, dataStart, size);
+        position = dataStart + size + 2;
       }
     }
   }
