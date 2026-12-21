@@ -1,25 +1,20 @@
 package io.github.brunocorreiadev.docgen.cli.command;
 
+import io.github.brunocorreiadev.docgen.api.model.ProjectView;
 import io.github.brunocorreiadev.docgen.api.model.TaskPageView;
 import io.github.brunocorreiadev.docgen.api.model.TaskTransitionView;
 import io.github.brunocorreiadev.docgen.api.model.TaskView;
-import io.github.brunocorreiadev.docgen.backend.tasks.TaskInfo;
-import io.github.brunocorreiadev.docgen.backend.tasks.TaskPage;
-import io.github.brunocorreiadev.docgen.backend.tasks.TaskQuery;
-import io.github.brunocorreiadev.docgen.backend.tasks.TaskService;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskState;
-import io.github.brunocorreiadev.docgen.backend.tasks.TaskTransitionInfo;
-import io.github.brunocorreiadev.docgen.backend.workspace.ProjectInfo;
-import io.github.brunocorreiadev.docgen.backend.workspace.ProjectService;
 import io.github.brunocorreiadev.docgen.cli.CliContext;
 import io.github.brunocorreiadev.docgen.cli.CliException;
 import io.github.brunocorreiadev.docgen.cli.ExitCodes;
+import io.github.brunocorreiadev.docgen.cli.core.Gateway;
 import io.github.brunocorreiadev.docgen.cli.output.Output;
 import io.github.brunocorreiadev.docgen.cli.output.Output.Style;
-import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.stream.Collectors;
@@ -32,9 +27,9 @@ import picocli.CommandLine.Spec;
 /**
  * {@code docgen task}: follow and steer the engineering tasks of the projects (B3-T6).
  *
- * <p>Every subcommand calls the same {@link TaskService} the API will call (D-28), so a task looks
- * and behaves the same in the terminal and in the GUI. Tasks are created by {@code docgen plan
- * "<request>"}, which arrives with the Planner (B7).
+ * <p>Every subcommand goes through the {@link Gateway}, which answers with the API's documents
+ * (D-28, D-30), so a task looks and behaves the same in the terminal and in the GUI. Tasks are
+ * created by {@code docgen plan "<request>"}, which arrives with the Planner (B7).
  */
 @Command(
     name = "task",
@@ -64,13 +59,13 @@ public final class TaskCommand implements Callable<Integer> {
       "Id of the task, or its first " + TaskResolver.MIN_PREFIX + "+ characters.";
 
   /** Names of the projects, for tables that show many tasks. */
-  private static Map<UUID, String> projectNames(CliContext context) {
-    return context.core().service(ProjectService.class).list().stream()
-        .collect(Collectors.toMap(ProjectInfo::id, ProjectInfo::name));
+  private static Map<String, String> projectNames(Gateway gateway) {
+    return gateway.projects().stream()
+        .collect(Collectors.toMap(ProjectView::id, ProjectView::name));
   }
 
-  private static String projectName(CliContext context, UUID projectId) {
-    return projectNames(context).getOrDefault(projectId, "(removed project)");
+  private static String projectName(Gateway gateway, String projectId) {
+    return projectNames(gateway).getOrDefault(projectId, "(removed project)");
   }
 
   /** {@code docgen task list}: one page of tasks, newest first by default. */
@@ -147,34 +142,32 @@ public final class TaskCommand implements Callable<Integer> {
 
     @Override
     public Integer call() {
-      TaskQuery query =
-          TaskQuery.firstPage()
-              .withLimit(limit)
-              .withOrder(
-                  sort == SortKey.UPDATED ? TaskQuery.Sort.UPDATED_AT : TaskQuery.Sort.CREATED_AT,
-                  order == Order.DESC)
-              .after(cursor);
-      if (states != null && !states.isEmpty()) {
-        query = query.withStates(EnumSet.copyOf(states));
-      }
-      if (project != null) {
-        ProjectService projects = context.core().service(ProjectService.class);
-        query =
-            query.withProject(
-                new ProjectResolver(projects, context.workingDirectory()).resolve(project).id());
-      }
-      TaskPage page = context.core().service(TaskService.class).list(query);
+      Gateway gateway = context.gateway();
+      UUID projectId =
+          project == null
+              ? null
+              : UUID.fromString(
+                  new ProjectResolver(gateway, context.workingDirectory()).resolve(project).id());
+      TaskPageView page =
+          gateway.tasks(
+              new Gateway.TaskFilter(
+                  projectId,
+                  states == null ? Set.of() : Set.copyOf(states),
+                  sort == SortKey.UPDATED,
+                  order == Order.DESC,
+                  limit,
+                  cursor));
 
       Output output = context.output();
       if (output.json()) {
-        output.json(TaskPageView.of(page));
+        output.json(page);
         return ExitCodes.OK;
       }
       if (page.items().isEmpty()) {
         output.line(cursor == null ? "No tasks." : "No more tasks.");
         return ExitCodes.OK;
       }
-      Map<UUID, String> names = projectNames(context);
+      Map<String, String> names = projectNames(gateway);
       output.table(
           List.of("ID", "STATE", "PROJECT", "UPDATED", "REQUEST"),
           page.items().stream()
@@ -210,14 +203,14 @@ public final class TaskCommand implements Callable<Integer> {
 
     @Override
     public Integer call() {
-      TaskInfo task =
-          new TaskResolver(context.core().service(TaskService.class)).resolve(reference);
+      Gateway gateway = context.gateway();
+      TaskView task = new TaskResolver(gateway).resolve(reference);
       Output output = context.output();
       if (output.json()) {
-        output.json(TaskView.of(task));
+        output.json(task);
         return ExitCodes.OK;
       }
-      TaskFormats.details(output, task, projectName(context, task.projectId()));
+      TaskFormats.details(output, task, projectName(gateway, task.projectId()));
       TaskFormats.next(output, task);
       return ExitCodes.OK;
     }
@@ -238,12 +231,12 @@ public final class TaskCommand implements Callable<Integer> {
 
     @Override
     public Integer call() {
-      TaskService tasks = context.core().service(TaskService.class);
-      TaskInfo task = new TaskResolver(tasks).resolve(reference);
-      List<TaskTransitionInfo> transitions = tasks.transitions(task.id());
+      Gateway gateway = context.gateway();
+      TaskView task = new TaskResolver(gateway).resolve(reference);
+      List<TaskTransitionView> transitions = gateway.transitions(UUID.fromString(task.id()));
       Output output = context.output();
       if (output.json()) {
-        output.json(transitions.stream().map(TaskTransitionView::of).toList());
+        output.json(transitions);
         return ExitCodes.OK;
       }
       output.table(
@@ -252,9 +245,9 @@ public final class TaskCommand implements Callable<Integer> {
               .map(t ->
                   List.of(
                       TaskFormats.time(t.at()),
-                      t.from() == null ? "-" : t.from().name(),
-                      t.to().name(),
-                      t.actor().name(),
+                      t.from() == null ? "-" : t.from(),
+                      t.to(),
+                      t.actor(),
                       t.reason() == null ? "" : TaskFormats.firstLine(t.reason(), 80)))
               .toList());
       return ExitCodes.OK;
@@ -281,10 +274,10 @@ public final class TaskCommand implements Callable<Integer> {
 
     @Override
     public Integer call() {
-      TaskService tasks = context.core().service(TaskService.class);
-      TaskInfo task = new TaskResolver(tasks).resolve(reference);
+      Gateway gateway = context.gateway();
+      TaskView task = new TaskResolver(gateway).resolve(reference);
       String id = Formats.shortId(task.id());
-      if (task.state().isFinal()) {
+      if (TaskFormats.isFinal(task)) {
         // Checked before asking: a question whose answer cannot change anything is noise.
         throw new CliException(
             ExitCodes.CONFLICT,
@@ -297,12 +290,18 @@ public final class TaskCommand implements Callable<Integer> {
       if (!context.confirm("Cancel task " + id + " (" + task.state() + ")? It cannot be undone.")) {
         throw notConfirmed();
       }
-      TaskInfo cancelled = tasks.cancel(task.id());
+      TaskView cancelled = gateway.cancel(UUID.fromString(task.id()));
       Output output = context.output();
       if (output.json()) {
-        output.json(TaskView.of(cancelled));
-      } else {
+        output.json(cancelled);
+      } else if (cancelled.state().equals(TaskState.CANCELLED.name())) {
         output.line(Style.GREEN, "Cancelled task " + id + ".");
+      } else {
+        // From B7 a running step stops at its next check (the API answers 202): say what was
+        // asked, and where the task stands now, rather than claim it is over.
+        output.line(
+            Style.GREEN,
+            "Cancellation requested for task " + id + ": it is " + cancelled.state() + " for now.");
       }
       return ExitCodes.OK;
     }
@@ -329,12 +328,12 @@ public final class TaskCommand implements Callable<Integer> {
 
     @Override
     public Integer call() {
-      TaskService tasks = context.core().service(TaskService.class);
-      TaskInfo task = new TaskResolver(tasks).resolve(reference);
-      TaskInfo resumed = tasks.resume(task.id());
+      Gateway gateway = context.gateway();
+      TaskView task = new TaskResolver(gateway).resolve(reference);
+      TaskView resumed = gateway.resume(UUID.fromString(task.id()));
       Output output = context.output();
       if (output.json()) {
-        output.json(TaskView.of(resumed));
+        output.json(resumed);
         return ExitCodes.OK;
       }
       output.line(

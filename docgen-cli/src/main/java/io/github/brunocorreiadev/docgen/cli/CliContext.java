@@ -3,7 +3,9 @@ package io.github.brunocorreiadev.docgen.cli;
 import io.github.brunocorreiadev.docgen.backend.platform.DataDirectoryResolver;
 import io.github.brunocorreiadev.docgen.backend.platform.OperatingSystem;
 import io.github.brunocorreiadev.docgen.cli.core.CoreAccess;
+import io.github.brunocorreiadev.docgen.cli.core.Gateway;
 import io.github.brunocorreiadev.docgen.cli.core.InProcessCore;
+import io.github.brunocorreiadev.docgen.cli.core.LocalGateway;
 import io.github.brunocorreiadev.docgen.cli.output.Output;
 import java.io.PrintWriter;
 import java.nio.file.Path;
@@ -53,6 +55,7 @@ public final class CliContext implements AutoCloseable {
   private final GlobalOptions options = new GlobalOptions();
   private final Object outputLock = new Object();
   private CoreAccess core;
+  private Gateway gateway;
   private boolean closed;
   private Output output;
 
@@ -201,6 +204,17 @@ public final class CliContext implements AutoCloseable {
       }
     }
     return core;
+  }
+
+  /**
+   * What the project, task and plan commands work through: the documents of the API, whoever
+   * produces them (D-30). Opened on first use, like the Core.
+   */
+  public synchronized Gateway gateway() {
+    if (gateway == null) {
+      gateway = new LocalGateway(core());
+    }
+    return gateway;
   }
 
   /** Whether the Core was opened by this invocation (for status reporting and cleanup). */
@@ -382,6 +396,13 @@ public final class CliContext implements AutoCloseable {
   @Override
   public synchronized void close() {
     closed = true;
+    if (gateway != null) {
+      try {
+        gateway.close();
+      } finally {
+        gateway = null;
+      }
+    }
     if (core != null) {
       try {
         core.close();

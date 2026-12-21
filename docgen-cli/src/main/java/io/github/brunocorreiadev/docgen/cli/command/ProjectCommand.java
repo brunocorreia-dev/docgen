@@ -3,19 +3,17 @@ package io.github.brunocorreiadev.docgen.cli.command;
 import io.github.brunocorreiadev.docgen.api.model.InspectionView;
 import io.github.brunocorreiadev.docgen.api.model.ProjectPageView;
 import io.github.brunocorreiadev.docgen.api.model.ProjectView;
-import io.github.brunocorreiadev.docgen.backend.workspace.ProjectInfo;
-import io.github.brunocorreiadev.docgen.backend.workspace.ProjectInspection;
-import io.github.brunocorreiadev.docgen.backend.workspace.ProjectInspectionService;
-import io.github.brunocorreiadev.docgen.backend.workspace.ProjectService;
 import io.github.brunocorreiadev.docgen.backend.workspace.RepositoryStatus;
 import io.github.brunocorreiadev.docgen.cli.CliContext;
 import io.github.brunocorreiadev.docgen.cli.CliException;
 import io.github.brunocorreiadev.docgen.cli.ExitCodes;
+import io.github.brunocorreiadev.docgen.cli.core.Gateway;
 import io.github.brunocorreiadev.docgen.cli.output.Output;
 import io.github.brunocorreiadev.docgen.cli.output.Output.Style;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.Callable;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Model.CommandSpec;
@@ -80,16 +78,15 @@ public final class ProjectCommand implements Callable<Integer> {
       // The Core validates the path (exists, readable, not a system or DocGen directory), stores
       // its real path and, without --name, names the project after it; the CLI only turns "." into
       // an absolute path first.
-      ProjectInfo project =
-          context.core().service(ProjectService.class).create(name, directory.toString());
+      ProjectView project = context.gateway().addProject(name, directory.toString());
 
       Output output = context.output();
       if (output.json()) {
-        output.json(ProjectView.of(project));
+        output.json(project);
       } else {
         output.line(Style.GREEN, "Registered project " + project.name());
-        output.field("Id", project.id().toString());
-        output.field("Repository", project.repositoryPath().toString());
+        output.field("Id", project.id());
+        output.field("Repository", project.repositoryPath());
         output.field("Writes", "not allowed: DocGen only reads this repository");
         output.line();
         output.line("Next: docgen project inspect " + Formats.shortId(project.id()));
@@ -110,10 +107,11 @@ public final class ProjectCommand implements Callable<Integer> {
 
     @Override
     public Integer call() {
-      List<ProjectInfo> projects = context.core().service(ProjectService.class).list();
+      List<ProjectView> projects = context.gateway().projects();
       Output output = context.output();
       if (output.json()) {
-        output.json(ProjectPageView.of(projects));
+        // Every project in one page: the CLI has no paging for projects, so no cursor either.
+        output.json(new ProjectPageView(projects, null));
       } else if (projects.isEmpty()) {
         output.line("No projects yet.");
         output.line("Register one with: docgen project add <path>");
@@ -121,7 +119,7 @@ public final class ProjectCommand implements Callable<Integer> {
         output.table(
             List.of("ID", "NAME", "REPOSITORY"),
             projects.stream()
-                .map(p -> List.of(Formats.shortId(p.id()), p.name(), p.repositoryPath().toString()))
+                .map(p -> List.of(Formats.shortId(p.id()), p.name(), p.repositoryPath()))
                 .toList());
       }
       return ExitCodes.OK;
@@ -153,25 +151,24 @@ public final class ProjectCommand implements Callable<Integer> {
 
     @Override
     public Integer call() {
-      ProjectService projects = context.core().service(ProjectService.class);
-      ProjectInfo project =
-          new ProjectResolver(projects, context.workingDirectory()).resolve(reference);
-      ProjectInspection inspection =
-          context.core().service(ProjectInspectionService.class).inspect(project.id());
+      Gateway gateway = context.gateway();
+      ProjectView project =
+          new ProjectResolver(gateway, context.workingDirectory()).resolve(reference);
+      InspectionView inspection = gateway.inspect(UUID.fromString(project.id()));
 
       Output output = context.output();
       if (output.json()) {
-        output.json(InspectionView.of(inspection));
+        output.json(inspection);
         return ExitCodes.OK;
       }
       output.field("Project", project.name() + " (" + project.id() + ")");
-      output.field("Repository", project.repositoryPath().toString());
-      if (inspection.repositoryStatus() != RepositoryStatus.AVAILABLE) {
+      output.field("Repository", project.repositoryPath());
+      if (!inspection.repositoryStatus().equals(RepositoryStatus.AVAILABLE.name())) {
         // A moved repository is a state to report, not a failure of the command: the API answers
         // 200 with the same status, and the exit code stays 0 so scripts can read the JSON.
-        output.field("Status", inspection.repositoryStatus().name());
+        output.field("Status", inspection.repositoryStatus());
         output.warn(
-            inspection.repositoryStatus() == RepositoryStatus.MISSING
+            inspection.repositoryStatus().equals(RepositoryStatus.MISSING.name())
                 ? "The repository is no longer at this path. Was it moved or deleted?"
                 : "The repository cannot be read. Check its permissions.");
         return ExitCodes.OK;
@@ -201,7 +198,7 @@ public final class ProjectCommand implements Callable<Integer> {
         output.table(
             List.of("EXCLUDED BECAUSE", "PATHS"),
             inspection.excluded().byReason().entrySet().stream()
-                .map(e -> List.of(e.getKey().name(), Integer.toString(e.getValue())))
+                .map(e -> List.of(e.getKey(), Integer.toString(e.getValue())))
                 .toList());
       }
       return ExitCodes.OK;

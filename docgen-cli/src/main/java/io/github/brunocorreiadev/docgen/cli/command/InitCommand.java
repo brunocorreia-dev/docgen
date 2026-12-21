@@ -2,7 +2,6 @@ package io.github.brunocorreiadev.docgen.cli.command;
 
 import io.github.brunocorreiadev.docgen.api.model.StatusView;
 import io.github.brunocorreiadev.docgen.backend.persistence.KeyProtection;
-import io.github.brunocorreiadev.docgen.backend.system.SystemStatus;
 import io.github.brunocorreiadev.docgen.cli.CliContext;
 import io.github.brunocorreiadev.docgen.cli.core.CoreAccess;
 import io.github.brunocorreiadev.docgen.cli.output.Output;
@@ -45,12 +44,12 @@ public final class InitCommand implements Callable<Integer> {
     boolean created = isNew(context.dataDirectory());
     CoreAccess core = context.core();
     KeyProtection protection = core.service(KeyProtection.class);
-    SystemStatus status = SystemCheck.run(context);
+    StatusView status = SystemCheck.run(context);
     Path root = core.dataDirectory().root();
 
     Output output = context.output();
     if (output.json()) {
-      output.json(new InitView(root.toString(), created, protection.id(), StatusView.of(status)));
+      output.json(new InitView(root.toString(), created, protection.id(), status));
       return SystemCheck.exitCode(status);
     }
     output.line(created ? "DocGen is ready in " + root : "DocGen was already set up in " + root);

@@ -1,0 +1,150 @@
+package io.github.brunocorreiadev.docgen.cli.core;
+
+import io.github.brunocorreiadev.docgen.api.model.InspectionView;
+import io.github.brunocorreiadev.docgen.api.model.PlanView;
+import io.github.brunocorreiadev.docgen.api.model.ProjectView;
+import io.github.brunocorreiadev.docgen.api.model.StatusView;
+import io.github.brunocorreiadev.docgen.api.model.TaskPageView;
+import io.github.brunocorreiadev.docgen.api.model.TaskTransitionView;
+import io.github.brunocorreiadev.docgen.api.model.TaskView;
+import io.github.brunocorreiadev.docgen.backend.system.SystemStatusService;
+import io.github.brunocorreiadev.docgen.backend.tasks.ApprovalKind;
+import io.github.brunocorreiadev.docgen.backend.tasks.TaskQuery;
+import io.github.brunocorreiadev.docgen.backend.tasks.TaskService;
+import io.github.brunocorreiadev.docgen.backend.workspace.ProjectInspectionService;
+import io.github.brunocorreiadev.docgen.backend.workspace.ProjectPage;
+import io.github.brunocorreiadev.docgen.backend.workspace.ProjectQuery;
+import io.github.brunocorreiadev.docgen.backend.workspace.ProjectService;
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
+
+/**
+ * The gateway over the Core of this process: each call is the service call the API controller
+ * makes, mapped with the same view, so the result is the document the server would send.
+ *
+ * <p>Refusals stay the Core's exceptions ({@code TaskException}, {@code WorkspaceException}, ...);
+ * the CLI's error reporter turns them into the same codes the API uses.
+ */
+public final class LocalGateway implements Gateway {
+
+  private final CoreAccess core;
+
+  public LocalGateway(CoreAccess core) {
+    this.core = Objects.requireNonNull(core, "core");
+  }
+
+  @Override
+  public ProjectView addProject(String name, String path) {
+    return ProjectView.of(core.service(ProjectService.class).create(name, path));
+  }
+
+  /**
+   * Pages through {@code ProjectService.page} like {@code GET /projects} does, rather than calling
+   * {@code list()}: the API orders names ignoring case, the database's order does not, and the CLI
+   * must list projects in the same order in both modes.
+   */
+  @Override
+  public List<ProjectView> projects() {
+    ProjectService projects = core.service(ProjectService.class);
+    List<ProjectView> all = new ArrayList<>();
+    ProjectQuery query = ProjectQuery.firstPage().withLimit(ProjectQuery.MAX_LIMIT);
+    while (true) {
+      ProjectPage page = projects.page(query);
+      page.items().forEach(p -> all.add(ProjectView.of(p)));
+      if (page.nextCursor() == null) {
+        return List.copyOf(all);
+      }
+      query = query.after(page.nextCursor());
+    }
+  }
+
+  @Override
+  public ProjectView project(UUID id) {
+    return ProjectView.of(core.service(ProjectService.class).open(id).project());
+  }
+
+  @Override
+  public InspectionView inspect(UUID projectId) {
+    return InspectionView.of(core.service(ProjectInspectionService.class).inspect(projectId));
+  }
+
+  @Override
+  public TaskPageView tasks(TaskFilter filter) {
+    TaskQuery query =
+        TaskQuery.firstPage()
+            .withLimit(filter.limit())
+            .withOrder(
+                filter.byUpdated() ? TaskQuery.Sort.UPDATED_AT : TaskQuery.Sort.CREATED_AT,
+                filter.descending())
+            .after(filter.cursor());
+    if (!filter.states().isEmpty()) {
+      query = query.withStates(EnumSet.copyOf(filter.states()));
+    }
+    if (filter.projectId() != null) {
+      query = query.withProject(filter.projectId());
+    }
+    return TaskPageView.of(tasks().list(query));
+  }
+
+  @Override
+  public List<TaskView> tasksByIdPrefix(String prefix, int limit) {
+    return tasks().findByIdPrefix(prefix, limit).stream().map(TaskView::of).toList();
+  }
+
+  @Override
+  public TaskView task(UUID id) {
+    return TaskView.of(tasks().get(id));
+  }
+
+  @Override
+  public List<TaskTransitionView> transitions(UUID taskId) {
+    return tasks().transitions(taskId).stream().map(TaskTransitionView::of).toList();
+  }
+
+  @Override
+  public PlanView plan(UUID taskId) {
+    return PlanView.of(tasks().plan(taskId));
+  }
+
+  @Override
+  public TaskView approvePlan(UUID taskId, int version) {
+    return TaskView.of(tasks().approve(taskId, ApprovalKind.PLAN, version));
+  }
+
+  @Override
+  public TaskView rejectPlan(UUID taskId, int version, String comment) {
+    return TaskView.of(tasks().reject(taskId, ApprovalKind.PLAN, version, comment));
+  }
+
+  @Override
+  public TaskView cancel(UUID taskId) {
+    return TaskView.of(tasks().cancel(taskId));
+  }
+
+  @Override
+  public TaskView resume(UUID taskId) {
+    return TaskView.of(tasks().resume(taskId));
+  }
+
+  @Override
+  public StatusView status() {
+    return StatusView.of(core.service(SystemStatusService.class).status());
+  }
+
+  @Override
+  public Optional<String> server() {
+    return Optional.empty();
+  }
+
+  /** Nothing of its own: the invocation closes the Core. */
+  @Override
+  public void close() {}
+
+  private TaskService tasks() {
+    return core.service(TaskService.class);
+  }
+}

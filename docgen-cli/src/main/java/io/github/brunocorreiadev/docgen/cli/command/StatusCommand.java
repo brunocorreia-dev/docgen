@@ -1,9 +1,10 @@
 package io.github.brunocorreiadev.docgen.cli.command;
 
 import io.github.brunocorreiadev.docgen.api.model.StatusView;
-import io.github.brunocorreiadev.docgen.backend.system.SystemStatus;
 import io.github.brunocorreiadev.docgen.cli.CliContext;
+import io.github.brunocorreiadev.docgen.cli.core.Gateway;
 import io.github.brunocorreiadev.docgen.cli.output.Output;
+import java.util.Optional;
 import java.util.concurrent.Callable;
 import picocli.CommandLine.Command;
 
@@ -29,10 +30,17 @@ public final class StatusCommand implements Callable<Integer> {
 
   @Override
   public Integer call() {
-    SystemStatus status = SystemCheck.run(context);
+    Gateway gateway = context.gateway();
+    Optional<String> server = gateway.server();
+    if (server.isEmpty()) {
+      // In this process the engine starts only when asked; a server manages its own engine, and
+      // its report says where it stands.
+      SystemCheck.startEngine(context);
+    }
+    StatusView status = gateway.status();
     Output output = context.output();
     if (output.json()) {
-      output.json(StatusView.of(status));
+      output.json(status);
     } else {
       SystemCheck.printOverall(output, "DocGen", status);
       output.line();
@@ -40,7 +48,8 @@ public final class StatusCommand implements Callable<Integer> {
       output.line();
       output.field("Projects", Long.toString(status.projects()));
       output.field("Active tasks", Long.toString(status.activeTasks()));
-      output.field("Data", context.core().dataDirectory().root().toString());
+      server.ifPresent(url -> output.field("Server", url));
+      output.field("Data", context.dataDirectory().toString());
     }
     return SystemCheck.exitCode(status);
   }

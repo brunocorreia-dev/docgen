@@ -1,8 +1,8 @@
 package io.github.brunocorreiadev.docgen.cli.command;
 
-import io.github.brunocorreiadev.docgen.backend.workspace.ProjectInfo;
-import io.github.brunocorreiadev.docgen.backend.workspace.ProjectService;
+import io.github.brunocorreiadev.docgen.api.model.ProjectView;
 import io.github.brunocorreiadev.docgen.cli.CliException;
+import io.github.brunocorreiadev.docgen.cli.core.Gateway;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
@@ -23,6 +23,10 @@ import java.util.stream.Collectors;
  * least {@value #MIN_PREFIX} characters, as {@code docgen project list} shows them; then an exact
  * name. A reference that fits several projects is an error rather than a guess, because the next
  * command may change that project.
+ *
+ * <p>It works on the list of projects the gateway returns, so it resolves the same way whether the
+ * Core runs in this process or in a server. Paths are compared on this machine: the server is local
+ * too (ADR 0013), so a repository path means the same directory to both.
  */
 final class ProjectResolver {
 
@@ -30,11 +34,12 @@ final class ProjectResolver {
 
   private static final Pattern ID_PREFIX = Pattern.compile("[0-9a-fA-F-]{" + MIN_PREFIX + ",36}");
 
-  private final ProjectService projects;
+  private final Gateway gateway;
   private final Path workingDirectory;
+  private List<ProjectView> all;
 
-  ProjectResolver(ProjectService projects, Path workingDirectory) {
-    this.projects = projects;
+  ProjectResolver(Gateway gateway, Path workingDirectory) {
+    this.gateway = gateway;
     this.workingDirectory = workingDirectory;
   }
 
@@ -42,7 +47,7 @@ final class ProjectResolver {
    * @param reference what the user typed, or null for the project of the working directory
    * @throws CliException NOT_FOUND when nothing matches, VALIDATION_FAILED when several do
    */
-  ProjectInfo resolve(String reference) {
+  ProjectView resolve(String reference) {
     if (reference == null) {
       return containing(workingDirectory)
           .orElseThrow(() ->
@@ -57,23 +62,21 @@ final class ProjectResolver {
     }
     Optional<UUID> id = uuid(text);
     if (id.isPresent()) {
-      // ProjectService reports an unknown id as PROJECT_NOT_FOUND, which becomes exit code 3.
-      return projects.open(id.get()).project();
+      // An unknown id is NOT_FOUND from either side of the gateway, which becomes exit code 3.
+      return gateway.project(id.get());
     }
-    Optional<ProjectInfo> byPath = directory(text).flatMap(this::containing);
+    Optional<ProjectView> byPath = directory(text).flatMap(this::containing);
     if (byPath.isPresent()) {
       return byPath.get();
     }
-    List<ProjectInfo> all = projects.list();
     if (ID_PREFIX.matcher(text).matches()) {
       String prefix = text.toLowerCase(Locale.ROOT);
-      List<ProjectInfo> matches =
-          all.stream().filter(p -> p.id().toString().startsWith(prefix)).toList();
+      List<ProjectView> matches = all().stream().filter(p -> p.id().startsWith(prefix)).toList();
       if (!matches.isEmpty()) {
         return single(text, matches);
       }
     }
-    List<ProjectInfo> byName = all.stream().filter(p -> p.name().equals(text)).toList();
+    List<ProjectView> byName = all().stream().filter(p -> p.name().equals(text)).toList();
     if (!byName.isEmpty()) {
       return single(text, byName);
     }
@@ -86,11 +89,19 @@ final class ProjectResolver {
    * The project whose repository contains the path. With nested repositories the innermost one
    * wins, as git does with nested working trees.
    */
-  Optional<ProjectInfo> containing(Path path) {
+  Optional<ProjectView> containing(Path path) {
     Path real = realPath(path);
-    return projects.list().stream()
-        .filter(p -> real.startsWith(p.repositoryPath()))
-        .max(Comparator.comparingInt(p -> p.repositoryPath().getNameCount()));
+    return all().stream()
+        .filter(p -> real.startsWith(Path.of(p.repositoryPath())))
+        .max(Comparator.comparingInt(p -> Path.of(p.repositoryPath()).getNameCount()));
+  }
+
+  /** The projects, fetched once: a reference may be tried as a path, an id and a name in turn. */
+  private List<ProjectView> all() {
+    if (all == null) {
+      all = gateway.projects();
+    }
+    return all;
   }
 
   private Optional<Path> directory(String text) {
@@ -114,7 +125,7 @@ final class ProjectResolver {
     }
   }
 
-  private static ProjectInfo single(String reference, List<ProjectInfo> matches) {
+  private static ProjectView single(String reference, List<ProjectView> matches) {
     if (matches.size() == 1) {
       return matches.getFirst();
     }

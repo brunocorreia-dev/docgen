@@ -1,7 +1,7 @@
 package io.github.brunocorreiadev.docgen.cli.command;
 
+import io.github.brunocorreiadev.docgen.api.model.TaskView;
 import io.github.brunocorreiadev.docgen.backend.tasks.ApprovalKind;
-import io.github.brunocorreiadev.docgen.backend.tasks.TaskInfo;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskState;
 import io.github.brunocorreiadev.docgen.cli.output.Output;
 import io.github.brunocorreiadev.docgen.cli.output.Output.Style;
@@ -13,19 +13,22 @@ import java.util.Locale;
  * Text of tasks shared by {@code docgen task} and {@code docgen plan}. Every value goes through
  * {@link Output}, which escapes control characters: a request or a plan is text from a person or a
  * model and must not drive the terminal.
+ *
+ * <p>They read the API's {@code Task} document, not the Core's record: the same code prints a task
+ * whether this process or the server produced it.
  */
 final class TaskFormats {
 
   private TaskFormats() {}
 
   /** The state, with what it waits for or why it failed: {@code WAITING_APPROVAL (plan v2)}. */
-  static String state(TaskInfo task) {
-    String state = task.state().name();
+  static String state(TaskView task) {
+    String state = task.state();
     if (task.pendingApproval() != null) {
-      TaskInfo.PendingApproval pending = task.pendingApproval();
+      TaskView.PendingApprovalView pending = task.pendingApproval();
       return state
           + " ("
-          + pending.kind().name().toLowerCase(Locale.ROOT)
+          + pending.kind().toLowerCase(Locale.ROOT)
           + " v"
           + pending.version()
           + ")";
@@ -37,7 +40,7 @@ final class TaskFormats {
   }
 
   /** {@code 2 of 5 steps}, or {@code no plan yet} before the first plan. */
-  static String progress(TaskInfo.Progress progress) {
+  static String progress(TaskView.ProgressView progress) {
     if (progress.totalSteps() == null) {
       return "no plan yet";
     }
@@ -47,6 +50,22 @@ final class TaskFormats {
   /** A UTC instant to the second, as in the JSON output but shorter. */
   static String time(Instant instant) {
     return instant.truncatedTo(ChronoUnit.SECONDS).toString();
+  }
+
+  /** The same, for an ISO 8601 timestamp of the API. */
+  static String time(String timestamp) {
+    return time(Instant.parse(timestamp));
+  }
+
+  /** Whether the state is final (COMPLETED, FAILED or CANCELLED): nothing changes the task. */
+  static boolean isFinal(TaskView task) {
+    return TaskState.valueOf(task.state()).isFinal();
+  }
+
+  /** Whether the task waits for a decision on a plan. */
+  static boolean awaitsPlan(TaskView task) {
+    return task.pendingApproval() != null
+        && task.pendingApproval().kind().equals(ApprovalKind.PLAN.name());
   }
 
   /** The first line of a text, cut to {@code max} characters, for a table cell. */
@@ -65,8 +84,8 @@ final class TaskFormats {
   }
 
   /** The fields of {@code docgen task show}, also printed after a command changes a task. */
-  static void details(Output output, TaskInfo task, String projectName) {
-    output.field("Task", task.id().toString());
+  static void details(Output output, TaskView task, String projectName) {
+    output.field("Task", task.id());
     output.field("Project", projectName + " (" + task.projectId() + ")");
     output.field("State", state(task));
     output.field("Progress", progress(task.progress()));
@@ -74,7 +93,7 @@ final class TaskFormats {
       output.field("Current step", task.progress().currentStep());
     }
     if (task.failure() != null) {
-      TaskInfo.Failure failure = task.failure();
+      TaskView.FailureView failure = task.failure();
       output.field("Failure", failure.message());
       output.field("Recoverable", failure.recoverable() ? "yes" : "no");
     }
@@ -86,18 +105,17 @@ final class TaskFormats {
   }
 
   /** What the user can do next with the task, as commands to copy. */
-  static void next(Output output, TaskInfo task) {
+  static void next(Output output, TaskView task) {
     String id = Formats.shortId(task.id());
-    TaskInfo.PendingApproval pending = task.pendingApproval();
     output.line();
-    if (pending != null && pending.kind() == ApprovalKind.PLAN) {
+    if (awaitsPlan(task)) {
       output.line(
           "Next: read the plan with 'docgen plan show " + id + "', then approve or reject it");
-    } else if (task.state() == TaskState.FAILED
+    } else if (task.state().equals(TaskState.FAILED.name())
         && task.failure() != null
         && task.failure().recoverable()) {
       output.line("Next: docgen task resume " + id);
-    } else if (!task.state().isFinal()) {
+    } else if (!isFinal(task)) {
       output.line("History: docgen task history " + id + "    Cancel: docgen task cancel " + id);
     } else {
       output.line("History: docgen task history " + id);

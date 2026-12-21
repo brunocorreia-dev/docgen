@@ -9,6 +9,7 @@ import io.github.brunocorreiadev.docgen.backend.workspace.WorkspaceException;
 import io.github.brunocorreiadev.docgen.cli.CliException;
 import io.github.brunocorreiadev.docgen.cli.ExitCodes;
 import io.github.brunocorreiadev.docgen.cli.core.InProcessCore;
+import io.github.brunocorreiadev.docgen.cli.core.LocalGateway;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.UUID;
@@ -18,12 +19,16 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** How a typed reference becomes a project, against projects stored by the real Core. */
+/**
+ * How a typed reference becomes a project, against projects stored by the real Core and read
+ * through the in-process gateway.
+ */
 class ProjectResolverTest {
 
   @TempDir static Path dataDirectory;
   private static InProcessCore core;
   private static ProjectService projects;
+  private static LocalGateway gateway;
 
   @TempDir Path workspace;
   private Path outer;
@@ -35,6 +40,7 @@ class ProjectResolverTest {
   static void openCore() {
     core = InProcessCore.open(dataDirectory);
     projects = core.service(ProjectService.class);
+    gateway = new LocalGateway(core);
   }
 
   @AfterAll
@@ -53,13 +59,15 @@ class ProjectResolverTest {
   }
 
   private ProjectResolver from(Path workingDirectory) {
-    return new ProjectResolver(projects, workingDirectory);
+    return new ProjectResolver(gateway, workingDirectory);
   }
 
   @Test
   void noReferenceMeansTheInnermostProjectContainingTheWorkingDirectory() {
-    assertThat(from(inner.resolve("src")).resolve(null).id()).isEqualTo(innerProject.id());
-    assertThat(from(outer.resolve("services")).resolve(null).id()).isEqualTo(outerProject.id());
+    assertThat(from(inner.resolve("src")).resolve(null).id())
+        .isEqualTo(innerProject.id().toString());
+    assertThat(from(outer.resolve("services")).resolve(null).id())
+        .isEqualTo(outerProject.id().toString());
   }
 
   @Test
@@ -73,11 +81,13 @@ class ProjectResolverTest {
   void aFullIdAStartOfIdANameOrADirectoryAllFindTheProject() {
     ProjectResolver resolver = from(workspace);
 
-    assertThat(resolver.resolve(innerProject.id().toString()).id()).isEqualTo(innerProject.id());
+    assertThat(resolver.resolve(innerProject.id().toString()).id())
+        .isEqualTo(innerProject.id().toString());
     assertThat(resolver.resolve(innerProject.id().toString().substring(0, 8)).id())
-        .isEqualTo(innerProject.id());
-    assertThat(resolver.resolve("billing").id()).isEqualTo(innerProject.id());
-    assertThat(resolver.resolve("mono/services/billing/src").id()).isEqualTo(innerProject.id());
+        .isEqualTo(innerProject.id().toString());
+    assertThat(resolver.resolve("billing").id()).isEqualTo(innerProject.id().toString());
+    assertThat(resolver.resolve("mono/services/billing/src").id())
+        .isEqualTo(innerProject.id().toString());
   }
 
   @Test
@@ -93,7 +103,7 @@ class ProjectResolverTest {
     // A folder called "billing" next to the projects is not a project, but the name is.
     Files.createDirectories(workspace.resolve("billing"));
 
-    assertThat(from(workspace).resolve("billing").id()).isEqualTo(innerProject.id());
+    assertThat(from(workspace).resolve("billing").id()).isEqualTo(innerProject.id().toString());
   }
 
   @Test

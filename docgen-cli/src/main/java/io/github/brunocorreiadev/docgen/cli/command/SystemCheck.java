@@ -1,5 +1,6 @@
 package io.github.brunocorreiadev.docgen.cli.command;
 
+import io.github.brunocorreiadev.docgen.api.model.StatusView;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineProcessManager;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineStatus;
 import io.github.brunocorreiadev.docgen.backend.system.SystemStatus;
@@ -23,9 +24,9 @@ final class SystemCheck {
    * mode the engine does not start on its own. Without this step the model provider would always
    * read "not checked".
    */
-  static SystemStatus run(CliContext context) {
+  static StatusView run(CliContext context) {
     startEngine(context);
-    return context.core().service(SystemStatusService.class).status();
+    return StatusView.of(context.core().service(SystemStatusService.class).status());
   }
 
   /**
@@ -77,31 +78,32 @@ final class SystemCheck {
   }
 
   /** {@code DOWN} means the Core cannot work: scripts see it as a dependency failure. */
-  static int exitCode(SystemStatus status) {
-    return status.overall() == SystemStatus.Overall.DOWN ? ExitCodes.UNAVAILABLE : ExitCodes.OK;
+  static int exitCode(StatusView status) {
+    return status.overall().equals(SystemStatus.Overall.DOWN.name())
+        ? ExitCodes.UNAVAILABLE
+        : ExitCodes.OK;
   }
 
   /**
    * The components as a table. Cells stay plain: {@link Output#table} makes every cell safe, which
    * would turn color sequences into replacement characters; the overall line carries the color.
    */
-  static void printComponents(Output output, SystemStatus status) {
+  static void printComponents(Output output, StatusView status) {
     List<List<String>> rows =
         status.components().stream()
-            .map(c ->
-                List.of(c.component().id(), c.state().name(), c.detail() == null ? "" : c.detail()))
+            .map(c -> List.of(c.name(), c.state(), c.detail() == null ? "" : c.detail()))
             .toList();
     output.table(List.of("COMPONENT", "STATE", "DETAIL"), rows);
   }
 
   /** One line with the overall state, colored as a whole (text is made safe before styling). */
-  static void printOverall(Output output, String label, SystemStatus status) {
+  static void printOverall(Output output, String label, StatusView status) {
     Style style =
         switch (status.overall()) {
-          case UP -> Style.GREEN;
-          case DEGRADED -> Style.YELLOW;
-          case DOWN -> Style.RED;
+          case "UP" -> Style.GREEN;
+          case "DEGRADED" -> Style.YELLOW;
+          default -> Style.RED;
         };
-    output.line(style, label + ": " + status.overall().name());
+    output.line(style, label + ": " + status.overall());
   }
 }
