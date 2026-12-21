@@ -5,6 +5,8 @@ import io.github.brunocorreiadev.docgen.backend.audit.AuditService;
 import io.github.brunocorreiadev.docgen.backend.files.AuthorizedWriter;
 import io.github.brunocorreiadev.docgen.backend.files.RepositoryPathException;
 import io.github.brunocorreiadev.docgen.backend.files.RepositoryPathPolicy;
+import io.github.brunocorreiadev.docgen.backend.tasks.TaskException;
+import io.github.brunocorreiadev.docgen.backend.tasks.TaskService;
 import io.github.brunocorreiadev.docgen.backend.workspace.ProjectService;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -25,6 +27,7 @@ import java.util.TreeSet;
 import java.util.UUID;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -39,6 +42,12 @@ import org.springframework.transaction.support.TransactionTemplate;
  * writes and the audit record. A file is written before its row is committed; if the commit then
  * fails, the file carries its own id in the frontmatter, and the next scan of the vault puts it
  * back in the catalog.
+ *
+ * <p>Who may write what (D-45, 4 and 5): the user writes directly, always against the version they
+ * read. An agent writes directly only in the automatic categories, and never over a note the user
+ * changed outside DocGen; anything else it writes is a proposal, kept in the database and out of
+ * the search until the user approves it. Text from notes, files and models is data: nothing here
+ * lets it widen these rules.
  */
 @Service
 public class MemoryService {
@@ -60,6 +69,7 @@ public class MemoryService {
   private final MemoryProperties properties;
   private final ProjectFolders folders;
   private final ProjectService projects;
+  private final TaskService tasks;
   private final AuditService audit;
   private final Clock clock;
   private final TransactionTemplate transactions;
@@ -82,6 +92,7 @@ public class MemoryService {
       MemoryProperties properties,
       ProjectFolders folders,
       ProjectService projects,
+      TaskService tasks,
       AuditService audit,
       Clock clock,
       PlatformTransactionManager transactionManager) {
@@ -97,6 +108,7 @@ public class MemoryService {
     this.properties = properties;
     this.folders = folders;
     this.projects = projects;
+    this.tasks = tasks;
     this.audit = audit;
     this.clock = clock;
     this.transactions = new TransactionTemplate(transactionManager);
@@ -118,10 +130,183 @@ public class MemoryService {
       MemoryNote note =
           MemoryNote.managed(
               UUID.randomUUID(), NoteState.ACTIVE, checked, NoteOrigin.USER, null, now());
-      place(note, null);
+      placeNew(note);
       save(note);
-      record(Actor.USER, "MEMORY_NOTE_CREATED", note);
+      record(Actor.USER, "MEMORY_NOTE_CREATED", note, null, Map.of());
       return NoteDetail.of(note);
+    });
+  }
+
+  /**
+   * Changes a note's title or body for the user, against the version they read. The note stays
+   * where it is: a note kept in the database is not moved to the vault by an edit (D-45, 9), and a
+   * note in the vault keeps its file name, so links to it in Obsidian keep working.
+   *
+   * @throws MemoryException {@code NOTE_CONFLICT} when the note changed after the version named by
+   *     {@code baseHash}; {@code NOTE_READ_ONLY} for a note DocGen does not manage; {@code
+   *     INVALID_STATE} for a proposal, which is approved or rejected instead
+   */
+  public NoteDetail update(UUID id, NoteUpdate update) {
+    Objects.requireNonNull(id, "id");
+    requireChange(update);
+    return locked(() -> {
+      MemoryNote note = writable(id, update.baseHash());
+      NoteContent changed = changed(note, update);
+      if (changed.equals(note.contentOf())) {
+        return NoteDetail.of(note);
+      }
+      note.content(changed);
+      placeAgain(note);
+      note.touched(now());
+      save(note);
+      record(Actor.USER, "MEMORY_NOTE_UPDATED", note, null, Map.of());
+      return NoteDetail.of(note);
+    });
+  }
+
+  /**
+   * Records a note for an agent (the Memory Agent, or the task flow's session report). In an
+   * automatic category ({@code docgen.memory.automatic-categories}) it is part of the memory at
+   * once; in any other category it is a proposal the user approves or rejects. Check the returned
+   * state.
+   *
+   * @param taskId the task the agent is working on, or null outside a task
+   * @throws MemoryException {@code NOTE_EXISTS} when a note or a proposal with the same category,
+   *     project and title exists: the agent revises that one instead
+   */
+  public NoteDetail agentWrite(NoteContent content, UUID taskId) {
+    NoteContent checked = checked(content);
+    requireTask(taskId);
+    return locked(() -> {
+      requireNoDuplicate(checked, null);
+      boolean direct = automatic(checked.category());
+      MemoryNote note =
+          MemoryNote.managed(
+              UUID.randomUUID(),
+              direct ? NoteState.ACTIVE : NoteState.PROPOSED,
+              checked,
+              NoteOrigin.AGENT,
+              taskId,
+              now());
+      if (direct) {
+        placeNew(note);
+      }
+      save(note);
+      record(
+          Actor.AGENT,
+          direct ? "MEMORY_NOTE_CREATED" : "MEMORY_NOTE_PROPOSED",
+          note,
+          taskId,
+          Map.of());
+      return NoteDetail.of(note);
+    });
+  }
+
+  /**
+   * Changes a note for an agent, against the version the agent read. The change is made at once
+   * only in an automatic category and only if the user has not changed the note outside DocGen;
+   * otherwise it becomes a proposed revision, and the note is left as it is until the user approves
+   * it.
+   *
+   * @param taskId the task the agent is working on, or null outside a task
+   * @throws MemoryException {@code NOTE_CONFLICT} when the note changed after the version named by
+   *     {@code baseHash}: the agent reads it again; {@code NOTE_READ_ONLY} for a note DocGen does
+   *     not manage
+   */
+  public NoteDetail agentRevise(UUID id, NoteUpdate update, UUID taskId) {
+    Objects.requireNonNull(id, "id");
+    requireChange(update);
+    requireTask(taskId);
+    return locked(() -> {
+      MemoryNote note = writable(id, update.baseHash());
+      NoteContent changed = changed(note, update);
+      if (changed.equals(note.contentOf())) {
+        return NoteDetail.of(note);
+      }
+      if (automatic(note.category()) && !note.editedOutside()) {
+        note.content(changed);
+        placeAgain(note);
+        note.touched(now());
+        save(note);
+        record(Actor.AGENT, "MEMORY_NOTE_UPDATED", note, taskId, Map.of());
+        return NoteDetail.of(note);
+      }
+      MemoryNote proposal =
+          MemoryNote.managed(
+              UUID.randomUUID(), NoteState.PROPOSED, changed, NoteOrigin.AGENT, taskId, now());
+      proposal.revisionOf(note.id(), note.bodyHash());
+      save(proposal);
+      record(
+          Actor.AGENT,
+          "MEMORY_NOTE_PROPOSED",
+          proposal,
+          taskId,
+          Map.of("revisionOf", note.id().toString()));
+      return NoteDetail.of(proposal);
+    });
+  }
+
+  /**
+   * Approves a proposal. A new note becomes part of the memory, in the vault if one is connected. A
+   * revision is applied to its note, provided the note has not changed since the proposal was made;
+   * the proposal is then gone and the note's detail is returned.
+   *
+   * @throws MemoryException {@code INVALID_STATE} when the note is not a proposal; {@code
+   *     NOTE_CONFLICT} when the note a revision would change has changed since: reject the revision
+   *     and let the agent propose it again on the current text
+   */
+  public NoteDetail approve(UUID proposalId) {
+    Objects.requireNonNull(proposalId, "proposalId");
+    return locked(() -> {
+      MemoryNote proposal = proposal(proposalId);
+      if (proposal.revisionOf() == null) {
+        requireNoDuplicate(proposal.contentOf(), proposal.id());
+        proposal.activate();
+        placeNew(proposal);
+        proposal.touched(now());
+        save(proposal);
+        record(Actor.USER, "MEMORY_PROPOSAL_APPROVED", proposal, proposal.taskId(), Map.of());
+        return NoteDetail.of(proposal);
+      }
+      MemoryNote note = load(proposal.revisionOf());
+      if (!note.bodyHash().equals(proposal.baseHash())) {
+        throw new MemoryException(
+            MemoryException.Reason.NOTE_CONFLICT,
+            "the note changed after this revision was proposed");
+      }
+      requireNoDuplicate(proposal.contentOf(), note.id());
+      note.content(proposal.contentOf());
+      placeAgain(note);
+      note.touched(now());
+      save(note);
+      catalog.remove(proposal.id());
+      record(
+          Actor.USER,
+          "MEMORY_PROPOSAL_APPROVED",
+          note,
+          proposal.taskId(),
+          Map.of("proposalId", proposal.id().toString()));
+      return NoteDetail.of(note);
+    });
+  }
+
+  /**
+   * Rejects a proposal: it is deleted, and the audit trail keeps the fact (D-45, 4). Nothing was
+   * ever written for it outside the database.
+   *
+   * @throws MemoryException {@code INVALID_STATE} when the note is not a proposal
+   */
+  public void reject(UUID proposalId) {
+    Objects.requireNonNull(proposalId, "proposalId");
+    locked(() -> {
+      MemoryNote proposal = proposal(proposalId);
+      Map<String, Object> detail =
+          proposal.revisionOf() == null
+              ? Map.of()
+              : Map.of("revisionOf", proposal.revisionOf().toString());
+      catalog.remove(proposal.id());
+      record(Actor.USER, "MEMORY_PROPOSAL_REJECTED", proposal, proposal.taskId(), detail);
+      return null;
     });
   }
 
@@ -330,17 +515,94 @@ public class MemoryService {
     }
   }
 
-  /**
-   * Writes the note where new content goes now, and records where it went: the file it already has,
-   * else the vault if one is connected, else the database.
-   */
-  private void place(MemoryNote note, Placement current) {
-    boolean inVault =
-        (current != null && current.store() != NoteStore.INTERNAL) || sources.vault().isPresent();
-    MemoryProvider target = inVault ? vaultProvider : internal;
-    Placement placed = target.write(NoteDocument.of(note, folders.of(note.projectId())), current);
+  /** Writes a new note where new notes go now: the vault if one is connected, else the database. */
+  private void placeNew(MemoryNote note) {
+    write(note, null, sources.vault().isPresent() ? vaultProvider : internal);
+  }
+
+  /** Writes a changed note where it already is. */
+  private void placeAgain(MemoryNote note) {
+    write(note, Placement.of(note), note.store() == NoteStore.INTERNAL ? internal : vaultProvider);
+  }
+
+  /** Has {@code provider} write the note, and records where it went and that DocGen wrote it. */
+  private void write(MemoryNote note, Placement current, MemoryProvider provider) {
+    Placement placed = provider.write(NoteDocument.of(note, folders.of(note.projectId())), current);
     note.placedIn(placed.store(), placed.sourceId(), placed.path(), placed.file());
     note.written();
+  }
+
+  /** Whether agents may write notes of this category without the user's approval. */
+  private boolean automatic(MemoryCategory category) {
+    return category != null && properties.automaticCategories().contains(category);
+  }
+
+  /** An ACTIVE note DocGen manages, unchanged since the version named by {@code baseHash}. */
+  private MemoryNote writable(UUID id, String baseHash) {
+    MemoryNote note = load(id);
+    if (note.state() != NoteState.ACTIVE) {
+      throw new MemoryException(
+          MemoryException.Reason.INVALID_STATE, "a proposal is approved or rejected, not changed");
+    }
+    if (!note.isManaged()) {
+      throw new MemoryException(
+          MemoryException.Reason.NOTE_READ_ONLY,
+          "this note was written outside DocGen; change it where it is");
+    }
+    if (!note.bodyHash().equals(baseHash)) {
+      throw new MemoryException(
+          MemoryException.Reason.NOTE_CONFLICT, "the note changed after the version you read");
+    }
+    return note;
+  }
+
+  /** The note's content with the update applied, checked like any text written through DocGen. */
+  private NoteContent changed(MemoryNote note, NoteUpdate update) {
+    NoteContent changed =
+        checked(
+            new NoteContent(
+                note.category(),
+                note.projectId(),
+                update.title() == null ? note.title() : update.title(),
+                update.body() == null ? note.body() : update.body()));
+    if (!NoteText.titleKey(changed.title()).equals(note.titleKey())) {
+      requireNoDuplicate(changed, note.id());
+    }
+    return changed;
+  }
+
+  private static void requireChange(NoteUpdate update) {
+    Objects.requireNonNull(update, "update");
+    if (update.title() == null && update.body() == null) {
+      throw MemoryException.invalid("nothing to change: give a title, a body or both");
+    }
+    if (update.baseHash() == null || !SHA256.matcher(update.baseHash()).matches()) {
+      throw MemoryException.invalid(
+          "baseHash must be the contentHash of the version you read (64 hex digits)");
+    }
+  }
+
+  private static final Pattern SHA256 = Pattern.compile("[0-9a-f]{64}");
+
+  /** A task an agent names must exist; its id is kept with the note and in the audit trail. */
+  private void requireTask(UUID taskId) {
+    if (taskId == null) {
+      return;
+    }
+    try {
+      tasks.get(taskId);
+    } catch (TaskException e) {
+      throw MemoryException.invalid("taskId names no task");
+    }
+  }
+
+  private MemoryNote proposal(UUID id) {
+    MemoryNote note = load(id);
+    if (note.state() != NoteState.PROPOSED) {
+      throw new MemoryException(
+          MemoryException.Reason.INVALID_STATE, "this note is not a proposal");
+    }
+    return note;
   }
 
   private MemoryStatus statusNow() {
@@ -413,7 +675,7 @@ public class MemoryService {
     for (UUID id : ids) {
       transactions.executeWithoutResult(status -> {
         MemoryNote note = load(id);
-        place(note, Placement.of(note));
+        write(note, Placement.INTERNAL, vaultProvider);
         notes.saveAndFlush(note);
       });
     }
@@ -535,12 +797,14 @@ public class MemoryService {
   }
 
   /** The audit trail keeps what happened to which note, never the note's text. */
-  private void record(Actor actor, String action, MemoryNote note) {
+  private void record(
+      Actor actor, String action, MemoryNote note, UUID taskId, Map<String, Object> more) {
     Map<String, Object> detail = new LinkedHashMap<>();
     detail.put("noteId", note.id().toString());
     detail.put("category", String.valueOf(note.category()));
     detail.put("store", note.store().name());
-    audit.record(actor, action, note.projectId(), note.taskId(), detail);
+    detail.putAll(more);
+    audit.record(actor, action, note.projectId(), taskId, detail);
   }
 
   private Instant now() {
@@ -551,8 +815,30 @@ public class MemoryService {
     lock.lock();
     try {
       return transactions.execute(status -> work.get());
+    } catch (MemoryException e) {
+      if (e.reason() == MemoryException.Reason.NOTE_CONFLICT) {
+        rescanAfterConflict();
+      }
+      throw e;
     } finally {
       lock.unlock();
     }
+  }
+
+  /**
+   * A conflict usually means the user changed a file in the vault since the last scan. Reading the
+   * vault now, after the failed write rolled back, lets the caller's next read show the user's text
+   * and its new hash, so that the caller can redo the change on it.
+   */
+  private void rescanAfterConflict() {
+    sources
+        .vault()
+        .ifPresent(vault -> {
+          try {
+            scanner.scan(vault);
+          } catch (MemoryException | UncheckedIOException e) {
+            log.warn("memory: the vault was not scanned after a conflict ({})", e.getMessage());
+          }
+        });
   }
 }
