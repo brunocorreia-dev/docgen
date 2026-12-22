@@ -67,15 +67,108 @@ class AuthorizedWriterTest {
             new FileWritten(
                 FileWritten.Kind.REPOSITORY,
                 writable.id(),
+                null,
                 "docs/guide.md",
                 AuthorizedWriter.sha256("ção\n"),
                 6),
             new FileWritten(
                 FileWritten.Kind.EXPORT,
                 null,
+                null,
                 exports.resolve("guide.md").toString(),
                 AuthorizedWriter.sha256("x"),
                 1));
+  }
+
+  @Test
+  void anApprovedChangeCreatesItsFoldersAndIsReportedWithItsTask() throws IOException {
+    java.util.List<Object> published = new java.util.ArrayList<>();
+    AuthorizedWriter reporting =
+        new AuthorizedWriter(
+            DataDirectory.ensureCreated(data), java.util.List.of(), published::add);
+    UUID task = UUID.randomUUID();
+
+    String hash =
+        reporting.writeChange(writable, task, "a/b/C.java", "x", null, null, true).sha256();
+    reporting.deleteFromRepository(writable, task, "a/b/C.java", hash, true);
+
+    assertThat(root.resolve("a/b")).isEmptyDirectory();
+    assertThat(published)
+        .containsExactly(
+            new FileWritten(
+                FileWritten.Kind.REPOSITORY, writable.id(), task, "a/b/C.java", hash, 1),
+            new FileWritten(
+                FileWritten.Kind.REPOSITORY_DELETION, writable.id(), task, "a/b/C.java", hash, 0));
+  }
+
+  @Test
+  void aDeletionNeedsApprovalPermissionTheSameContentAndARegularFile() throws IOException {
+    Files.writeString(root.resolve("a.txt"), "a");
+    Files.createDirectories(root.resolve("folder"));
+    String hash = AuthorizedWriter.sha256("a");
+    UUID task = UUID.randomUUID();
+
+    assertThat(problemOf(() -> delete(writable, task, "a.txt", hash, false)))
+        .isEqualTo(Problem.NOT_CONFIRMED);
+    assertThat(problemOf(() -> delete(project(false), task, "a.txt", hash, true)))
+        .isEqualTo(Problem.WRITE_NOT_ALLOWED);
+    assertThat(problemOf(() -> delete(writable, task, "a.txt", AuthorizedWriter.sha256("b"), true)))
+        .isEqualTo(Problem.CONFLICT);
+    assertThat(problemOf(() -> delete(writable, task, "gone.txt", hash, true)))
+        .isEqualTo(Problem.CONFLICT);
+    assertThat(problemOf(() -> delete(writable, task, "folder", hash, true)))
+        .isEqualTo(Problem.NOT_A_FILE);
+    assertThat(problemOf(() -> delete(writable, task, "../a.txt", hash, true)))
+        .isEqualTo(Problem.OUTSIDE_ROOT);
+    assertThat(root.resolve("a.txt")).hasContent("a");
+  }
+
+  private void delete(ProjectInfo project, UUID task, String path, String hash, boolean approved) {
+    writer.deleteFromRepository(project, task, path, hash, approved);
+  }
+
+  @Test
+  void aNewFileMayNotGoUnderAFileOrALink() throws IOException {
+    Files.writeString(root.resolve("file"), "x");
+    writer.requirePlace(root, "new/deep/A.java");
+    assertThat(problemOf(() -> writer.requirePlace(root, "file/A.java")))
+        .isEqualTo(Problem.NO_PARENT_DIRECTORY);
+
+    Path outside = Files.createDirectories(temp.resolve("outside"));
+    try {
+      Files.createSymbolicLink(root.resolve("link"), outside);
+    } catch (IOException | UnsupportedOperationException e) {
+      assumeThat(false).as("links are not available here").isTrue();
+    }
+    assertThat(problemOf(() -> writer.requirePlace(root, "link/A.java")))
+        .isEqualTo(Problem.SYMBOLIC_LINK);
+    assertThat(
+            problemOf(() ->
+                writer.writeChange(
+                    writable, UUID.randomUUID(), "link/sub/A.java", "x", null, null, true)))
+        .isEqualTo(Problem.SYMBOLIC_LINK);
+    assertThat(outside).isEmptyDirectory();
+  }
+
+  @Test
+  void aFileKeepsItsPermissionsAndANewOneGetsTheUsualOnes() throws IOException {
+    assumeThat(Files.getFileStore(root).supportsFileAttributeView("posix")).isTrue();
+    Path script = Files.writeString(root.resolve("run.sh"), "old");
+    var executable = java.nio.file.attribute.PosixFilePermissions.fromString("rwxr-x--x");
+    Files.setPosixFilePermissions(script, executable);
+    var usual = Files.getPosixFilePermissions(Files.createFile(root.resolve("usual")));
+    UUID task = UUID.randomUUID();
+
+    writer.writeToRepository(writable, "run.sh", "new", AuthorizedWriter.sha256("old"), true);
+    writer.writeToRepository(writable, "new.txt", "x", null, true);
+    assertThat(Files.getPosixFilePermissions(script)).isEqualTo(executable);
+    assertThat(Files.getPosixFilePermissions(root.resolve("new.txt"))).isEqualTo(usual);
+
+    // Deleted and put back, as when a change set is undone halfway.
+    var kept =
+        writer.deleteFromRepository(writable, task, "run.sh", AuthorizedWriter.sha256("new"), true);
+    writer.writeChange(writable, task, "run.sh", "new", null, kept, true);
+    assertThat(Files.getPosixFilePermissions(script)).isEqualTo(executable);
   }
 
   @Test

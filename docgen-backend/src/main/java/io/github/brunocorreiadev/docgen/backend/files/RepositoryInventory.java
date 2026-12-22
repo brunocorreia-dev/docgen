@@ -11,8 +11,10 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 
 /**
  * Walks a repository without following symbolic links (EP05-T01).
@@ -49,7 +51,54 @@ final class RepositoryInventory {
           ".cache",
           "coverage");
 
+  /**
+   * Version control data: refused as a file name too, since a worktree's {@code .git} is a file.
+   */
+  private static final Set<String> VERSION_CONTROL = Set.of(".git", ".hg", ".svn");
+
+  /** The short name Windows gives to {@code .git}, which opens the same folder. */
+  private static final Pattern GIT_SHORT_NAME = Pattern.compile("(?i)git~[0-9]+");
+
   private RepositoryInventory() {}
+
+  /**
+   * Why the file at {@code path} is out of DocGen's reach, whether it exists or not: the same rules
+   * as the walk, applied to one path. Names are compared without case, because {@code .GIT} is
+   * {@code .git} on macOS and Windows.
+   *
+   * @return null when nothing excludes it
+   */
+  static ExclusionReason exclusionOf(Path root, FileLimits limits, IgnoreRules rules, String path) {
+    String[] segments = path.split("/");
+    if (segments.length > limits.maxDepth()) {
+      return ExclusionReason.DEPTH_LIMIT;
+    }
+    rules.enter("", root);
+    Path directory = root;
+    String relative = "";
+    for (int i = 0; i < segments.length; i++) {
+      boolean last = i == segments.length - 1;
+      String name = segments[i].toLowerCase(Locale.ROOT);
+      relative = relative.isEmpty() ? segments[i] : relative + "/" + segments[i];
+      if (VERSION_CONTROL.contains(name)
+          || GIT_SHORT_NAME.matcher(name).matches()
+          || (!last && DEFAULT_DIRECTORIES.contains(name))) {
+        return ExclusionReason.DEFAULT_DIRECTORY;
+      }
+      if (last ? SensitiveFiles.isSensitive(path) : SensitiveFiles.isSensitiveDirectory(name)) {
+        return ExclusionReason.SENSITIVE_FILE;
+      }
+      ExclusionReason ignored = rules.check(relative, !last);
+      if (ignored != null) {
+        return ignored;
+      }
+      if (!last) {
+        directory = directory.resolve(segments[i]);
+        rules.enter(relative, directory);
+      }
+    }
+    return null;
+  }
 
   static Inventory take(Path root, FileLimits limits, IgnoreRules rules) {
     Walker walker = new Walker(root, limits, rules);

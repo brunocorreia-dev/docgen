@@ -329,6 +329,33 @@ class FileGuardianTest {
   }
 
   @Test
+  void whatTheInventoryLeavesOutMayNotBeWrittenEitherEvenBeforeItExists() throws IOException {
+    write(".gitignore", "*.log\n/generated/\n");
+    write("sub/.gitignore", "local.txt\n");
+    rules(true, "private/");
+    FileGuardian guardian = guardian();
+
+    for (String allowed : List.of("src/New.java", "sub/other.txt", ".gitignore", "local.txt")) {
+      assertThat(guardian.exclusionOf(project, allowed)).as(allowed).isEmpty();
+    }
+    // The name is compared without case: .GIT is .git on macOS and Windows.
+    for (String hidden :
+        List.of(".git/config", ".GIT/hooks/pre-commit", "sub/.git", "git~1/config", "target/x")) {
+      assertThat(guardian.exclusionOf(project, hidden))
+          .as(hidden)
+          .contains(ExclusionReason.DEFAULT_DIRECTORY);
+    }
+    for (String secret : List.of(".env", "keys/server.pem", ".ssh/config")) {
+      assertThat(guardian.exclusionOf(project, secret))
+          .as(secret)
+          .contains(ExclusionReason.SENSITIVE_FILE);
+    }
+    for (String ignored : List.of("app.log", "generated/A.java", "sub/local.txt", "private/a")) {
+      assertThat(guardian.exclusionOf(project, ignored)).as(ignored).isPresent();
+    }
+  }
+
+  @Test
   void theInventoryKnowsWhenAFileChanged() throws IOException {
     Path file = write("App.java", "class A {}");
     long before = guardian().inventory(project).files().getFirst().modifiedNanos();

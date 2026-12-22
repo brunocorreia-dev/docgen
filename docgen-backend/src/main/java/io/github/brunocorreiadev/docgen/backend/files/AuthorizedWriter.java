@@ -20,11 +20,15 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.PosixFileAttributeView;
+import java.nio.file.attribute.PosixFilePermission;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -167,13 +171,105 @@ public class AuthorizedWriter {
       String expectedSha256,
       boolean confirmed) {
     requireConfirmed(confirmed);
+    requireWritable(project);
+    WriteResult result = write(project.repositoryPath(), relativePath, content, expectedSha256);
+    events.publishEvent(
+        FileWritten.toRepository(
+            project.id(), null, relativePath, result.sha256(), bytes(content)));
+    return result;
+  }
+
+  /**
+   * Writes one file of a change set the user approved (D-36). The rules of {@link
+   * #writeToRepository} hold; besides them, missing folders are created, one at a time and never
+   * through a link: a new class often needs a new package.
+   *
+   * @param taskId the task the change set belongs to, for the audit trail
+   * @param expectedSha256 hash of the file the diff was made from, or {@code null} for a new file
+   * @param permissions what {@link #deleteFromRepository} returned, when this puts a deleted file
+   *     back; {@code null} otherwise
+   * @param approved whether the user approved the change set this file is in
+   */
+  public WriteResult writeChange(
+      ProjectInfo project,
+      UUID taskId,
+      String relativePath,
+      String content,
+      String expectedSha256,
+      Set<PosixFilePermission> permissions,
+      boolean approved) {
+    requireConfirmed(approved);
+    requireWritable(project);
+    Path root = project.repositoryPath();
+    Path target = resolve(root, relativePath);
+    createDirectories(root, target.getParent(), relativePath);
+    WriteResult result = write(root, relativePath, content, expectedSha256, permissions);
+    events.publishEvent(
+        FileWritten.toRepository(
+            project.id(), taskId, relativePath, result.sha256(), bytes(content)));
+    return result;
+  }
+
+  /**
+   * Deletes one file, with the user's approval of this deletion (D-36, D-48). Folders stay, even
+   * when they end up empty.
+   *
+   * @param expectedSha256 hash of the content the user saw
+   * @param approved whether the user approved the deletion
+   * @return the permissions the file had, to put it back with; {@code null} where the file system
+   *     has none
+   */
+  public Set<PosixFilePermission> deleteFromRepository(
+      ProjectInfo project,
+      UUID taskId,
+      String relativePath,
+      String expectedSha256,
+      boolean approved) {
+    requireConfirmed(approved);
+    requireWritable(project);
+    Path root = project.repositoryPath();
+    Path target = resolve(root, relativePath);
+    if (!Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
+      throw new WriteRefusedException(Problem.CONFLICT, relativePath);
+    }
+    if (!Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS)) {
+      throw new WriteRefusedException(Problem.NOT_A_FILE, relativePath);
+    }
+    if (!hashOf(target).equals(expectedSha256)) {
+      throw new WriteRefusedException(Problem.CONFLICT, relativePath);
+    }
+    requireNoLink(root, target, relativePath);
+    Set<PosixFilePermission> permissions = permissionsOf(target);
+    try {
+      Files.delete(target);
+    } catch (IOException e) {
+      throw new UncheckedIOException("Could not delete " + relativePath, e);
+    }
+    log.info("deleted {} after confirmation", relativePath);
+    events.publishEvent(FileWritten.deletion(project.id(), taskId, relativePath, expectedSha256));
+    return permissions;
+  }
+
+  /**
+   * Checks where a new file would go, before anything is written: the path is safe, has no link on
+   * the way, and whatever exists of its folders is a folder.
+   */
+  public void requirePlace(Path root, String relativePath) {
+    ThreadGuard.requireNotUiThread("check path");
+    Path current = root;
+    for (Path element : root.relativize(resolve(root, relativePath).getParent())) {
+      current = current.resolve(element);
+      if (Files.exists(current, LinkOption.NOFOLLOW_LINKS)
+          && !Files.isDirectory(current, LinkOption.NOFOLLOW_LINKS)) {
+        throw new WriteRefusedException(Problem.NO_PARENT_DIRECTORY, relativePath);
+      }
+    }
+  }
+
+  private static void requireWritable(ProjectInfo project) {
     if (!project.repositoryWriteAllowed()) {
       throw new WriteRefusedException(Problem.WRITE_NOT_ALLOWED, project.name());
     }
-    WriteResult result = write(project.repositoryPath(), relativePath, content, expectedSha256);
-    events.publishEvent(
-        FileWritten.toRepository(project.id(), relativePath, result.sha256(), bytes(content)));
-    return result;
   }
 
   /**
@@ -296,6 +392,19 @@ public class AuthorizedWriter {
   }
 
   private WriteResult write(Path root, String relativePath, String content, String expectedSha256) {
+    return write(root, relativePath, content, expectedSha256, null);
+  }
+
+  /**
+   * @param permissions permissions of a file that is put back, or {@code null} for those of the
+   *     file it replaces (a script stays executable) or, for a new one, those the system gives
+   */
+  private WriteResult write(
+      Path root,
+      String relativePath,
+      String content,
+      String expectedSha256,
+      Set<PosixFilePermission> permissions) {
     Path target = resolve(root, relativePath);
     Path parent = target.getParent();
     if (!Files.isDirectory(parent, LinkOption.NOFOLLOW_LINKS)) {
@@ -313,7 +422,13 @@ public class AuthorizedWriter {
     byte[] bytes = content.getBytes(StandardCharsets.UTF_8);
     Path temporary = null;
     try {
-      temporary = Files.createTempFile(parent, ".docgen-", ".tmp");
+      temporary = createTemporary(parent);
+      // Before the content: a private file must not be readable by others even for a moment.
+      Set<PosixFilePermission> wanted =
+          permissions != null ? permissions : exists ? permissionsOf(target) : null;
+      if (wanted != null) {
+        Files.setPosixFilePermissions(temporary, wanted);
+      }
       try (FileChannel channel =
           FileChannel.open(
               temporary, StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING)) {
@@ -352,6 +467,35 @@ public class AuthorizedWriter {
     }
     log.info("wrote {} ({} bytes) after confirmation", relativePath, bytes.length);
     return new WriteResult(target, sha256(bytes));
+  }
+
+  /**
+   * An empty hidden file next to the target, with the permissions any new file of the user gets.
+   * {@link Files#createTempFile} would give it to the owner only, and the move would keep that.
+   */
+  private static Path createTemporary(Path parent) throws IOException {
+    while (true) {
+      Path file = parent.resolve(".docgen-" + UUID.randomUUID() + ".tmp");
+      try {
+        return Files.createFile(file);
+      } catch (FileAlreadyExistsException e) {
+        // Somebody else's file: try another name.
+      }
+    }
+  }
+
+  /** The permissions of a file, or {@code null} where the file system has no such thing. */
+  private static Set<PosixFilePermission> permissionsOf(Path file) {
+    PosixFileAttributeView view =
+        Files.getFileAttributeView(file, PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
+    if (view == null) {
+      return null;
+    }
+    try {
+      return view.readAttributes().permissions();
+    } catch (IOException e) {
+      throw new UncheckedIOException("Could not read the permissions of a file", e);
+    }
   }
 
   /** Longest repository-relative path accepted, the size of {@code document.target_path}. */
