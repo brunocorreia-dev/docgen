@@ -170,6 +170,10 @@ informação, **D** negação de serviço, **E** elevação de privilégio.
 | T-46 | T | Retomada depois de uma queda repete escritas ou comandos | Checkpoint por etapa; retomada só explícita, depois de conferir hashes (ADR 0013) | B3-T4 | — |
 | T-47 | D, E | Manifesto hostil (entidades XML, XML ou TOML profundo, milhares de módulos, curingas que explodem) trava o DocGen ou o faz ler outro arquivo | Manifesto lido só como dado, com parser, sem DTD nem entidades e sem executar o build; limites de módulos, dependências e curingas; um manifesto inválido vira um módulo com `error` | B6-T1 | — |
 | T-48 | I | A busca de trechos entrega um arquivo ignorado ou sensível, ou serve para adivinhar um segredo por tentativa | Só arquivos que o guardião libera; segredos trocados no arquivo inteiro antes de cortar e indexar; o índice guarda termos e linhas, não o código, e só em memória | B6-T4 | R-11 |
+| T-49 | T | O modelo grava `[REDACTED]` no lugar de um segredo que ele não viu | Modificações só por trecho sobre o arquivo real; proposta que acrescenta o marcador é recusada (D-48) | B7-T4 | — |
+| T-50 | S, T | O diff mostra uma coisa e o arquivo contém outra (caracteres de direção de texto, invisíveis ou de controle) | Proposta com esses caracteres novos é recusada; a CLI escapa o que imprime; avisos `[DocGen]` calculados pelo Java | B7-T4 | — |
+| T-51 | E | Sessão da GUI roubada declara um comando e o executa | Declarar, remover e ligar comandos exige o token do servidor, que o navegador nunca recebe (D-48) | B7-T5 | R-M4 |
+| T-52 | E, I | Um comando aprovado executa código escrito pelo modelo ou lê credenciais do terminal | Cada alteração é aprovada como diff antes de qualquer comando; ambiente montado por lista do que passa; execução desligada por padrão. O DocGen não é um sandbox (seção 6) | B7-T4, B7-T5 | R-M4 |
 
 ## 6. Riscos aceitos e limitações conhecidas
 
@@ -184,6 +188,7 @@ informação, **D** negação de serviço, **E** elevação de privilégio.
 | Novo pedido de acesso ao Keychain a cada atualização no macOS (T-28) | Sem assinatura (D-22), cada versão é outro aplicativo para o macOS, que pede de novo autorização para ler o item. Negar impede a partida até o usuário autorizar. |
 | A pasta de dados não abre em outro computador (T-28) | O item do cofre (ou o DPAPI) fica no sistema de origem. Perder o item, reinstalar o sistema ou apagar o chaveiro torna os dados irrecuperáveis. Exportação protegida por senha é trabalho futuro (ADR 0009). |
 | Cifra sem integridade autenticada (T-26) | O AES-XTS do H2 não autentica os blocos; adulterar o arquivo sem a chave corrompe dados, mas não produz conteúdo escolhido (ADR 0008). |
+| Comando declarado roda com os privilégios do usuário (T-52) | O DocGen não é um sandbox. Um comando de testes executa o código do projeto, inclusive o que o modelo escreveu e o usuário aprovou; com um comando pré-aprovado, aprovar o diff é também aprovar que ele rode (D-48). |
 | Loopback sem TLS | Ler o tráfego de loopback exige rodar como o usuário, o que está fora do escopo (seção 1); o token autentica cada chamada (ADR 0008). |
 
 ## 7. Conferência da Fase 07 (2026-12-11)
