@@ -123,8 +123,41 @@ def default_reply(call: ChatCall) -> str:
                 }
             }
         )
+    if title in ("ExecutorStepResult", "FinalChangeSet"):
+        return json.dumps(_executor_reply(call))
     users = [m.content for m in call.messages if m.role == "user"]
     return f"Fake reply to: {users[-1][:200]}" if users else "Fake reply."
+
+
+_README_READ = re.compile(
+    r"^<<<ITEM [0-9a-f]{12} kind=\"(tool_result|notice)\" title=\"read_file 'README\.md'\">>>\n"
+    r"([^\n]*)\n([^\n]*)",
+    re.MULTILINE,
+)
+
+
+def _executor_reply(call: ChatCall) -> dict[str, Any]:
+    """Reads README.md, then adds a line under its first one, or creates it when there is none.
+
+    The edit is made from what the tool answered, so an end-to-end test goes through the same
+    path as a real model: the tool loop, an edit found in the file, a diff.
+    """
+    seen = [
+        found
+        for m in call.messages
+        if m.role == "user"
+        for found in _README_READ.finditer(m.content)
+    ]
+    if not seen and (call.json_schema or {}).get("title") == "ExecutorStepResult":
+        return {"tool_calls": [{"tool": "read_file", "argument": "README.md"}]}
+    first_line = seen[-1].group(3) if seen and seen[-1].group(1) == "tool_result" else ""
+    added = "Changed by the fake provider."
+    if first_line.strip():
+        edit = {"find": first_line, "replace": f"{first_line}\n\n{added}"}
+        change: dict[str, Any] = {"action": "modify", "path": "README.md", "edits": [edit]}
+    else:
+        change = {"action": "create", "path": "README.md", "content": f"# Fake\n\n{added}\n"}
+    return {"change_set": {"summary": "Changes by the fake provider.", "changes": [change]}}
 
 
 def _saw_tool_result(call: ChatCall) -> bool:

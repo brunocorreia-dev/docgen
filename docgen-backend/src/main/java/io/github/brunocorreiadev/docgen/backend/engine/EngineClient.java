@@ -194,6 +194,12 @@ public final class EngineClient implements AutoCloseable {
     return stream(streamRequest("/v1/agents/planner/step", step), step.operationId(), onEvent);
   }
 
+  /** One step of the executor (1.6): its tool calls, or a change set. */
+  public ResultEvent executorStep(
+      EngineContract.ExecutorStepRequest step, Consumer<StreamEvent> onEvent) {
+    return stream(streamRequest("/v1/agents/executor/step", step), step.operationId(), onEvent);
+  }
+
   public ResultEvent chat(ChatRequest chat, Consumer<StreamEvent> onEvent) {
     return stream(streamRequest("/v1/pipelines/chat", chat), chat.operationId(), onEvent);
   }

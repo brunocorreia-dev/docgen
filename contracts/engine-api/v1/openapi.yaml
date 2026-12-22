@@ -1,10 +1,10 @@
 openapi: 3.1.0
 info:
   title: DocGen Engine API
-  version: "1.5"
+  version: "1.6"
   summary: Internal API between the DocGen Java application and the Python engine.
   description: |
-    Contract version 1.5. Hand-written, contract-first source of truth (D-06); long-running
+    Contract version 1.6. Hand-written, contract-first source of truth (D-06); long-running
     operations stream NDJSON events (D-07).
 
     The engine listens only on 127.0.0.1, on a port chosen by the operating system and reported
@@ -44,7 +44,7 @@ tags:
     description: Models of the local provider (Ollama). Downloads stream NDJSON events.
   - name: agents
     description: |
-      One step of an agent (1.5). The agent's loop, its tools and its permissions live in the Java
+      One step of an agent (since 1.5). The agent's loop, its tools and its permissions live in the Java
       application; the engine keeps nothing between steps and never runs a tool.
 paths:
   /v1/health:
@@ -542,6 +542,55 @@ paths:
                   externalValue: examples/stream-events-planner-tools.ndjson
                 planned:
                   externalValue: examples/stream-events-planner-plan.ndjson
+        "400":
+          $ref: "#/components/responses/InvalidHost"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/OperationAlreadyRunning"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+
+  /v1/agents/executor/step:
+    post:
+      tags: [agents]
+      operationId: runExecutorStep
+      summary: One step of the agent that carries out a step of an approved plan (1.6).
+      description: |
+        The answer is either 1 to 3 tool calls or a change set, as validated structured output with
+        limited retries. When `steps_left` is 1, or no tool is offered, the model is only given the
+        schema of the change set.
+
+        The change set is a proposal, as the model wrote it. The engine writes no file and checks
+        no path: whether a file may change, whether an edit is found in it and whether the user
+        approves is the Java application's business.
+
+        `request`, `step` and `feedback` were written or approved by the user. Everything in
+        `context` is framed as untrusted data with a random marker.
+
+        The step must fit the context window, by the formula of `/v1/agents/planner/step`; the
+        step's title, its description and each of its files count too, each on its own.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExecutorStepRequest"
+            examples:
+              step:
+                externalValue: examples/executor-step-request.json
+      responses:
+        "200":
+          description: NDJSON stream; the `result` payload is an `ExecutorStepResult`.
+          content:
+            application/x-ndjson:
+              schema:
+                $ref: "#/components/schemas/StreamEvent"
+              examples:
+                changes:
+                  externalValue: examples/stream-events-executor-changes.ndjson
         "400":
           $ref: "#/components/responses/InvalidHost"
         "401":
@@ -1280,7 +1329,7 @@ components:
           items:
             $ref: "#/components/schemas/ReviewFinding"
 
-    # ---------- Agents (1.5) ----------
+    # ---------- Agents (1.5, executor in 1.6) ----------
     ToolName:
       type: string
       pattern: "^[a-z][a-z_]{0,39}$"
@@ -1632,3 +1681,159 @@ components:
         metrics:
           $ref: "#/components/schemas/InferenceMetrics"
           description: Optional aggregate inference metrics measured during this operation (1.4).
+    ExecutorStepRequest:
+      type: object
+      additionalProperties: false
+      required:
+        [operation_id, model, project_name, request, step, step_number, total_steps, steps_left]
+      properties:
+        operation_id:
+          $ref: "#/components/schemas/OperationId"
+        model:
+          $ref: "#/components/schemas/ModelName"
+        project_name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        request:
+          type: string
+          description: What the user asked for when they created the task.
+          minLength: 1
+          maxLength: 8000
+        step:
+          description: The step of the approved plan to carry out.
+          $ref: "#/components/schemas/ProposedStep"
+        step_number:
+          type: integer
+          description: Position of the step in the plan, from 1.
+          minimum: 1
+          maximum: 50
+        total_steps:
+          type: integer
+          minimum: 1
+          maximum: 50
+        feedback:
+          type: string
+          description: The user's comment when they rejected the previous change set of this step.
+          minLength: 1
+          maxLength: 4000
+        tools:
+          type: array
+          maxItems: 20
+          default: []
+          items:
+            $ref: "#/components/schemas/AgentTool"
+        context:
+          type: array
+          maxItems: 200
+          default: []
+          items:
+            $ref: "#/components/schemas/AgentContextItem"
+        steps_left:
+          type: integer
+          description: Calls to the model the agent still has for this step, this one included.
+          minimum: 1
+          maximum: 50
+        context_window:
+          $ref: "#/components/schemas/ContextWindow"
+        parameters:
+          $ref: "#/components/schemas/InferenceParameters"
+    TextEdit:
+      type: object
+      additionalProperties: false
+      required: [find, replace]
+      properties:
+        find:
+          type: string
+          description: Text copied from the file; it is meant to appear only once in it.
+          minLength: 1
+          maxLength: 50000
+        replace:
+          type: string
+          maxLength: 100000
+    FileChange:
+      type: object
+      additionalProperties: false
+      description: |
+        One file of a change set. `create` has `content` and no `edits`; `modify` has `edits` and
+        no `content`; `delete` has neither.
+      required: [action, path]
+      properties:
+        action:
+          type: string
+          enum: [create, modify, delete]
+        path:
+          type: string
+          description: Path as the model wrote it; not checked.
+          minLength: 1
+          maxLength: 400
+        content:
+          type: string
+          maxLength: 200000
+        edits:
+          type: array
+          maxItems: 50
+          default: []
+          items:
+            $ref: "#/components/schemas/TextEdit"
+      oneOf:
+        - required: [content]
+          properties:
+            action:
+              const: create
+            edits:
+              maxItems: 0
+        - required: [edits]
+          properties:
+            action:
+              const: modify
+            edits:
+              minItems: 1
+            content: false
+        - properties:
+            action:
+              const: delete
+            edits:
+              maxItems: 0
+            content: false
+    ProposedChangeSet:
+      type: object
+      additionalProperties: false
+      required: [summary]
+      properties:
+        summary:
+          type: string
+          minLength: 1
+          maxLength: 4000
+        changes:
+          type: array
+          description: Empty when the step needs no change; the summary then says why.
+          maxItems: 50
+          default: []
+          items:
+            $ref: "#/components/schemas/FileChange"
+    ExecutorStepResult:
+      type: object
+      description: |
+        Payload of the `result` event of `/v1/agents/executor/step`: tool calls or a change set,
+        exactly one of them.
+      additionalProperties: false
+      properties:
+        tool_calls:
+          type: array
+          maxItems: 3
+          default: []
+          items:
+            $ref: "#/components/schemas/ToolCall"
+        change_set:
+          $ref: "#/components/schemas/ProposedChangeSet"
+      oneOf:
+        - required: [change_set]
+          properties:
+            tool_calls:
+              maxItems: 0
+        - required: [tool_calls]
+          properties:
+            tool_calls:
+              minItems: 1
+            change_set: false

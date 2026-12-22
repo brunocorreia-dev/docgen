@@ -1,0 +1,36 @@
+{
+  "operation_id": "4c8d2f6a-1e3b-4a57-9c0d-6b8f1a2e3d4c",
+  "model": "qwen2.5-coder:7b",
+  "project_name": "sample-app",
+  "request": "Implement JWT authentication",
+  "step": {
+    "title": "Issue tokens",
+    "description": "Create a service that signs and checks tokens, with unit tests.",
+    "files": [
+      "src/main/java/org/example/TokenService.java",
+      "pom.xml"
+    ]
+  },
+  "step_number": 1,
+  "total_steps": 3,
+  "feedback": "Keep the signing key out of the code.",
+  "tools": [
+    {
+      "name": "read_file",
+      "description": "Reads a text file. Argument: its path, optionally followed by :<first line>."
+    },
+    {
+      "name": "run_command",
+      "description": "Runs one of the project's commands. Argument: its id. Ids: test (./mvnw -q test)."
+    }
+  ],
+  "context": [
+    {
+      "kind": "tool_result",
+      "title": "read_file pom.xml",
+      "content": "Lines 1 to 3 of 3.\n<project>\n  <dependencies/>\n</project>\n"
+    }
+  ],
+  "steps_left": 4,
+  "context_window": 8192
+}

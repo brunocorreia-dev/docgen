@@ -264,7 +264,7 @@ public final class EngineContract {
 
   public record RequirementsReviewResult(String summary, List<ReviewFinding> findings) {}
 
-  // ---------- Agents (1.5) ----------
+  // ---------- Agents (1.5, executor in 1.6) ----------
 
   public record AgentTool(String name, String description) {}
 
@@ -315,6 +315,56 @@ public final class EngineContract {
 
   /** One step of the planner: tool calls or a plan, exactly one of them. */
   public record PlannerStepResult(List<ToolCall> toolCalls, ProposedPlan plan) {}
+
+  /**
+   * @param request what the user asked for when they created the task
+   * @param step the step of the approved plan to carry out
+   * @param stepNumber its position in the plan, from 1
+   * @param feedback the user's comment on the change set they rejected, or null
+   * @param stepsLeft calls to the model the agent still has for this step, this one included
+   */
+  public record ExecutorStepRequest(
+      UUID operationId,
+      String model,
+      String projectName,
+      String request,
+      ProposedStep step,
+      int stepNumber,
+      int totalSteps,
+      String feedback,
+      List<AgentTool> tools,
+      List<AgentContextItem> context,
+      int stepsLeft,
+      Integer contextWindow,
+      InferenceParameters parameters) {}
+
+  public enum ChangeAction {
+    @JsonProperty("create")
+    CREATE,
+    @JsonProperty("modify")
+    MODIFY,
+    @JsonProperty("delete")
+    DELETE
+  }
+
+  /**
+   * @param find text copied from the file, meant to appear only once in it
+   */
+  public record TextEdit(String find, String replace) {}
+
+  /**
+   * One file of a change set, as the model wrote it.
+   *
+   * @param content the whole text of a created file; null for the other actions
+   * @param edits the edits of a modified file; empty for the other actions
+   */
+  public record FileChange(
+      ChangeAction action, String path, String content, List<TextEdit> edits) {}
+
+  public record ProposedChangeSet(String summary, List<FileChange> changes) {}
+
+  /** One step of the executor: tool calls or a change set, exactly one of them. */
+  public record ExecutorStepResult(List<ToolCall> toolCalls, ProposedChangeSet changeSet) {}
 
   // ---------- Streaming events ----------
 

@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.AgentContextItem;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.AgentContextKind;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.AgentTool;
+import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ChangeAction;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ChatMessage;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ChatRequest;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ChatResult;
@@ -18,6 +19,9 @@ import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.DocumentKi
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.DocumentRequest;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.DocumentResult;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ErrorCode;
+import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ExecutorStepRequest;
+import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ExecutorStepResult;
+import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.FileChange;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.InferenceParameters;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.InferenceTestRequest;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.InferenceTestResult;
@@ -26,8 +30,10 @@ import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ModelPullR
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ModelPullResult;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.PlannerStepRequest;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.PlannerStepResult;
+import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ProposedStep;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ResultEvent;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.StreamEvent;
+import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.TextEdit;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.TokenEvent;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ToolCall;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineStatus.State;
@@ -79,7 +85,7 @@ class EngineAiPipelinesTest {
 
   @Test
   void healthReportsTheProvider() {
-    assertThat(client().health().contractVersion()).isEqualTo("1.5");
+    assertThat(client().health().contractVersion()).isEqualTo("1.6");
     assertThat(client().health().providers()).isNotEmpty();
   }
 
@@ -134,6 +140,49 @@ class EngineAiPipelinesTest {
     assertThat(second.plan().steps()).isNotEmpty();
     // On the last step the engine gives the model no way to ask for a tool.
     assertThat(last.plan()).isNotNull();
+  }
+
+  @Test
+  void anExecutorStepReadsTheFileAndThenProposesAnEditOfIt() {
+    ExecutorStepResult first = executorStep(List.of(), 3);
+    ExecutorStepResult second =
+        executorStep(
+            List.of(
+                new AgentContextItem(
+                    AgentContextKind.TOOL_RESULT,
+                    "read_file \"README.md\"",
+                    "Lines 1 to 1 of 1.\n# Sample\n")),
+            2);
+
+    assertThat(first.toolCalls()).containsExactly(new ToolCall("read_file", "README.md"));
+    assertThat(first.changeSet()).isNull();
+    assertThat(second.toolCalls()).isEmpty();
+    FileChange change = second.changeSet().changes().getFirst();
+    assertThat(change.action()).isEqualTo(ChangeAction.MODIFY);
+    assertThat(change.content()).isNull();
+    assertThat(change.edits()).extracting(TextEdit::find).containsExactly("# Sample");
+  }
+
+  private static ExecutorStepResult executorStep(List<AgentContextItem> context, int stepsLeft) {
+    ResultEvent result =
+        client()
+            .executorStep(
+                new ExecutorStepRequest(
+                    UUID.randomUUID(),
+                    MODEL,
+                    "sample",
+                    "Describe the project",
+                    new ProposedStep("Change the README", "Describe it.", List.of("README.md")),
+                    1,
+                    1,
+                    null,
+                    List.of(new AgentTool("read_file", "Reads a file.")),
+                    context,
+                    stepsLeft,
+                    8192,
+                    null),
+                event -> {});
+    return EngineContract.payload(result, ExecutorStepResult.class);
   }
 
   private static PlannerStepResult plannerStep(List<AgentContextItem> context, int stepsLeft) {

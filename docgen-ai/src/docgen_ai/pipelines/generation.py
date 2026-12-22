@@ -199,9 +199,14 @@ def _strip_fence(text: str) -> str:
 
 
 def _describe(error: ValidationError) -> str:
-    """Location and type of the first problems; never the rejected values themselves."""
-    problems = [
-        f"{'.'.join(str(part) for part in item['loc']) or 'root'}: {item['type']}"
-        for item in error.errors()[:3]
-    ]
+    """Location and type of the first problems; never the rejected values themselves.
+
+    A ``value_error`` is a rule of the contract's own validators, whose messages hold no value: the
+    message is what tells the model which rule it broke.
+    """
+    problems = []
+    for item in error.errors()[:3]:
+        where = ".".join(str(part) for part in item["loc"]) or "root"
+        what = str(item["ctx"]["error"]) if item["type"] == "value_error" else item["type"]
+        problems.append(f"{where}: {what}")
     return "; ".join(problems)
