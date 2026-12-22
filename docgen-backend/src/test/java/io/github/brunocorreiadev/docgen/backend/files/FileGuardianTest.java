@@ -14,7 +14,9 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -288,5 +290,51 @@ class FileGuardianTest {
     ContextPackage pack = guardian().contextPackage(project);
 
     assertThat(pack.files()).extracting(PackagedFile::content).containsExactly("hi");
+  }
+
+  @Test
+  void theReaderRedactsAndKeepsLineNumbers() throws IOException {
+    write(
+        "notes.txt",
+        "one\n-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\nfive\npassword=hunter22\n");
+
+    var file = guardian().reader(project, guardian().inventory(project)).read("notes.txt");
+
+    assertThat(file).isPresent();
+    assertThat(file.get().redactions()).isEqualTo(2);
+    assertThat(file.get().content().split("\n", -1))
+        .containsExactly("one", "[REDACTED]", "", "", "five", "password=[REDACTED]", "");
+  }
+
+  @Test
+  void theReaderRefusesWhatTheInventoryLeftOut() throws IOException {
+    write(".gitignore", "private/\n");
+    write("private/plan.md", "secret plan");
+    write(".env", "TOKEN=abcdef123456");
+    write("image.bin", "a\0b");
+    write("App.java", "class App {}");
+    var reader = guardian().reader(project, guardian().inventory(project));
+
+    assertThat(reader.read("App.java")).isPresent();
+    for (String refused :
+        List.of(
+            "private/plan.md",
+            ".env",
+            "image.bin",
+            "missing.txt",
+            "../repo/App.java",
+            root + "/App.java")) {
+      assertThat(reader.read(refused)).as(refused).isEmpty();
+    }
+  }
+
+  @Test
+  void theInventoryKnowsWhenAFileChanged() throws IOException {
+    Path file = write("App.java", "class A {}");
+    long before = guardian().inventory(project).files().getFirst().modifiedNanos();
+    Files.setLastModifiedTime(file, FileTime.fromMillis(before / 1_000_000 + 5_000));
+
+    assertThat(guardian().inventory(project).files().getFirst().modifiedNanos())
+        .isGreaterThan(before);
   }
 }

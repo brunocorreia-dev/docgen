@@ -109,9 +109,9 @@ class ProjectInspectionServiceTest {
     List<InventoryEntry> files =
         new ArrayList<>(
             IntStream.range(0, 30)
-                .mapToObj(i -> new InventoryEntry("f" + i + ".e" + i, 1))
+                .mapToObj(i -> new InventoryEntry("f" + i + ".e" + i, 1, 0))
                 .toList());
-    files.add(new InventoryEntry("x.e7", 1));
+    files.add(new InventoryEntry("x.e7", 1, 0));
 
     List<ExtensionCount> extensions = ProjectInspectionService.extensions(files);
 

@@ -45,7 +45,7 @@ class SecretRedactorTest {
 
     SecretRedactor.Redaction redaction = SecretRedactor.redact(key);
 
-    assertThat(redaction.text()).isEqualTo("before\n[REDACTED]\nafter");
+    assertThat(redaction.text()).isEqualTo("before\n[REDACTED]\n\n\n\nafter");
     assertThat(redaction.count()).isEqualTo(1);
   }
 
@@ -91,7 +91,8 @@ class SecretRedactorTest {
     SecretRedactor.Redaction redaction = SecretRedactor.redact(text);
 
     assertThat(redaction.text())
-        .isEqualTo("[REDACTED]\n[REDACTED]\n-----BEGIN EC PRIVATE KEY----- is how the file starts");
+        .isEqualTo(
+            "[REDACTED]\n\n\n[REDACTED]\n\n\n-----BEGIN EC PRIVATE KEY----- is how the file starts");
     assertThat(redaction.count()).isEqualTo(2);
   }
 
