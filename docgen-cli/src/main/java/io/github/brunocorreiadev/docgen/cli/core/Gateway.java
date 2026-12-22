@@ -19,6 +19,7 @@ import io.github.brunocorreiadev.docgen.api.model.OperationDetailView;
 import io.github.brunocorreiadev.docgen.api.model.OperationView;
 import io.github.brunocorreiadev.docgen.api.model.PlanView;
 import io.github.brunocorreiadev.docgen.api.model.ProjectView;
+import io.github.brunocorreiadev.docgen.api.model.ReviewView;
 import io.github.brunocorreiadev.docgen.api.model.SearchResultView;
 import io.github.brunocorreiadev.docgen.api.model.SnippetResultView;
 import io.github.brunocorreiadev.docgen.api.model.StatusView;
@@ -122,6 +123,17 @@ public interface Gateway extends AutoCloseable {
 
   /** A new plan, over the files as they are now, for a task that failed. */
   TaskView replan(UUID taskId);
+
+  /** Goes back to a task whose verifications failed, with every round of corrections back. */
+  TaskView debug(UUID taskId);
+
+  /** The reviews of what a task changed, oldest first. */
+  List<ReviewView> reviews(UUID taskId);
+
+  ReviewView review(UUID taskId, int number);
+
+  /** Asks for another review of a finished task; the Reviewer works in the background. */
+  ReviewView requestReview(UUID taskId);
 
   /** Starts the approved plan of a task; the agents go on in the background. */
   ExecutionView execute(UUID taskId);

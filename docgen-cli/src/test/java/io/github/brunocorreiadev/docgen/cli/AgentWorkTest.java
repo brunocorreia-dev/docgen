@@ -138,6 +138,7 @@ class AgentWorkTest {
     Files.writeString(repository.resolve("README.md"), "# Shop\n");
     Result there;
     try (ServerCore server = ServerCore.start(data(), 0)) {
+      rejectTheProposal(here.out()); // or the next task would find it and propose nothing
       there = planAndExecute(this::cli);
     }
 
@@ -149,11 +150,21 @@ class AgentWorkTest {
             "Verification, after the last step",
             "is COMPLETED",
             "modify README.md (+2 -0)",
-            "run check (exit code 0");
+            "run check (exit code 0",
+            "Review 1 of task",
+            "Proposed for the project's memory");
     assertThat(here.err()).contains("  read_file: README.md", "The command check");
     assertThat(there.exitCode()).as(there.err()).isZero();
     assertThat(withoutTimes(there.out())).isEqualTo(withoutTimes(here.out()));
     assertThat(Files.readString(repository.resolve("README.md"))).contains("fake provider");
+  }
+
+  /** Decides, as the user would, on the note the Memory Agent proposed at the end of a task. */
+  private void rejectTheProposal(String end) {
+    Matcher note = Pattern.compile("(?m)^  ([0-9a-f]{8})  DECISION  ").matcher(end);
+    assertThat(note.find()).as(end).isTrue();
+    Result rejected = cli().run("memory", "reject", note.group(1), "--yes");
+    assertThat(rejected.exitCode()).as(rejected.err()).isZero();
   }
 
   private static Result planAndExecute(Supplier<CliRunner> cli) {

@@ -10,6 +10,8 @@ import io.github.brunocorreiadev.docgen.api.model.StatusView;
 import io.github.brunocorreiadev.docgen.api.model.TaskView;
 import io.github.brunocorreiadev.docgen.api.server.ServerDiscovery;
 import io.github.brunocorreiadev.docgen.api.system.ApiVersion;
+import io.github.brunocorreiadev.docgen.backend.settings.Settings;
+import io.github.brunocorreiadev.docgen.backend.settings.SettingsService;
 import io.github.brunocorreiadev.docgen.backend.tasks.PlanDraft;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskService;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskState;
@@ -140,6 +142,24 @@ class RemoteGatewayTest {
 
     // 202 Accepted with the cancelled task in the body.
     assertThat(remote.cancel(cancelled).state()).isEqualTo("CANCELLED");
+  }
+
+  /** Both sides refuse with the same code and the same sentence. */
+  @Test
+  void reviewsAndDebugAreReadAndRefusedAsInProcess() {
+    UUID task = waitingForPlan("Nothing to review yet");
+
+    assertThat(remote.reviews(task)).isEqualTo(local.reviews(task)).isEmpty();
+    assertRefused(() -> remote.review(task, 1), ExitCodes.NOT_FOUND, "NOT_FOUND")
+        .satisfies(
+            e -> assertThat(e.getMessage()).contains("The task has no review with this number."));
+    assertRefused(() -> remote.debug(task), ExitCodes.CONFLICT, "INVALID_STATE")
+        .satisfies(e -> assertThat(e.getMessage()).contains("no verification failed"));
+    server.service(SettingsService.class).set(Settings.AI_MODEL, "test-model");
+    assertRefused(() -> remote.requestReview(task), ExitCodes.CONFLICT, "INVALID_STATE")
+        .satisfies(e ->
+            assertThat(e.getMessage())
+                .contains("The task is not over: it is reviewed at its end."));
   }
 
   @Test

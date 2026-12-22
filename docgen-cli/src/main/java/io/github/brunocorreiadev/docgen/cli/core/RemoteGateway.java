@@ -27,6 +27,7 @@ import io.github.brunocorreiadev.docgen.api.model.ProjectPageView;
 import io.github.brunocorreiadev.docgen.api.model.ProjectUpdate;
 import io.github.brunocorreiadev.docgen.api.model.ProjectView;
 import io.github.brunocorreiadev.docgen.api.model.RejectionDecision;
+import io.github.brunocorreiadev.docgen.api.model.ReviewView;
 import io.github.brunocorreiadev.docgen.api.model.SearchResultView;
 import io.github.brunocorreiadev.docgen.api.model.SnippetResultView;
 import io.github.brunocorreiadev.docgen.api.model.StatusView;
@@ -343,6 +344,28 @@ public final class RemoteGateway implements Gateway {
   @Override
   public TaskView replan(UUID taskId) {
     return post("/tasks/" + taskId + "/replan", null, TaskView.class);
+  }
+
+  @Override
+  public TaskView debug(UUID taskId) {
+    return post("/tasks/" + taskId + "/debug", null, TaskView.class);
+  }
+
+  @Override
+  public List<ReviewView> reviews(UUID taskId) {
+    return send(
+        request("/tasks/" + taskId + "/reviews").GET().build(),
+        new TypeReference<List<ReviewView>>() {});
+  }
+
+  @Override
+  public ReviewView review(UUID taskId, int number) {
+    return get("/tasks/" + taskId + "/reviews/" + number, ReviewView.class);
+  }
+
+  @Override
+  public ReviewView requestReview(UUID taskId) {
+    return post("/tasks/" + taskId + "/reviews", null, ReviewView.class);
   }
 
   @Override

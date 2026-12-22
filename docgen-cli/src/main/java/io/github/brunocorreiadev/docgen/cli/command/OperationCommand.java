@@ -81,7 +81,8 @@ public final class OperationCommand implements Callable<Integer> {
   @Command(
       name = "show",
       description = {
-        "Show an operation: the diff of each file, or the command and its output.",
+        "Show an operation: the diff of each file, the command and its output, or the correction"
+            + " it asks for.",
         "The diff shows the files as they are, with any secret they have."
       })
   static final class Show implements Callable<Integer> {
@@ -157,7 +158,8 @@ public final class OperationCommand implements Callable<Integer> {
       description = {
         "Reject an operation; nothing of it is done.",
         "After a rejected change the agents propose another one with your comment. A rejected"
-            + " deletion or command is left out, and the execution goes on."
+            + " deletion or command is left out, and the execution goes on. A rejected correction"
+            + " ends the task."
       })
   static final class Reject implements Callable<Integer> {
 

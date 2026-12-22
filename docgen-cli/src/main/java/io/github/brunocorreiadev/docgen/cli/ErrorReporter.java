@@ -11,6 +11,7 @@ import io.github.brunocorreiadev.docgen.backend.files.RepositoryPathException;
 import io.github.brunocorreiadev.docgen.backend.knowledge.KnowledgeException;
 import io.github.brunocorreiadev.docgen.backend.memory.MemoryException;
 import io.github.brunocorreiadev.docgen.backend.persistence.DatabaseKeyException;
+import io.github.brunocorreiadev.docgen.backend.reviews.ReviewException;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskException;
 import io.github.brunocorreiadev.docgen.backend.workspace.WorkspaceException;
 import io.github.brunocorreiadev.docgen.cli.core.AgentHints;
@@ -105,6 +106,7 @@ final class ErrorReporter implements IExecutionExceptionHandler, IParameterExcep
       case KnowledgeException e -> knowledge(e);
       case AgentException e -> agent(e);
       case ExecutionException e -> execution(e);
+      case ReviewException e -> review(e);
       case CommandException e -> command(e);
       case RepositoryPathException e -> repositoryPath(e);
       case EngineUnavailableException e ->
@@ -240,6 +242,24 @@ final class ErrorReporter implements IExecutionExceptionHandler, IParameterExcep
               "One or more fields are invalid: model is not a valid model name.",
               null);
     };
+  }
+
+  private static Failure review(ReviewException e) {
+    if (e.reason() == ReviewException.Reason.REVIEW_NOT_FOUND) {
+      return new Failure(
+          ExitCodes.NOT_FOUND, "NOT_FOUND", "The task has no review with this number.", null);
+    }
+    String why =
+        switch (e.reason()) {
+          case TASK_NOT_OVER -> "The task is not over: it is reviewed at its end.";
+          case NOTHING_TO_REVIEW -> "The task changed no file.";
+          default -> "A review of the task is already running.";
+        };
+    return new Failure(
+        ExitCodes.CONFLICT,
+        "INVALID_STATE",
+        why,
+        "Run 'docgen task show <task>' to see its state.");
   }
 
   private static Failure execution(ExecutionException e) {
