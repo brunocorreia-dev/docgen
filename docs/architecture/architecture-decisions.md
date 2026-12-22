@@ -654,6 +654,25 @@ Este documento continua a numeração do [registro de decisões](../arquitetura/
       achar, não cria outra e registra qual já existe.
   13. **Eventos.** `review.finished`, `memory.note_changed` e `memory.status_changed`, sem o texto da
       nota nem dos achados: quem recebe lê pela API.
+  14. **Análise iniciada pelo servidor** (herdada da B6). Uma análise é uma operação da fila que já
+      existia, seguida pelo id e pelo evento `analysis.state_changed`; não ganhou tabela nova. Há uma
+      por projeto de cada vez. Quando a vez dela chega, a engine é iniciada se estiver parada. O
+      `docgen analyze` usa o mesmo caminho com e sem servidor. O `docgen init` continua só no processo:
+      ele prepara a pasta de dados, e um servidor ligado já a preparou.
+- **Precisões tomadas na implementação:**
+  - Um plano novo zera a contagem de correções.
+  - Uma correção aprovada que ainda não tinha começado quando o DocGen parou é retirada na retomada, e
+    as verificações recomeçam: a causa pode não ser mais a mesma.
+  - Uma verificação só conta para a revisão se rodou depois da última mudança nos arquivos.
+  - Um arquivo de licença não é documentação para o Documenter, e ele nunca apaga arquivos.
+  - Notas parecidas: mesmo título no projeto, sem contar maiúsculas e acentos, ou 60% ou mais das
+    palavras distintas das duas em comum. Propostas contam; relatórios de tarefa não; notas globais só
+    contam pelas palavras.
+  - O relatório é gravado ainda em `REVIEWING`, só para tarefas que terminam. Há um por tarefa, que é
+    atualizado se ela for refeita, a menos que o usuário o tenha editado no vault.
+  - O Memory Agent não roda quando nada mudou, nem quando a tarefa já tem notas propostas por ele.
+  - Se o usuário tornou uma categoria automática (`docgen.memory.automatic-categories`), a nota dela é
+    gravada direto, como a D-45 já dizia.
 - **O que não muda:** uma rota da engine por agente (contrato 1.7), sem estado; ferramentas só de
   leitura; tudo o que chega ao modelo passa pelo guardião e pela redação de segredos; o texto do modelo
   não consegue escrever a marca `[DocGen]`.

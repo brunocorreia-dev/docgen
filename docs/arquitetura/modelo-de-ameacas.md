@@ -260,6 +260,21 @@ Alterações de arquivos e comandos declarados. Os testes ficam em `docgen-backe
 | T-51 | Coberto | Declarar, remover e ligar comandos responde `403 TOKEN_REQUIRED` a uma sessão, antes de qualquer consulta. O proxy de desenvolvimento da GUI também tem o token: por isso uma requisição com `Origin` ou `Sec-Fetch-*`, que a página não pode tirar, é recusada mesmo com ele. Não cobre um processo do próprio usuário que leia `server.json` (seção 1) nem um proxy alterado para remover esses cabeçalhos | `ExecutionsApiTest` (`aSessionReadsTheCommandsButCannotChangeThem`, `theTokenIsNotEnoughForAPageBehindTheDevelopmentProxy`), `ContractConformanceTest` |
 | T-52 | Coberto no que é possível (risco aceito, seção 6) | Execução desligada até o usuário ligar; ambiente por lista do que passa; a aprovação perde o valor se a declaração mudar, se os comandos forem desligados ou se a pré-aprovação que a sustentava for retirada; um tempo-limite reduzido vale para o que já estava aprovado | `CommandProcessTest.onlyVariablesABuildNeedsArePassedOn`, `ExecutionFlowTest` (`anApprovalIsVoidWhenTheDeclarationChangedOrCommandsWereTurnedOff`, `aWithdrawnPreapprovalNoLongerLetsItsOperationRun`, `whatChangedWhileAVerificationWaitedIsAskedAgainBeforeAnyOfThemRuns`), `ExecutionAgentsTest.aPreapprovalWithdrawnWhileTheModelWorksMakesTheCommandAsk` |
 
+### 7.2. Conferência da B7.3 (2026-12-22)
+
+Revisão, correção, documentação e memória da tarefa. Os testes ficam em `docgen-backend/src/test`.
+
+| ID | Situação | Controle conferido | Testes |
+|---|---|---|---|
+| T-53 | Coberto no que é possível (risco aceito na D-49) | O modelo não escreve o veredito: ele sai dos achados. Os achados por regra são marcados como do DocGen e dizem os arquivos que o modelo não recebeu; uma revisão que falha guarda esses achados e o histórico diz que não houve revisão. O Reviewer pode ser enganado, e por isso não autoriza nada | `ReviewServiceTest.theVerdictComesFromTheFindingsOfTheModel`, `aFailedReviewKeepsWhatTheRulesFound`, `ClosingAgentsTest.theReviewSeesTheWholeChangeWithoutSecretsAndASeriousFindingAsksForACorrection` |
+| T-54 | Coberto | Uma correção é uma operação com aprovação própria e não muda arquivo nenhum; cada diff dela é pedido depois. O Debugger só tem ferramentas de leitura. O Documenter é recusado fora da documentação. Rodadas de correção limitadas | `ClosingAgentsTest` (`aFailedVerificationIsExplainedAndCorrectedWithTheUsersYes`, `aRefusedCorrectionStopsTheTaskAndDebugAsksForAnother`, `correctionsThatDoNotHelpAreLimited`, `theDocumenterCanTouchNothingElse`), `CorrectionTest`, `FileKindsTest` |
+| T-55 | Coberto | Notas de um modelo ficam `PROPOSED`, fora da busca, até o usuário aprovar; notas parecidas não são repetidas; o relatório não passa por modelo e nunca sobrescreve o texto do usuário; os eventos não levam o texto das notas | `ClosingAgentsTest.theTaskLeavesItsReportAndProposalsTheUserHasToApprove`, `MemoryWritingTest` (`aTaskHasOneReportWhichIsBroughtUpToDateButNeverOverTheUsersWords`, `aNoteWithTheSameTitleOrWordsIsFoundBeforeAnotherIsWritten`, `whoeverFollowsTheEventsLearnsOfAChangeWithoutItsText`) |
+
+A análise iniciada pela API não abre um caminho novo até o modelo: é a mesma do `docgen analyze`, com o
+guardião de arquivos e a redação de segredos (T-03). O que muda é quem pode pedir: qualquer cliente
+autenticado. Uma análise por projeto de cada vez impede que uma página encha a fila
+(`AnalysisRunsTest.aProjectIsAnalyzedOnceAtATimeAndAQueuedAnalysisCanBeCancelled`).
+
 ## 8. Manutenção deste documento
 
 - Toda funcionalidade nova que cruza uma fronteira (B1–B6) atualiza este documento no mesmo PR.

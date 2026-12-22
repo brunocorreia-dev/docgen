@@ -34,8 +34,8 @@
 ## Transformação CLI-first (aprovada em 2026-12-19)
 
 Auditoria e plano para levar o DocGen de aplicativo desktop JavaFX a plataforma CLI-first com
-API local, agentes e memória. As decisões viraram os ADRs 0011 a 0016. As fases B0 a B6 e a primeira
-entrega da B7 (Orchestrator e Planner) estão prontas; o estado de cada uma está no roadmap do backend.
+API local, agentes e memória. As decisões viraram os ADRs 0011 a 0016. As fases B0 a B7 estão
+prontas; o estado de cada uma está no roadmap do backend.
 
 | Documento | Conteúdo |
 |---|---|

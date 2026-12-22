@@ -23,6 +23,12 @@ o Java e a engine tem o seu próprio registro em
   Nada é escrito sem o seu "sim", apagar um arquivo é uma pergunta à parte, e `docgen operation` decide
   pelo número. O projeto precisa permitir escrita com `docgen project allow-writes`
   ([guia](docs/cli/README.md#13-executar-um-plano-docgen-execute)).
+- Revisão e depuração: no fim de cada execução, um agente revisa o que mudou, e `docgen review` mostra
+  os achados. Quando uma verificação falha, um agente procura a causa e propõe uma correção, que só
+  acontece se você aceitar; `docgen debug` pede de novo
+  ([guia](docs/cli/README.md#131-quando-uma-verificação-falha-docgen-debug)).
+- Documentação e memória da tarefa: um agente propõe atualizar a documentação do projeto junto com o
+  código, o DocGen guarda um relatório de cada tarefa, e um agente pode propor até 3 notas de memória.
 - Comandos do projeto: `docgen project command` declara o que o DocGen pode rodar, por exemplo os
   testes depois de cada plano. Desligados por padrão. Um comando roda com as permissões do usuário: o
   DocGen não é um sandbox ([guia](docs/cli/README.md#14-comandos-do-projeto-docgen-project-command)).
@@ -31,7 +37,7 @@ o Java e a engine tem o seu próprio registro em
   ([guia](docs/cli/README.md#11-arquitetura-e-busca-no-projeto)).
 - Servidor local `docgen serve`, só em `127.0.0.1`, com a API REST em `/api/v1`
   ([contrato](docs/api/openapi.yaml)) e eventos em tempo real. Com ele rodando, a CLI manda o
-  trabalho para ele.
+  trabalho para ele, inclusive o `docgen analyze`.
 - Memória: `docgen memory` guarda preferências, convenções, decisões e contexto dos projetos no banco
   ou num vault do Obsidian, com busca por palavras. O DocGen só escreve na pasta `DocGen/` do vault,
   e o que um agente propuser espera aprovação ([guia](docs/cli/README.md#10-memória-docgen-memory)).
@@ -40,6 +46,8 @@ o Java e a engine tem o seu próprio registro em
 
 ### Limitações conhecidas
 
+- A qualidade dos planos, das alterações e das revisões ainda não foi medida com modelos reais. Uma
+  revisão sem achados não quer dizer que está tudo certo.
 - Os comandos que abrem o banco levam de 6 a 7 segundos; com `docgen serve` rodando, cerca de 1
   ([D-44](docs/architecture/architecture-decisions.md#d-44)).
 - A CLI e o aplicativo desktop não usam a mesma pasta de dados ao mesmo tempo: o segundo a abrir

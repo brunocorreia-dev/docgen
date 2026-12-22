@@ -180,8 +180,8 @@ Regras:
 | 8 | Execução por etapas | Executor (alterações propostas → aprovadas → aplicadas) | `EXECUTING` |
 | 9 | Testes | Comandos permitidos [D-35] | `VALIDATING` |
 | 10 | Revisão | Reviewer | `REVIEWING` |
-| 11 | Correção | Debugger + Executor (iterações limitadas) | `EXECUTING` |
-| 12 | Documentação | Documenter (alterações de documentação entram no plano como etapas) | `EXECUTING` |
+| 11 | Correção | Debugger + Executor, com o "sim" do usuário (iterações limitadas) [D-49] | `EXECUTING` |
+| 12 | Documentação | Documenter: uma etapa acrescentada **antes** das verificações, para também ser verificada e revisada [D-49] | `EXECUTING` |
 | 13 | Registro de memória | Memory Agent (propostas de notas; escrita controlada) | na conclusão |
 | 14 | Relatório | Orchestrator (determinístico, a partir do histórico) | `COMPLETED` |
 
@@ -215,7 +215,7 @@ Regras (implementadas em código, como o `OperationState` da v0.1):
 | Cancelamento | Qualquer estado não final → `CANCELLED`, e a aprovação pendente é retirada. A etapa em andamento recebe pedido de cancelamento (engine e comandos) antes da transição. A transição é imediata: o Orchestrator vê a decisão, cancela a chamada à engine em andamento e para na verificação seguinte; nada que o agente faça depois muda a tarefa (B7.1). |
 | Falha | Qualquer estado não final → `FAILED`, com `failure_code` estável (`ENGINE_UNAVAILABLE`, `INTERRUPTED`, `VALIDATION_ERROR`, `ITERATION_LIMIT`…) e `recoverable`. |
 | Aprovação | `WAITING_APPROVAL` guarda o **tipo** da aprovação (`PLAN` ou `OPERATION`) e o objeto aprovado (versão do plano, conjunto de alterações, comando). Aprovar ou recusar uma versão que não é a pendente é recusado (`APPROVAL_OUTDATED`). Plano aprovado → `APPROVED`; plano recusado → `PLANNING`, com o comentário como entrada; operação aprovada ou recusada → `EXECUTING`, que segue com a resposta. A aprovação de plano nunca é dada por `--yes` (D-35). |
-| Correção | `VALIDATING → EXECUTING` e `REVIEWING → EXECUTING` contam iterações; acima do limite configurado → `FAILED(ITERATION_LIMIT)`. |
+| Correção | `VALIDATING → EXECUTING` e `REVIEWING → EXECUTING` contam iterações, e cada correção é aprovada pelo usuário antes. Acima do limite configurado: com uma verificação falhando → `FAILED(ITERATION_LIMIT)`, retomável; com a revisão pedindo mudanças → `COMPLETED`, com os achados abertos [D-49]. |
 | Finais | `COMPLETED` e `CANCELLED` são finais. `FAILED` é final, exceto por **retomada** explícita quando `recoverable = true` [D-42]. |
 | Auditoria | Toda transição grava `task_transition` (de, para, motivo, ator, instante): é o histórico de estados da tarefa. As decisões e os efeitos fora do banco (tarefa criada, plano enviado, aprovação pedida, concedida ou recusada, cancelamento, falha, retomada, arquivo escrito) vão para `audit_event`, sem conteúdo de arquivo, prompt ou segredo. Cada transição também vira evento de domínio (`domain_event`) na mesma transação: `task.created`, `task.state_changed` e, conforme o destino, `task.failed` ou `task.completed`. A API os transmite por SSE (§10). |
 
@@ -277,7 +277,7 @@ Regras (implementadas em código, como o `OperationState` da v0.1):
 - Atividades de agente e chamadas de ferramenta são gravadas (`agent_activity`, V9) e publicadas como
   eventos (`agent.activity`, `tool.result`).
 
-### 6.4. O que existe hoje (B7.2)
+### 6.4. O que existe hoje (B7.3)
 
 | Parte | Como funciona |
 |---|---|
@@ -288,11 +288,17 @@ Regras (implementadas em código, como o `OperationState` da v0.1):
 | Executor | Uma etapa do plano por vez. Devolve pedidos de ferramenta **ou** alterações: criar, trocar um trecho que existe no arquivo, apagar. O Java confere e calcula o diff antes de o usuário ver; o que não passa volta ao modelo com o motivo |
 | Operações | Pacote `executions` (V10). Cada operação (`CHANGE_SET`, `DELETION` ou `COMMAND`) tem um número por tarefa e uma aprovação própria. A escrita confere o hash de cada arquivo, é tudo ou nada e pode ser repetida depois de uma queda |
 | Comandos | Pacote `commands` (V11): declarados por projeto, desligados por padrão, sem shell, com tempo limite, ambiente filtrado e saída limitada e mascarada. O modelo só escolhe pelo nome. Os de verificação rodam em `VALIDATING`, depois da última etapa |
-| Interfaces | `POST /tasks`, `GET /agents`, `GET /tasks/{taskId}/activity`, `POST /tasks/{taskId}/execute` e os endpoints de Executions; `docgen plan "<pedido>"`, `docgen agent list/status`, `docgen execute`, `docgen operation`, `docgen project command` |
+| Documenter | Depois da última etapa do plano, propõe alterações só em arquivos que o mapa do projeto reconhece como documentação; o Java recusa os outros. Recusado duas vezes, fica de fora |
+| Debugger | Recebe a saída das verificações que falharam, lê o que precisar e devolve a causa provável com uma correção, ou diz que mudar arquivos não resolve. A correção é uma operação `CORRECTION`: aprovada, vira mais uma etapa do Executor |
+| Reviewer | Compara cada arquivo antes da execução com o que está no disco e devolve achados. O Java calcula o veredito e acrescenta achados por regra. Fica na tabela `review` (V13) |
+| Memória da tarefa | Um relatório montado pelo Java e, do Memory Agent, até 3 notas propostas, sem repetir as que já existem |
+| Análise do projeto | Pacote `analysis`: a mesma análise do `docgen analyze`, pedida pela API e acompanhada pelo id |
+| Interfaces | `POST /tasks`, `GET /agents`, `GET /tasks/{taskId}/activity`, `POST /tasks/{taskId}/execute` e os endpoints de Executions; `docgen plan "<pedido>"`, `docgen agent list/status`, `docgen execute`, `docgen operation`, `docgen project command`, `docgen review`, `docgen debug` |
 
-As regras de detalhe estão na [D-48](architecture-decisions.md#d-48). Enquanto o Reviewer não existe
-(B7.3), `REVIEWING` passa direto a `COMPLETED`, com o motivo no histórico: quem revisa é o usuário, a
-cada aprovação.
+As regras de detalhe estão na [D-48](architecture-decisions.md#d-48) e na
+[D-49](architecture-decisions.md#d-49). A revisão é uma ajuda, não uma barreira: quem decide é o
+usuário, a cada aprovação. Documenter, Reviewer e Memory Agent nunca derrubam a tarefa; se um deles não
+consegue terminar, o histórico diz.
 
 **Limite aceito:** o DocGen não é um sandbox. Um comando declarado roda código do projeto com as
 permissões do usuário, inclusive o código que um agente propôs e o usuário aprovou.
@@ -330,7 +336,7 @@ Cada nota escrita pelo DocGen tem frontmatter YAML com `docgen_id`, `title`, `ca
 | Não modificar notas arbitrárias | Escrita só dentro de `<vault>/DocGen/`, com o mesmo controle de caminho do guardião (real path, contenção, sem symlinks). |
 | Preservar edições do usuário | Toda escrita compara o arquivo com a última versão que o DocGen leu ou gravou; se ele mudou, a escrita é recusada (`NOTE_CONFLICT`). A mudança de um agente numa nota que o usuário editou vira proposta de revisão [D-45]. |
 | Identificar origem e data | Frontmatter obrigatório; validado ao escrever. |
-| Evitar duplicações | Chave natural por categoria/projeto/título normalizado (`NOTE_EXISTS`). A busca de notas parecidas antes de criar fica para o Memory Agent (B7). |
+| Evitar duplicações | Chave natural por categoria/projeto/título normalizado (`NOTE_EXISTS`). Antes de uma proposta do Memory Agent, o Java procura notas parecidas do projeto e, se achar, não cria outra (D-49). |
 | Escrita controlada | Notas propostas por agentes ficam pendentes até aprovação, exceto categorias configuradas como automáticas (ex.: relatório de sessão). |
 | Busca | Índice lexical (BM25) no H2 [D-41], atualizado por mtime/hash; embeddings ficam fora até haver justificativa medida. |
 | Desconectar | Remove a configuração e o índice; as notas permanecem no vault. |
