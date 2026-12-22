@@ -83,8 +83,7 @@ class EngineAgentGateway implements AgentModelGateway {
 
   private PlannerStepResult call(
       AgentRun run, UUID projectId, String model, RequestFactory request) {
-    requireEngine();
-    run.check();
+    requireEngine(run);
     AiTicket<PlannerStepResult> ticket =
         ai.submit(
             Lane.INFERENCE,
@@ -108,11 +107,13 @@ class EngineAgentGateway implements AgentModelGateway {
   }
 
   /** In the CLI and the server the engine starts on demand: here, before the first step. */
-  private void requireEngine() {
+  private void requireEngine(AgentRun run) {
     if (engine.status().state() == EngineStatus.State.AVAILABLE) {
       return;
     }
     EngineStatus status = engine.start();
+    // Ctrl+C in the CLI stops the engine too, to end a start that hangs: that is no engine failure.
+    run.check();
     if (status.state() != EngineStatus.State.AVAILABLE) {
       throw new AgentFailure(
           ENGINE_UNAVAILABLE,
