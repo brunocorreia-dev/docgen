@@ -1,4 +1,4 @@
-package io.github.brunocorreiadev.docgen.backend.memory;
+package io.github.brunocorreiadev.docgen.backend.search;
 
 import static org.assertj.core.api.Assertions.assertThat;
 

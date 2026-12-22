@@ -1,4 +1,4 @@
-package io.github.brunocorreiadev.docgen.backend.memory;
+package io.github.brunocorreiadev.docgen.backend.search;
 
 import java.text.Normalizer;
 import java.util.ArrayList;
@@ -8,17 +8,18 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
- * The tokenizer of the lexical index (D-41). A term is a run of letters and digits, folded so that
- * a search does not depend on case or accents: "Autenticação" and "autenticacao" are the same term,
- * which matters for notes written in Portuguese and searched from a keyboard without accents.
+ * The tokenizer of every lexical search: the memory's notes (D-41) and the project's snippets
+ * (D-46). A term is a run of letters and digits, folded so that a search does not depend on case or
+ * accents: "Autenticação" and "autenticacao" are the same term, which matters for notes written in
+ * Portuguese and searched from a keyboard without accents.
  *
  * <p>No stemming: "autenticação" and "autenticações" stay different terms. A stemmer per language
  * is a later refinement, decided with measurements (ADR 0016).
  */
-final class Terms {
+public final class Terms {
 
-  /** Longest term kept, the size of {@code memory_index_term.term}. */
-  static final int MAX_TERM_LENGTH = 64;
+  /** Longest term kept; also the size of {@code memory_index_term.term}. */
+  public static final int MAX_TERM_LENGTH = 64;
 
   private static final Pattern MARKS = Pattern.compile("\\p{M}+");
   private static final Pattern SEPARATORS = Pattern.compile("[^\\p{L}\\p{N}]+");
@@ -42,7 +43,7 @@ final class Terms {
    * that grows with the square of the run, and nothing here needs them sorted. What is left are the
    * few marks each accented letter decomposes to.
    */
-  static String fold(String text) {
+  public static String fold(String text) {
     String bare = MARKS.matcher(text).replaceAll("");
     String decomposed = Normalizer.normalize(bare, Normalizer.Form.NFKD);
     String plain = MARKS.matcher(decomposed).replaceAll("").toLowerCase(Locale.ROOT);
@@ -50,7 +51,7 @@ final class Terms {
   }
 
   /** The terms of {@code text} in order, repeated as they occur; stop words left out. */
-  static List<String> of(String text) {
+  public static List<String> of(String text) {
     List<String> terms = new ArrayList<>();
     String folded = fold(text);
     if (folded.isEmpty()) {
@@ -64,8 +65,17 @@ final class Terms {
       if (word.length() == 1 && !Character.isDigit(word.charAt(0))) {
         continue;
       }
-      terms.add(NoteText.truncate(word, MAX_TERM_LENGTH));
+      terms.add(truncate(word));
     }
     return terms;
+  }
+
+  /** At most {@link #MAX_TERM_LENGTH} chars, never half of a surrogate pair. */
+  private static String truncate(String word) {
+    if (word.length() <= MAX_TERM_LENGTH) {
+      return word;
+    }
+    boolean split = Character.isHighSurrogate(word.charAt(MAX_TERM_LENGTH - 1));
+    return word.substring(0, split ? MAX_TERM_LENGTH - 1 : MAX_TERM_LENGTH);
   }
 }
