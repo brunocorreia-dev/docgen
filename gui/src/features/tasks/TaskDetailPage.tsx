@@ -33,7 +33,12 @@ import { Panel } from '@/components/ui/Panel';
 import { useTaskAction, useTaskDetail, type TaskLifecycleAction } from '@/hooks/useTasks';
 import { formatDurationMs, formatShortTimestamp } from '@/lib/format';
 import { isApiError } from '@/services/api/errors';
-import type { AffectedFile, TaskIssueSeverity, TaskStepStatus } from '@/types/domain';
+import {
+  hasDisallowedCommentCharacters,
+  type AffectedFile,
+  type TaskIssueSeverity,
+  type TaskStepStatus,
+} from '@/types/domain';
 
 function stepTone(status: TaskStepStatus): NonNullable<BadgeProps['tone']> {
   switch (status) {
@@ -169,15 +174,28 @@ export function TaskDetailPage() {
     if (!pendingAction) return;
     const trimmedNote = actionNote.trim();
 
-    // OpenAPI 0.1.1-draft `RejectionDecision` requires a non-empty comment (1..4000 chars).
-    if (pendingAction === 'reject' && !trimmedNote) {
-      setNoteValidationError('A comment explaining what should change is required to reject a plan.');
-      return;
+    // OpenAPI 0.2.0-draft `RejectionDecision`: non-blank comment without control/bidi chars.
+    if (pendingAction === 'reject') {
+      if (!trimmedNote) {
+        setNoteValidationError('A comment explaining what should change is required to reject a plan.');
+        return;
+      }
+      if (hasDisallowedCommentCharacters(trimmedNote)) {
+        setNoteValidationError(
+          'Rejection comments cannot contain control characters or invisible formatting characters.',
+        );
+        return;
+      }
     }
 
     setNoteValidationError(null);
     const approvalKind = task.pendingApproval?.kind ?? 'PLAN';
-    const approvalVersion = task.pendingApproval?.version ?? task.plan?.version ?? 1;
+    // Per docs/api/frontend-integration.md §6, approve/reject a PLAN using the exact Plan.version
+    // shown to the user rather than guessing a newer unseen version.
+    const approvalVersion =
+      approvalKind === 'PLAN'
+        ? (task.plan?.version ?? task.pendingApproval?.version ?? 1)
+        : (task.pendingApproval?.version ?? 1);
 
     try {
       if (pendingAction === 'reject') {

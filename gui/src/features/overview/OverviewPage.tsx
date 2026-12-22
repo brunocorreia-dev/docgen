@@ -445,38 +445,45 @@ export function OverviewPage() {
             </Link>
           }
         >
-          <ul className="divide-y divide-[var(--dg-border-subtle)]">
-            {snapshot.agents.map((agent) => (
-              <li key={agent.role} className="py-2 first:pt-0 last:pb-0">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <StatusDot
-                      tone={agentTone(agent.state)}
-                      active={agent.state === 'WORKING'}
-                    />
-                    <span className="text-[12px] font-medium text-[var(--dg-text-primary)]">
-                      {agent.role}
-                    </span>
+          {snapshot.agents.length === 0 ? (
+            <EmptyState
+              title="Agent runtime arrives in Backend phase B7"
+              description="GET /api/v1/agents is marked planned in OpenAPI 0.2.0-draft. No simulated agent activity is shown in live mode."
+            />
+          ) : (
+            <ul className="divide-y divide-[var(--dg-border-subtle)]">
+              {snapshot.agents.map((agent) => (
+                <li key={agent.role} className="py-2 first:pt-0 last:pb-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <StatusDot
+                        tone={agentTone(agent.state)}
+                        active={agent.state === 'WORKING'}
+                      />
+                      <span className="text-[12px] font-medium text-[var(--dg-text-primary)]">
+                        {agent.role}
+                      </span>
+                    </div>
+                    <Badge
+                      tone={
+                        agent.state === 'WORKING'
+                          ? 'info'
+                          : agent.state === 'ERROR'
+                            ? 'danger'
+                            : 'neutral'
+                      }
+                      mono
+                    >
+                      {agent.state}
+                    </Badge>
                   </div>
-                  <Badge
-                    tone={
-                      agent.state === 'WORKING'
-                        ? 'info'
-                        : agent.state === 'ERROR'
-                          ? 'danger'
-                          : 'neutral'
-                    }
-                    mono
-                  >
-                    {agent.state}
-                  </Badge>
-                </div>
-                <p className="mt-0.5 text-[11px] text-[var(--dg-text-muted)]">
-                  {agent.currentActivity ?? agent.lastResult ?? agent.responsibility}
-                </p>
-              </li>
-            ))}
-          </ul>
+                  <p className="mt-0.5 text-[11px] text-[var(--dg-text-muted)]">
+                    {agent.currentActivity ?? agent.lastResult ?? agent.responsibility}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
         </Panel>
 
         {/* Registered Projects */}

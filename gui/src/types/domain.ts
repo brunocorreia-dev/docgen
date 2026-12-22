@@ -99,12 +99,29 @@ export const ActivityItemSchema = z.object({
 });
 export type ActivityItem = z.infer<typeof ActivityItemSchema>;
 
+export const ProjectInspectionSummarySchema = z.object({
+  includedFiles: z.number().int().min(0),
+  includedBytes: z.number().int().min(0),
+  truncated: z.boolean(),
+  excludedPathsTotal: z.number().int().min(0),
+  excludedByReason: z.record(z.string(), z.number().int().min(0)),
+  extensions: z.array(
+    z.object({
+      extension: z.string(),
+      files: z.number().int().min(1),
+    }),
+  ),
+  inspectedAt: z.string(),
+});
+export type ProjectInspectionSummary = z.infer<typeof ProjectInspectionSummarySchema>;
+
 export const ProjectDetailSchema = ProjectSummarySchema.extend({
   description: z.string().nullable(),
   repositoryWriteAllowed: z.boolean(),
   createdAt: z.string(),
   structure: z.array(ProjectStructureNodeSchema),
   architecture: ProjectArchitectureInfoSchema.nullable(),
+  inspection: ProjectInspectionSummarySchema.nullable().optional(),
   recentActivity: z.array(ActivityItemSchema),
   taskCount: z.number(),
   activeTaskCount: z.number(),
@@ -136,6 +153,37 @@ export const RegisterProjectInputSchema = z.object({
     ),
 });
 export type RegisterProjectInput = z.infer<typeof RegisterProjectInputSchema>;
+
+/**
+ * Mirrors OpenAPI 0.2.0-draft `ProjectUpdate` (`PATCH /api/v1/projects/{projectId}`,
+ * merge semantics, `minProperties: 1`, `additionalProperties: false`).
+ */
+export const UpdateProjectInputSchema = z
+  .object({
+    name: z
+      .string()
+      .trim()
+      .min(1, 'Project name must not be blank.')
+      .max(100, 'Project name must be at most 100 characters.')
+      .optional(),
+    repositoryWriteAllowed: z.boolean().optional(),
+  })
+  .refine(
+    (value) => value.name !== undefined || value.repositoryWriteAllowed !== undefined,
+    'Specify at least one field to update.',
+  );
+export type UpdateProjectInput = z.infer<typeof UpdateProjectInputSchema>;
+
+/**
+ * OpenAPI 0.2.0-draft `RejectionDecision.comment` allows line breaks (`\n`, `\r`) and tabs (`\t`),
+ * but rejects other C0/C1 control characters and invisible formatting/bidi characters (e.g. U+202E).
+ */
+// eslint-disable-next-line no-control-regex
+const DISALLOWED_COMMENT_CHAR_PATTERN = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\p{Cf}]/u;
+
+export function hasDisallowedCommentCharacters(value: string): boolean {
+  return DISALLOWED_COMMENT_CHAR_PATTERN.test(value);
+}
 
 export const TaskSummarySchema = z.object({
   id: z.string(),

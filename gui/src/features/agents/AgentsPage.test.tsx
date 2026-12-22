@@ -2,10 +2,12 @@ import { QueryClient } from '@tanstack/react-query';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { AppProviders } from '@/app/providers/AppProviders';
 import { AppRoutes } from '@/app/router/AppRouter';
 import { createDocGenClient } from '@/services/api/docgenClient';
+import { ApiError } from '@/services/api/errors';
+import { createStubLiveClient } from '@/test/stubClient';
 import { AGENT_ROLES } from '@/types/domain';
 
 function renderAgentsApp() {
@@ -58,6 +60,35 @@ describe('Agents feature', () => {
     expect(within(main).getByText('PROPOSE_PLAN')).toBeInTheDocument();
     expect(
       within(main).getByText(/Generated plan v2 with 4 steps and 3 acceptance criteria/i),
+    ).toBeInTheDocument();
+  });
+
+  it('displays an honest B7 planned notice when Backend B4 returns 404 for GET /api/v1/agents', async () => {
+    const liveClient = createStubLiveClient({
+      mode: 'live',
+      baseUrl: '',
+      listAgents: vi.fn().mockRejectedValue(
+        new ApiError({
+          kind: 'NOT_FOUND',
+          status: 404,
+          code: 'NOT_FOUND',
+          message: 'Planned for phase B7',
+          retryable: false,
+        }),
+      ),
+    });
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+    render(
+      <AppProviders apiClient={liveClient} queryClient={queryClient} enableRealtime={false}>
+        <MemoryRouter initialEntries={['/agents']}>
+          <AppRoutes />
+        </MemoryRouter>
+      </AppProviders>,
+    );
+
+    expect(
+      await screen.findByText(/Agent runtime endpoint planned for Backend phase B7/i),
     ).toBeInTheDocument();
   });
 });

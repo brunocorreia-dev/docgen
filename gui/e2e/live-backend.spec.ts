@@ -5,7 +5,7 @@ const LIVE_ORIGIN = 'http://127.0.0.1:4175';
 const PROJECT_ID = '3f0c1f8e-2d4b-4c55-9a43-7f0b8f1d2a10';
 const TASK_ID = '9b2e4c11-5d0a-4f7e-8a3b-1c2d3e4f5a6b';
 
-test.describe('DocGen GUI strict live production bundle (OpenAPI 0.1.1-draft)', () => {
+test.describe('DocGen GUI strict live production bundle (OpenAPI 0.2.0-draft)', () => {
   test('never simulates data in production live mode and shows BackendUnavailableState when API is unreachable', async ({
     page,
   }) => {
@@ -19,7 +19,7 @@ test.describe('DocGen GUI strict live production bundle (OpenAPI 0.1.1-draft)', 
     await expect(page.getByRole('button', { name: /reconnect/i })).toBeVisible();
   });
 
-  test('exchanges #code=... for HttpOnly session cookie, strips hash, renders 0.1.1-draft Overview, and handles live SSE + End session', async ({
+  test('exchanges #code=... for HttpOnly session cookie, strips hash, renders 0.2.0-draft Overview, and handles live SSE + End session', async ({
     page,
   }) => {
     let taskState: 'WAITING_APPROVAL' | 'APPROVED' = 'WAITING_APPROVAL';
@@ -68,8 +68,8 @@ test.describe('DocGen GUI strict live production bundle (OpenAPI 0.1.1-draft)', 
         contentType: 'application/json',
         body: JSON.stringify({
           application: '0.2.0',
-          apiContract: '0.1.1-draft',
-          engineContract: '1.4',
+          apiContract: '0.2.0-draft',
+          engineContract: '1',
         }),
       });
     });
@@ -120,36 +120,39 @@ test.describe('DocGen GUI strict live production bundle (OpenAPI 0.1.1-draft)', 
       });
     });
 
+    // Per OpenAPI 0.2.0-draft (Backend B4), GET /agents is x-status: planned (404) until B7
     await page.route('**/api/v1/agents', async (route) => {
       await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify([
-          {
-            id: 'planner',
-            name: 'Planner',
-            description: 'Turns a request into a plan with risks and acceptance criteria.',
-            capabilities: ['READ_SNIPPETS', 'SEARCH_MEMORY', 'PROPOSE_PLAN'],
-            status: 'IDLE',
-            currentTaskId: null,
-          },
-        ]),
+        status: 404,
+        contentType: 'application/problem+json',
+        body: JSON.stringify({
+          type: 'https://docgen.local/problems/not-found',
+          title: 'Not Found',
+          status: 404,
+          detail: 'Agents endpoint is planned for backend phase B7.',
+          code: 'NOT_FOUND',
+        }),
       });
     });
 
-    // Deliver a real named OpenAPI 0.1.1-draft SSE event triggering task refresh
+    // Deliver a real named OpenAPI 0.2.0-draft SSE event (16-digit decimal ID + actor field)
     let sseServed = false;
     await page.route('**/api/v1/events*', async (route) => {
       if (!sseServed) {
         sseServed = true;
         taskState = 'APPROVED';
         const payload = JSON.stringify({
-          id: '01JFQ3Z8K2M4N6P8R0S2T4V6X8',
+          id: '0000000000000042',
           type: 'task.state_changed',
-          timestamp: '2026-12-19T14:11:00Z',
+          timestamp: '2026-12-21T04:11:00.512304Z',
           taskId: TASK_ID,
           executionId: null,
-          payload: { from: 'WAITING_APPROVAL', to: 'APPROVED', reason: 'Approved via CLI' },
+          payload: {
+            from: 'WAITING_APPROVAL',
+            to: 'APPROVED',
+            reason: 'Approved via CLI',
+            actor: 'USER',
+          },
         });
         await route.fulfill({
           status: 200,
@@ -157,7 +160,7 @@ test.describe('DocGen GUI strict live production bundle (OpenAPI 0.1.1-draft)', 
             'Content-Type': 'text/event-stream',
             'Cache-Control': 'no-cache',
           },
-          body: `id: 01JFQ3Z8K2M4N6P8R0S2T4V6X8\nevent: task.state_changed\ndata: ${payload}\n\n`,
+          body: `id: 0000000000000042\nevent: task.state_changed\ndata: ${payload}\n\n`,
         });
         return;
       }
@@ -174,6 +177,9 @@ test.describe('DocGen GUI strict live production bundle (OpenAPI 0.1.1-draft)', 
     await expect(page.getByRole('heading', { name: 'Overview', level: 1 })).toBeVisible();
     await expect(page.getByRole('main')).toContainText('Implement JWT authentication');
     await expect(page.getByRole('main')).toContainText('APPROVED');
+    await expect(page.getByRole('main')).toContainText(
+      'Agent runtime arrives in Backend phase B7',
+    );
 
     // Launch code must be exchanged once, stripped from URL, and absent from browser storage
     expect(sessionPostedCode).toBe('8fQk2pX0bJt3Zr9wLmVn4A');

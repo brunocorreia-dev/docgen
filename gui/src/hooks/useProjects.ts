@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useWorkspace } from '@/app/providers/AppProviders';
-import type { RegisterProjectInput } from '@/types/domain';
+import type { RegisterProjectInput, UpdateProjectInput } from '@/types/domain';
 
 export function useProjects() {
   const { apiClient } = useWorkspace();
@@ -31,6 +31,41 @@ export function useRegisterProject() {
       // Keep Overview, project selector, and Projects list synchronized without page reload.
       void queryClient.invalidateQueries({ queryKey: ['projects'] });
       void queryClient.invalidateQueries({ queryKey: ['overview'] });
+    },
+  });
+}
+
+export function useUpdateProject(projectId: string) {
+  const { apiClient } = useWorkspace();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (input: UpdateProjectInput) => apiClient.updateProject(projectId, input),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['project', projectId] });
+      void queryClient.invalidateQueries({ queryKey: ['projects'] });
+      void queryClient.invalidateQueries({ queryKey: ['overview'] });
+    },
+  });
+}
+
+export function useRemoveProject() {
+  const { apiClient, activeProjectId, setActiveProjectId } = useWorkspace();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (projectId: string) => apiClient.removeProject(projectId),
+    onSuccess: (_, removedProjectId) => {
+      if (activeProjectId === removedProjectId) {
+        setActiveProjectId(null);
+      }
+      // Cancel in-flight reads and remove only inactive cache entries so a still-mounted
+      // ProjectDetailPage does not immediately re-fetch the just-deleted project with 404.
+      void queryClient.cancelQueries({ queryKey: ['project', removedProjectId] });
+      queryClient.removeQueries({ queryKey: ['project', removedProjectId], type: 'inactive' });
+      void queryClient.invalidateQueries({ queryKey: ['projects'] });
+      void queryClient.invalidateQueries({ queryKey: ['overview'] });
+      void queryClient.invalidateQueries({ queryKey: ['tasks'] });
     },
   });
 }

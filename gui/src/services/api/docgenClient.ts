@@ -19,6 +19,7 @@ import {
   SettingsSnapshotSchema,
   TaskDetailSchema,
   TaskSummarySchema,
+  UpdateProjectInputSchema,
   type AgentDetail,
   type AgentRole,
   type AgentRuntimeState,
@@ -52,6 +53,7 @@ import {
   type TaskFilterParams,
   type TaskRejectionInput,
   type TaskSummary,
+  type UpdateProjectInput,
 } from '@/types/domain';
 import {
   DEMO_AGENT_DETAILS,
@@ -71,6 +73,7 @@ import type { ApiRuntimeConfig } from './config';
 import { ApiError, isApiError } from './errors';
 import { HttpClient } from './httpClient';
 import {
+  OPENAPI_TASK_ID_PREFIX_PATTERN,
   OpenApiApprovalDecisionSchema,
   OpenApiPlanSchema,
   OpenApiProjectInspectionSchema,
@@ -96,6 +99,7 @@ import {
 export interface DataEnvelope<T> {
   data: T;
   source: DataMode;
+  nextCursor?: string | null;
 }
 
 export interface DocGenApiClient {
@@ -107,6 +111,8 @@ export interface DocGenApiClient {
   listProjects(signal?: AbortSignal): Promise<DataEnvelope<ProjectSummary[]>>;
   getProject(projectId: string, signal?: AbortSignal): Promise<DataEnvelope<ProjectDetail>>;
   registerProject(input: RegisterProjectInput): Promise<DataEnvelope<ProjectDetail>>;
+  updateProject(projectId: string, input: UpdateProjectInput): Promise<DataEnvelope<ProjectDetail>>;
+  removeProject(projectId: string): Promise<void>;
   listTasks(filters?: TaskFilterParams, signal?: AbortSignal): Promise<DataEnvelope<TaskSummary[]>>;
   getTask(taskId: string, signal?: AbortSignal): Promise<DataEnvelope<TaskDetail>>;
   approveTask(taskId: string, input?: TaskActionInput): Promise<DataEnvelope<TaskDetail>>;
@@ -178,7 +184,7 @@ const TaskListResponseSchema = z.union([OpenApiTaskPageSchema, z.array(TaskSumma
 const TaskSingleResponseSchema = z.union([TaskDetailSchema, OpenApiTaskSchema]);
 
 /**
- * Adapts an OpenAPI 0.1.1-draft `GET /api/v1/agents` item into `AgentDetail`.
+ * Adapts an OpenAPI 0.2.0-draft `GET /api/v1/agents` item into `AgentDetail`.
  * Enforces the operational invariant that an IDLE agent is never presented as actively working.
  */
 export function normalizeOpenApiAgent(item: OpenApiAgentItem): AgentDetail {
@@ -222,9 +228,9 @@ export function normalizeOpenApiAgent(item: OpenApiAgentItem): AgentDetail {
 
 /**
  * Live HTTP implementation targeting the local DocGen REST API exclusively.
- * Aligned to OpenAPI 0.1.1-draft (System, Session, Projects, Tasks, Agents, Events)
- * while keeping proposed REST clients ready for Backend phases B5–B8 (Executions, Reviews,
- * Architecture, Documentation, Memory, Models, Settings).
+ * Aligned to OpenAPI 0.2.0-draft (Backend B4: System, Session, Projects, Tasks, Events)
+ * while gracefully handling `x-status: planned` endpoints (`GET /agents` -> 404 until B7)
+ * and keeping proposed REST clients ready for Backend phases B5–B8.
  * Never contacts Ollama or local filesystem/vault paths directly from the browser.
  */
 class HttpDocGenClient implements DocGenApiClient {
@@ -255,8 +261,10 @@ class HttpDocGenClient implements DocGenApiClient {
   }
 
   /**
-   * Composes the Overview workspace directly from OpenAPI 0.1.1-draft endpoints
-   * (`GET /system/status`, `/system/version`, `/projects`, `/tasks`, `/agents`).
+   * Composes the Overview workspace directly from OpenAPI 0.2.0-draft endpoints
+   * (`GET /system/status`, `/system/version`, `/projects`, `/tasks`, and `/agents` when available).
+   * Per CHANGELOG 0.2.0-draft, `GET /agents` is `x-status: planned` (`404`) until Backend phase B7,
+   * so a `404 NOT_FOUND` on `/agents` resolves cleanly to an empty list without failing Overview.
    */
   async getOverview(signal?: AbortSignal): Promise<DataEnvelope<OverviewSnapshot>> {
     const systemStatus = await this.http.request('/api/v1/system/status', {
@@ -275,7 +283,12 @@ class HttpDocGenClient implements DocGenApiClient {
         .catch(() => null),
       this.listProjects(signal),
       this.listTasks(undefined, signal),
-      this.listAgents(signal),
+      this.listAgents(signal).catch((error: unknown) => {
+        if (isApiError(error) && error.kind === 'NOT_FOUND') {
+          return { data: [] as AgentDetail[], source: 'live' as const };
+        }
+        throw error;
+      }),
     ]);
 
     const projectNames = new Map(projectsEnvelope.data.map((project) => [project.id, project.name]));
@@ -312,10 +325,14 @@ class HttpDocGenClient implements DocGenApiClient {
       signal,
       schema: ProjectListResponseSchema,
     });
-    const projects = Array.isArray(raw)
-      ? raw
-      : raw.items.map((item) => normalizeOpenApiProjectSummary(item));
-    return { data: projects, source: 'live' };
+    if (Array.isArray(raw)) {
+      return { data: raw, source: 'live', nextCursor: null };
+    }
+    return {
+      data: raw.items.map((item) => normalizeOpenApiProjectSummary(item)),
+      source: 'live',
+      nextCursor: raw.nextCursor,
+    };
   }
 
   async getProject(projectId: string, signal?: AbortSignal): Promise<DataEnvelope<ProjectDetail>> {
@@ -353,11 +370,13 @@ class HttpDocGenClient implements DocGenApiClient {
   }
 
   async registerProject(input: RegisterProjectInput): Promise<DataEnvelope<ProjectDetail>> {
-    // OpenAPI 0.1.1-draft `ProjectCreate` enforces `additionalProperties: false` with `{ path, name }`.
-    const payload = {
+    // OpenAPI 0.2.0-draft `ProjectCreate` enforces `additionalProperties: false` with `{ path, name }`.
+    const payload: { path: string; name?: string } = {
       path: input.repositoryPath,
-      name: input.name,
     };
+    if (input.name.trim()) {
+      payload.name = input.name.trim();
+    }
     const raw = await this.http.request('/api/v1/projects', {
       method: 'POST',
       body: payload,
@@ -367,14 +386,52 @@ class HttpDocGenClient implements DocGenApiClient {
     return { data: detail, source: 'live' };
   }
 
+  async updateProject(
+    projectId: string,
+    input: UpdateProjectInput,
+  ): Promise<DataEnvelope<ProjectDetail>> {
+    // OpenAPI 0.2.0-draft `ProjectUpdate` uses JSON merge semantics with `additionalProperties: false`.
+    const validated = UpdateProjectInputSchema.parse(input);
+    const body: Record<string, unknown> = {};
+    if (validated.name !== undefined) body.name = validated.name;
+    if (validated.repositoryWriteAllowed !== undefined) {
+      body.repositoryWriteAllowed = validated.repositoryWriteAllowed;
+    }
+
+    const raw = await this.http.request(`/api/v1/projects/${encodeURIComponent(projectId)}`, {
+      method: 'PATCH',
+      body,
+      schema: ProjectSingleResponseSchema,
+    });
+    const detail = 'structure' in raw ? raw : normalizeOpenApiProjectDetail(raw);
+    return { data: detail, source: 'live' };
+  }
+
+  async removeProject(projectId: string): Promise<void> {
+    await this.http.request<void>(`/api/v1/projects/${encodeURIComponent(projectId)}`, {
+      method: 'DELETE',
+    });
+  }
+
   async listTasks(
     filters?: TaskFilterParams,
     signal?: AbortSignal,
   ): Promise<DataEnvelope<TaskSummary[]>> {
     const params = new URLSearchParams();
     if (filters?.projectId) params.set('projectId', filters.projectId);
-    // OpenAPI 0.1.1-draft `GET /tasks` filters by repeated `state` query parameter.
+    // OpenAPI 0.2.0-draft `GET /tasks` filters by repeated `state` query parameter.
     if (filters?.status && filters.status !== 'ALL') params.set('state', filters.status);
+
+    // OpenAPI 0.2.0-draft `idPrefix` matches short CLI hex IDs (8 hex chars) / UUID prefixes.
+    // Require >= 4 chars with at least one digit or hyphen so plain words like "add" stay text search.
+    const trimmedQuery = filters?.query?.trim() ?? '';
+    const usedServerIdPrefix =
+      trimmedQuery.length >= 4 &&
+      /[0-9-]/.test(trimmedQuery) &&
+      OPENAPI_TASK_ID_PREFIX_PATTERN.test(trimmedQuery);
+    if (usedServerIdPrefix) {
+      params.set('idPrefix', trimmedQuery);
+    }
 
     const querySuffix = params.toString() ? `?${params.toString()}` : '';
     const raw = await this.http.request(`/api/v1/tasks${querySuffix}`, {
@@ -383,12 +440,13 @@ class HttpDocGenClient implements DocGenApiClient {
       schema: TaskListResponseSchema,
     });
 
+    const nextCursor = Array.isArray(raw) ? null : raw.nextCursor;
     let tasks: TaskSummary[] = Array.isArray(raw)
       ? raw
       : raw.items.map((item) => normalizeOpenApiTaskSummary(item));
 
-    const queryText = filters?.query?.trim().toLowerCase() ?? '';
-    if (queryText) {
+    const queryText = trimmedQuery.toLowerCase();
+    if (queryText && !usedServerIdPrefix) {
       tasks = tasks.filter(
         (task) =>
           task.id.toLowerCase().includes(queryText) ||
@@ -397,7 +455,7 @@ class HttpDocGenClient implements DocGenApiClient {
       );
     }
 
-    return { data: tasks, source: 'live' };
+    return { data: tasks, source: 'live', nextCursor };
   }
 
   async getTask(taskId: string, signal?: AbortSignal): Promise<DataEnvelope<TaskDetail>> {
@@ -906,6 +964,69 @@ class DemoDocGenClient implements DocGenApiClient {
       structure: [],
     });
     return { data: structuredClone(created), source: 'demo' };
+  }
+
+  async updateProject(
+    projectId: string,
+    input: UpdateProjectInput,
+  ): Promise<DataEnvelope<ProjectDetail>> {
+    const validated = UpdateProjectInputSchema.parse(input);
+    const existing = this.projects.get(projectId);
+    if (!existing) {
+      throw new ApiError({
+        kind: 'NOT_FOUND',
+        status: 404,
+        code: 'NOT_FOUND',
+        message: `Project "${projectId}" was not found.`,
+        retryable: false,
+      });
+    }
+
+    const now = new Date().toISOString();
+    const updated: ProjectDetail = {
+      ...existing,
+      name: validated.name ?? existing.name,
+      repositoryWriteAllowed:
+        validated.repositoryWriteAllowed ?? existing.repositoryWriteAllowed,
+      updatedAt: now,
+    };
+    this.projects.set(projectId, updated);
+    return { data: structuredClone(updated), source: 'demo' };
+  }
+
+  async removeProject(projectId: string): Promise<void> {
+    const existing = this.projects.get(projectId);
+    if (!existing) {
+      throw new ApiError({
+        kind: 'NOT_FOUND',
+        status: 404,
+        code: 'NOT_FOUND',
+        message: `Project "${projectId}" was not found.`,
+        retryable: false,
+      });
+    }
+
+    // Mirror OpenAPI 0.2.0-draft `DELETE /projects/{projectId}` rule: refuse with 409 TASK_ACTIVE
+    // while the project still has any unfinished task.
+    const hasActiveTask = Array.from(this.tasks.values()).some(
+      (task) =>
+        task.projectId === projectId &&
+        task.status !== 'COMPLETED' &&
+        task.status !== 'CANCELLED' &&
+        task.status !== 'FAILED',
+    );
+    if (hasActiveTask) {
+      throw new ApiError({
+        kind: 'CONFLICT',
+        status: 409,
+        code: 'TASK_ACTIVE',
+        message: `Project "${existing.name}" has active tasks. Cancel active tasks before removing its registration.`,
+        retryable: false,
+      });
+    }
+
+    this.projects.delete(projectId);
+    this.architectures.delete(projectId);
   }
 
   async listTasks(filters?: TaskFilterParams): Promise<DataEnvelope<TaskSummary[]>> {
