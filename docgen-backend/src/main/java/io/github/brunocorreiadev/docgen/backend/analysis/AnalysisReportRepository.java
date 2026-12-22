@@ -10,4 +10,6 @@ interface AnalysisReportRepository extends JpaRepository<AnalysisReport, UUID> {
   List<AnalysisReport> findByProjectIdOrderByCreatedAtDesc(UUID projectId);
 
   Optional<AnalysisReport> findFirstByProjectIdOrderByCreatedAtDesc(UUID projectId);
+
+  Optional<AnalysisReport> findFirstByOperationId(UUID operationId);
 }

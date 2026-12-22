@@ -61,13 +61,21 @@ public class AnalysisService {
   public AiTicket<AnalysisReportInfo> analyze(
       UUID projectId, String model, Consumer<StreamEvent> onEvent) {
     ThreadGuard.requireNotUiThread("analyze project");
-    ProjectContext.Prepared prepared = context.prepare(projectId, model);
+    return submit(projectId, context.prepare(projectId, model), false, onEvent);
+  }
+
+  AiTicket<AnalysisReportInfo> submit(
+      UUID projectId,
+      ProjectContext.Prepared prepared,
+      boolean startsEngine,
+      Consumer<StreamEvent> onEvent) {
     return ai.submit(
         Lane.INFERENCE,
         projectId,
         OPERATION_TYPE,
         prepared.model(),
         null,
+        startsEngine,
         (client, operationId, events) -> {
           metrics.recordOperationContext(operationId, prepared.report());
           ResultEvent result =
@@ -96,6 +104,12 @@ public class AnalysisService {
         reports.findByProjectIdOrderByCreatedAtDesc(projectId).stream()
             .map(AnalysisService::toInfo)
             .toList());
+  }
+
+  /** The report an analysis ended with. */
+  Optional<AnalysisReportInfo> ofOperation(UUID operationId) {
+    return transactions.execute(
+        status -> reports.findFirstByOperationId(operationId).map(AnalysisService::toInfo));
   }
 
   /** The newest report only: older reports are neither read nor parsed. */

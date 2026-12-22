@@ -6,6 +6,7 @@ import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ErrorCode;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.StreamEvent;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineException;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineProcessManager;
+import io.github.brunocorreiadev.docgen.backend.engine.EngineStatus;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineUnavailableException;
 import io.github.brunocorreiadev.docgen.backend.metrics.MetricsService;
 import io.github.brunocorreiadev.docgen.backend.metrics.OperationMetricCollector;
@@ -42,7 +43,9 @@ public class AiOperations implements AutoCloseable {
   /** Error code of an operation that broke inside DocGen, not in the engine. */
   public static final String INTERNAL_ERROR = "INTERNAL_ERROR";
 
-  static final String ENGINE_UNAVAILABLE = "ENGINE_UNAVAILABLE";
+  /** Error code of an operation that found no engine to run it. */
+  public static final String ENGINE_UNAVAILABLE = "ENGINE_UNAVAILABLE";
+
   private static final Duration CANCEL_RETRY = Duration.ofMillis(100);
   private static final int CANCEL_ATTEMPTS = 50;
   private static final Duration CLOSE_WAIT = Duration.ofSeconds(5);
@@ -86,6 +89,24 @@ public class AiOperations implements AutoCloseable {
       String parameters,
       EngineCall<T> call,
       Consumer<StreamEvent> onEvent) {
+    return submit(lane, projectId, type, model, parameters, false, call, onEvent);
+  }
+
+  /**
+   * As above, for work that may find the engine stopped, as in the server, where it only runs once
+   * something needs it.
+   *
+   * @param startsEngine whether to start a stopped engine when the operation's turn comes
+   */
+  public <T> AiTicket<T> submit(
+      Lane lane,
+      UUID projectId,
+      String type,
+      String model,
+      String parameters,
+      boolean startsEngine,
+      EngineCall<T> call,
+      Consumer<StreamEvent> onEvent) {
     ThreadGuard.requireNotUiThread("queue AI operation");
     Objects.requireNonNull(call, "call");
     if (closed) {
@@ -95,6 +116,7 @@ public class AiOperations implements AutoCloseable {
     Job<T> job =
         new Job<>(
             new QueuedOperation(operation.id(), lane, projectId, type, model, false),
+            startsEngine,
             call,
             new OperationMetricCollector(operation.id(), onEvent == null ? event -> {} : onEvent));
     if (!workers.get(lane).add(job)) {
@@ -232,13 +254,19 @@ public class AiOperations implements AutoCloseable {
   /** One queued operation. */
   private final class Job<T> {
     final QueuedOperation info;
+    final boolean startsEngine;
     final EngineCall<T> call;
     final OperationMetricCollector collector;
     final CompletableFuture<T> future = new CompletableFuture<>();
     volatile boolean cancelRequested;
 
-    Job(QueuedOperation info, EngineCall<T> call, OperationMetricCollector collector) {
+    Job(
+        QueuedOperation info,
+        boolean startsEngine,
+        EngineCall<T> call,
+        OperationMetricCollector collector) {
       this.info = info;
+      this.startsEngine = startsEngine;
       this.call = call;
       this.collector = collector;
     }
@@ -257,6 +285,13 @@ public class AiOperations implements AutoCloseable {
         }
         operations.start(id);
         collector.markStarted();
+        if (startsEngine) {
+          requireEngine();
+          // A cancel that came while it started found no engine to pass it on to.
+          if (cancelRequested) {
+            throw cancelled("cancelled before it reached the engine");
+          }
+        }
         T value = call.run(engine.client(), id, collector);
         if (cancelRequested) {
           // The engine finished before the cancel reached it; the user still asked to stop.
@@ -279,6 +314,18 @@ public class AiOperations implements AutoCloseable {
       } catch (RuntimeException e) {
         log.error("AI operation {} failed inside DocGen", id, e);
         return finish(id, INTERNAL_ERROR, "Unexpected error: " + e.getClass().getSimpleName(), e);
+      }
+    }
+
+    private void requireEngine() {
+      if (engine.status().state() == EngineStatus.State.AVAILABLE) {
+        return;
+      }
+      EngineStatus status = engine.start();
+      if (status.state() != EngineStatus.State.AVAILABLE) {
+        throw new EngineUnavailableException(
+            "the engine is not available"
+                + (status.detail() == null ? "" : ": " + status.detail()));
       }
     }
 
