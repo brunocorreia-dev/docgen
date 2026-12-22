@@ -655,6 +655,8 @@ docgen project command enable
 - **Depois de `--`** vem o programa e os argumentos, exatamente como vão rodar, na pasta do projeto. Não
   há shell: `|`, `&&`, `*` e `$VAR` não funcionam. Para isso, declare um script do projeto. O `--` é
   obrigatório; sem ele, uma opção como `--debug` seria do DocGen, e não do programa.
+- **No Windows**, escreva a extensão de um script: `.\mvnw.cmd`, e não `./mvnw`, que é o script de Linux
+  e macOS. Só a extensão `.exe` pode ficar de fora.
 - **`--verify`** também roda o comando depois da última etapa de cada plano.
 - **`--preapproved`** roda sem perguntar. Sem essa opção, cada execução pede aprovação.
 - **`--timeout`** vai de 1 a 3600 segundos (padrão: 600).

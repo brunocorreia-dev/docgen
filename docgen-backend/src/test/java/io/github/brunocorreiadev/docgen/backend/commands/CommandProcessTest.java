@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -15,6 +16,8 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
 /** Real processes: no shell, a filtered environment, limits, and nothing left behind (ADR 0015). */
@@ -151,6 +154,16 @@ class CommandProcessTest {
     CommandResult result =
         new CommandProcess(project, List.of("./" + script.getFileName()), LONG).run();
     assertThat(result.output()).startsWith("built");
+    assertThat(result.succeeded()).isTrue();
+  }
+
+  @Test
+  @EnabledOnOs(OS.WINDOWS)
+  void onWindowsTheExtensionOfAProgramCanBeLeftOut() {
+    List<String> line = new ArrayList<>(CommandFixture.line("print", "found"));
+    line.set(0, line.getFirst().replaceFirst("\\.exe$", ""));
+    CommandResult result = new CommandProcess(project, line, LONG).run();
+    assertThat(result.output()).startsWith("found");
     assertThat(result.succeeded()).isTrue();
   }
 

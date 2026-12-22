@@ -3,6 +3,7 @@ package io.github.brunocorreiadev.docgen.backend.commands;
 import io.github.brunocorreiadev.docgen.backend.commands.CommandResult.Outcome;
 import io.github.brunocorreiadev.docgen.backend.files.SecretRedactor;
 import io.github.brunocorreiadev.docgen.backend.logging.SensitiveDataMasker;
+import io.github.brunocorreiadev.docgen.backend.platform.OperatingSystem;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskText;
 import java.io.IOException;
 import java.io.InputStream;
@@ -118,7 +119,8 @@ public final class CommandProcess {
   /**
    * A program with a folder in its name, such as {@code ./mvnw}, is one of the project: made
    * absolute, because Windows would look for it from DocGen's own folder. A bare name is found in
-   * the {@code PATH}.
+   * the {@code PATH}. Windows also runs {@code bin/java} when only {@code java.exe} is there, so
+   * the check does not refuse it.
    */
   private String program() throws IOException {
     String program = line.getFirst();
@@ -126,6 +128,9 @@ public final class CommandProcess {
       return program;
     }
     Path file = directory.resolve(program).normalize();
+    if (!Files.isRegularFile(file) && OperatingSystem.current() == OperatingSystem.WINDOWS) {
+      file = file.resolveSibling(file.getFileName() + ".exe");
+    }
     if (!Files.isRegularFile(file)) {
       throw new IOException("no such file");
     }

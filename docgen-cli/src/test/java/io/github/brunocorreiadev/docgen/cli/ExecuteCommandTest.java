@@ -192,7 +192,8 @@ class ExecuteCommandTest {
     assertThat(before[0]).as("nothing was written before the answer").contains("echo one");
     assertThat(makefile()).isEqualTo("all:\n\techo two\n");
     assertThat(person.questions).containsExactly("Write 1 file as shown (operation 1)?");
-    assertThat(result.out())
+    // The terminal's own line endings, which are \r\n on Windows, are not part of the diff.
+    assertThat(result.out().replace("\r\n", "\n"))
         .containsSubsequence(
             "Operation 1 of task " + id + ": change 1 file (WAITING_APPROVAL)",
             "What the model says it does",
