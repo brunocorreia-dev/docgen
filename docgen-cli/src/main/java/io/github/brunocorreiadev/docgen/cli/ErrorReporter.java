@@ -5,6 +5,7 @@ import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ErrorCode;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineException;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineUnavailableException;
 import io.github.brunocorreiadev.docgen.backend.files.RepositoryPathException;
+import io.github.brunocorreiadev.docgen.backend.knowledge.KnowledgeException;
 import io.github.brunocorreiadev.docgen.backend.memory.MemoryException;
 import io.github.brunocorreiadev.docgen.backend.persistence.DatabaseKeyException;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskException;
@@ -97,6 +98,7 @@ final class ErrorReporter implements IExecutionExceptionHandler, IParameterExcep
       case WorkspaceException e -> workspace(e);
       case TaskException e -> task(e);
       case MemoryException e -> memory(e);
+      case KnowledgeException e -> knowledge(e);
       case RepositoryPathException e -> repositoryPath(e);
       case EngineUnavailableException e ->
           new Failure(
@@ -212,6 +214,26 @@ final class ErrorReporter implements IExecutionExceptionHandler, IParameterExcep
       case INVALID_INPUT ->
           new Failure(
               ExitCodes.USAGE, "VALIDATION_FAILED", "Invalid input: " + detail(e) + ".", null);
+    };
+  }
+
+  private static Failure knowledge(KnowledgeException e) {
+    return switch (e.reason()) {
+      case MODULE_NOT_FOUND ->
+          new Failure(
+              ExitCodes.NOT_FOUND,
+              "NOT_FOUND",
+              "No such module.",
+              "Run 'docgen architecture' to see the modules.");
+      case INVALID_QUERY ->
+          new Failure(
+              ExitCodes.USAGE, "VALIDATION_FAILED", "Invalid input: " + detail(e) + ".", null);
+      case REPOSITORY_UNAVAILABLE ->
+          new Failure(
+              ExitCodes.CONFLICT,
+              "REPOSITORY_UNAVAILABLE",
+              "The project's repository is not available: " + detail(e) + ".",
+              "Put the repository back where it was registered and run the command again.");
     };
   }
 

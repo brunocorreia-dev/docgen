@@ -1,5 +1,7 @@
 package io.github.brunocorreiadev.docgen.cli.core;
 
+import io.github.brunocorreiadev.docgen.api.model.ArchitectureView;
+import io.github.brunocorreiadev.docgen.api.model.DependencyListView;
 import io.github.brunocorreiadev.docgen.api.model.InspectionView;
 import io.github.brunocorreiadev.docgen.api.model.MemoryStatusView;
 import io.github.brunocorreiadev.docgen.api.model.NoteCreate;
@@ -10,6 +12,7 @@ import io.github.brunocorreiadev.docgen.api.model.NoteView;
 import io.github.brunocorreiadev.docgen.api.model.PlanView;
 import io.github.brunocorreiadev.docgen.api.model.ProjectView;
 import io.github.brunocorreiadev.docgen.api.model.SearchResultView;
+import io.github.brunocorreiadev.docgen.api.model.SnippetResultView;
 import io.github.brunocorreiadev.docgen.api.model.StatusView;
 import io.github.brunocorreiadev.docgen.api.model.SyncReportView;
 import io.github.brunocorreiadev.docgen.api.model.TaskPageView;
@@ -49,6 +52,19 @@ public interface Gateway extends AutoCloseable {
   ProjectView project(UUID id);
 
   InspectionView inspect(UUID projectId);
+
+  /**
+   * What the project is made of, up to date with its files.
+   *
+   * @param refresh compute it again even if no file seems to have changed
+   */
+  ArchitectureView architecture(UUID projectId, boolean refresh);
+
+  /** Every dependency the project's manifests declare. */
+  DependencyListView dependencies(UUID projectId);
+
+  /** The parts of the project's files that best match, within {@code maxTokens} together. */
+  SnippetResultView searchSnippets(UUID projectId, String text, int limit, int maxTokens);
 
   /** One page of tasks. */
   TaskPageView tasks(TaskFilter filter);

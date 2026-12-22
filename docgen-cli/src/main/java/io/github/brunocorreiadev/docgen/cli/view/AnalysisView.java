@@ -8,10 +8,11 @@ import java.util.List;
 /**
  * The JSON of {@code docgen analyze}.
  *
- * <p>Provisional: the API has no analysis endpoint yet, so this shape belongs to the CLI only. When
- * the endpoint enters {@code docs/api/openapi.yaml} (phase B6, with the Knowledge Engine), this
- * view follows its schema and the change is recorded in the CLI documentation. Until then the field
- * names already follow the API conventions (camelCase, ISO 8601 timestamps, ids as strings).
+ * <p>Provisional: the API returns only the narrative of the latest analysis ({@code
+ * ArchitectureView}), so this shape belongs to the CLI. When the server can run analyses (phase B7)
+ * and the full report enters {@code docs/api/openapi.yaml}, this view follows its schema and the
+ * change is recorded in the CLI documentation. The field names already follow the API conventions
+ * (camelCase, ISO 8601 timestamps, ids as strings).
  *
  * <p>Built field by field from the Core's records instead of serializing them, so a change inside
  * the Core or the engine contract cannot change what scripts read.
