@@ -4,7 +4,9 @@ import io.github.brunocorreiadev.docgen.api.error.ErrorCode;
 import io.github.brunocorreiadev.docgen.api.error.Problem;
 import io.github.brunocorreiadev.docgen.api.error.Problem.FieldError;
 import io.github.brunocorreiadev.docgen.backend.agents.AgentException;
+import io.github.brunocorreiadev.docgen.backend.commands.CommandException;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineUnavailableException;
+import io.github.brunocorreiadev.docgen.backend.executions.ExecutionException;
 import io.github.brunocorreiadev.docgen.backend.files.RepositoryPathException;
 import io.github.brunocorreiadev.docgen.backend.knowledge.KnowledgeException;
 import io.github.brunocorreiadev.docgen.backend.memory.MemoryException;
@@ -104,6 +106,29 @@ class CoreProblemHandler {
               "One or more fields are invalid.",
               List.of(new FieldError("model", "is not a valid model name")),
               request);
+    };
+  }
+
+  @ExceptionHandler(ExecutionException.class)
+  ResponseEntity<Problem> execution(ExecutionException e, HttpServletRequest request) {
+    return switch (e.reason()) {
+      case EXECUTION_NOT_FOUND -> problem(ErrorCode.NOT_FOUND, "No such execution.", request);
+      case OPERATION_NOT_FOUND ->
+          problem(ErrorCode.NOT_FOUND, "The task has no operation with this number.", request);
+      case WRITE_NOT_ALLOWED ->
+          problem(
+              ErrorCode.WRITE_NOT_ALLOWED,
+              "The project does not allow DocGen to write into its repository.",
+              request);
+    };
+  }
+
+  @ExceptionHandler(CommandException.class)
+  ResponseEntity<Problem> command(CommandException e, HttpServletRequest request) {
+    return switch (e.reason()) {
+      case COMMAND_NOT_FOUND -> problem(ErrorCode.NOT_FOUND, "No such command.", request);
+      case INVALID_COMMAND, TOO_MANY_COMMANDS ->
+          problem(ErrorCode.VALIDATION_FAILED, "Invalid input: " + e.detail() + ".", request);
     };
   }
 

@@ -1,5 +1,9 @@
 package io.github.brunocorreiadev.docgen.api.security;
 
+import io.github.brunocorreiadev.docgen.api.error.ApiException;
+import io.github.brunocorreiadev.docgen.api.error.ErrorCode;
+import jakarta.servlet.http.HttpServletRequest;
+
 /**
  * Who made an authenticated request, as the security filter resolved it.
  *
@@ -17,5 +21,18 @@ public record ApiPrincipal(Kind kind, String key) {
     TOKEN,
     /** The {@code docgen_session} cookie (Web GUI). */
     SESSION
+  }
+
+  /**
+   * Refuses a request that did not come with the server token.
+   *
+   * @throws ApiException {@code TOKEN_REQUIRED}
+   */
+  public static void requireToken(HttpServletRequest request) {
+    if (!(request.getAttribute(ATTRIBUTE) instanceof ApiPrincipal principal)
+        || principal.kind() != Kind.TOKEN) {
+      throw new ApiException(
+          ErrorCode.TOKEN_REQUIRED, "Only the docgen command line may change this.");
+    }
   }
 }
