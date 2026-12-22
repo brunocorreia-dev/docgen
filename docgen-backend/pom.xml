@@ -41,6 +41,12 @@
             <groupId>tools.jackson.core</groupId>
             <artifactId>jackson-databind</artifactId>
         </dependency>
+        <!-- pyproject.toml for the project map (D-46): the same Jackson family and version, from the
+             Spring Boot BOM. License: Apache-2.0; 62 KB in the installer. -->
+        <dependency>
+            <groupId>tools.jackson.dataformat</groupId>
+            <artifactId>jackson-dataformat-toml</artifactId>
+        </dependency>
 
         <!-- .gitignore rules for the file inventory (D-14). Only the ignore-rule classes are used
              (org.eclipse.jgit.ignore); no repository is opened and no network code runs.
