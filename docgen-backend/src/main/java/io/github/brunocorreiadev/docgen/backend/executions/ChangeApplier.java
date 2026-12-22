@@ -1,0 +1,127 @@
+package io.github.brunocorreiadev.docgen.backend.executions;
+
+import io.github.brunocorreiadev.docgen.backend.files.AuthorizedWriter;
+import io.github.brunocorreiadev.docgen.backend.files.WriteRefusedException;
+import io.github.brunocorreiadev.docgen.backend.files.WriteRefusedException.Problem;
+import io.github.brunocorreiadev.docgen.backend.workspace.ProjectInfo;
+import java.io.UncheckedIOException;
+import java.nio.file.attribute.PosixFilePermission;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Component;
+
+/**
+ * Writes an approved change set: all of it or none of it (D-48).
+ *
+ * <p>Several files cannot be written at once, so this looks at every file before the first write,
+ * and puts back what it wrote when a later one fails. It can also be run again after a crash: the
+ * hashes say which files already are as approved.
+ */
+@Component
+class ChangeApplier {
+
+  private static final Logger log = LoggerFactory.getLogger(ChangeApplier.class);
+
+  private final AuthorizedWriter writer;
+
+  ChangeApplier(AuthorizedWriter writer) {
+    this.writer = writer;
+  }
+
+  /** A file this run wrote; the permissions are those a deleted file had. */
+  private record Written(FileChange change, Set<PosixFilePermission> permissions) {}
+
+  /**
+   * @param resumed whether an earlier run of this same change set may have stopped halfway: files
+   *     already as approved are then DocGen's own work, and are put back with the rest on a
+   *     conflict
+   * @return the files somebody else changed since the change set was prepared; when there is one,
+   *     nothing of the change set is left on disk
+   * @throws WriteRefusedException when the project does not allow writes
+   * @throws UncheckedIOException when a write failed; what had been written was put back
+   */
+  List<String> apply(ProjectInfo project, UUID taskId, List<FileChange> changes, boolean resumed) {
+    if (!project.repositoryWriteAllowed()) {
+      throw new WriteRefusedException(Problem.WRITE_NOT_ALLOWED, project.name());
+    }
+    List<FileChange> todo = new ArrayList<>();
+    List<Written> written = new ArrayList<>();
+    List<String> conflicts = new ArrayList<>();
+    for (FileChange change : changes) {
+      if (isNow(project, change, change.beforeSha256())) {
+        todo.add(change);
+      } else if (!isNow(project, change, change.afterSha256())) {
+        conflicts.add(change.path());
+      } else if (resumed) {
+        written.add(new Written(change, null));
+      }
+    }
+    if (!conflicts.isEmpty()) {
+      undo(project, taskId, written);
+      return conflicts;
+    }
+    for (FileChange change : todo) {
+      try {
+        written.add(write(project, taskId, change));
+      } catch (WriteRefusedException e) {
+        undo(project, taskId, written);
+        if (e.problem() == Problem.WRITE_NOT_ALLOWED) {
+          throw e;
+        }
+        return List.of(change.path()); // Changed, or replaced by a link, since the check above.
+      } catch (UncheckedIOException e) {
+        undo(project, taskId, written);
+        throw e;
+      }
+    }
+    return List.of();
+  }
+
+  private boolean isNow(ProjectInfo project, FileChange change, String sha256) {
+    try {
+      return Objects.equals(
+          writer.currentHash(project.repositoryPath(), change.path()).orElse(null), sha256);
+    } catch (WriteRefusedException | UncheckedIOException e) {
+      return false; // A link or something unreadable: not the file that was reviewed.
+    }
+  }
+
+  private Written write(ProjectInfo project, UUID taskId, FileChange change) {
+    if (change.action() == ChangeAction.DELETE) {
+      return new Written(
+          change,
+          writer.deleteFromRepository(project, taskId, change.path(), change.beforeSha256(), true));
+    }
+    writer.writeChange(
+        project, taskId, change.path(), change.after(), change.beforeSha256(), null, true);
+    return new Written(change, null);
+  }
+
+  /** Puts files back, the last one first. One that cannot be put back is logged, and stays. */
+  private void undo(ProjectInfo project, UUID taskId, List<Written> written) {
+    for (Written file : written.reversed()) {
+      FileChange change = file.change();
+      try {
+        if (change.action() == ChangeAction.CREATE) {
+          writer.deleteFromRepository(project, taskId, change.path(), change.afterSha256(), true);
+        } else {
+          writer.writeChange(
+              project,
+              taskId,
+              change.path(),
+              change.before(),
+              change.afterSha256(),
+              file.permissions(),
+              true);
+        }
+      } catch (WriteRefusedException | UncheckedIOException e) {
+        log.error("Could not put {} back as it was", change.path(), e);
+      }
+    }
+  }
+}
