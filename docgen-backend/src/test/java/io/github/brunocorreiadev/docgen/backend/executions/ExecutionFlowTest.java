@@ -1,0 +1,336 @@
+package io.github.brunocorreiadev.docgen.backend.executions;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import io.github.brunocorreiadev.docgen.backend.BackendContext;
+import io.github.brunocorreiadev.docgen.backend.audit.Actor;
+import io.github.brunocorreiadev.docgen.backend.events.EventLog;
+import io.github.brunocorreiadev.docgen.backend.events.EventRecord;
+import io.github.brunocorreiadev.docgen.backend.executions.NextMove.Kind;
+import io.github.brunocorreiadev.docgen.backend.tasks.ApprovalKind;
+import io.github.brunocorreiadev.docgen.backend.tasks.PlanDraft;
+import io.github.brunocorreiadev.docgen.backend.tasks.TaskException;
+import io.github.brunocorreiadev.docgen.backend.tasks.TaskInfo;
+import io.github.brunocorreiadev.docgen.backend.tasks.TaskService;
+import io.github.brunocorreiadev.docgen.backend.tasks.TaskState;
+import io.github.brunocorreiadev.docgen.backend.tasks.TaskWorkflow;
+import io.github.brunocorreiadev.docgen.backend.workspace.ProjectInfo;
+import io.github.brunocorreiadev.docgen.backend.workspace.ProjectService;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * The records of an execution, moved by hand as the Orchestrator does: proposals, decisions,
+ * writes, and what a resume, a new plan or a cancellation finds (D-48).
+ */
+class ExecutionFlowTest {
+
+  @TempDir Path temp;
+
+  private Path root;
+  private BackendContext backend;
+  private TaskService tasks;
+  private TaskWorkflow taskWorkflow;
+  private ExecutionService executions;
+  private ExecutionWorkflow workflow;
+  private ChangeSetRunner runner;
+  private ChangePreparer preparer;
+  private ProjectInfo project;
+
+  @BeforeEach
+  void start() throws IOException {
+    root = Files.createDirectories(temp.resolve("repo")).toRealPath();
+    write("a.txt", "a\n");
+    write("old.txt", "old\n");
+    open();
+    ProjectService projects = backend.bean(ProjectService.class);
+    project = projects.create("app", root.toString());
+    project = projects.setRepositoryWriteAllowed(project.id(), true);
+  }
+
+  private void open() throws IOException {
+    backend = BackendContext.start(temp.resolve("data"));
+    tasks = backend.bean(TaskService.class);
+    taskWorkflow = backend.bean(TaskWorkflow.class);
+    executions = backend.bean(ExecutionService.class);
+    workflow = backend.bean(ExecutionWorkflow.class);
+    runner = backend.bean(ChangeSetRunner.class);
+    preparer = backend.bean(ChangePreparer.class);
+  }
+
+  @AfterEach
+  void stop() {
+    backend.close();
+  }
+
+  @Test
+  void anExecutionStartsOnlyFromAnApprovedPlanInAProjectThatAllowsWrites() {
+    UUID task = approved(1);
+    ProjectService projects = backend.bean(ProjectService.class);
+    projects.setRepositoryWriteAllowed(project.id(), false);
+    assertThatThrownBy(() -> executions.start(task))
+        .isInstanceOfSatisfying(
+            ExecutionException.class,
+            e -> assertThat(e.reason()).isEqualTo(ExecutionException.Reason.WRITE_NOT_ALLOWED));
+    assertThat(tasks.get(task).state()).as("nothing started").isEqualTo(TaskState.APPROVED);
+    assertThat(executions.list(task)).isEmpty();
+    assertThatThrownBy(() -> taskWorkflow.advance(task, TaskState.EXECUTING, "by itself"))
+        .as("approving a plan does not execute it, and an agent cannot either")
+        .isInstanceOf(TaskException.class);
+
+    projects.setRepositoryWriteAllowed(project.id(), true);
+    ExecutionInfo execution = executions.start(task);
+    assertThat(execution.number()).isOne();
+    assertThat(execution.state()).isEqualTo(ExecutionState.RUNNING);
+    assertThat(execution.steps()).extracting(StepInfo::state).containsExactly(StepState.PENDING);
+    assertThatThrownBy(() -> executions.start(task)).isInstanceOf(TaskException.class);
+  }
+
+  @Test
+  void changesAndDeletionsAreTwoQuestionsAndTheStepEndsAfterBoth() throws IOException {
+    UUID task = executing(1);
+    workflow.startStep(task, 1);
+    assertThat(workflow.next(task, 1)).isEqualTo(new NextMove(Kind.WORK, 0));
+
+    propose(task, 1, modify("a.txt", "a", "b"), delete("old.txt"));
+
+    assertThat(workflow.next(task, 1)).isEqualTo(new NextMove(Kind.ASK, 1));
+    workflow.ask(task, 1);
+    TaskInfo waiting = tasks.get(task);
+    assertThat(waiting.state()).isEqualTo(TaskState.WAITING_APPROVAL);
+    assertThat(waiting.pendingApproval().version()).isEqualTo(1);
+    assertThat(tasks.transitions(task).getLast().reason())
+        .isEqualTo("Operation 1: modify 1 file: a.txt");
+    assertThat(executions.changes(task, 1).getFirst().after()).isEqualTo("b\n");
+    assertThat(root.resolve("a.txt")).hasContent("a\n");
+
+    tasks.approve(task, ApprovalKind.OPERATION, 1);
+    assertThat(workflow.next(task, 1)).isEqualTo(new NextMove(Kind.CARRY_OUT, 1));
+    runner.run(project, task, 1);
+    assertThat(root.resolve("a.txt")).hasContent("b\n");
+    assertThat(root.resolve("old.txt")).exists();
+
+    assertThat(workflow.next(task, 1)).isEqualTo(new NextMove(Kind.ASK, 2));
+    workflow.ask(task, 2);
+    tasks.reject(task, ApprovalKind.OPERATION, 2, "Keep it");
+    // A rejected deletion is left out; the step is over all the same.
+    assertThat(workflow.next(task, 1)).isEqualTo(new NextMove(Kind.FINISH, 0));
+    workflow.startStep(task, 1);
+    workflow.finishStep(task, 1);
+
+    assertThat(root.resolve("old.txt")).exists();
+    assertThat(tasks.get(task).progress().completedSteps()).isEqualTo(1);
+    assertThat(executions.operations(task))
+        .extracting(OperationInfo::kind, OperationInfo::status, OperationInfo::comment)
+        .containsExactly(
+            org.assertj.core.groups.Tuple.tuple(
+                OperationKind.CHANGE_SET, OperationStatus.DONE, null),
+            org.assertj.core.groups.Tuple.tuple(
+                OperationKind.DELETION, OperationStatus.REJECTED, "Keep it"));
+    UUID execution = executions.list(task).getFirst().id();
+    assertThat(events(task))
+        .filteredOn(event -> event.type().startsWith("task.step"))
+        .extracting(EventRecord::type)
+        .containsExactly("task.step_started", "task.step_completed");
+    assertThat(events(task))
+        .filteredOn(event -> event.type().equals("execution.log"))
+        .hasSameSizeAs(executions.log(execution, 0, 100))
+        .allMatch(event -> execution.equals(event.executionId()));
+  }
+
+  @Test
+  void rejectedOrOutdatedChangesAreProposedAgainAndTakeTheirDeletionWithThem() throws IOException {
+    UUID task = executing(1);
+    workflow.startStep(task, 1);
+    propose(task, 1, modify("a.txt", "a", "b"), delete("old.txt"));
+    workflow.ask(task, 1);
+    tasks.reject(task, ApprovalKind.OPERATION, 1, "Call it c");
+    assertThat(workflow.next(task, 1)).isEqualTo(new NextMove(Kind.WORK, 0));
+
+    propose(task, 1, modify("a.txt", "a", "c"));
+    workflow.ask(task, 3);
+    tasks.approve(task, ApprovalKind.OPERATION, 3);
+    write("a.txt", "mine\n");
+    runner.run(project, task, 3);
+
+    assertThat(root.resolve("a.txt")).hasContent("mine\n");
+    assertThat(workflow.next(task, 1)).isEqualTo(new NextMove(Kind.WORK, 0));
+    assertThat(executions.operations(task))
+        .extracting(OperationInfo::status)
+        .containsExactly(
+            OperationStatus.REJECTED, OperationStatus.WITHDRAWN, OperationStatus.OUTDATED);
+    assertThat(executions.operation(task, 3).comment()).contains("a.txt");
+  }
+
+  @Test
+  void aStepWithNothingToChangeIsFinished() {
+    UUID task = executing(1);
+    workflow.startStep(task, 1);
+    propose(task, 1);
+    assertThat(workflow.next(task, 1)).isEqualTo(new NextMove(Kind.FINISH, 0));
+    assertThat(executions.operations(task)).isEmpty();
+  }
+
+  @Test
+  void aCrashInTheMiddleOfAWriteIsNoConflictAndTheResumeFinishesIt() throws IOException {
+    UUID task = executing(2);
+    workflow.startStep(task, 1);
+    done(task, 1, modify("a.txt", "a", "b"));
+    workflow.finishStep(task, 1);
+    workflow.startStep(task, 2);
+    propose(task, 2, modify("a.txt", "b", "c"), create("new.txt", "n"));
+    workflow.ask(task, 2);
+    tasks.approve(task, ApprovalKind.OPERATION, 2);
+    workflow.begin(task, 2);
+    write("a.txt", "c\n"); // written, and then the power went out
+
+    backend.close();
+    open();
+    assertThat(tasks.get(task).state()).isEqualTo(TaskState.FAILED);
+    assertThat(executions.list(task).getFirst().state()).isEqualTo(ExecutionState.FAILED);
+
+    assertThat(tasks.resume(task).state()).isEqualTo(TaskState.EXECUTING);
+    assertThat(executions.list(task).getFirst().state()).isEqualTo(ExecutionState.RUNNING);
+    workflow.startStep(task, 2);
+    assertThat(workflow.next(task, 2)).isEqualTo(new NextMove(Kind.CARRY_OUT, 2));
+    runner.run(project, task, 2);
+    assertThat(root.resolve("a.txt")).hasContent("c\n");
+    assertThat(root.resolve("new.txt")).hasContent("n");
+  }
+
+  @Test
+  void afterAConflictTheTaskIsPlannedAgainFromWhatIsOnDisk() throws IOException {
+    UUID task = executing(2);
+    workflow.startStep(task, 1);
+    done(task, 1, modify("a.txt", "a", "b"));
+    workflow.finishStep(task, 1);
+    workflow.startStep(task, 2);
+    propose(task, 2, delete("old.txt"));
+    workflow.ask(task, 2);
+    tasks.approve(task, ApprovalKind.OPERATION, 2);
+    taskWorkflow.fail(task, "TEST", "stopped", true, Actor.SYSTEM);
+    write("a.txt", "mine\n");
+    assertThatThrownBy(() -> tasks.resume(task))
+        .isInstanceOfSatisfying(
+            TaskException.class, e -> assertThat(e.paths()).containsExactly("a.txt"));
+
+    assertThat(tasks.replan(task).state()).isEqualTo(TaskState.PLANNING);
+
+    assertThat(executions.operation(task, 2).status()).isEqualTo(OperationStatus.WITHDRAWN);
+    // The new starting point: a failure while planning can be resumed without the old conflict.
+    taskWorkflow.fail(task, "TEST", "stopped", true, Actor.SYSTEM);
+    assertThat(tasks.resume(task).state()).isEqualTo(TaskState.PLANNING);
+    taskWorkflow.submitPlan(task, plan(1));
+    tasks.approve(task, ApprovalKind.PLAN, 2);
+    assertThat(executions.start(task).number()).isEqualTo(2);
+    assertThat(executions.list(task))
+        .extracting(ExecutionInfo::state)
+        .containsExactly(ExecutionState.FAILED, ExecutionState.RUNNING);
+    workflow.startStep(task, 1);
+    propose(task, 1, delete("old.txt"));
+    assertThat(workflow.next(task, 1)).as("numbers go on").isEqualTo(new NextMove(Kind.ASK, 3));
+  }
+
+  @Test
+  void withEveryStepDoneAFileTheUserFixedIsNoConflict() throws IOException {
+    UUID task = executing(1);
+    workflow.startStep(task, 1);
+    done(task, 1, modify("a.txt", "a", "b"));
+    workflow.finishStep(task, 1);
+    taskWorkflow.advance(task, TaskState.VALIDATING, null);
+    taskWorkflow.fail(task, "VALIDATION_FAILED", "tests failed", true, Actor.SYSTEM);
+    write("a.txt", "fixed by hand\n");
+
+    assertThat(tasks.resume(task).state()).isEqualTo(TaskState.EXECUTING);
+  }
+
+  @Test
+  void aCancellationClosesTheExecutionAndStillRecordsTheWriteInProgress() {
+    UUID task = executing(1);
+    workflow.startStep(task, 1);
+    propose(task, 1, modify("a.txt", "a", "b"), delete("old.txt"));
+    workflow.ask(task, 1);
+    tasks.approve(task, ApprovalKind.OPERATION, 1);
+    workflow.begin(task, 1);
+    tasks.cancel(task);
+    workflow.applied(task, 1); // the writer was past the point of stopping
+
+    ExecutionInfo execution = executions.list(task).getFirst();
+    assertThat(execution.state()).isEqualTo(ExecutionState.CANCELLED);
+    assertThat(execution.steps().getFirst().state()).isEqualTo(StepState.SKIPPED);
+    assertThat(executions.operations(task))
+        .extracting(OperationInfo::status)
+        .containsExactly(OperationStatus.DONE, OperationStatus.WITHDRAWN);
+    assertThatThrownBy(() -> workflow.startStep(task, 1)).isInstanceOf(TaskException.class);
+  }
+
+  private UUID approved(int steps) {
+    UUID task = tasks.create(project.id(), "Do it").id();
+    taskWorkflow.advance(task, TaskState.ANALYZING, null);
+    taskWorkflow.advance(task, TaskState.PLANNING, null);
+    taskWorkflow.submitPlan(task, plan(steps));
+    tasks.approve(task, ApprovalKind.PLAN, 1);
+    return task;
+  }
+
+  private UUID executing(int steps) {
+    UUID task = approved(steps);
+    executions.start(task);
+    return task;
+  }
+
+  private static PlanDraft plan(int steps) {
+    return new PlanDraft(
+        "The plan",
+        java.util.stream.IntStream.rangeClosed(1, steps)
+            .mapToObj(i -> new PlanDraft.Step("Step " + i, "Change files", List.of("a.txt")))
+            .toList(),
+        List.of(),
+        List.of());
+  }
+
+  private void propose(UUID task, int step, ChangeDraft.File... files) {
+    workflow.propose(
+        task,
+        step,
+        preparer.prepare(project, List.of("a.txt"), new ChangeDraft("s", List.of(files))));
+  }
+
+  /** Proposes, approves and writes the change set of a step whose operation gets number 1. */
+  private void done(UUID task, int step, ChangeDraft.File... files) {
+    propose(task, step, files);
+    workflow.ask(task, 1);
+    tasks.approve(task, ApprovalKind.OPERATION, 1);
+    runner.run(project, task, 1);
+  }
+
+  private List<EventRecord> events(UUID task) {
+    EventLog log = backend.bean(EventLog.class);
+    return log.after(0, log.newest(), task, 500);
+  }
+
+  private static ChangeDraft.File create(String path, String content) {
+    return new ChangeDraft.File(ChangeAction.CREATE, path, content, List.of());
+  }
+
+  private static ChangeDraft.File modify(String path, String find, String replace) {
+    return new ChangeDraft.File(
+        ChangeAction.MODIFY, path, null, List.of(new ChangeDraft.Edit(find, replace)));
+  }
+
+  private static ChangeDraft.File delete(String path) {
+    return new ChangeDraft.File(ChangeAction.DELETE, path, null, List.of());
+  }
+
+  private void write(String path, String content) throws IOException {
+    Files.writeString(root.resolve(path), content);
+  }
+}

@@ -332,7 +332,7 @@ class ContractConformanceTest {
       call("POST", "/tasks/{taskId}/approve", 400, "{\"kind\":\"PLAN\",\"version\":1.5}", task);
       call("POST", "/tasks/{taskId}/approve", 200, "{\"kind\":\"PLAN\",\"version\":2}", task);
 
-      workflow.advance(task, TaskState.EXECUTING, "executing");
+      tasks.startExecution(task);
       workflow.checkpoint(task, new CheckpointDraft("step-1", 1, null, Map.of()));
       workflow.fail(task, TaskWorkflow.INTERRUPTED, "the server stopped", true, Actor.SYSTEM);
       call("GET", "/tasks/{taskId}", 200, null, task); // with its failure

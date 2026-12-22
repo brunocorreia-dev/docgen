@@ -13,6 +13,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -100,6 +101,9 @@ public class TaskWorkflow {
     Task task = service.loadForUpdate(id);
     if (task.state() == TaskState.WAITING_APPROVAL) {
       throw TaskException.invalidState(id, task.state(), "only the user's decision moves it");
+    }
+    if (task.state() == TaskState.APPROVED) {
+      throw TaskException.invalidState(id, task.state(), "only the user starts the execution");
     }
     if (!task.state().canMoveTo(next)) {
       throw TaskException.invalidState(id, task.state(), "cannot move to " + next);
@@ -193,26 +197,55 @@ public class TaskWorkflow {
 
   /**
    * Stops an {@code EXECUTING} task until the user approves one operation, such as deleting a file
-   * or running a command (D-35, D-36). The description is what the user is asked about; it goes
-   * into the transition's reason. Returns the version the decision must name.
+   * or running a command (D-35, D-36).
+   *
+   * @param number the operation's number within the task, which the decision must name; higher than
+   *     that of every approval before it
+   * @param description what the user is asked about; it goes into the transition's reason
    */
   @Transactional
-  public int requestOperationApproval(UUID id, String description) {
+  public void requestOperationApproval(UUID id, int number, String description) {
     Task task = service.loadForUpdate(id);
     if (task.state() != TaskState.EXECUTING) {
       throw TaskException.invalidState(id, task.state(), "operations are approved while EXECUTING");
     }
     String what = TaskText.multiline(description, TaskService.MAX_COMMENT_LENGTH, "description");
-    int version = (int) approvals.countByTaskIdAndKind(id, ApprovalKind.OPERATION) + 1;
-    approvals.save(new Approval(id, ApprovalKind.OPERATION, version, transitions.now()));
+    if (approvals.existsByTaskIdAndKindAndSubjectVersionGreaterThanEqual(
+        id, ApprovalKind.OPERATION, number)) {
+      throw new TaskException(
+          Reason.INVALID_INPUT, "operation " + number + " or a later one was already asked about");
+    }
+    approvals.save(new Approval(id, ApprovalKind.OPERATION, number, transitions.now()));
     transitions.move(task, TaskState.WAITING_APPROVAL, Actor.AGENT, what);
     audit.record(
         Actor.AGENT,
         "APPROVAL_REQUESTED",
         task.projectId(),
         id,
-        Map.of("kind", ApprovalKind.OPERATION.name(), "version", version));
-    return version;
+        Map.of("kind", ApprovalKind.OPERATION.name(), "version", number));
+  }
+
+  /**
+   * Locks the task's row until the end of the caller's transaction and returns its state. Whoever
+   * keeps records of its own about a task takes this lock first, so that a cancellation in the
+   * middle comes before or after them, never in between.
+   */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public TaskState lock(UUID id) {
+    return service.loadForUpdate(id).state();
+  }
+
+  /**
+   * {@link #lock} for work that only makes sense in one state.
+   *
+   * @throws TaskException {@code INVALID_STATE} in any other, for example after a cancellation
+   */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void requireLocked(UUID id, TaskState expected) {
+    TaskState state = lock(id);
+    if (state != expected) {
+      throw TaskException.invalidState(id, state, "not " + expected);
+    }
   }
 
   /** Shows which step runs now ({@code progress.currentStep}). */
@@ -312,7 +345,7 @@ public class TaskWorkflow {
     }
     TaskState from = task.state();
     String text = TaskText.clean(message, MAX_FAILURE_MESSAGE_LENGTH);
-    TaskService.withdrawPending(approvals, task, actor, transitions.now());
+    transitions.withdrawPending(task, actor);
     transitions.fail(task, code, text == null ? "" : text, recoverable, actor);
     audit.record(
         actor,

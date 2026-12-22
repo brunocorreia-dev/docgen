@@ -16,11 +16,17 @@ import org.springframework.stereotype.Component;
 class TaskTransitions {
 
   private final TaskTransitionRepository history;
+  private final ApprovalRepository approvals;
   private final ApplicationEventPublisher events;
   private final Clock clock;
 
-  TaskTransitions(TaskTransitionRepository history, ApplicationEventPublisher events, Clock clock) {
+  TaskTransitions(
+      TaskTransitionRepository history,
+      ApprovalRepository approvals,
+      ApplicationEventPublisher events,
+      Clock clock) {
     this.history = history;
+    this.approvals = approvals;
     this.events = events;
     this.clock = clock;
   }
@@ -49,6 +55,21 @@ class TaskTransitions {
   /** Records a resume that {@code task} has already applied (FAILED → checkpoint state). */
   void resumed(Task task, Actor actor, String reason) {
     record(task, TaskState.FAILED, actor, reason);
+  }
+
+  /** Takes a decision on an approval and tells whoever prepared what it is about. */
+  void decide(Approval approval, ApprovalState decision, Actor by, String comment) {
+    approval.decide(decision, by, comment, now());
+    events.publishEvent(
+        new ApprovalDecided(
+            approval.taskId(), approval.kind(), approval.subjectVersion(), decision, comment));
+  }
+
+  /** Withdraws the pending approval of {@code task}, if any (cancel and failure). */
+  void withdrawPending(Task task, Actor actor) {
+    approvals
+        .findByTaskIdAndState(task.id(), ApprovalState.PENDING)
+        .ifPresent(approval -> decide(approval, ApprovalState.WITHDRAWN, actor, null));
   }
 
   private void record(Task task, TaskState from, Actor actor, String reason) {

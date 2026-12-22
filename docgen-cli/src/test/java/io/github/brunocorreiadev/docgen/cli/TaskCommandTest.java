@@ -286,7 +286,10 @@ class TaskCommandTest {
     workflow.checkpoint(
         task,
         new CheckpointDraft(
-            "step-1", 1, null, Map.of("src/App.java", AuthorizedWriter.sha256("class App {}\n"))));
+            "operation-1",
+            0,
+            null,
+            Map.of("src/App.java", AuthorizedWriter.sha256("class App {}\n"))));
     workflow.fail(task, "INTERRUPTED", "DocGen stopped", true, Actor.SYSTEM);
     Files.writeString(repository.resolve("src/App.java"), "class App { /* edited by hand */ }\n");
 
@@ -300,7 +303,7 @@ class TaskCommandTest {
     Files.writeString(repository.resolve("src/App.java"), "class App {}\n");
     Result resumed = cli().run("task", "resume", shortId(task));
     assertThat(resumed.exitCode()).isZero();
-    assertThat(resumed.out()).contains("now EXECUTING", "1 of 1 step");
+    assertThat(resumed.out()).contains("now EXECUTING", "0 of 1 step");
   }
 
   @Test
@@ -324,7 +327,7 @@ class TaskCommandTest {
             null,
             null));
     tasks.approve(task, ApprovalKind.PLAN, 1);
-    workflow.advance(task, TaskState.EXECUTING, "executing");
+    tasks.startExecution(task);
     return task;
   }
 

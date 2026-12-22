@@ -176,8 +176,7 @@ class TaskWorkflowTest {
   void anOperationApprovalPausesExecutionUntilTheUserDecides() {
     UUID task = executing();
 
-    int first = workflow.requestOperationApproval(task, "Delete src/Legacy.java");
-    assertThat(first).isOne();
+    workflow.requestOperationApproval(task, 1, "Delete src/Legacy.java");
     TaskInfo waiting = tasks.get(task);
     assertThat(waiting.state()).isEqualTo(TaskState.WAITING_APPROVAL);
     assertThat(waiting.pendingApproval().kind()).isEqualTo(ApprovalKind.OPERATION);
@@ -186,9 +185,10 @@ class TaskWorkflowTest {
     assertThat(tasks.approve(task, ApprovalKind.OPERATION, 1).state())
         .isEqualTo(TaskState.EXECUTING);
 
-    int second = workflow.requestOperationApproval(task, "Run mvn verify");
-    assertThat(second).isEqualTo(2);
-    assertThat(tasks.reject(task, ApprovalKind.OPERATION, 2, "Not now").state())
+    refused(() -> workflow.requestOperationApproval(task, 1, "Again"), Reason.INVALID_INPUT);
+    // The numbers are the operations', and one that needed no approval leaves a gap.
+    workflow.requestOperationApproval(task, 3, "Run mvn verify");
+    assertThat(tasks.reject(task, ApprovalKind.OPERATION, 3, "Not now").state())
         .isEqualTo(TaskState.EXECUTING);
     assertThat(actions(task))
         .containsSubsequence(
@@ -229,14 +229,14 @@ class TaskWorkflowTest {
     refused(
         () -> workflow.checkpoint(task, new CheckpointDraft("s", 3, null, null)),
         Reason.INVALID_INPUT);
-    workflow.requestOperationApproval(task, "Delete src/Old.java");
+    workflow.requestOperationApproval(task, 1, "Delete src/Old.java");
     refused(() -> workflow.startStep(task, "sneak"), Reason.INVALID_STATE);
   }
 
   @Test
   void aFailureWithdrawsThePendingApprovalAndKeepsAReadableMessage() {
     UUID task = executing();
-    workflow.requestOperationApproval(task, "Delete a file");
+    workflow.requestOperationApproval(task, 1, "Delete a file");
 
     TaskInfo failed =
         workflow.fail(task, "ENGINE_UNAVAILABLE", "engine \u001b[2Jdown", true, Actor.SYSTEM);
@@ -266,7 +266,7 @@ class TaskWorkflowTest {
     UUID task = planning();
     workflow.submitPlan(task, plan("src/Health.java"));
     tasks.approve(task, ApprovalKind.PLAN, 1);
-    workflow.advance(task, TaskState.EXECUTING, null);
+    tasks.startExecution(task);
     return task;
   }
 

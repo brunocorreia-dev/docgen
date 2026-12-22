@@ -116,12 +116,12 @@ class TaskRecoveryTest {
       touched.put("src/App.java", AuthorizedWriter.sha256("v1"));
       touched.put("src/Old.java", null);
       workflow.checkpoint(task, new CheckpointDraft("step-1", 1, null, touched));
-      // A later step changed the same file again: the last hash is the one that counts.
+      // Changed again before the second step ended: the last hash is the one that counts.
       Files.writeString(repository.resolve("src/App.java"), "v2");
       workflow.checkpoint(
           task,
           new CheckpointDraft(
-              "step-2", 2, null, Map.of("src/App.java", AuthorizedWriter.sha256("v2"))));
+              "operation-2", 1, null, Map.of("src/App.java", AuthorizedWriter.sha256("v2"))));
       workflow.fail(task, TaskWorkflow.INTERRUPTED, "stopped", true, Actor.SYSTEM);
 
       Files.writeString(repository.resolve("src/App.java"), "edited by hand");
@@ -138,7 +138,7 @@ class TaskRecoveryTest {
 
       Files.writeString(repository.resolve("src/App.java"), "v2");
       Files.delete(repository.resolve("src/Old.java"));
-      assertThat(tasks.resume(task).progress().completedSteps()).isEqualTo(2);
+      assertThat(tasks.resume(task).progress().completedSteps()).isEqualTo(1);
     }
   }
 
@@ -182,7 +182,7 @@ class TaskRecoveryTest {
     workflow.advance(task, TaskState.PLANNING, null);
     workflow.submitPlan(task, plan("Health.java"));
     tasks.approve(task, ApprovalKind.PLAN, 1);
-    workflow.advance(task, TaskState.EXECUTING, null);
+    tasks.startExecution(task);
     return task;
   }
 }
