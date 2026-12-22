@@ -1,6 +1,10 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useWorkspace } from '@/app/providers/AppProviders';
-import type { ConnectObsidianVaultInput, MemoryFilterParams } from '@/types/domain';
+import type {
+  ConnectObsidianVaultInput,
+  CreateMemoryNoteInput,
+  MemoryFilterParams,
+} from '@/types/domain';
 
 export function useMemoryOverview() {
   const { apiClient } = useWorkspace();
@@ -22,6 +26,7 @@ export function useMemoryEntries(filters: MemoryFilterParams) {
       filters.source ?? 'ALL',
       filters.scope ?? 'ALL',
       filters.category ?? 'ALL',
+      filters.state ?? 'ALL',
       filters.projectId ?? null,
       filters.query ?? '',
     ],
@@ -40,14 +45,35 @@ export function useMemoryEntryDetail(entryId: string | null | undefined) {
   });
 }
 
+export function useCreateMemoryNote() {
+  const { apiClient } = useWorkspace();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (input: CreateMemoryNoteInput) => apiClient.createMemoryNote(input),
+    onSuccess: (envelope) => {
+      queryClient.setQueryData(
+        ['memory-entry', envelope.data.id, apiClient.mode, apiClient.baseUrl],
+        envelope,
+      );
+      void queryClient.invalidateQueries({ queryKey: ['memory-entries'] });
+      void queryClient.invalidateQueries({ queryKey: ['memory-overview'] });
+      void queryClient.invalidateQueries({ queryKey: ['overview'] });
+    },
+  });
+}
+
 export function useConnectObsidianVault() {
   const { apiClient } = useWorkspace();
   const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: (input: ConnectObsidianVaultInput) => apiClient.connectObsidianVault(input),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['memory-overview'] });
+    onSuccess: (envelope) => {
+      queryClient.setQueryData(
+        ['memory-overview', apiClient.mode, apiClient.baseUrl],
+        envelope,
+      );
       void queryClient.invalidateQueries({ queryKey: ['memory-entries'] });
       void queryClient.invalidateQueries({ queryKey: ['overview'] });
     },
@@ -60,10 +86,27 @@ export function useDisconnectObsidianVault() {
 
   return useMutation({
     mutationFn: () => apiClient.disconnectObsidianVault(),
+    onSuccess: (envelope) => {
+      queryClient.setQueryData(
+        ['memory-overview', apiClient.mode, apiClient.baseUrl],
+        envelope,
+      );
+      void queryClient.invalidateQueries({ queryKey: ['memory-entries'] });
+      void queryClient.invalidateQueries({ queryKey: ['memory-entry'] });
+      void queryClient.invalidateQueries({ queryKey: ['overview'] });
+    },
+  });
+}
+
+export function useSyncObsidianVault() {
+  const { apiClient } = useWorkspace();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: () => apiClient.syncObsidianVault(),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['memory-overview'] });
       void queryClient.invalidateQueries({ queryKey: ['memory-entries'] });
-      void queryClient.invalidateQueries({ queryKey: ['memory-entry'] });
       void queryClient.invalidateQueries({ queryKey: ['overview'] });
     },
   });
@@ -74,8 +117,17 @@ export function useUpdateMemoryEntry() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ entryId, content }: { entryId: string; content: string }) =>
-      apiClient.updateMemoryEntry(entryId, { content }),
+    mutationFn: ({
+      entryId,
+      content,
+      title,
+      baseHash,
+    }: {
+      entryId: string;
+      content?: string;
+      title?: string;
+      baseHash?: string;
+    }) => apiClient.updateMemoryEntry(entryId, { content, title, baseHash }),
     onSuccess: (envelope) => {
       queryClient.setQueryData(
         ['memory-entry', envelope.data.id, apiClient.mode, apiClient.baseUrl],
@@ -83,6 +135,40 @@ export function useUpdateMemoryEntry() {
       );
       void queryClient.invalidateQueries({ queryKey: ['memory-entries'] });
       void queryClient.invalidateQueries({ queryKey: ['memory-overview'] });
+    },
+  });
+}
+
+export function useApproveMemoryNote() {
+  const { apiClient } = useWorkspace();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (noteId: string) => apiClient.approveMemoryNote(noteId),
+    onSuccess: (envelope) => {
+      queryClient.setQueryData(
+        ['memory-entry', envelope.data.id, apiClient.mode, apiClient.baseUrl],
+        envelope,
+      );
+      void queryClient.invalidateQueries({ queryKey: ['memory-entries'] });
+      void queryClient.invalidateQueries({ queryKey: ['memory-overview'] });
+      void queryClient.invalidateQueries({ queryKey: ['overview'] });
+    },
+  });
+}
+
+export function useRejectMemoryNote() {
+  const { apiClient } = useWorkspace();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (noteId: string) => apiClient.rejectMemoryNote(noteId),
+    onSuccess: (_, rejectedId) => {
+      void queryClient.cancelQueries({ queryKey: ['memory-entry', rejectedId] });
+      queryClient.removeQueries({ queryKey: ['memory-entry', rejectedId], type: 'inactive' });
+      void queryClient.invalidateQueries({ queryKey: ['memory-entries'] });
+      void queryClient.invalidateQueries({ queryKey: ['memory-overview'] });
+      void queryClient.invalidateQueries({ queryKey: ['overview'] });
     },
   });
 }
