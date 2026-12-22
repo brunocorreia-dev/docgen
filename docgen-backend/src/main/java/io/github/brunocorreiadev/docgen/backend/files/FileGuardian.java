@@ -21,7 +21,9 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -83,6 +85,45 @@ public class FileGuardian {
   /** Reads the project's allowed files into a package for the engine. */
   public ContextPackage contextPackage(ProjectInfo project) {
     return contextPackage(project, inventory(project));
+  }
+
+  /**
+   * Reads single files of an inventory, with the same checks, limits and redaction as a context
+   * package. Only paths of that inventory are read: an ignored or sensitive file stays out even
+   * when a caller names it (D-46).
+   */
+  public Reader reader(ProjectInfo project, Inventory inventory) {
+    ThreadGuard.requireNotUiThread("repository reader");
+    return new Reader(project.repositoryPath(), inventory);
+  }
+
+  /** See {@link #reader}. */
+  public final class Reader {
+    private final Path root;
+    private final Path realRoot;
+    private final Set<String> allowed;
+
+    private Reader(Path root, Inventory inventory) {
+      this.root = root;
+      this.realRoot = realPath(root);
+      this.allowed =
+          inventory.files().stream()
+              .map(InventoryEntry::path)
+              .collect(Collectors.toUnmodifiableSet());
+    }
+
+    /** The file with its secrets replaced; empty when it is not text, too large or refused. */
+    public Optional<PackagedFile> read(String path) {
+      if (!allowed.contains(path)) {
+        return Optional.empty();
+      }
+      Read read = FileGuardian.this.read(root, realRoot, path);
+      if (read.reason() != null) {
+        return Optional.empty();
+      }
+      SecretRedactor.Redaction redaction = SecretRedactor.redact(read.text());
+      return Optional.of(new PackagedFile(path, redaction.text(), redaction.count()));
+    }
   }
 
   ContextPackage contextPackage(ProjectInfo project, Inventory inventory) {

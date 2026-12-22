@@ -3,8 +3,8 @@
 | Campo | Valor |
 |---|---|
 | Documento | Como a GUI Web consome a API local |
-| Status | **Rascunho** (contrato `0.3.0-draft`) |
-| Data | 2026-12-21 |
+| Status | **Rascunho** (contrato `0.4.0-draft`) |
+| Data | 2026-12-22 |
 | Público | Responsável pelo Frontend (Antigravity) |
 | Relacionados | [openapi.yaml](openapi.yaml), [Convenções](api-conventions.md), [Changelog do contrato](CHANGELOG.md), [Arquitetura de destino](../architecture/target-architecture.md) |
 
@@ -12,13 +12,14 @@
 
 | Parte | Estado |
 |---|---|
-| Contrato `openapi.yaml` (System, Projects, Tasks, Agents, Events, Memory) | **Rascunho** publicado; pode mudar até ser marcado como estável |
-| Servidor `docgen serve` | **Implementado (B4, B5).** Serve System, Session, Projects, Tasks, Events (SSE) e Memory em `http://127.0.0.1:7311` |
+| Contrato `openapi.yaml` (System, Projects, Tasks, Agents, Events, Memory, Architecture) | **Rascunho** publicado; pode mudar até ser marcado como estável |
+| Servidor `docgen serve` | **Implementado (B4 a B6).** Serve System, Session, Projects, Tasks, Events (SSE), Memory e Architecture em `http://127.0.0.1:7311` |
 | Agents | Está no contrato como `x-status: planned`: `GET /agents` responde `404` até os agentes existirem (B7) |
 | `docgen ui` (abre o navegador com o código de sessão) e a GUI servida pelo Java | Ainda não implementado (B9). Até lá, use a sessão de desenvolvimento da seção 2.1 |
 | Regras das tarefas (estados, aprovação, cancelamento, retomada) | Implementadas no Core (B3) e servidas pelos endpoints de Tasks com os mesmos códigos de erro. Nenhuma tarefa é criada por pedido antes da B7: `POST /tasks` está como `x-status: planned` e responde `405` |
 | Memory | **Implementado (B5).** Estado, vault, busca, notas e propostas (seção 8). Ainda sem eventos SSE: eles chegam na B7 |
-| Architecture, Executions, Models | Ainda não estão no contrato; entram nas fases B6 a B8 |
+| Architecture | **Implementado (B6).** Mapa do projeto, dependências e busca de trechos (seção 9). A análise com IA ainda só é iniciada por `docgen analyze` |
+| Executions, Models | Ainda não estão no contrato; entram nas fases B7 e B8 |
 
 Os testes de conformidade do backend conferem cada resposta do servidor contra o `openapi.yaml`.
 Os exemplos do contrato continuam servindo de dados de mock para os testes da GUI.
@@ -219,3 +220,27 @@ usuário são lidas sem nunca serem mudadas.
   Markdown renderizado sem sanitização.
 - **Atualização da tela.** Até a B7 não há eventos `memory.*`: depois de cada ação, leia de novo o
   que mudou.
+
+## 9. Arquitetura do projeto
+
+O mapa é calculado sem modelo: funciona com a engine e o Ollama desligados.
+
+- **Uma chamada para a tela.** `GET /projects/{projectId}/architecture` traz os módulos com as
+  ligações entre eles, as linguagens, as tecnologias, os pontos de entrada, a documentação e o resumo
+  da última análise com IA. Dá para desenhar o grafo só com ela: `Module.manifest` é o id do nó,
+  `internalDependencies` são as arestas e `parent` é o agrupamento. Um grafo pode ter ciclos.
+- **Lista de dependências.** Só quando o usuário abrir um módulo:
+  `GET .../architecture/dependencies?module=<manifest>`. O valor é um caminho: use
+  `encodeURIComponent`.
+- **Quando recarregar.** O servidor refaz o mapa sozinho quando um arquivo mudou; basta repetir o
+  `GET`. Não há evento SSE de arquivo mudado. `refresh=true` é para um botão "refazer", não para
+  todo carregamento. Num repositório grande, a primeira chamada pode levar alguns segundos.
+- **Estados da tela.** `stale: true`: mostre o mapa com um aviso de que a pasta do projeto não está
+  acessível. `409 REPOSITORY_UNAVAILABLE`: não há mapa guardado. `modules: []`: projeto sem
+  manifesto conhecido, o que não é erro. `Module.error`: só aquele manifesto não pôde ser lido.
+  `Module.partial`: o build pode acrescentar dependências que o DocGen não vê.
+- **Resumo da IA.** `analysis: null` é "ainda sem análise". Quando existe, mostre `createdAt` e
+  `model`: a análise tem data própria e pode ser mais antiga que o mapa.
+- **Busca de trechos.** `GET .../snippets?q=...` mostra o que um agente receberia para o mesmo
+  pedido. `text` é código do repositório: **dado não confiável**, exiba como texto. Segredos já vêm
+  como `[REDACTED]`. `partial: true` avisa que o repositório é grande demais para a busca cobrir tudo.

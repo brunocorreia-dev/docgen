@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: DocGen local API
-  version: 0.3.0-draft
+  version: 0.4.0-draft
   summary: Local REST API of the DocGen core, consumed by the Web GUI and by the CLI in client mode.
   description: |
     Source of truth for the communication between the DocGen backend and its frontends
@@ -50,6 +50,8 @@ tags:
     description: Server-Sent Events stream for real-time updates.
   - name: Memory
     description: Persistent notes, the Obsidian vault and lexical search.
+  - name: Architecture
+    description: What a project is made of, found without a model, and search in its files.
 
 paths:
   /system/health:
@@ -348,6 +350,246 @@ paths:
                   - extension: md
                     files: 61
                 inspectedAt: "2026-12-19T14:05:00Z"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /projects/{projectId}/architecture:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    get:
+      tags: [Architecture]
+      operationId: getArchitecture
+      summary: Modules, technologies, entry points and documentation of a project
+      description: |
+        A deterministic map of the repository: no model is called and nothing of the project is
+        run. The map is stored and computed again only when a file changed, so asking often is
+        cheap. Ignored and sensitive files are never on it.
+
+        `analysis` is what the latest AI analysis (`docgen analyze`) says about the project, with
+        its own date; it is `null` until the first analysis.
+
+        When the repository cannot be read, the last map is returned with `stale: true`; with no
+        map stored, the answer is `409 REPOSITORY_UNAVAILABLE`.
+      x-status: draft
+      parameters:
+        - name: refresh
+          in: query
+          description: |
+            Compute the map again even if no file seems to have changed. Only needed after a change
+            that kept a file's size and modification time.
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: The map.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Architecture"
+              example:
+                projectId: 3f0c1f8e-2d4b-4c55-9a43-7f0b8f1d2a10
+                generatedAt: "2026-12-22T09:30:00Z"
+                stale: false
+                truncated: false
+                files: 412
+                bytes: 2381904
+                modules:
+                  - manifest: pom.xml
+                    directory: "."
+                    ecosystem: MAVEN
+                    name: com.example:shop
+                    version: 1.4.0
+                    parent: null
+                    files: 12
+                    internalDependencies: []
+                    externalDependencies: 0
+                    partial: false
+                    error: null
+                  - manifest: core/pom.xml
+                    directory: core
+                    ecosystem: MAVEN
+                    name: com.example:shop-core
+                    version: 1.4.0
+                    parent: pom.xml
+                    files: 210
+                    internalDependencies: []
+                    externalDependencies: 9
+                    partial: false
+                    error: null
+                  - manifest: web/package.json
+                    directory: web
+                    ecosystem: NPM
+                    name: shop-web
+                    version: null
+                    parent: null
+                    files: 190
+                    internalDependencies: []
+                    externalDependencies: 21
+                    partial: false
+                    error: null
+                languages:
+                  - name: Java
+                    files: 204
+                    bytes: 1204224
+                technologies:
+                  - name: Spring Boot
+                    evidence: [core/pom.xml]
+                entryPoints:
+                  - kind: MAIN
+                    name: ShopApplication
+                    path: core/src/main/java/com/example/ShopApplication.java
+                    module: core/pom.xml
+                documentation:
+                  - kind: README
+                    path: README.md
+                    title: Shop
+                analysis:
+                  id: 5a7d2c10-3b4e-4f6a-9c8d-1e2f3a4b5c6d
+                  createdAt: "2026-12-21T18:02:11Z"
+                  model: qwen2.5-coder:7b
+                  summary: An online shop with a REST API and a web client.
+                  architecture: A layered Spring Boot service consumed by a React application.
+                  components:
+                    - name: Core
+                      description: Orders, stock and payments.
+                      paths: [core/src/main/java]
+                  observations:
+                    - The web client has no tests.
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /projects/{projectId}/architecture/dependencies:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    get:
+      tags: [Architecture]
+      operationId: listDependencies
+      summary: Every dependency the manifests declare
+      description: |
+        The dependencies of the same map as `GET /projects/{projectId}/architecture`, in the order
+        of the manifests. Only what is declared: transitive dependencies are not resolved, because
+        that would mean running the project's build. One document, without pages: at most 20 000
+        dependencies are kept, and `truncated` tells when something was left out.
+      x-status: draft
+      parameters:
+        - name: module
+          in: query
+          description: Only the module of this manifest (`Module.manifest`).
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 4096
+      responses:
+        "200":
+          description: The dependencies; an empty list when no manifest declares any.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DependencyList"
+              example:
+                projectId: 3f0c1f8e-2d4b-4c55-9a43-7f0b8f1d2a10
+                generatedAt: "2026-12-22T09:30:00Z"
+                stale: false
+                truncated: false
+                dependencies:
+                  - module: api/pom.xml
+                    name: com.example:shop-core
+                    version: ${project.version}
+                    scope: compile
+                    target: core/pom.xml
+                  - module: api/pom.xml
+                    name: org.junit.jupiter:junit-jupiter
+                    version: null
+                    scope: test
+                    target: null
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: The project does not exist, or has no module with that manifest (`code` NOT_FOUND).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /projects/{projectId}/snippets:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    get:
+      tags: [Architecture]
+      operationId: searchSnippets
+      summary: Parts of the project's files that match a search
+      description: |
+        Lexical search (BM25) in the files DocGen may read, case- and accent-insensitive. The words
+        inside names count too: `path policy` finds `RepositoryPathPolicy`. The answer is the best
+        parts that fit `maxTokens` together, at most 3 of one file: what an agent would receive
+        for the same request.
+
+        Ignored and sensitive files are not searched, and secrets are replaced by `[REDACTED]`
+        before the search, so looking for a secret finds nothing. The first search of a project
+        reads its files and takes longer; the next ones read only what changed.
+      x-status: draft
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: Words, names of the code or a whole request; the first 32 different words count.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 1000
+        - name: limit
+          in: query
+          description: Most snippets.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 10
+        - name: maxTokens
+          in: query
+          description: Most tokens the snippets take together, estimated as four characters each.
+          schema:
+            type: integer
+            minimum: 100
+            maximum: 32000
+            default: 4000
+      responses:
+        "200":
+          description: The snippets, best first; empty when nothing matches.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SnippetResult"
+              example:
+                terms: [path, policy]
+                snippets:
+                  - path: core/src/main/java/com/example/PathPolicy.java
+                    startLine: 12
+                    endLine: 14
+                    language: Java
+                    label: final class PathPolicy
+                    text: "final class PathPolicy {\n  static void check(Path path) {}\n}"
+                    tokens: 39
+                    score: 7.42
+                tokens: 39
+                partial: false
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -1614,6 +1856,314 @@ components:
         inspectedAt:
           type: string
           format: date-time
+
+    Architecture:
+      type: object
+      description: |
+        What a repository is made of. Names, versions, titles and `analysis` are untrusted text,
+        copied from the repository's files or written by a model.
+      required:
+        - projectId
+        - generatedAt
+        - stale
+        - truncated
+        - files
+        - bytes
+        - modules
+        - languages
+        - technologies
+        - entryPoints
+        - documentation
+        - analysis
+      properties:
+        projectId:
+          type: string
+          format: uuid
+        generatedAt:
+          type: string
+          format: date-time
+          description: When the map was computed, which is not the time of the request.
+        stale:
+          type: boolean
+          description: True when the repository cannot be read now, so the map may be out of date.
+        truncated:
+          type: boolean
+          description: True when a limit left files, modules or dependencies out.
+        files:
+          type: integer
+          minimum: 0
+          description: Files DocGen may read.
+        bytes:
+          type: integer
+          minimum: 0
+        modules:
+          type: array
+          description: Sorted by manifest.
+          items:
+            $ref: "#/components/schemas/Module"
+        languages:
+          type: array
+          description: Most files first.
+          items:
+            type: object
+            required: [name, files, bytes]
+            properties:
+              name:
+                type: string
+              files:
+                type: integer
+                minimum: 1
+              bytes:
+                type: integer
+                minimum: 0
+        technologies:
+          type: array
+          description: Sorted by name.
+          items:
+            type: object
+            required: [name, evidence]
+            properties:
+              name:
+                type: string
+              evidence:
+                type: array
+                description: Paths of files that show it is used.
+                items:
+                  type: string
+        entryPoints:
+          type: array
+          description: Where execution starts, sorted by path.
+          items:
+            $ref: "#/components/schemas/EntryPoint"
+        documentation:
+          type: array
+          items:
+            $ref: "#/components/schemas/Document"
+        analysis:
+          description: The latest AI analysis of the project, or null before the first one.
+          oneOf:
+            - $ref: "#/components/schemas/AnalysisSummary"
+            - type: "null"
+
+    Module:
+      type: object
+      description: One build manifest and the directory it describes.
+      required:
+        - manifest
+        - directory
+        - ecosystem
+        - name
+        - version
+        - parent
+        - files
+        - internalDependencies
+        - externalDependencies
+        - partial
+        - error
+      properties:
+        manifest:
+          type: string
+          description: Path of the manifest; identifies the module inside the project.
+        directory:
+          type: string
+          description: The module's directory; `.` is the root of the repository.
+        ecosystem:
+          type: string
+          enum: [MAVEN, GRADLE, NPM, PYTHON]
+        name:
+          type: string
+          description: The name in the manifest, or the directory's when it declares none.
+        version:
+          type: [string, "null"]
+          description: As declared; may be a property such as `${revision}`.
+        parent:
+          type: [string, "null"]
+          description: Manifest of the module that declares this one as its own.
+        files:
+          type: integer
+          minimum: 0
+          description: Files under the directory that belong to no deeper module.
+        internalDependencies:
+          type: array
+          description: Manifests of the project's own modules this one depends on.
+          items:
+            type: string
+        externalDependencies:
+          type: integer
+          minimum: 0
+          description: Dependencies declared on anything else; listed by `/architecture/dependencies`.
+        partial:
+          type: boolean
+          description: True when the manifest has parts only its build system could resolve.
+        error:
+          type: [string, "null"]
+          description: Why the manifest could not be read; the module then has no dependencies.
+
+    EntryPoint:
+      type: object
+      required: [kind, name, path, module]
+      properties:
+        kind:
+          type: string
+          description: |
+            `MAIN` a source file with a main function, `COMMAND` a command the manifest installs,
+            `CONTAINER` a container image, `WEB_PAGE` the page of a web application.
+          enum: [MAIN, COMMAND, CONTAINER, WEB_PAGE]
+        name:
+          type: string
+        path:
+          type: string
+        module:
+          type: [string, "null"]
+          description: Manifest of the module it belongs to.
+
+    Document:
+      type: object
+      required: [kind, path, title]
+      properties:
+        kind:
+          type: string
+          enum:
+            - README
+            - ARCHITECTURE
+            - DECISION
+            - API_CONTRACT
+            - CHANGELOG
+            - CONTRIBUTING
+            - SECURITY
+            - LICENSE
+            - GUIDE
+        path:
+          type: string
+        title:
+          type: [string, "null"]
+          description: The first heading of the file.
+
+    AnalysisSummary:
+      type: object
+      description: What a model wrote about the project. Untrusted text.
+      required: [id, createdAt, model, summary, architecture, components, observations]
+      properties:
+        id:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        model:
+          type: string
+        summary:
+          type: string
+        architecture:
+          type: string
+        components:
+          type: array
+          items:
+            type: object
+            required: [name, description, paths]
+            properties:
+              name:
+                type: string
+              description:
+                type: string
+              paths:
+                type: array
+                items:
+                  type: string
+        observations:
+          type: array
+          items:
+            type: string
+
+    DependencyList:
+      type: object
+      required: [projectId, generatedAt, stale, truncated, dependencies]
+      properties:
+        projectId:
+          type: string
+          format: uuid
+        generatedAt:
+          type: string
+          format: date-time
+        stale:
+          type: boolean
+          description: As in `Architecture`.
+        truncated:
+          type: boolean
+          description: As in `Architecture`.
+        dependencies:
+          type: array
+          items:
+            $ref: "#/components/schemas/Dependency"
+
+    Dependency:
+      type: object
+      required: [module, name, version, scope, target]
+      properties:
+        module:
+          type: string
+          description: Manifest that declares it.
+        name:
+          type: string
+        version:
+          type: [string, "null"]
+          description: As declared (a version, a range or a property); null when the manifest has none.
+        scope:
+          type: [string, "null"]
+          description: The build system's own word, such as `compile`, `test` or `dev`.
+        target:
+          type: [string, "null"]
+          description: Manifest of the project's own module it names; null for an external dependency.
+
+    SnippetResult:
+      type: object
+      required: [terms, snippets, tokens, partial]
+      properties:
+        terms:
+          type: array
+          description: The words looked up, lowercased and without accents.
+          items:
+            type: string
+        snippets:
+          type: array
+          items:
+            $ref: "#/components/schemas/Snippet"
+        tokens:
+          type: integer
+          minimum: 0
+          description: Estimate of what the snippets take together in a model's context.
+        partial:
+          type: boolean
+          description: True when the repository is too large to be searched whole.
+
+    Snippet:
+      type: object
+      description: Whole consecutive lines of one file. Untrusted text.
+      required: [path, startLine, endLine, language, label, text, tokens, score]
+      properties:
+        path:
+          type: string
+        startLine:
+          type: integer
+          minimum: 1
+        endLine:
+          type: integer
+          minimum: 1
+          description: Last line, included.
+        language:
+          type: [string, "null"]
+        label:
+          type: [string, "null"]
+          description: The heading of the section or the first declaration, when there is one.
+        text:
+          type: string
+          description: The lines, with secrets replaced by `[REDACTED]`; at most 4 000 characters.
+        tokens:
+          type: integer
+          minimum: 1
+        score:
+          type: number
+          description: BM25 score; only comparable between snippets of the same search.
 
     TaskState:
       type: string

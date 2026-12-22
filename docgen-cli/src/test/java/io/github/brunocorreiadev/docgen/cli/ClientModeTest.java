@@ -128,6 +128,13 @@ class ClientModeTest {
             List.of("plan", "show", createdId),
             List.of("plan", "approve", plannedId, "--version", "7"),
             List.of("task", "resume", createdId),
+            // The map is stored: the second side reads the one the first computed, date included.
+            List.of("architecture", "billing"),
+            List.of("architecture", "billing", "-o", "json"),
+            List.of("architecture", "billing", "--dependencies"),
+            List.of("project", "search", "class", "App", "--project", "billing"),
+            List.of("project", "search", "app", "--project", "billing", "-o", "json"),
+            List.of("project", "search", "...", "--project", "billing"),
             List.of("project", "inspect", "nothing"));
     Map<List<String>, Result> remote = runAll(client(), commands);
 

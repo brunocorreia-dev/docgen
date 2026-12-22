@@ -3,6 +3,8 @@ package io.github.brunocorreiadev.docgen.cli.command;
 import io.github.brunocorreiadev.docgen.api.model.InspectionView;
 import io.github.brunocorreiadev.docgen.api.model.ProjectPageView;
 import io.github.brunocorreiadev.docgen.api.model.ProjectView;
+import io.github.brunocorreiadev.docgen.api.model.SnippetResultView;
+import io.github.brunocorreiadev.docgen.backend.knowledge.SnippetQuery;
 import io.github.brunocorreiadev.docgen.backend.workspace.RepositoryStatus;
 import io.github.brunocorreiadev.docgen.cli.CliContext;
 import io.github.brunocorreiadev.docgen.cli.CliException;
@@ -31,7 +33,8 @@ import picocli.CommandLine.Spec;
     subcommands = {
       ProjectCommand.Add.class,
       ProjectCommand.ListProjects.class,
-      ProjectCommand.Inspect.class
+      ProjectCommand.Inspect.class,
+      ProjectCommand.Search.class
     })
 public final class ProjectCommand implements Callable<Integer> {
 
@@ -123,6 +126,114 @@ public final class ProjectCommand implements Callable<Integer> {
                 .toList());
       }
       return ExitCodes.OK;
+    }
+  }
+
+  /**
+   * {@code docgen project search <words>...}: what an agent would receive for the same words. The
+   * budget option exists so the user can see it for a model with a smaller or larger context.
+   */
+  @Command(
+      name = "search",
+      description = {
+        "Find the parts of a project's files that match some words, best first.",
+        "Ignored and sensitive files are not searched, and secrets are replaced before the search."
+      })
+  static final class Search implements Callable<Integer> {
+
+    @Parameters(
+        paramLabel = "<words>",
+        arity = "1..*",
+        description = "What to look for: words, names of the code or a whole request.")
+    List<String> words;
+
+    @Option(
+        names = "--project",
+        paramLabel = "<project>",
+        description =
+            "Id, start of the id, name or directory of the project (default: the project of the"
+                + " current directory).")
+    String project;
+
+    @Option(
+        names = "--limit",
+        paramLabel = "<n>",
+        defaultValue = "" + SnippetQuery.DEFAULT_LIMIT,
+        description =
+            "Most parts to show, 1 to " + SnippetQuery.MAX_LIMIT + " (default: ${DEFAULT-VALUE}).")
+    int limit;
+
+    @Option(
+        names = "--max-tokens",
+        paramLabel = "<n>",
+        defaultValue = "" + SnippetQuery.DEFAULT_TOKENS,
+        description =
+            "Most tokens the parts take together, "
+                + SnippetQuery.MIN_TOKENS
+                + " to "
+                + SnippetQuery.MAX_TOKENS
+                + " (default: ${DEFAULT-VALUE}).")
+    int maxTokens;
+
+    private final CliContext context;
+
+    Search(CliContext context) {
+      this.context = context;
+    }
+
+    @Override
+    public Integer call() {
+      String text = String.join(" ", words).strip();
+      if (text.isEmpty()) {
+        throw CliException.usage("The search text is empty.", null);
+      }
+      if (text.length() > SnippetQuery.MAX_TEXT_LENGTH) {
+        throw CliException.usage(
+            "The search text is longer than " + SnippetQuery.MAX_TEXT_LENGTH + " characters.",
+            null);
+      }
+      checkRange("--limit", limit, 1, SnippetQuery.MAX_LIMIT);
+      checkRange("--max-tokens", maxTokens, SnippetQuery.MIN_TOKENS, SnippetQuery.MAX_TOKENS);
+      Gateway gateway = context.gateway();
+      ProjectView found = new ProjectResolver(gateway, context.workingDirectory()).resolve(project);
+      SnippetResultView result =
+          gateway.searchSnippets(UUID.fromString(found.id()), text, limit, maxTokens);
+
+      Output output = context.output();
+      if (output.json()) {
+        output.json(result);
+        return ExitCodes.OK;
+      }
+      if (result.partial()) {
+        output.warn("The repository is too large to be searched whole.");
+      }
+      if (result.snippets().isEmpty()) {
+        output.line("Nothing in the project matches.");
+        return ExitCodes.OK;
+      }
+      for (SnippetResultView.SnippetView snippet : result.snippets()) {
+        output.line(
+            Style.BOLD,
+            snippet.path()
+                + ":"
+                + snippet.startLine()
+                + "-"
+                + snippet.endLine()
+                + (snippet.label() == null ? "" : "  " + snippet.label()));
+        output.block(TaskFormats.indent(snippet.text()));
+        output.line();
+      }
+      output.line(
+          Formats.count(result.snippets().size(), "part")
+              + ", about "
+              + Formats.count(result.tokens(), "token"));
+      return ExitCodes.OK;
+    }
+
+    private static void checkRange(String option, int value, int min, int max) {
+      if (value < min || value > max) {
+        throw CliException.usage(option + " must be between " + min + " and " + max + ".", null);
+      }
     }
   }
 

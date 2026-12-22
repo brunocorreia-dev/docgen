@@ -1,9 +1,6 @@
 package io.github.brunocorreiadev.docgen.cli.command;
 
 import io.github.brunocorreiadev.docgen.api.model.ProjectView;
-import io.github.brunocorreiadev.docgen.backend.ai.AiOperations;
-import io.github.brunocorreiadev.docgen.backend.ai.AiTicket;
-import io.github.brunocorreiadev.docgen.backend.ai.ProjectContext;
 import io.github.brunocorreiadev.docgen.backend.analysis.AnalysisReportInfo;
 import io.github.brunocorreiadev.docgen.backend.analysis.AnalysisService;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.AnalysisNarrative;
@@ -13,19 +10,14 @@ import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.StreamEven
 import io.github.brunocorreiadev.docgen.backend.files.ContextPackage;
 import io.github.brunocorreiadev.docgen.backend.files.ExcludedEntry;
 import io.github.brunocorreiadev.docgen.cli.CliContext;
-import io.github.brunocorreiadev.docgen.cli.CliException;
 import io.github.brunocorreiadev.docgen.cli.ExitCodes;
-import io.github.brunocorreiadev.docgen.cli.core.CoreAccess;
-import io.github.brunocorreiadev.docgen.cli.core.LocalGateway;
 import io.github.brunocorreiadev.docgen.cli.output.Output;
 import io.github.brunocorreiadev.docgen.cli.output.Output.Style;
 import io.github.brunocorreiadev.docgen.cli.view.AnalysisView;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import java.util.concurrent.Callable;
-import java.util.concurrent.CompletionException;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import picocli.CommandLine.Command;
@@ -76,65 +68,15 @@ public final class AnalyzeCommand implements Callable<Integer> {
 
   @Override
   public Integer call() {
-    CoreAccess core = context.core();
-    // Cheap checks first: a missing model or an unknown project must not wait for the engine.
-    String chosenModel = chooseModel(core.service(ProjectContext.class));
-    // analyze runs only in this process (it streams the engine's events), so it resolves the
-    // project over the local Core even when the gateway of other commands is a server.
-    ProjectView project =
-        new ProjectResolver(new LocalGateway(core), context.workingDirectory()).resolve(reference);
-    SystemCheck.requireEngine(context);
-
+    AnalysisRunner.Analysis analysis = new AnalysisRunner(context).run(reference, model);
+    AnalysisReportInfo report = analysis.report();
     Output output = context.output();
-    output.notice("Analyzing " + project.name() + " with " + chosenModel + "...");
-    AnalysisReportInfo report = run(core, project, chosenModel, new ProgressPrinter(output));
-
     if (output.json()) {
       output.json(AnalysisView.of(report));
     } else {
-      print(output, project, report);
+      print(output, analysis.project(), report);
     }
     return ExitCodes.OK;
-  }
-
-  /**
-   * The model given with {@code --model}, else the one in the settings. The CLI has no settings
-   * command yet (it comes with the configuration endpoints), so the hint points at the option.
-   */
-  private String chooseModel(ProjectContext projectContext) {
-    try {
-      return projectContext.model(model);
-    } catch (IllegalStateException e) {
-      throw CliException.usage(
-          "No model chosen for the analysis.",
-          "Pass one with --model <name>; 'ollama list' shows the models you have.");
-    } catch (IllegalArgumentException e) {
-      throw CliException.usage("Invalid model name: " + model, "Use the name 'ollama list' shows.");
-    }
-  }
-
-  /**
-   * Queues the analysis and waits for it. Ctrl+C asks the Core to cancel it: a queued operation
-   * ends at once, a running one when the engine stops it; either way the result completes with
-   * {@code CANCELLED}.
-   */
-  private AnalysisReportInfo run(
-      CoreAccess core, ProjectView project, String chosenModel, Consumer<StreamEvent> onEvent) {
-    AiTicket<AnalysisReportInfo> ticket =
-        core.service(AnalysisService.class)
-            .analyze(UUID.fromString(project.id()), chosenModel, onEvent);
-    AiOperations ai = core.service(AiOperations.class);
-    try (CliContext.Registration cancel =
-        context.onInterrupt(() -> ai.cancel(ticket.operationId()))) {
-      return ticket.result().join();
-    } catch (CompletionException e) {
-      // The Core's own exception (EngineException, EngineUnavailableException...) carries the
-      // reason the error reporter knows how to explain.
-      if (e.getCause() instanceof RuntimeException cause) {
-        throw cause;
-      }
-      throw e;
-    }
   }
 
   private static void print(Output output, ProjectView project, AnalysisReportInfo report) {
@@ -205,7 +147,6 @@ public final class AnalyzeCommand implements Callable<Integer> {
     }
   }
 
-  /** What reached the model and what did not: the user must always be able to see it (T-03). */
   /** Rows listed per table; the JSON output always has every file. */
   static final int LISTED = 20;
 

@@ -128,6 +128,13 @@ public final class SecretRedactor {
         continue;
       }
       out.append(text, last, begin.start()).append(PLACEHOLDER);
+      // The block's line breaks stay, so the lines after it keep the numbers they have on disk: a
+      // snippet names its lines (D-46).
+      for (int i = begin.start(); i < footer[1]; i++) {
+        if (text.charAt(i) == '\n') {
+          out.append('\n');
+        }
+      }
       last = footer[1];
       from = footer[1];
       count++;

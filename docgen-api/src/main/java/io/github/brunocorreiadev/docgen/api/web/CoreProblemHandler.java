@@ -5,6 +5,7 @@ import io.github.brunocorreiadev.docgen.api.error.Problem;
 import io.github.brunocorreiadev.docgen.api.error.Problem.FieldError;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineUnavailableException;
 import io.github.brunocorreiadev.docgen.backend.files.RepositoryPathException;
+import io.github.brunocorreiadev.docgen.backend.knowledge.KnowledgeException;
 import io.github.brunocorreiadev.docgen.backend.memory.MemoryException;
 import io.github.brunocorreiadev.docgen.backend.persistence.DatabaseKeyException;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskException;
@@ -88,6 +89,20 @@ class CoreProblemHandler {
               request);
       case INVALID_INPUT ->
           problem(ErrorCode.VALIDATION_FAILED, "Invalid input: " + detail(e) + ".", request);
+    };
+  }
+
+  @ExceptionHandler(KnowledgeException.class)
+  ResponseEntity<Problem> knowledge(KnowledgeException e, HttpServletRequest request) {
+    return switch (e.reason()) {
+      case MODULE_NOT_FOUND -> problem(ErrorCode.NOT_FOUND, "No such module.", request);
+      case INVALID_QUERY ->
+          problem(ErrorCode.VALIDATION_FAILED, "Invalid input: " + detail(e) + ".", request);
+      case REPOSITORY_UNAVAILABLE ->
+          problem(
+              ErrorCode.REPOSITORY_UNAVAILABLE,
+              "The project's repository is not available: " + detail(e) + ".",
+              request);
     };
   }
 

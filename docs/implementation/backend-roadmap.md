@@ -299,6 +299,29 @@ e os testes no Linux rodam em UTF-8.
 **Aceite:** nenhum trecho de arquivo ignorado ou sensível chega ao modelo (testes de regressão do
 guardião reaproveitados).
 
+**Situação em 2026-12-22:** o desenho está na [D-46](../architecture/architecture-decisions.md#d-46).
+
+| Tarefa | Situação |
+|---|---|
+| B6-T1 | **Feito.** Um módulo por manifesto: Maven, Gradle, npm e Python. O inventário guarda tamanho e data de cada arquivo, e só o que mudou é relido |
+| B6-T2 | **Feito.** Dependências internas e externas por módulo, tecnologias com a evidência, pontos de entrada e documentação classificada (README, ADR, contrato, guia...) |
+| B6-T3 | **Feito.** Migração V8 (`knowledge_snapshot`) e `docgen architecture`, sem engine e sem modelo. `--summary` roda a análise do `docgen analyze` antes; `--dependencies` lista tudo o que os manifestos declaram |
+| B6-T4 | **Feito.** Trechos por título (Markdown) ou por início de declaração, busca BM25 com orçamento em tokens, 3 operações na API (contrato `0.4.0-draft`) e `docgen project search`, com a mesma resposta em processo e pelo servidor |
+
+O critério de aceite é conferido por `SnippetServiceTest`, com o guardião real sobre um repositório em
+disco: arquivos ignorados pelo `.gitignore` ou por regra do projeto, `.env`, chaves, credenciais,
+`node_modules`, binários, arquivos grandes demais e links para fora não aparecem em nenhuma busca, e um
+segredo no meio de um arquivo permitido sai trocado e não pode ser achado pelo valor. Quem vai mandar
+os trechos a um modelo são os agentes da B7; esse caminho ganha o próprio teste lá.
+
+Fica para depois:
+
+- os trechos no contexto dos agentes, e a análise iniciada pela API (B7);
+- a engine receber os fatos do Java, para acabar com as duas tabelas de tecnologias (B8);
+- só dependências declaradas: as transitivas exigiriam executar o build do projeto, o que a D-46
+  descarta. Em Gradle, o que não é literal no script marca o módulo como `partial`;
+- outros ecossistemas (Go, Rust, .NET, Ruby): as linguagens aparecem no mapa, os módulos não.
+
 ### B7 — Agent Engine
 
 | Tarefa | Entrega |
@@ -343,7 +366,7 @@ no meio da execução e retomada.
 | `docgen task list/show/history/cancel/resume` | B3 | `OperationState` e `InterruptedOperationsRecovery` (modelo) |
 | `docgen plan show/approve/reject` | B3 | — |
 | `docgen memory status/connect/disconnect/sync/search/list/show/add/edit/approve/reject` | B5 | — |
-| `docgen architecture` | B6 | `AnalysisService` + snapshot novo |
+| `docgen architecture`, `docgen project search` | B6 | `AnalysisService` + snapshot novo |
 | `docgen plan "<pedido>"` | B7 | — |
 | `docgen execute/review/debug <id>` | B7 | `AuthorizedWriter`, `DocumentService` |
 | `docgen agent list/status` | B7 | — |

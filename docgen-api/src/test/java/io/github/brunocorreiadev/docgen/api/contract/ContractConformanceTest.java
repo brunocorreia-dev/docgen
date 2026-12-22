@@ -7,7 +7,10 @@ import io.github.brunocorreiadev.docgen.api.RawHttp;
 import io.github.brunocorreiadev.docgen.api.RawHttp.Response;
 import io.github.brunocorreiadev.docgen.api.SseClient;
 import io.github.brunocorreiadev.docgen.api.TestServer;
+import io.github.brunocorreiadev.docgen.api.knowledge.StoredAnalysis;
 import io.github.brunocorreiadev.docgen.api.model.ApprovalDecision;
+import io.github.brunocorreiadev.docgen.api.model.ArchitectureView;
+import io.github.brunocorreiadev.docgen.api.model.DependencyListView;
 import io.github.brunocorreiadev.docgen.api.model.EventView;
 import io.github.brunocorreiadev.docgen.api.model.InspectionView;
 import io.github.brunocorreiadev.docgen.api.model.MemoryStatusView;
@@ -23,6 +26,7 @@ import io.github.brunocorreiadev.docgen.api.model.ProjectUpdate;
 import io.github.brunocorreiadev.docgen.api.model.ProjectView;
 import io.github.brunocorreiadev.docgen.api.model.RejectionDecision;
 import io.github.brunocorreiadev.docgen.api.model.SearchResultView;
+import io.github.brunocorreiadev.docgen.api.model.SnippetResultView;
 import io.github.brunocorreiadev.docgen.api.model.StatusView;
 import io.github.brunocorreiadev.docgen.api.model.SyncReportView;
 import io.github.brunocorreiadev.docgen.api.model.TaskPageView;
@@ -45,6 +49,7 @@ import io.github.brunocorreiadev.docgen.backend.tasks.PlanDraft;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskService;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskState;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskWorkflow;
+import io.github.brunocorreiadev.docgen.backend.workspace.ProjectService;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -120,6 +125,15 @@ class ContractConformanceTest {
           Map.entry("VaultConnect", VaultConnect.class),
           Map.entry("VaultConnected", VaultConnectedView.class),
           Map.entry("SyncReport", SyncReportView.class),
+          Map.entry("Architecture", ArchitectureView.class),
+          Map.entry("Module", ArchitectureView.ModuleView.class),
+          Map.entry("EntryPoint", ArchitectureView.EntryPointView.class),
+          Map.entry("Document", ArchitectureView.DocumentView.class),
+          Map.entry("AnalysisSummary", ArchitectureView.AnalysisSummaryView.class),
+          Map.entry("DependencyList", DependencyListView.class),
+          Map.entry("Dependency", DependencyListView.DependencyView.class),
+          Map.entry("SnippetResult", SnippetResultView.class),
+          Map.entry("Snippet", SnippetResultView.SnippetView.class),
           Map.entry("Event", EventView.class));
 
   private static final Pattern REF = Pattern.compile("#/components/schemas/(\\w+)");
@@ -219,6 +233,7 @@ class ContractConformanceTest {
       UUID project = projects();
       tasks(project);
       memory(project);
+      knowledge(project);
       events();
     }
 
@@ -424,6 +439,36 @@ class ContractConformanceTest {
               CONTRACT.schema(media.get("schema")),
               JSON.readTree(response.body()))
           .forEach(problems::add);
+    }
+
+    private void knowledge(UUID project) throws IOException {
+      Path repository = server.bean(ProjectService.class).open(project).project().repositoryPath();
+      Files.writeString(
+          repository.resolve("package.json"),
+          "{\"name\":\"shop\",\"bin\":\"cli.js\",\"dependencies\":{\"react\":\"19\"}}");
+      Files.writeString(repository.resolve("README.md"), "# Shop\n");
+      Files.writeString(repository.resolve("main.py"), "def pay():\n    return 1\n");
+      // A manifest DocGen cannot read is part of the answer too, with its error.
+      Files.createDirectories(repository.resolve("broken"));
+      Files.writeString(repository.resolve("broken/package.json"), "{");
+
+      call("GET", "/projects/{projectId}/architecture", 200, null, project);
+      StoredAnalysis.insert(server, project, "An online shop.");
+      call("GET", "/projects/{projectId}/architecture?refresh=true", 200, null, project);
+      call("GET", "/projects/{projectId}/architecture?refresh=2x", 400, null, project);
+      call("GET", "/projects/{projectId}/architecture", 404, null, UUID.randomUUID());
+      call("GET", "/projects/{projectId}/architecture/dependencies", 200, null, project);
+      call(
+          "GET", "/projects/{projectId}/architecture/dependencies?module=nope", 404, null, project);
+      call("GET", "/projects/{projectId}/snippets?q=pay%20shop", 200, null, project);
+      call("GET", "/projects/{projectId}/snippets", 400, null, project);
+      call("GET", "/projects/{projectId}/snippets?q=pay&maxTokens=1", 400, null, project);
+
+      UUID gone = id(call("POST", "/projects", 201, newProjectBody()));
+      Files.delete(server.bean(ProjectService.class).open(gone).project().repositoryPath());
+      call("GET", "/projects/{projectId}/architecture", 409, null, gone);
+      call("GET", "/projects/{projectId}/architecture/dependencies", 409, null, gone);
+      call("GET", "/projects/{projectId}/snippets?q=pay", 409, null, gone);
     }
 
     private void memory(UUID project) throws IOException {

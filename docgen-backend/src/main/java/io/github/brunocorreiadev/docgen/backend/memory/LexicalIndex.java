@@ -1,5 +1,7 @@
 package io.github.brunocorreiadev.docgen.backend.memory;
 
+import io.github.brunocorreiadev.docgen.backend.search.Bm25;
+import io.github.brunocorreiadev.docgen.backend.search.Terms;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;

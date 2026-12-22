@@ -12,6 +12,7 @@ import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Walks a repository without following symbolic links (EP05-T01).
@@ -150,7 +151,9 @@ final class RepositoryInventory {
       if (reason != null) {
         excluded.add(new ExcludedEntry(path, reason));
       } else {
-        files.add(new InventoryEntry(path, attrs.size()));
+        files.add(
+            new InventoryEntry(
+                path, attrs.size(), attrs.lastModifiedTime().to(TimeUnit.NANOSECONDS)));
       }
       return FileVisitResult.CONTINUE;
     }

@@ -3,8 +3,8 @@
 | Campo | Valor |
 |---|---|
 | Documento | Guia da CLI `docgen` |
-| Status | Fase B5: os comandos desta página funcionam; os demais ainda não existem |
-| Relacionados | [ADR 0011](../adr/0011-plataforma-cli-first-com-gui-web.md), [Decisões D-28 a D-45](../architecture/architecture-decisions.md), [Roadmap do backend](../implementation/backend-roadmap.md), [Contrato da API](../api/openapi.yaml) |
+| Status | Fase B6: os comandos desta página funcionam; os demais ainda não existem |
+| Relacionados | [ADR 0011](../adr/0011-plataforma-cli-first-com-gui-web.md), [Decisões D-28 a D-46](../architecture/architecture-decisions.md), [Roadmap do backend](../implementation/backend-roadmap.md), [Contrato da API](../api/openapi.yaml) |
 
 A CLI usa os mesmos serviços do Core que a API local e a interface gráfica. Os nomes de campo do JSON
 seguem o contrato em `docs/api/openapi.yaml`. Um script que hoje lê a saída da CLI poderá passar
@@ -20,6 +20,8 @@ para a API sem mudar o mapeamento.
 | `docgen project add [<caminho>] [--name=<nome>]` | Registra um repositório local como projeto (padrão: a pasta atual) | Sim | Não |
 | `docgen project list` | Lista os projetos registrados | Sim | Não |
 | `docgen project inspect [<projeto>]` | Mostra o que o DocGen pode ler no projeto, o que fica de fora e por quê. Lê só nomes e tamanhos de arquivo | Sim | Não |
+| `docgen project search <palavras>... [--project=<projeto>] [--limit=<n>] [--max-tokens=<n>]` | Acha as partes dos arquivos que respondem à busca, a melhor primeiro, dentro de um limite de tokens (seção 11) | Sim | Não |
+| `docgen architecture [<projeto>] [--dependencies] [--refresh] [--summary [--model=<nome>]]` | Módulos do projeto e como dependem uns dos outros, linguagens, tecnologias, pontos de entrada e documentação (seção 11) | Sim | Só com `--summary` |
 | `docgen analyze [<projeto>] [--model=<nome>]` | Analisa o projeto com o modelo: resumo, arquitetura, componentes e observações. O relatório fica no histórico do projeto | Sim | Sim |
 | `docgen task list [--project=<projeto>] [--state=<estados>] [--sort=created\|updated] [--order=asc\|desc] [--limit=<n>] [--cursor=<c>]` | Lista as tarefas, uma página por vez (padrão: 25, as mais novas primeiro) | Sim | Não |
 | `docgen task show <tarefa>` | Estado, progresso, falha e pedido de uma tarefa, com o próximo passo possível | Sim | Não |
@@ -53,8 +55,8 @@ candidatas. Só letras de `a` a `f`, dígitos e hífen são aceitos. `<nota>` se
 banco, mas a tarefa nasce de `docgen plan "<pedido>"`, que chega na fase B7 com o Planner. Até lá, os
 testes criam tarefas pelo serviço do Core.
 
-Os outros comandos da visão (`plan "<pedido>"`, `execute`, `review`, `debug`, `agent`,
-`architecture`, `ui`) só aparecem na ajuda quando funcionarem. A fase de cada um está no
+Os outros comandos da visão (`plan "<pedido>"`, `execute`, `review`, `debug`, `agent`, `ui`) só
+aparecem na ajuda quando funcionarem. A fase de cada um está no
 [roadmap](../implementation/backend-roadmap.md).
 
 `docgen help <comando>` ou `docgen <comando> --help` mostra as opções de cada comando.
@@ -186,8 +188,12 @@ contrato.
 `analyze` devolve o relatório: `narrative` (resumo, arquitetura, componentes, observações), `facts`
 (linguagens, manifestos, tecnologias), `analyzedFiles` e `context`. `context.included` traz `path`,
 `bytes` e `redactions` de cada arquivo enviado ao modelo, e `context.excluded` traz `path` e
-`reason` de cada arquivo deixado de fora. **Este formato é provisório:** o relatório de análise
-entra no contrato na fase B4, e pode mudar até lá.
+`reason` de cada arquivo deixado de fora. **Este formato é provisório:** o relatório completo entra no
+contrato quando a API puder iniciar uma análise (fase B7), e pode mudar até lá.
+
+`architecture` devolve o schema `Architecture`, com o resumo da última análise em `analysis` (`null`
+se não houve nenhuma); com `--dependencies`, o schema `DependencyList`. `project search` devolve
+`SnippetResult`.
 
 `task show`, `task cancel` e `task resume` devolvem uma tarefa (schema `Task`). `pendingApproval`,
 `failure`, `totalSteps` e `currentStep` saem como `null` quando não se aplicam:
@@ -234,8 +240,8 @@ Os comandos `memory` devolvem os schemas da tag Memory do contrato:
 
 ## 4. Engine e modelo
 
-`status`, `init` e `analyze` iniciam a engine Python (`docgen-ai`) e a encerram quando o comando
-termina. Nenhum processo fica rodando depois.
+`status`, `init`, `analyze` e `architecture --summary` iniciam a engine Python (`docgen-ai`) e a
+encerram quando o comando termina. Nenhum processo fica rodando depois.
 
 - **Instalado:** a engine vem no pacote e é encontrada sozinha.
 - **A partir do código:** aponte para o ambiente do `uv`, como no
@@ -269,9 +275,10 @@ Detalhes que valem para scripts:
 
 - Só um processo abre o banco por vez. Se o aplicativo desktop ou outro comando `docgen` estiver
   usando a mesma pasta de dados, o comando sai com 4 (`INSTANCE_BUSY`). Se quem está usando é um
-  `docgen serve`, os comandos de projeto, tarefa e plano e o `status` enviam o trabalho para ele
-  (seção 9.1). Os que precisam abrir o banco no próprio processo (`init`, `analyze`, outro
-  `serve`) saem com 4 (`SERVER_RUNNING`), e a mensagem diz o endereço e o PID do servidor.
+  `docgen serve`, os comandos de projeto, tarefa, plano e memória e o `status` enviam o trabalho para ele
+  (seção 9.1). Os que precisam abrir o banco no próprio processo (`init`, `analyze`,
+  `architecture --summary`, outro `serve`) saem com 4 (`SERVER_RUNNING`), e a mensagem diz o endereço
+  e o PID do servidor.
 - A pasta de dados é a mesma do aplicativo desktop (veja a
   [seção 6 da instalação](../usuario/instalacao.md)). `--data-dir` ou `DOCGEN_DATA_DIR` escolhem outra.
 - O log fica em `<pasta de dados>/logs/docgen.log`. Segredos são mascarados antes de chegar ao log (ameaça T-09).
@@ -373,9 +380,9 @@ Press Ctrl+C to stop it.
 
 ### 9.1. Os outros comandos com o servidor ligado (modo cliente)
 
-Com um `docgen serve` rodando na mesma pasta de dados, os comandos `project`, `task`, `plan`,
-`memory` e `status` mandam o trabalho para ele pela API, em vez de abrir o banco (D-30, ADR 0013). Não há
-opção para isso: a escolha é automática, a cada comando.
+Com um `docgen serve` rodando na mesma pasta de dados, os comandos `project`, `architecture`, `task`,
+`plan`, `memory` e `status` mandam o trabalho para ele pela API, em vez de abrir o banco (D-30, ADR
+0013). Não há opção para isso: a escolha é automática, a cada comando.
 
 - **Mesma saída.** Texto, JSON, mensagens de erro e códigos de saída são os mesmos nos dois modos.
   Um teste roda os mesmos comandos contra o servidor e no próprio processo e compara as saídas
@@ -399,8 +406,9 @@ opção para isso: a escolha é automática, a cada comando.
   pedido em `Retry-After` (no máximo 5 segundos) e tenta mais uma vez.
 - **Rede.** A CLI ignora configurações de proxy para falar com o servidor local e nunca segue um
   redirecionamento: o token só vai para o endereço do arquivo de descoberta.
-- `init` e `analyze` ainda precisam do banco no próprio processo e, com o servidor ligado, saem com 4
-  (`SERVER_RUNNING`). A análise passa a rodar no servidor quando os agentes chegarem (B7).
+- `init`, `analyze` e `architecture --summary` ainda precisam do banco no próprio processo e, com o
+  servidor ligado, saem com 4 (`SERVER_RUNNING`). A análise passa a rodar no servidor quando os
+  agentes chegarem (B7).
 
 ## 10. Memória (`docgen memory`)
 
@@ -463,3 +471,39 @@ arquivo.
 **Busca.** `memory search` é lexical: acha as notas pelas palavras, com o ranking BM25, sem modelo e
 sem embeddings. Cada resultado mostra o id curto, a categoria, o título, a pontuação e um trecho. Uma
 nota lida de um arquivo sem o cabeçalho do DocGen não tem categoria e aparece com `-`.
+
+## 11. Arquitetura e busca no projeto
+
+`docgen architecture` lê os manifestos do projeto (Maven, Gradle, npm e Python) e mostra do que ele é
+feito. Não usa a engine nem um modelo, e **não executa nada do projeto**: nem `mvn`, nem `gradle`, nem
+`npm`.
+
+```bash
+docgen architecture
+```
+
+- **O mapa fica guardado.** A pasta é percorrida a cada chamada, mas os arquivos só são lidos de novo
+  quando algum mudou de tamanho ou de data. `--refresh` refaz o mapa assim mesmo.
+- **Repositório fora do lugar** (disco desconectado, pasta movida): o comando mostra o último mapa, com
+  um aviso na saída de erro. Se nunca houve um, sai com 4 (`REPOSITORY_UNAVAILABLE`).
+- **Coluna EXTERNAL:** quantas dependências de fora do projeto o manifesto declara. Um `+` depois do
+  número diz que o build pode acrescentar outras (comum em Gradle). `--dependencies` lista todas, com
+  versão e escopo. Só entram as declaradas: descobrir as transitivas exigiria executar o build.
+- **Resumo com IA:** o comando mostra a última análise do `docgen analyze`, com a data e o modelo.
+  `--summary` roda uma análise nova antes; precisa da engine e do Ollama, e não funciona com um
+  `docgen serve` ligado (seção 6).
+- As tabelas mostram as 30 primeiras linhas; `-o json` traz tudo.
+
+`docgen project search` responde "que partes do código interessam a este pedido?", com a mesma busca
+que os agentes vão usar (fase B7):
+
+```bash
+docgen project search "validação de caminhos do repositório" --max-tokens 2000
+```
+
+- A busca é lexical (BM25), sem diferença entre maiúsculas e minúsculas nem de acentos, e entende as
+  palavras dentro dos nomes: `path policy` acha `RepositoryPathPolicy`. Ela não traduz: um pedido em
+  português acha os documentos em português, não o código em inglês.
+- Cada resultado traz o arquivo, as linhas e o trecho. No máximo 3 trechos de um mesmo arquivo.
+- `--max-tokens` limita o total (100 a 32000, padrão 4000), estimado em 4 caracteres por token.
+- Arquivos ignorados e sensíveis não são pesquisados, e segredos aparecem como `[REDACTED]`.

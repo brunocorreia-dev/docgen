@@ -1,6 +1,7 @@
 package io.github.brunocorreiadev.docgen.backend.memory;
 
 import io.github.brunocorreiadev.docgen.backend.files.AuthorizedWriter;
+import io.github.brunocorreiadev.docgen.backend.search.Terms;
 
 /**
  * Checks and normal forms for the text of a note. Text written through DocGen (by the user or an

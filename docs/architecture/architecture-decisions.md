@@ -3,7 +3,7 @@
 | Campo | Valor |
 |---|---|
 | Documento | Decisões propostas para o backend CLI-first |
-| Status | **Decidido** — D-28 a D-43 aprovadas pelo autor em 2026-12-19, sem alterações. D-44 aceita como recomendada em 2026-12-19. D-45 é decisão de implementação da B5 (2026-12-21) |
+| Status | **Decidido** — D-28 a D-43 aprovadas pelo autor em 2026-12-19, sem alterações. D-44 aceita como recomendada em 2026-12-19. D-45 é decisão de implementação da B5 (2026-12-21) e D-46, da B6 (2026-12-22) |
 | Data | 2026-12-19 |
 | Relacionados | [Arquitetura de destino](target-architecture.md), [Decisões pendentes da v0.1](../arquitetura/decisoes-pendentes.md), [ADRs](../adr/README.md), [Plano de migração](../implementation/migration-plan.md) |
 
@@ -37,6 +37,7 @@ Este documento continua a numeração do [registro de decisões](../arquitetura/
 | [D-43](#d-43) | Distribuição da CLI | `jpackage` com lançador `docgen` no `PATH`; medir partida | Não | Fase B2 | **Decidida (2026-12-19)** — ADR 0011 |
 | [D-44](#d-44) | Tempo de partida da CLI | Aceitar ~4–5 s na B2; reaproveitar o servidor local (D-30) na B4; medir de novo | Não | Nada agora; B4 | **Aceita** (2026-12-19) |
 | [D-45](#d-45) | Modelo de notas e escrita da memória | Catálogo no H2; categorias fixas; frontmatter restrito sem lib YAML; propostas no H2 | Não (detalha ADR 0016) | Fase B5 | **Decisão de implementação** (2026-12-21), revisável no PR |
+| [D-46](#d-46) | Mapa do projeto e recuperação de trechos | Mapa no Java, sem modelo; snapshot por projeto; índice de trechos em memória; orçamento em tokens | Não (detalha a arquitetura §8) | Fase B6 | **Decisão de implementação** (2026-12-22), revisável no PR |
 
 ---
 
@@ -379,6 +380,59 @@ Este documento continua a numeração do [registro de decisões](../arquitetura/
     rascunhos não aprovados.
 - **Situação:** decisão de implementação da B5 (2026-12-21), dentro das decisões aprovadas D-38 a
   D-41. Pode ser revista no PR da B5.
+
+### D-46
+**Mapa do projeto e recuperação de trechos (B6)**
+
+- **Contexto:** a arquitetura de destino (§8) pede módulos, dependências, um mapa arquitetural
+  persistido e recuperação de trechos com orçamento, sem carregar o repositório inteiro no contexto
+  do modelo. Faltava definir quem interpreta os manifestos, o que se guarda e como se busca.
+- **Decisões:**
+  1. **O mapa é calculado no Java, sem engine e sem modelo.** O passo 4 do fluxo (inspeção) é
+     determinístico e precisa responder com a engine desligada, inclusive num `GET` da API. Os
+     analisadores Python da v0.1 continuam só dentro do `docgen analyze`. Até a B8, quando a engine
+     pode passar a receber esses fatos do Java, as duas tabelas de tecnologias coexistem.
+  2. **Módulo = manifesto.** Cada `pom.xml`, `package.json`, `pyproject.toml` (ou
+     `requirements.txt` sozinho na pasta) e projeto Gradle é um módulo, identificado pelo caminho do
+     manifesto. A relação de pai e filho só existe quando um manifesto a **declara** (`<modules>`,
+     `<parent>`, `workspaces`, `include`): estar numa subpasta não basta. Uma dependência é
+     **interna** quando aponta para outro módulo do mesmo ecossistema.
+  3. **Manifestos são dados, nunca código.** XML sem DTD nem entidades, JSON e TOML com parser, e
+     scripts Gradle lidos só nas declarações literais. O que não dá para saber sem executar o build
+     marca o módulo como `partial`, em vez de ser adivinhado. Um manifesto inválido vira um módulo
+     com `error` e não derruba o mapa.
+  4. **`jackson-dataformat-toml` entra como dependência** do `docgen-backend`: 62 KB, Apache-2.0,
+     mesma família e versão do Jackson já usado (BOM do Spring Boot). Ler TOML com expressões
+     regulares erraria em listas de várias linhas, comuns em `dependencies`.
+  5. **Um snapshot por projeto, atualizado só quando algo mudou.** `knowledge_snapshot` guarda o
+     último mapa e a impressão digital do inventário (caminho, tamanho e data de modificação de cada
+     arquivo permitido, mais a versão do formato). Consultar o mapa percorre a pasta; se a impressão
+     for a mesma, nenhum arquivo é lido. Com o repositório indisponível, o último mapa continua
+     disponível, marcado como `stale`.
+  6. **Sem tabela `knowledge_chunk`.** Medição neste repositório (847 arquivos, 4,5 MB): ler,
+     fragmentar e indexar em memória leva ~0,5 s, mais ~1 s para trocar os segredos (item 7), que
+     valeria para qualquer desenho; gravar os mesmos 214 mil pares termo/trecho no H2 cifrado leva
+     ~3 s e cresce o banco em 11 MB. O índice pronto ocupa 4 MB, e uma busca leva milissegundos. O
+     índice fica em memória, só relê arquivos cujo tamanho ou data mudou e guarda termos e números
+     de linha, **não** o código. O texto de um trecho é relido pelo guardião na hora da resposta.
+  7. **Redação antes de fragmentar e indexar.** O guardião troca os segredos no arquivo inteiro e só
+     então ele é cortado: um segredo não escapa por cair na borda de dois trechos, e a busca não
+     serve para adivinhar segredos por tentativa. Os blocos de chave privada redigidos mantêm as
+     quebras de linha, para que os números de linha continuem certos.
+  8. **Orçamento em tokens estimados** (caracteres ÷ 4, a mesma estimativa da engine). Os trechos
+     entram por relevância (BM25, o da memória, com nomes `camelCase` também separados em palavras)
+     até o orçamento acabar, com um máximo por arquivo para uma classe grande não ocupar tudo.
+  9. **O resumo por IA é o do `docgen analyze`.** `docgen architecture` mostra a narrativa da última
+     análise com a data dela; `--summary` roda uma análise antes. Não há segunda pipeline para o
+     mesmo texto.
+- **Alternativas descartadas:**
+  - Rota determinística na engine (`/v1/project-facts`): o mapa dependeria de subir um processo
+    Python, e a GUI ficaria sem ele com a engine desligada.
+  - Executar `mvn`, `gradle` ou `npm` para obter o grafo real: executaria código do repositório, que
+    é dado não confiável (§12).
+  - Histórico de snapshots: nenhum caso de uso o pede; o mapa é recalculável a partir do Git.
+- **Situação:** decisão de implementação da B6 (2026-12-22), dentro da arquitetura aprovada (§8).
+  Pode ser revista no PR da B6.
 
 ---
 

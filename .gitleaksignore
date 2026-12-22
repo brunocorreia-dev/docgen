@@ -25,3 +25,7 @@ daa514d8fc9d2c9c4969ec5e3a069a8aa93c38e2:docgen-backend/src/test/java/io/github/
 # Fabricated credentials planted in the adversarial repository test on purpose: the test proves
 # they never reach a context package as written.
 156f5af1f1843a6f6716ee2eebd5cef465a64d34:docgen-backend/src/test/java/io/github/brunocorreiadev/docgen/backend/files/AdversarialRepositoryTest.java:generic-api-key:43
+
+# Fabricated .env line planted in the guardian test on purpose: the test proves that the file is
+# never read.
+5094e22c97900b1a88dc108002b2393105e98c49:docgen-backend/src/test/java/io/github/brunocorreiadev/docgen/backend/files/FileGuardianTest.java:generic-api-key:313

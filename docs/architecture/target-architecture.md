@@ -324,17 +324,21 @@ Implementado na B5 (2026-12-21): catálogo e provedores, vault, busca lexical, e
 
 Analisa o projeto sem carregar o repositório inteiro no contexto do modelo.
 
-| Capacidade | Base existente | Evolução |
+| Capacidade | Base existente | B6 ([D-46](architecture-decisions.md#d-46)) |
 |---|---|---|
-| Descoberta de arquivos | `RepositoryInventory`, `IgnoreRules` (JGit), limites | Inventário incremental por mtime/hash. |
-| Arquivos ignorados e sensíveis | `IgnoreRules`, `SensitiveFiles`, `SecretRedactor` | Sem mudança de política; reaproveitado por memória e comandos. |
-| Tecnologias e dependências | Analisadores Python (`languages`, `manifests`, `technologies`) sobre conteúdo enviado pelo Java (D-05) | Grafo de dependências por manifesto. |
-| Módulos | — | Detecção por manifesto (Maven multimódulo, workspaces npm, `pyproject`, Gradle). |
-| Mapa arquitetural | Relatório narrativo da análise (v0.1) | Snapshot determinístico persistido (`knowledge_snapshot`): módulos, dependências, pontos de entrada, documentação. |
-| Recuperação de trechos | `ContextPackage` (pacote fixo) | Fragmentação por arquivo/símbolo e busca lexical com orçamento de contexto por etapa. |
-| Documentação | — | Descoberta de README, `docs/`, ADRs, CHANGELOG, contratos. |
+| Descoberta de arquivos | `RepositoryInventory`, `IgnoreRules` (JGit), limites | Inventário com data de modificação; só o que mudou é relido. |
+| Arquivos ignorados e sensíveis | `IgnoreRules`, `SensitiveFiles`, `SecretRedactor` | Mesma política: todo conteúdo passa pelo `FileGuardian`, já redigido. |
+| Tecnologias e dependências | Analisadores Python (`languages`, `manifests`, `technologies`) no `docgen analyze` (D-05) | Leitura de manifestos no Java (Maven, npm, Python, Gradle), sem engine; dependências internas e externas por módulo. |
+| Módulos | — | Um módulo por manifesto; pai e filho só quando um manifesto declara. |
+| Mapa arquitetural | Relatório narrativo da análise (v0.1) | Snapshot determinístico persistido (`knowledge_snapshot`): módulos, dependências, pontos de entrada, tecnologias, documentação. |
+| Recuperação de trechos | `ContextPackage` (pacote fixo) | Fragmentação por seção/declaração e busca lexical (BM25) em memória, com orçamento em tokens. |
+| Documentação | — | README, `docs/`, ADRs, CHANGELOG, contratos OpenAPI. |
 
 O Java continua sendo o único leitor do disco (D-05): a engine recebe apenas conteúdo filtrado.
+
+Implementado na B6 (2026-12-22), no pacote `backend.knowledge`: `ArchitectureService` (mapa e
+snapshot), `SnippetService` (trechos), as operações da tag Architecture (contrato `0.4.0-draft`),
+`docgen architecture` e `docgen project search`. Usar os trechos no contexto dos agentes é da B7.
 
 ## 9. Serviços Python e modelos
 
@@ -374,7 +378,8 @@ escrito à mão, em rascunho desde 2026-12-19), [`api-conventions.md`](../api/ap
 - Novas tabelas (Flyway V5 em diante, por fase): `task`, `task_transition`, `task_checkpoint`,
   `plan`, `plan_step`, `approval`, `execution`, `execution_step`, `execution_log`,
   `agent_activity`, `domain_event`, `audit_event`, `memory_source`, `memory_note`,
-  `memory_index_term`, `knowledge_snapshot`, `knowledge_chunk`, `command_definition`.
+  `memory_index_term`, `knowledge_snapshot`, `command_definition`. Os trechos do Knowledge Engine
+  não têm tabela: o índice fica em memória (D-46).
 - Markdown (vault) para conhecimento persistente; sistema de arquivos para projetos e artefatos.
 
 ## 12. Segurança

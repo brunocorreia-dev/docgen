@@ -255,6 +255,32 @@ class DocGenCliProcessTest {
         .doesNotContain(SECRET);
   }
 
+  @Test
+  void architectureSummaryRunsTheAnalysisAndKeepsItForTheNextTime() throws Exception {
+    Path repository = sampleRepository();
+    assertThat(docgen("project", "add", repository.toString()).exitCode()).isZero();
+
+    Run summary =
+        docgen(
+            engineOptions(enginePython()),
+            "architecture",
+            repository.toString(),
+            "--summary",
+            "--model",
+            "fake-model");
+    // Without the engine: the map is computed here and the narrative was stored.
+    Run later = docgen("architecture", repository.toString(), "-o", "json");
+
+    assertThat(summary.exitCode()).as(summary.err()).isZero();
+    assertThat(summary.err()).contains("Analyzing", "Writing the report");
+    assertThat(summary.out()).contains("Modules", "By fake-model on ");
+    assertThat(later.exitCode()).as(later.err()).isZero();
+    JsonNode architecture = JSON.readTree(later.out());
+    assertThat(architecture.at("/analysis/summary").asString()).isNotBlank();
+    assertThat(architecture.at("/modules/0/manifest").asString()).isEqualTo("package.json");
+    assertThat(summary.out() + later.out()).doesNotContain(SECRET);
+  }
+
   /**
    * Ctrl+C while the model writes: the analysis is cancelled, not cut off. A terminal sends SIGINT
    * to every process in the foreground group, so the engine gets it too and must ignore it; the CLI

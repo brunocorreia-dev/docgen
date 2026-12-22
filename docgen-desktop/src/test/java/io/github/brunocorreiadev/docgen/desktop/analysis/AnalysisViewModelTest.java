@@ -66,7 +66,7 @@ class AnalysisViewModelTest extends ViewModelTestSupport {
             @Override
             public Inventory inventory(UUID projectId) {
               return new Inventory(
-                  List.of(new InventoryEntry("src/App.java", 700)),
+                  List.of(new InventoryEntry("src/App.java", 700, 0)),
                   List.of(new ExcludedEntry(".env", ExclusionReason.SENSITIVE_FILE)),
                   false);
             }

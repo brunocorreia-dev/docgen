@@ -3,6 +3,8 @@ package io.github.brunocorreiadev.docgen.cli.core;
 import io.github.brunocorreiadev.docgen.api.error.ErrorCode;
 import io.github.brunocorreiadev.docgen.api.error.Problem;
 import io.github.brunocorreiadev.docgen.api.model.ApprovalDecision;
+import io.github.brunocorreiadev.docgen.api.model.ArchitectureView;
+import io.github.brunocorreiadev.docgen.api.model.DependencyListView;
 import io.github.brunocorreiadev.docgen.api.model.InspectionView;
 import io.github.brunocorreiadev.docgen.api.model.MemoryStatusView;
 import io.github.brunocorreiadev.docgen.api.model.NoteCreate;
@@ -16,6 +18,7 @@ import io.github.brunocorreiadev.docgen.api.model.ProjectPageView;
 import io.github.brunocorreiadev.docgen.api.model.ProjectView;
 import io.github.brunocorreiadev.docgen.api.model.RejectionDecision;
 import io.github.brunocorreiadev.docgen.api.model.SearchResultView;
+import io.github.brunocorreiadev.docgen.api.model.SnippetResultView;
 import io.github.brunocorreiadev.docgen.api.model.StatusView;
 import io.github.brunocorreiadev.docgen.api.model.SyncReportView;
 import io.github.brunocorreiadev.docgen.api.model.TaskPageView;
@@ -75,7 +78,7 @@ public final class RemoteGateway implements Gateway {
   static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(2);
 
   /**
-   * Longest wait for one answer. Inspection of a large repository is the slowest call today; the
+   * Longest wait for one answer. The first search in a large repository is the slowest call; the
    * long work of agents (B7) runs in the background and is followed through events, not here.
    */
   static final Duration REQUEST_TIMEOUT = Duration.ofMinutes(2);
@@ -165,6 +168,23 @@ public final class RemoteGateway implements Gateway {
   @Override
   public InspectionView inspect(UUID projectId) {
     return get("/projects/" + projectId + "/inspection", InspectionView.class);
+  }
+
+  @Override
+  public ArchitectureView architecture(UUID projectId, boolean refresh) {
+    Query query = new Query().add("refresh", refresh ? true : null);
+    return get("/projects/" + projectId + "/architecture" + query, ArchitectureView.class);
+  }
+
+  @Override
+  public DependencyListView dependencies(UUID projectId) {
+    return get("/projects/" + projectId + "/architecture/dependencies", DependencyListView.class);
+  }
+
+  @Override
+  public SnippetResultView searchSnippets(UUID projectId, String text, int limit, int maxTokens) {
+    Query query = new Query().add("q", text).add("limit", limit).add("maxTokens", maxTokens);
+    return get("/projects/" + projectId + "/snippets" + query, SnippetResultView.class);
   }
 
   @Override

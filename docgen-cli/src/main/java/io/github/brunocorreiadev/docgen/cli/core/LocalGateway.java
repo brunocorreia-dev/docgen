@@ -1,5 +1,7 @@
 package io.github.brunocorreiadev.docgen.cli.core;
 
+import io.github.brunocorreiadev.docgen.api.model.ArchitectureView;
+import io.github.brunocorreiadev.docgen.api.model.DependencyListView;
 import io.github.brunocorreiadev.docgen.api.model.InspectionView;
 import io.github.brunocorreiadev.docgen.api.model.MemoryStatusView;
 import io.github.brunocorreiadev.docgen.api.model.NoteCreate;
@@ -10,6 +12,7 @@ import io.github.brunocorreiadev.docgen.api.model.NoteView;
 import io.github.brunocorreiadev.docgen.api.model.PlanView;
 import io.github.brunocorreiadev.docgen.api.model.ProjectView;
 import io.github.brunocorreiadev.docgen.api.model.SearchResultView;
+import io.github.brunocorreiadev.docgen.api.model.SnippetResultView;
 import io.github.brunocorreiadev.docgen.api.model.StatusView;
 import io.github.brunocorreiadev.docgen.api.model.SyncReportView;
 import io.github.brunocorreiadev.docgen.api.model.TaskPageView;
@@ -17,6 +20,9 @@ import io.github.brunocorreiadev.docgen.api.model.TaskTransitionView;
 import io.github.brunocorreiadev.docgen.api.model.TaskView;
 import io.github.brunocorreiadev.docgen.api.model.VaultConnect;
 import io.github.brunocorreiadev.docgen.api.model.VaultConnectedView;
+import io.github.brunocorreiadev.docgen.backend.knowledge.ArchitectureService;
+import io.github.brunocorreiadev.docgen.backend.knowledge.SnippetQuery;
+import io.github.brunocorreiadev.docgen.backend.knowledge.SnippetService;
 import io.github.brunocorreiadev.docgen.backend.memory.MemoryCategory;
 import io.github.brunocorreiadev.docgen.backend.memory.MemorySearch;
 import io.github.brunocorreiadev.docgen.backend.memory.MemoryService;
@@ -84,6 +90,24 @@ public final class LocalGateway implements Gateway {
   @Override
   public InspectionView inspect(UUID projectId) {
     return InspectionView.of(core.service(ProjectInspectionService.class).inspect(projectId));
+  }
+
+  @Override
+  public ArchitectureView architecture(UUID projectId, boolean refresh) {
+    return ArchitectureView.of(core.service(ArchitectureService.class).get(projectId, refresh));
+  }
+
+  @Override
+  public DependencyListView dependencies(UUID projectId) {
+    return DependencyListView.of(
+        core.service(ArchitectureService.class).dependencies(projectId, null));
+  }
+
+  @Override
+  public SnippetResultView searchSnippets(UUID projectId, String text, int limit, int maxTokens) {
+    return SnippetResultView.of(
+        core.service(SnippetService.class)
+            .search(new SnippetQuery(projectId, text, limit, maxTokens)));
   }
 
   @Override

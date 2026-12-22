@@ -1,5 +1,6 @@
 package io.github.brunocorreiadev.docgen.backend.memory;
 
+import io.github.brunocorreiadev.docgen.backend.search.Terms;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
