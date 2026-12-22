@@ -336,6 +336,10 @@ Analisa o projeto sem carregar o repositório inteiro no contexto do modelo.
 
 O Java continua sendo o único leitor do disco (D-05): a engine recebe apenas conteúdo filtrado.
 
+Implementado na B6 (2026-12-22), no pacote `backend.knowledge`: `ArchitectureService` (mapa e
+snapshot), `SnippetService` (trechos), as operações da tag Architecture (contrato `0.4.0-draft`),
+`docgen architecture` e `docgen project search`. Usar os trechos no contexto dos agentes é da B7.
+
 ## 9. Serviços Python e modelos
 
 - **Um único serviço Python** (`docgen-ai`), estendido com pipelines de agentes

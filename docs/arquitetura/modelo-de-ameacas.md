@@ -168,6 +168,8 @@ informação, **D** negação de serviço, **E** elevação de privilégio.
 | T-44 | T | Arquivo muda entre a aprovação e a escrita | Hash esperado de todos os arquivos conferido antes da primeira escrita; qualquer divergência cancela o conjunto inteiro | B7-T4 | R-13 |
 | T-45 | R | Usuário não consegue saber o que os agentes fizeram | Trilha de auditoria de transições, aprovações, escritas e comandos | B3-T5 | — |
 | T-46 | T | Retomada depois de uma queda repete escritas ou comandos | Checkpoint por etapa; retomada só explícita, depois de conferir hashes (ADR 0013) | B3-T4 | — |
+| T-47 | D, E | Manifesto hostil (entidades XML, XML ou TOML profundo, milhares de módulos, curingas que explodem) trava o DocGen ou o faz ler outro arquivo | Manifesto lido só como dado, com parser, sem DTD nem entidades e sem executar o build; limites de módulos, dependências e curingas; um manifesto inválido vira um módulo com `error` | B6-T1 | — |
+| T-48 | I | A busca de trechos entrega um arquivo ignorado ou sensível, ou serve para adivinhar um segredo por tentativa | Só arquivos que o guardião libera; segredos trocados no arquivo inteiro antes de cortar e indexar; o índice guarda termos e linhas, não o código, e só em memória | B6-T4 | R-11 |
 
 ## 6. Riscos aceitos e limitações conhecidas
 

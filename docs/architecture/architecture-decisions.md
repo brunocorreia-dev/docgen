@@ -410,10 +410,11 @@ Este documento continua a numeração do [registro de decisões](../arquitetura/
      for a mesma, nenhum arquivo é lido. Com o repositório indisponível, o último mapa continua
      disponível, marcado como `stale`.
   6. **Sem tabela `knowledge_chunk`.** Medição neste repositório (847 arquivos, 4,5 MB): ler,
-     fragmentar e indexar em memória leva ~0,5 s; gravar os mesmos 214 mil pares termo/trecho no H2
-     cifrado leva ~3 s e cresce o banco em 11 MB. O índice fica em memória, só relê arquivos cujo
-     tamanho ou data mudou e guarda termos e números de linha, **não** o código. O texto de um trecho
-     é relido pelo guardião na hora da resposta.
+     fragmentar e indexar em memória leva ~0,5 s, mais ~1 s para trocar os segredos (item 7), que
+     valeria para qualquer desenho; gravar os mesmos 214 mil pares termo/trecho no H2 cifrado leva
+     ~3 s e cresce o banco em 11 MB. O índice pronto ocupa 4 MB, e uma busca leva milissegundos. O
+     índice fica em memória, só relê arquivos cujo tamanho ou data mudou e guarda termos e números
+     de linha, **não** o código. O texto de um trecho é relido pelo guardião na hora da resposta.
   7. **Redação antes de fragmentar e indexar.** O guardião troca os segredos no arquivo inteiro e só
      então ele é cortado: um segredo não escapa por cair na borda de dois trechos, e a busca não
      serve para adivinhar segredos por tentativa. Os blocos de chave privada redigidos mantêm as
