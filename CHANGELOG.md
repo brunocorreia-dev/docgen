@@ -15,7 +15,14 @@ o Java e a engine tem o seu próprio registro em
   com `Ctrl+C` ([guia da CLI](docs/cli/README.md)).
 - Tarefas persistentes, com máquina de estados, histórico e aprovação de plano: `task list`,
   `task show`, `task history`, `task cancel`, `task resume` e `plan show`, `plan approve`,
-  `plan reject`. Nenhum comando cria tarefas ainda.
+  `plan reject`.
+- Agentes: `docgen plan "<pedido>"` cria uma tarefa, e o Planner lê o projeto e propõe um plano com
+  etapas, riscos e critérios de aceitação, que espera a sua aprovação. `agent list` e `agent status`
+  mostram os agentes ([guia](docs/cli/README.md#12-pedir-um-plano-docgen-plan-pedido)). Por enquanto
+  eles só leem: um plano aprovado ainda não é executado.
+- `docgen architecture`, o mapa de módulos, dependências e tecnologias do projeto, e
+  `docgen project search`, a busca de trechos do código, os dois sem usar modelo
+  ([guia](docs/cli/README.md#11-arquitetura-e-busca-no-projeto)).
 - Servidor local `docgen serve`, só em `127.0.0.1`, com a API REST em `/api/v1`
   ([contrato](docs/api/openapi.yaml)) e eventos em tempo real. Com ele rodando, a CLI manda o
   trabalho para ele.
