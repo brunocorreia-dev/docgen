@@ -5,6 +5,7 @@ import static io.github.brunocorreiadev.docgen.cli.TaskCommandTest.message;
 import static io.github.brunocorreiadev.docgen.cli.TaskCommandTest.shortId;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.github.brunocorreiadev.docgen.backend.tasks.ApprovalKind;
 import io.github.brunocorreiadev.docgen.backend.tasks.PlanDraft;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskService;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskState;
@@ -132,11 +133,8 @@ class PlanCommandTest {
     Result missingComment = cli().run("plan", "reject", id);
     assertThat(missingComment.exitCode()).isEqualTo(ExitCodes.USAGE);
 
-    Result reject = cli().run("plan", "reject", id, "--comment", "Split the first step");
-    assertThat(reject.exitCode()).as(reject.err()).isZero();
-    assertThat(reject.out()).contains("Rejected version 1", "PLANNING");
-    assertThat(tasks.transitions(task).getLast().reason()).isEqualTo("Split the first step");
-
+    // The command itself is in PlanRequestTest: it waits for the agents to plan again.
+    tasks.reject(task, ApprovalKind.PLAN, 1, "Split the first step");
     workflow.submitPlan(task, plan("Second try"));
     Result outdated = cli().run("plan", "approve", id, "--version", "1", "-o", "json");
     assertThat(outdated.exitCode()).isEqualTo(ExitCodes.CONFLICT);

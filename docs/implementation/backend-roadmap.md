@@ -334,6 +334,31 @@ Fica para depois:
 | B7-T6 | Reviewer (`docgen review <id>`), Debugger (`docgen debug <id>`), Documenter, Memory Agent. |
 | B7-T7 | `docgen agent list`, `agent status`; endpoints Agents e Executions; eventos de atividade. |
 
+A fase sai em três entregas, um PR cada, separadas pelo risco do que cada uma pode fazer
+([D-47](../architecture/architecture-decisions.md#d-47)):
+
+| Entrega | Tarefas | O que os agentes podem fazer |
+|---|---|---|
+| **B7.1** | T1, T2, T3 e, da T7, os agentes e as suas atividades | Só ler: arquivos permitidos, trechos e memória |
+| **B7.2** | T4, T5 e, da T7, os endpoints de execuções | Propor alterações e comandos, aplicados só com aprovação |
+| **B7.3** | T6 | Revisar, depurar, documentar e propor notas |
+
+#### Estado da B7.1 (2026-12-22)
+
+| Tarefa | Estado |
+|---|---|
+| B7-T1 | **Feito.** Pacote `agents`: definição e registro de agentes, 4 ferramentas de leitura, contexto com orçamento, porta para o modelo e a implementação sobre a engine (contrato 1.5) |
+| B7-T2 | **Feito para o Planner.** Fila de uma tarefa por vez, cancelamento, interrupção, retomada e limite de passos. O limite de iterações de correção já existe na máquina de estados e passa a ser usado na B7.3 |
+| B7-T3 | **Feito.** `docgen plan "<pedido>"`, em processo e pelo servidor; plano recusado é refeito com o comentário |
+| B7-T7 | **Parte da B7.1 feita.** `agent list/status`, `POST /tasks`, `GET /agents`, `GET /tasks/{taskId}/activity` e os eventos `agent.activity` e `tool.result` (contrato `0.5.0-draft`) |
+
+**Falta na fase:** as entregas B7.2 e B7.3 da tabela acima, e os itens herdados: análise iniciada pelo
+servidor, replanejamento depois de um `RESUME_CONFLICT`, aprovação de operações pela CLI, eventos
+`memory.*`, notas com origem `TASK` e a procura por notas parecidas antes de criar uma.
+
+**Não medido:** a qualidade dos planos com um modelo real. Os testes usam a engine de verdade com o
+provedor falso; a avaliação com modelos do Ollama é da B8.
+
 **Testes:** fluxos completos com `FakeProvider` roteirizado, incluindo saídas inválidas, pedidos de
 ferramenta proibidos, tentativa de injeção vinda de arquivo/memória, limite de iterações, cancelamento
 no meio da execução e retomada.
@@ -342,7 +367,7 @@ no meio da execução e retomada.
 
 | Tarefa | Entrega |
 |---|---|
-| B8-T1 | Pipelines `/v1/agents/<papel>/step` com prompts versionados e saída estruturada validada. |
+| B8-T1 | Revisão das pipelines `/v1/agents/<papel>/step`, que nascem na B7 com cada agente (D-47): prompts ajustados com modelos reais. |
 | B8-T2 | Contrato `engine-api` (versão MINOR ou `v2`) com exemplos testados nos dois lados. |
 | B8-T3 | Timeouts, indisponibilidade e reinício revisados para sessões longas de agentes. |
 | B8-T4 | Avaliação com modelos locais (tamanhos recomendados, taxa de planos válidos) registrada em documento. |

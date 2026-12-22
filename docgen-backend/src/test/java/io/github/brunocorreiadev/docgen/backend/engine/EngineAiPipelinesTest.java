@@ -3,6 +3,9 @@ package io.github.brunocorreiadev.docgen.backend.engine;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.AgentContextItem;
+import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.AgentContextKind;
+import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.AgentTool;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ChatMessage;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ChatRequest;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ChatResult;
@@ -21,9 +24,12 @@ import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.InferenceT
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ModelInfo;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ModelPullRequest;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ModelPullResult;
+import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.PlannerStepRequest;
+import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.PlannerStepResult;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ResultEvent;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.StreamEvent;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.TokenEvent;
+import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ToolCall;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineStatus.State;
 import java.util.ArrayList;
 import java.util.List;
@@ -73,7 +79,7 @@ class EngineAiPipelinesTest {
 
   @Test
   void healthReportsTheProvider() {
-    assertThat(client().health().contractVersion()).isEqualTo("1.4");
+    assertThat(client().health().contractVersion()).isEqualTo("1.5");
     assertThat(client().health().providers()).isNotEmpty();
   }
 
@@ -111,6 +117,42 @@ class EngineAiPipelinesTest {
     assertThat(test.text()).isNotBlank();
     assertThat(test.metrics().totalDurationMs()).isNotNegative();
     assertThat(result.provenance().promptVersion()).isEqualTo("inference-test-v1");
+  }
+
+  @Test
+  void aPlannerStepAsksForToolsAndThenPlans() {
+    PlannerStepResult first = plannerStep(List.of(), 3);
+    PlannerStepResult second =
+        plannerStep(
+            List.of(new AgentContextItem(AgentContextKind.TOOL_RESULT, "list_files", "pom.xml")),
+            2);
+    PlannerStepResult last = plannerStep(List.of(), 1);
+
+    assertThat(first.toolCalls()).containsExactly(new ToolCall("list_files", ""));
+    assertThat(first.plan()).isNull();
+    assertThat(second.toolCalls()).isEmpty();
+    assertThat(second.plan().steps()).isNotEmpty();
+    // On the last step the engine gives the model no way to ask for a tool.
+    assertThat(last.plan()).isNotNull();
+  }
+
+  private static PlannerStepResult plannerStep(List<AgentContextItem> context, int stepsLeft) {
+    ResultEvent result =
+        client()
+            .plannerStep(
+                new PlannerStepRequest(
+                    UUID.randomUUID(),
+                    MODEL,
+                    "sample",
+                    "Describe the project",
+                    null,
+                    List.of(new AgentTool("list_files", "Lists the files.")),
+                    context,
+                    stepsLeft,
+                    8192,
+                    null),
+                event -> {});
+    return EngineContract.payload(result, PlannerStepResult.class);
   }
 
   @Test

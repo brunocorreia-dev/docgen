@@ -1,10 +1,10 @@
 openapi: 3.1.0
 info:
   title: DocGen Engine API
-  version: "1.4"
+  version: "1.5"
   summary: Internal API between the DocGen Java application and the Python engine.
   description: |
-    Contract version 1.2. Hand-written, contract-first source of truth (D-06); long-running
+    Contract version 1.5. Hand-written, contract-first source of truth (D-06); long-running
     operations stream NDJSON events (D-07).
 
     The engine listens only on 127.0.0.1, on a port chosen by the operating system and reported
@@ -42,6 +42,10 @@ tags:
     description: Routes that run an operation and stream its NDJSON events.
   - name: models
     description: Models of the local provider (Ollama). Downloads stream NDJSON events.
+  - name: agents
+    description: |
+      One step of an agent (1.5). The agent's loop, its tools and its permissions live in the Java
+      application; the engine keeps nothing between steps and never runs a tool.
 paths:
   /v1/health:
     get:
@@ -488,6 +492,56 @@ paths:
               examples:
                 reviewed:
                   externalValue: examples/stream-events-requirements-review.ndjson
+        "400":
+          $ref: "#/components/responses/InvalidHost"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/OperationAlreadyRunning"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+
+  /v1/agents/planner/step:
+    post:
+      tags: [agents]
+      operationId: runPlannerStep
+      summary: One step of the agent that plans a task (1.5).
+      description: |
+        The answer is either 1 to 3 tool calls or the finished plan, as validated structured
+        output with limited retries. When `steps_left` is 1, or no tool is offered, the model is
+        only given the schema of the plan. The engine reports the tool calls as the model made
+        them: whether a tool exists and may be used is the Java application's decision.
+
+        `request` and `feedback` are the user's words. Everything in `context` is framed as
+        untrusted data with a random marker.
+
+        The step must fit the context window. Tokens are estimated as characters / 4, rounded up,
+        for each of: `request`, `feedback`, each tool (name and description together) and each
+        item's title and content, plus 24 per item. The sum may not pass the window minus the
+        larger of 1024 and 35% of it; a larger step ends in `VALIDATION_ERROR`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlannerStepRequest"
+            examples:
+              step:
+                externalValue: examples/planner-step-request.json
+      responses:
+        "200":
+          description: NDJSON stream; the `result` payload is a `PlannerStepResult`.
+          content:
+            application/x-ndjson:
+              schema:
+                $ref: "#/components/schemas/StreamEvent"
+              examples:
+                tools:
+                  externalValue: examples/stream-events-planner-tools.ndjson
+                planned:
+                  externalValue: examples/stream-events-planner-plan.ndjson
         "400":
           $ref: "#/components/responses/InvalidHost"
         "401":
@@ -1225,6 +1279,175 @@ components:
           maxItems: 50
           items:
             $ref: "#/components/schemas/ReviewFinding"
+
+    # ---------- Agents (1.5) ----------
+    ToolName:
+      type: string
+      pattern: "^[a-z][a-z_]{0,39}$"
+    AgentTool:
+      type: object
+      additionalProperties: false
+      required: [name, description]
+      properties:
+        name:
+          $ref: "#/components/schemas/ToolName"
+        description:
+          type: string
+          minLength: 1
+          maxLength: 500
+    AgentContextItem:
+      type: object
+      additionalProperties: false
+      description: Something gathered for the agent. Untrusted data, whatever its kind.
+      required: [kind, title, content]
+      properties:
+        kind:
+          type: string
+          description: |
+            `project`: what the project is made of. `snippet`: part of a file. `note`: a note of
+            the memory. `plan`: the previous plan. `tool_result`: what a tool answered. `notice`:
+            something the Java application says about a call or a plan it refused.
+          enum: [project, snippet, note, plan, tool_result, notice]
+        title:
+          type: string
+          minLength: 1
+          maxLength: 400
+        content:
+          type: string
+          maxLength: 200000
+    PlannerStepRequest:
+      type: object
+      additionalProperties: false
+      required: [operation_id, model, project_name, request, steps_left]
+      properties:
+        operation_id:
+          $ref: "#/components/schemas/OperationId"
+        model:
+          $ref: "#/components/schemas/ModelName"
+        project_name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        request:
+          type: string
+          description: What the user asked for.
+          minLength: 1
+          maxLength: 8000
+        feedback:
+          type: string
+          description: The user's comment when they rejected the previous plan.
+          minLength: 1
+          maxLength: 4000
+        tools:
+          type: array
+          maxItems: 20
+          default: []
+          items:
+            $ref: "#/components/schemas/AgentTool"
+        context:
+          type: array
+          maxItems: 200
+          default: []
+          items:
+            $ref: "#/components/schemas/AgentContextItem"
+        steps_left:
+          type: integer
+          description: Steps the agent still has, this one included.
+          minimum: 1
+          maximum: 50
+        context_window:
+          $ref: "#/components/schemas/ContextWindow"
+        parameters:
+          $ref: "#/components/schemas/InferenceParameters"
+    ToolCall:
+      type: object
+      additionalProperties: false
+      required: [tool]
+      properties:
+        tool:
+          $ref: "#/components/schemas/ToolName"
+        argument:
+          type: string
+          maxLength: 1000
+          default: ""
+    ProposedStep:
+      type: object
+      additionalProperties: false
+      required: [title, description]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: string
+          minLength: 1
+          maxLength: 4000
+        files:
+          type: array
+          description: Paths the step creates or changes, as the model wrote them; not checked.
+          maxItems: 100
+          default: []
+          items:
+            type: string
+            minLength: 1
+            maxLength: 400
+    ProposedPlan:
+      type: object
+      additionalProperties: false
+      required: [summary, steps, acceptance_criteria]
+      properties:
+        summary:
+          type: string
+          minLength: 1
+          maxLength: 4000
+        steps:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/ProposedStep"
+        risks:
+          type: array
+          maxItems: 50
+          default: []
+          items:
+            type: string
+            minLength: 1
+            maxLength: 4000
+        acceptance_criteria:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            type: string
+            minLength: 1
+            maxLength: 4000
+    PlannerStepResult:
+      type: object
+      description: |
+        Payload of the `result` event of `/v1/agents/planner/step`: tool calls or a plan, exactly
+        one of them.
+      additionalProperties: false
+      properties:
+        tool_calls:
+          type: array
+          maxItems: 3
+          default: []
+          items:
+            $ref: "#/components/schemas/ToolCall"
+        plan:
+          $ref: "#/components/schemas/ProposedPlan"
+      oneOf:
+        - required: [plan]
+          properties:
+            tool_calls:
+              maxItems: 0
+        - required: [tool_calls]
+          properties:
+            tool_calls:
+              minItems: 1
+            plan: false
 
     # ---------- Chat (1.2) ----------
     ChatMessage:

@@ -9,6 +9,8 @@ import io.github.brunocorreiadev.docgen.api.RawHttp.Response;
 import io.github.brunocorreiadev.docgen.api.TestServer;
 import io.github.brunocorreiadev.docgen.backend.audit.Actor;
 import io.github.brunocorreiadev.docgen.backend.files.AuthorizedWriter;
+import io.github.brunocorreiadev.docgen.backend.settings.Settings;
+import io.github.brunocorreiadev.docgen.backend.settings.SettingsService;
 import io.github.brunocorreiadev.docgen.backend.tasks.ApprovalKind;
 import io.github.brunocorreiadev.docgen.backend.tasks.CheckpointDraft;
 import io.github.brunocorreiadev.docgen.backend.tasks.PlanDraft;
@@ -32,11 +34,10 @@ import org.junit.jupiter.api.io.TempDir;
 import tools.jackson.databind.JsonNode;
 
 /**
- * The {@code Tasks} resources against a real server. No endpoint creates a task or moves it forward
- * before the agents exist (B7), so the tests drive the Core's {@link TaskWorkflow} directly, the
- * way the agents will, and check what the API shows and accepts at each state. Each test starts a
- * server of its own: the tests stay independent of their order, and none spends another's share of
- * the rate limit (a burst of 40 requests per client).
+ * The {@code Tasks} resources against a real server. Most tests keep the agents off and drive the
+ * Core's {@link TaskWorkflow} directly, the way the agents do, to check what the API shows and
+ * accepts at each state. Each test starts a server of its own: the tests stay independent of their
+ * order, and none spends another's share of the rate limit (a burst of 40 requests per client).
  */
 class TasksApiTest {
 
@@ -283,16 +284,74 @@ class TasksApiTest {
   }
 
   @Test
-  void theOperationsMarkedPlannedAreNotServedYet() throws IOException {
+  void createsATaskWithTheModelNamedOrTheOneChosen() throws IOException {
+    UUID project = newProject();
+    String request = "{\"projectId\":\"" + project + "\",\"request\":\"Add a test\"";
+
+    JsonNode refused = problem(post("/api/v1/tasks", request + "}"), 409, "MODEL_NOT_CHOSEN");
+    assertThat(refused.get("detail").asString()).contains("model");
+    Response response = post("/api/v1/tasks", request + ",\"model\":\"qwen3:8b\"}");
+    JsonNode named = ok(response, 201);
+    assertThat(named.get("state").asString()).isEqualTo("CREATED");
+    assertThat(named.get("model").asString()).isEqualTo("qwen3:8b");
+    assertThat(response.header("Location")).hasValue("/api/v1/tasks/" + named.get("id").asString());
+    server.bean(SettingsService.class).set(Settings.AI_MODEL, "llama3.2");
+    assertThat(ok(post("/api/v1/tasks", request + "}"), 201).get("model").asString())
+        .isEqualTo("llama3.2");
+
+    assertThat(invalidField(post("/api/v1/tasks", request + ",\"model\":\"a b\"}")))
+        .isEqualTo("model");
+    assertThat(invalidField(post("/api/v1/tasks", "{\"projectId\":\"" + project + "\"}")))
+        .isEqualTo("request");
+    problem(
+        post(
+            "/api/v1/tasks",
+            "{\"projectId\":\"" + project + "\",\"request\":\"a\\u0007b\",\"model\":\"m\"}"),
+        400,
+        "VALIDATION_FAILED");
+    assertThat(ids(ok(get("/api/v1/tasks?projectId=" + project), 200))).hasSize(2);
+  }
+
+  @Test
+  void theAgentsWorkInTheBackgroundAndTheirActivityStays() throws Exception {
+    server.close();
+    // No engine is configured: the whole path runs up to the first call to a model.
+    server = TestServer.start(temp.resolve("data"), TestServer.AGENTS_ON);
+    tasks = server.bean(TaskService.class);
     UUID project = newProject();
 
-    // POST /tasks and GET /agents wait for the agents (B7); x-status: planned in the contract.
-    problem(
-        post("/api/v1/tasks", "{\"projectId\":\"" + project + "\",\"request\":\"Add a test\"}"),
-        405,
-        "METHOD_NOT_ALLOWED");
-    problem(get("/api/v1/agents"), 404, "NOT_FOUND");
-    assertThat(ids(ok(get("/api/v1/tasks?projectId=" + project), 200))).isEmpty();
+    String task =
+        ok(
+                post(
+                    "/api/v1/tasks",
+                    "{\"projectId\":\""
+                        + project
+                        + "\",\"request\":\"Add a test\",\"model\":\"m\"}"),
+                201)
+            .get("id")
+            .asString();
+    for (int i = 0; i < 200 && !tasks.get(UUID.fromString(task)).state().isFinal(); i++) {
+      Thread.sleep(50);
+    }
+
+    JsonNode failed = ok(get("/api/v1/tasks/" + task), 200);
+    assertThat(failed.get("state").asString()).isEqualTo("FAILED");
+    assertThat(failed.get("failure").get("code").asString()).isEqualTo("ENGINE_UNAVAILABLE");
+    assertThat(failed.get("failure").get("recoverable").asBoolean()).isTrue();
+    JsonNode activity = ok(get("/api/v1/tasks/" + task + "/activity"), 200);
+    assertThat(activity)
+        .extracting(line -> line.get("agentId").asString() + " " + line.get("kind").asString())
+        .containsExactly(
+            "orchestrator STARTED", "orchestrator FINISHED", "planner STARTED", "planner FINISHED");
+    assertThat(ok(get("/api/v1/tasks/" + task + "/activity?after=3"), 200))
+        .singleElement()
+        .satisfies(line -> {
+          assertThat(line.get("sequence").asInt()).isEqualTo(4);
+          assertThat(line.get("summary").asString()).contains("ENGINE_UNAVAILABLE");
+        });
+    assertThat(ok(get("/api/v1/agents"), 200))
+        .extracting(agent -> agent.get("id").asString() + " " + agent.get("status").asString())
+        .containsExactly("orchestrator IDLE", "planner IDLE");
   }
 
   private UUID waitingForPlan(UUID project) {

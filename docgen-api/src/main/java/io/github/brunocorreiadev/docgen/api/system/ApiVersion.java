@@ -14,7 +14,7 @@ public final class ApiVersion {
    * Version of {@code docs/api/openapi.yaml} the controllers implement. The contract test checks
    * that it equals the file's {@code info.version}, so the two cannot drift apart.
    */
-  public static final String CONTRACT = "0.4.0-draft";
+  public static final String CONTRACT = "0.5.0-draft";
 
   private static final String RESOURCE = "/docgen-api-version.properties";
 

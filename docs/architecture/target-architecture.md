@@ -212,7 +212,7 @@ Regras (implementadas em código, como o `OperationState` da v0.1):
 
 | Regra | Detalhe |
 |---|---|
-| Cancelamento | Qualquer estado não final → `CANCELLED`, e a aprovação pendente é retirada. A etapa em andamento recebe pedido de cancelamento (engine e comandos) antes da transição. Na B3 nenhuma etapa roda em segundo plano, então a transição é imediata; a partir da B7, a etapa vê o estado final na próxima verificação e para. |
+| Cancelamento | Qualquer estado não final → `CANCELLED`, e a aprovação pendente é retirada. A etapa em andamento recebe pedido de cancelamento (engine e comandos) antes da transição. A transição é imediata: o Orchestrator vê a decisão, cancela a chamada à engine em andamento e para na verificação seguinte; nada que o agente faça depois muda a tarefa (B7.1). |
 | Falha | Qualquer estado não final → `FAILED`, com `failure_code` estável (`ENGINE_UNAVAILABLE`, `INTERRUPTED`, `VALIDATION_ERROR`, `ITERATION_LIMIT`…) e `recoverable`. |
 | Aprovação | `WAITING_APPROVAL` guarda o **tipo** da aprovação (`PLAN` ou `OPERATION`) e o objeto aprovado (versão do plano, conjunto de alterações, comando). Aprovar ou recusar uma versão que não é a pendente é recusado (`APPROVAL_OUTDATED`). Plano aprovado → `APPROVED`; plano recusado → `PLANNING`, com o comentário como entrada; operação aprovada ou recusada → `EXECUTING`, que segue com a resposta. A aprovação de plano nunca é dada por `--yes` (D-35). |
 | Correção | `VALIDATING → EXECUTING` e `REVIEWING → EXECUTING` contam iterações; acima do limite configurado → `FAILED(ITERATION_LIMIT)`. |
@@ -225,12 +225,13 @@ Regras (implementadas em código, como o `OperationState` da v0.1):
   hashes dos arquivos tocados). Checkpoints só existem nos estados de trabalho (`ANALYZING`,
   `PLANNING`, `EXECUTING`, `VALIDATING`, `REVIEWING`).
 - Na inicialização, tarefas nesses estados viram `FAILED(INTERRUPTED, recoverable)`, como as
-  operações da v0.1. Nada é retomado automaticamente.
+  operações da v0.1. Desde a B7.1, uma tarefa em `CREATED` também: quem ia começá-la não existe
+  mais, e ela esperaria para sempre. Nada é retomado automaticamente.
 - `docgen task resume <id>` (e `POST /api/v1/tasks/{id}/resume`) volta ao estado e à contagem de
   etapas do último checkpoint, ou a `CREATED` se não houver nenhum. Antes, confere o hash de cada
   arquivo tocado (vale o hash mais recente de cada arquivo). Se algum mudou, a retomada é recusada
   com `RESUME_CONFLICT`, a lista dos arquivos e a tarefa intacta; restaurar os arquivos ou cancelar
-  são as saídas na B3, e o replanejamento a partir do conflito entra na B7.
+  são as saídas hoje; o replanejamento a partir do conflito entra na B7.2, com o Executor.
 - A retomada é uma volta a um checkpoint, não uma transição da tabela acima: o histórico registra
   `FAILED → <estado do checkpoint>` com o ator `USER`.
 
@@ -265,14 +266,27 @@ Regras (implementadas em código, como o `OperationState` da v0.1):
 
 ### 6.3. Contexto compartilhado e extensibilidade
 
-- `TaskContext` (persistido como JSON versionado): pedido, referências do projeto e da memória,
-  plano vigente, resultados por etapa, achados de revisão, decisões. Agentes recebem **visões**
-  desse contexto, limitadas ao necessário.
-- Um agente é um bean `AgentDefinition` (id, papel, capacidades, ferramentas permitidas, limite de
-  passos, pipeline da engine). O registro descobre os beans; adicionar um agente não altera o
-  Orchestrator nem o banco.
-- Atividades de agente (`agent_activity`) e chamadas de ferramenta são persistidas e publicadas
-  como eventos.
+- `TaskContext`: pedido, mapa do projeto, trechos, notas da memória, plano recusado e resultados das
+  ferramentas, dentro do orçamento de tokens do modelo. Quando não cabe, saem primeiro os resultados
+  mais antigos. Ele **não** é gravado: o checkpoint guarda só as referências, e uma retomada lê de
+  novo o que está no disco (D-47).
+- Um agente é um bean `AgentDefinition` (id, nome, descrição, capacidades, limite de passos). As
+  capacidades decidem quais ferramentas ele recebe. Adicionar um agente não muda o banco nem a fila; o
+  Orchestrator só precisa saber em que estado chamá-lo.
+- Atividades de agente e chamadas de ferramenta são gravadas (`agent_activity`, V9) e publicadas como
+  eventos (`agent.activity`, `tool.result`).
+
+### 6.4. O que existe hoje (B7.1)
+
+| Parte | Como funciona |
+|---|---|
+| `Orchestrator` | Reage às decisões do **usuário** já gravadas (tarefa criada, plano recusado, tarefa retomada ou cancelada). Uma tarefa por vez, numa thread própria, que é esperada no encerramento e nunca interrompida: interromper uma escrita faz o H2 fechar o arquivo |
+| Planner | Até 8 passos. Cada passo é uma chamada à engine (`POST /v1/agents/planner/step`), que devolve de 1 a 3 pedidos de ferramenta **ou** o plano. Um plano inválido volta ao modelo com o motivo |
+| Ferramentas | `list_files`, `read_file`, `search_code`, `search_memory`: um argumento de texto cada, só leitura, sobre o inventário do guardião. Um pedido fora da lista é recusado, auditado (`TOOL_REFUSED`) e devolvido ao modelo como aviso |
+| Riscos | O Java acrescenta os que consegue conferir sozinho, marcados com `[DocGen]` |
+| Interfaces | `POST /tasks`, `GET /agents`, `GET /tasks/{taskId}/activity`; `docgen plan "<pedido>"`, `docgen agent list/status` |
+
+Um plano aprovado para em `APPROVED`: quem o executa chega na B7.2.
 
 ## 7. Memory Engine
 

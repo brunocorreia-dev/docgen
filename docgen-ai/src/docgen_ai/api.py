@@ -1,4 +1,4 @@
-"""Routes of contract engine-api v1.3. Every route sits behind ``SecurityGuard``."""
+"""Routes of contract engine-api v1.5. Every route sits behind ``SecurityGuard``."""
 
 import logging
 from collections.abc import AsyncIterator, Callable
@@ -28,6 +28,7 @@ from docgen_ai.contract import (
     ModelListResponse,
     ModelPullRequest,
     ModelRequest,
+    PlannerStepRequest,
     RequirementsReviewRequest,
     ShutdownResponse,
     to_json,
@@ -40,6 +41,7 @@ from docgen_ai.pipelines import (
     echo,
     inference_test,
     model_pull,
+    planner,
     requirements_review,
     runner,
 )
@@ -317,6 +319,19 @@ def build_api(
         return operation(
             request.operation_id,
             lambda emitter: requirements_review.run(request, models, emitter),
+        )
+
+    # ---------- agents (1.5) ----------
+
+    @api.post(
+        "/v1/agents/planner/step",
+        response_class=StreamingResponse,
+        response_model=None,
+        responses=_STREAM,
+    )
+    async def run_planner_step(request: PlannerStepRequest) -> StreamingResponse | JSONResponse:
+        return operation(
+            request.operation_id, lambda emitter: planner.run(request, models, emitter)
         )
 
     return api

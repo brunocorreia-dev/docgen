@@ -41,6 +41,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -51,6 +52,7 @@ import tools.jackson.databind.json.JsonMapper;
  * <p>The runner's default Core opener fails the test, so a command that passes with it was served
  * by the server and never started Spring here.
  */
+@Timeout(120)
 class ClientModeTest {
 
   private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -111,9 +113,12 @@ class ClientModeTest {
     assertThat(added.exitCode()).as(added.err()).isZero();
     UUID project = UUID.fromString(JSON.readTree(added.out()).get("id").asString());
     UUID planned = waitingForPlan(server, project);
-    UUID created = server.service(TaskService.class).create(project, "Not planned yet").id();
+    // Cancelled, because it must be the same task on both sides: one left in CREATED is recovered
+    // as interrupted when the Core opens again.
+    UUID unplanned = server.service(TaskService.class).create(project, "Never planned").id();
+    server.service(TaskService.class).cancel(unplanned);
     String plannedId = planned.toString().substring(0, 8);
-    String createdId = created.toString().substring(0, 8);
+    String unplannedId = unplanned.toString().substring(0, 8);
 
     // Answers and refusals: every one must be the same, whichever side produced it.
     List<List<String>> commands =
@@ -125,9 +130,14 @@ class ClientModeTest {
             List.of("task", "show", plannedId),
             List.of("task", "history", plannedId),
             List.of("plan", "show", plannedId),
-            List.of("plan", "show", createdId),
+            List.of("plan", "show", unplannedId),
             List.of("plan", "approve", plannedId, "--version", "7"),
-            List.of("task", "resume", createdId),
+            List.of("task", "resume", unplannedId),
+            List.of("agent", "list"),
+            List.of("agent", "status"),
+            List.of("plan", "Add a test", "--project", "billing"),
+            List.of("plan", "Add a test", "--project", "billing", "--model", "no spaces"),
+            List.of("plan", "Add a \u0007 test", "--project", "billing", "--model", "m"),
             // The map is stored: the second side reads the one the first computed, date included.
             List.of("architecture", "billing"),
             List.of("architecture", "billing", "-o", "json"),
@@ -158,7 +168,7 @@ class ClientModeTest {
       }
     }
     // The refusals above are real ones, not the same failure twice.
-    assertThat(remote.get(List.of("plan", "show", createdId)).exitCode())
+    assertThat(remote.get(List.of("plan", "show", unplannedId)).exitCode())
         .isEqualTo(ExitCodes.NOT_FOUND);
     assertThat(remote.get(List.of("plan", "approve", plannedId, "--version", "7")).exitCode())
         .isEqualTo(ExitCodes.CONFLICT);

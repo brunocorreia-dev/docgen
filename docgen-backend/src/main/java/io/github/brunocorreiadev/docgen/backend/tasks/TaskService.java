@@ -35,6 +35,9 @@ public class TaskService {
   /** Longest rejection comment, as in the contract's {@code RejectionDecision.comment}. */
   public static final int MAX_COMMENT_LENGTH = 4000;
 
+  /** Longest model name, the engine contract's limit. */
+  public static final int MAX_MODEL_LENGTH = 200;
+
   private final TaskRepository tasks;
   private final TaskTransitionRepository history;
   private final TaskCheckpointRepository checkpoints;
@@ -72,19 +75,28 @@ public class TaskService {
     this.audit = audit;
   }
 
+  /** {@link #create(UUID, String, String)} for a task that names no model. */
+  @Transactional
+  public TaskInfo create(UUID projectId, String request) {
+    return create(projectId, request, null);
+  }
+
   /**
-   * Records a new task in {@code CREATED}. Nothing runs yet: from B7 the Orchestrator picks the
-   * task up.
+   * Records a new task in {@code CREATED}. The Orchestrator of the {@code agents} package takes it
+   * from there once this transaction commits. The interfaces create tasks through it, because it
+   * also checks that a model was chosen.
    *
+   * @param model the model the agents use, already checked, or null
    * @throws io.github.brunocorreiadev.docgen.backend.workspace.WorkspaceException {@code
    *     PROJECT_NOT_FOUND} for an unknown project
    */
   @Transactional
-  public TaskInfo create(UUID projectId, String request) {
+  public TaskInfo create(UUID projectId, String request, String model) {
     Objects.requireNonNull(projectId, "projectId");
     TaskText.multiline(request, MAX_REQUEST_LENGTH, "request");
     projects.open(projectId);
-    Task task = tasks.save(new Task(UUID.randomUUID(), projectId, request, transitions.now()));
+    Task task =
+        tasks.save(new Task(UUID.randomUUID(), projectId, request, model, transitions.now()));
     transitions.created(task, Actor.USER);
     // The request itself stays in the task row; the audit keeps only its size, so the trail
     // does not hold a second copy of what the user wrote.
@@ -160,13 +172,29 @@ public class TaskService {
   }
 
   /**
+   * The user's answer to the latest plan, when they rejected it: what the next version must take
+   * into account. Empty when there is no plan, or its latest version was not rejected.
+   */
+  @Transactional(readOnly = true)
+  public Optional<PlanRejection> rejection(UUID id) {
+    load(id);
+    return plans
+        .findTopByTaskIdOrderByVersionDesc(id)
+        .flatMap(plan ->
+            approvals
+                .findByTaskIdAndKindAndSubjectVersionAndState(
+                    id, ApprovalKind.PLAN, plan.version(), ApprovalState.REJECTED)
+                .map(approval -> new PlanRejection(views.plan(plan), approval.comment())));
+  }
+
+  /**
    * Approves the pending plan or operation. The user names the kind and version they saw: if the
    * pending approval is another one (a newer plan arrived meanwhile), the call fails with {@code
    * APPROVAL_OUTDATED} instead of approving something the user did not read.
    */
   @Transactional
   public TaskInfo approve(UUID id, ApprovalKind kind, int version) {
-    Task task = load(id);
+    Task task = loadForUpdate(id);
     Approval pending = pending(task, kind, version);
     pending.decide(ApprovalState.APPROVED, Actor.USER, null, transitions.now());
     TaskState next = kind == ApprovalKind.PLAN ? TaskState.APPROVED : TaskState.EXECUTING;
@@ -188,7 +216,7 @@ public class TaskService {
   @Transactional
   public TaskInfo reject(UUID id, ApprovalKind kind, int version, String comment) {
     TaskText.multiline(comment, MAX_COMMENT_LENGTH, "comment");
-    Task task = load(id);
+    Task task = loadForUpdate(id);
     Approval pending = pending(task, kind, version);
     pending.decide(ApprovalState.REJECTED, Actor.USER, comment, transitions.now());
     TaskState next = kind == ApprovalKind.PLAN ? TaskState.PLANNING : TaskState.EXECUTING;
@@ -203,13 +231,13 @@ public class TaskService {
   }
 
   /**
-   * Cancels a task that is not final. No step runs in the background before B7, so the task is
-   * {@code CANCELLED} when this returns; from B7 a running step sees the final state at its next
-   * check and stops.
+   * Cancels a task that is not final. The task is {@code CANCELLED} when this returns. An agent
+   * still working on it is told to stop once this commits; whatever it tries to record until then
+   * is refused, because the state is final.
    */
   @Transactional
   public TaskInfo cancel(UUID id) {
-    Task task = load(id);
+    Task task = loadForUpdate(id);
     if (task.state().isFinal()) {
       throw TaskException.invalidState(id, task.state(), "already final");
     }
@@ -229,7 +257,7 @@ public class TaskService {
    */
   @Transactional
   public TaskInfo resume(UUID id) {
-    Task task = load(id);
+    Task task = loadForUpdate(id);
     if (task.state() != TaskState.FAILED || !Boolean.TRUE.equals(task.failureRecoverable())) {
       throw TaskException.invalidState(id, task.state(), "only a recoverable failure resumes");
     }
@@ -267,6 +295,12 @@ public class TaskService {
   Task load(UUID id) {
     Objects.requireNonNull(id, "id");
     return tasks.findById(id).orElseThrow(() -> TaskException.notFound(id));
+  }
+
+  /** The task, locked for a change: see {@link TaskRepository#findForUpdate}. */
+  Task loadForUpdate(UUID id) {
+    Objects.requireNonNull(id, "id");
+    return tasks.findForUpdate(id).orElseThrow(() -> TaskException.notFound(id));
   }
 
   /** Withdraws the pending approval of {@code task}, if any (cancel and failure). */

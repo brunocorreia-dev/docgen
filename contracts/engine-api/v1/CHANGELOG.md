@@ -1,9 +1,19 @@
 # Changelog — engine-api v1
 
-## Não lançado
+## 1.5 (2026-12-22)
 
-Sem campo novo nem removido, e sem mudança de `contract_version`.
+Versão MINOR da fase B7.1: só acrescenta; clientes da 1.0 a 1.4 continuam compatíveis.
 
+- Agentes: `POST /v1/agents/planner/step` executa **um** passo do Planner (D-37, D-47). A resposta
+  (`PlannerStepResult`) traz de 1 a 3 chamadas de ferramenta **ou** o plano, nunca os dois. No último
+  passo (`steps_left: 1`), o modelo só recebe o esquema do plano.
+- A engine não guarda nada entre passos, não executa ferramenta e não decide quais são permitidas: ela
+  devolve o que o modelo pediu, e o Java confere.
+- `context` leva tudo o que foi reunido (mapa, trechos, notas, plano anterior, resultados de
+  ferramenta) como dados não confiáveis, entre marcadores aleatórios. Só `request` e `feedback`, que o
+  usuário escreveu, são instruções.
+- O passo precisa caber na janela de contexto, por uma fórmula descrita na rota para que os dois lados
+  façam a mesma conta. O que não cabe termina em `VALIDATION_ERROR`, sem corte silencioso.
 - Processo: a engine ignora `SIGINT` (o Ctrl+C do terminal) e continua encerrando com EOF no stdin,
   `POST /v1/shutdown` ou `SIGTERM`. O cancelamento de uma operação passa a ser sempre decidido pelo
   Java (`handshake.md`, seção 1).

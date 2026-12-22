@@ -9,10 +9,10 @@ import org.springframework.boot.ApplicationRunner;
 import org.springframework.stereotype.Component;
 
 /**
- * At startup, fails the tasks a previous run left in a working state (D-42). They become {@code
- * FAILED(INTERRUPTED)}, recoverable: nothing resumes them automatically, the user decides with
- * {@code docgen task resume}. Automatic resumption would repeat model calls and file writes the
- * user may no longer want.
+ * At startup, fails the tasks a previous run left unfinished or not started (D-42, D-47). They
+ * become {@code FAILED(INTERRUPTED)}, recoverable: nothing resumes them automatically, the user
+ * decides with {@code docgen task resume}. Automatic resumption would repeat model calls and file
+ * writes the user may no longer want.
  */
 @Component
 class InterruptedTasksRecovery implements ApplicationRunner {

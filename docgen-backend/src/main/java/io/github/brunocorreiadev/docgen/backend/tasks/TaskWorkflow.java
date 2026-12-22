@@ -16,9 +16,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * The operations the Orchestrator (B7) uses to drive a task: advance it, submit a plan, ask for an
- * operation approval, record progress and checkpoints, fail it. Users never reach this class; they
- * use {@link TaskService}.
+ * The operations the Orchestrator ({@code agents} package) uses to drive a task: advance it, submit
+ * a plan, ask for an operation approval, record progress and checkpoints, fail it. Users never
+ * reach this class; they use {@link TaskService}.
  *
  * <p>What reaches this class comes from models and is not trusted (target architecture §8): every
  * text is checked for size and control characters, every path for traversal, before it is stored.
@@ -97,7 +97,7 @@ public class TaskWorkflow {
     if (NOT_BY_ADVANCE.contains(next)) {
       throw new IllegalArgumentException(next + " is reached through its own method");
     }
-    Task task = service.load(id);
+    Task task = service.loadForUpdate(id);
     if (task.state() == TaskState.WAITING_APPROVAL) {
       throw TaskException.invalidState(id, task.state(), "only the user's decision moves it");
     }
@@ -127,34 +127,33 @@ public class TaskWorkflow {
    */
   @Transactional
   public PlanInfo submitPlan(UUID id, PlanDraft draft) {
-    Task task = service.load(id);
+    Task task = service.loadForUpdate(id);
     if (task.state() != TaskState.PLANNING) {
       throw TaskException.invalidState(id, task.state(), "a plan is submitted while PLANNING");
     }
-    String summary = TaskText.multiline(draft.summary(), MAX_TEXT_LENGTH, "summary");
-    if (draft.steps().isEmpty() || draft.steps().size() > MAX_STEPS) {
-      throw new TaskException(
-          Reason.INVALID_INPUT, "a plan has between 1 and " + MAX_STEPS + " steps");
-    }
-    List<String> risks = items(draft.risks(), "risk");
-    List<String> criteria = items(draft.acceptanceCriteria(), "acceptance criterion");
+    requireValid(draft);
     int version = plans.findTopByTaskIdOrderByVersionDesc(id).map(Plan::version).orElse(0) + 1;
 
     var now = transitions.now();
     Plan plan =
         plans.save(
-            new Plan(id, version, summary, TaskJson.write(risks), TaskJson.write(criteria), now));
+            new Plan(
+                id,
+                version,
+                draft.summary(),
+                TaskJson.write(draft.risks()),
+                TaskJson.write(draft.acceptanceCriteria()),
+                now));
     int index = 0;
     for (PlanDraft.Step step : draft.steps()) {
       index++;
-      String where = "step " + index;
       steps.save(
           new PlanStep(
               plan.id(),
               index,
-              TaskText.line(step.title(), MAX_STEP_TITLE_LENGTH, where + " title"),
-              TaskText.multiline(step.description(), MAX_TEXT_LENGTH, where + " description"),
-              TaskJson.write(paths(step.files(), MAX_FILES_PER_STEP, where))));
+              step.title(),
+              step.description(),
+              TaskJson.write(paths(step.files(), "step " + index))));
     }
     task.planned(draft.steps().size(), now);
     approvals.save(new Approval(id, ApprovalKind.PLAN, version, now));
@@ -169,13 +168,37 @@ public class TaskWorkflow {
   }
 
   /**
+   * Checks a plan as untrusted input: its size, its control characters and its paths. The Planner
+   * calls it before submitting, so that a refused plan goes back to the model with the reason.
+   *
+   * @throws TaskException {@code INVALID_INPUT}
+   */
+  public static void requireValid(PlanDraft draft) {
+    TaskText.multiline(draft.summary(), MAX_TEXT_LENGTH, "summary");
+    if (draft.steps().isEmpty() || draft.steps().size() > MAX_STEPS) {
+      throw new TaskException(
+          Reason.INVALID_INPUT, "a plan has between 1 and " + MAX_STEPS + " steps");
+    }
+    items(draft.risks(), "risk");
+    items(draft.acceptanceCriteria(), "acceptance criterion");
+    int index = 0;
+    for (PlanDraft.Step step : draft.steps()) {
+      index++;
+      String where = "step " + index;
+      TaskText.line(step.title(), MAX_STEP_TITLE_LENGTH, where + " title");
+      TaskText.multiline(step.description(), MAX_TEXT_LENGTH, where + " description");
+      paths(step.files(), where);
+    }
+  }
+
+  /**
    * Stops an {@code EXECUTING} task until the user approves one operation, such as deleting a file
    * or running a command (D-35, D-36). The description is what the user is asked about; it goes
    * into the transition's reason. Returns the version the decision must name.
    */
   @Transactional
   public int requestOperationApproval(UUID id, String description) {
-    Task task = service.load(id);
+    Task task = service.loadForUpdate(id);
     if (task.state() != TaskState.EXECUTING) {
       throw TaskException.invalidState(id, task.state(), "operations are approved while EXECUTING");
     }
@@ -253,22 +276,25 @@ public class TaskWorkflow {
    */
   @Transactional
   public TaskInfo fail(UUID id, String code, String message, boolean recoverable, Actor actor) {
-    Task task = service.load(id);
+    Task task = service.loadForUpdate(id);
     fail(task, TaskText.code(code, "failure code"), message, recoverable, actor);
     return views.info(task);
   }
 
   /**
-   * At startup, fails every task left in a working state by a previous run that stopped (crash,
-   * power loss, Ctrl+C) with {@link #INTERRUPTED}, recoverable. Only one process opens the database
-   * at a time (D-30), so no task in a working state can still be running elsewhere.
+   * At startup, fails every task a previous run left for an agent when it stopped (crash, power
+   * loss, Ctrl+C) with {@link #INTERRUPTED}, recoverable: the working states, and {@code CREATED},
+   * whose turn had not come. Only one process opens the database at a time (D-30), so nobody else
+   * is working on them or is going to.
    *
    * @return the ids of the tasks it failed
    */
   @Transactional
   public List<UUID> failInterrupted() {
     List<UUID> failed = new ArrayList<>();
-    for (Task task : tasks.findByStateIn(TaskState.workingStates())) {
+    Set<TaskState> left = EnumSet.copyOf(TaskState.workingStates());
+    left.add(TaskState.CREATED);
+    for (Task task : tasks.findByStateIn(left)) {
       fail(
           task,
           INTERRUPTED,
@@ -297,23 +323,24 @@ public class TaskWorkflow {
   }
 
   private Task working(UUID id) {
-    Task task = service.load(id);
+    Task task = service.loadForUpdate(id);
     if (!task.state().isWorking()) {
       throw TaskException.invalidState(id, task.state(), "no step runs");
     }
     return task;
   }
 
-  private static List<String> items(List<String> values, String what) {
+  private static void items(List<String> values, String what) {
     if (values.size() > MAX_LIST_ITEMS) {
       throw new TaskException(Reason.INVALID_INPUT, "more than " + MAX_LIST_ITEMS + " " + what);
     }
-    return values.stream().map(value -> TaskText.multiline(value, MAX_TEXT_LENGTH, what)).toList();
+    values.forEach(value -> TaskText.multiline(value, MAX_TEXT_LENGTH, what));
   }
 
-  private static List<String> paths(List<String> values, int max, String where) {
-    if (values.size() > max) {
-      throw new TaskException(Reason.INVALID_INPUT, where + " lists more than " + max + " files");
+  private static List<String> paths(List<String> values, String where) {
+    if (values.size() > MAX_FILES_PER_STEP) {
+      throw new TaskException(
+          Reason.INVALID_INPUT, where + " lists more than " + MAX_FILES_PER_STEP + " files");
     }
     return values.stream().map(value -> path(value, where + " file")).distinct().toList();
   }

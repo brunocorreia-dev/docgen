@@ -5,7 +5,7 @@ package io.github.brunocorreiadev.docgen.backend.knowledge;
  * docgen_ai/pipelines/context.py}): characters divided by four, rounded up, because neither side
  * has the model's own tokenizer.
  */
-final class Tokens {
+public final class Tokens {
 
   private static final int CHARS_PER_TOKEN = 4;
 
@@ -14,7 +14,7 @@ final class Tokens {
 
   private Tokens() {}
 
-  static int of(String text) {
+  public static int of(String text) {
     return (text.length() + CHARS_PER_TOKEN - 1) / CHARS_PER_TOKEN;
   }
 

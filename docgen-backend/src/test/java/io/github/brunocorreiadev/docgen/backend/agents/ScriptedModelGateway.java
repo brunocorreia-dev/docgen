@@ -1,0 +1,84 @@
+package io.github.brunocorreiadev.docgen.backend.agents;
+
+import io.github.brunocorreiadev.docgen.backend.tasks.PlanDraft;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.function.BiFunction;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Primary;
+import org.springframework.stereotype.Component;
+
+/**
+ * A model that answers from a script and remembers what it was shown: for what a real one cannot be
+ * made to do on demand, such as asking for a forbidden tool.
+ */
+@Component
+@Primary
+@ConditionalOnProperty("docgen.test.scripted-model")
+public class ScriptedModelGateway implements AgentModelGateway {
+
+  public static final String ON = "--docgen.test.scripted-model=true";
+
+  private final BlockingQueue<BiFunction<PlannerInput, AgentRun, AgentStep<PlanDraft>>> script =
+      new LinkedBlockingQueue<>();
+  private final List<PlannerInput> seen = new ArrayList<>();
+
+  @Override
+  public AgentStep<PlanDraft> plannerStep(PlannerInput input, AgentRun run) {
+    synchronized (seen) {
+      seen.add(input);
+    }
+    var next = script.poll();
+    if (next == null) {
+      throw new IllegalStateException("the script is over");
+    }
+    return next.apply(input, run);
+  }
+
+  List<PlannerInput> seen() {
+    synchronized (seen) {
+      return List.copyOf(seen);
+    }
+  }
+
+  ScriptedModelGateway thenAsk(String tool, String argument) {
+    return then(new AgentStep<>(List.of(new AgentStep.ToolRequest(tool, argument)), null));
+  }
+
+  ScriptedModelGateway thenPlan(PlanDraft plan) {
+    return then(new AgentStep<>(List.of(), plan));
+  }
+
+  ScriptedModelGateway thenFail(RuntimeException failure) {
+    script.add((input, run) -> {
+      throw failure;
+    });
+    return this;
+  }
+
+  /**
+   * Waits until the run is stopped, as a call to a slow model does; opens {@code reached} first.
+   */
+  ScriptedModelGateway thenHang(CountDownLatch reached) {
+    script.add((input, run) -> {
+      CountDownLatch stopped = new CountDownLatch(1);
+      run.waitingFor(stopped::countDown);
+      reached.countDown();
+      try {
+        stopped.await();
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+      }
+      throw new AgentRun.Stopped();
+    });
+    return this;
+  }
+
+  private ScriptedModelGateway then(AgentStep<PlanDraft> step) {
+    script.add((input, run) -> step);
+    return this;
+  }
+}

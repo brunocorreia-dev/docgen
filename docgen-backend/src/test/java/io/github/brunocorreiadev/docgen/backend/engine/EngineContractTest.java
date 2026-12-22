@@ -51,11 +51,16 @@ class EngineContractTest {
           Map.entry("document-request.json", EngineContract.DocumentRequest.class),
           Map.entry("chat-request.json", EngineContract.ChatRequest.class),
           Map.entry(
-              "requirements-review-request.json", EngineContract.RequirementsReviewRequest.class));
+              "requirements-review-request.json", EngineContract.RequirementsReviewRequest.class),
+          Map.entry("planner-step-request.json", EngineContract.PlannerStepRequest.class));
 
   /** Typed payload of the result event of each pipeline stream. */
   private static final Map<String, Class<?>> RESULT_PAYLOADS =
       Map.of(
+          "stream-events-planner-tools.ndjson",
+          EngineContract.PlannerStepResult.class,
+          "stream-events-planner-plan.ndjson",
+          EngineContract.PlannerStepResult.class,
           "stream-events-pull.ndjson",
           EngineContract.ModelPullResult.class,
           "stream-events-inference-test.ndjson",
@@ -81,7 +86,9 @@ class EngineContractTest {
           "stream-events-code-analysis.ndjson",
           "stream-events-document.ndjson",
           "stream-events-chat.ndjson",
-          "stream-events-requirements-review.ndjson");
+          "stream-events-requirements-review.ndjson",
+          "stream-events-planner-tools.ndjson",
+          "stream-events-planner-plan.ndjson");
 
   @Test
   void everyExampleIsCovered() throws IOException {

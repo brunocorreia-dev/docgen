@@ -4,11 +4,11 @@ import io.github.brunocorreiadev.docgen.backend.tasks.TaskException.Reason;
 import java.util.regex.Pattern;
 
 /**
- * Checks for text that comes from outside the Core: the user's request and comments, and in B7
- * everything a model writes into a plan. Text is stored as given; only its size and its control
+ * Checks for text that comes from outside the Core: the user's request and comments, and everything
+ * a model writes into a plan or a tool call. Text is stored as given; only its size and its control
  * characters are checked, so that nothing stored can rewrite a terminal line or hide content.
  */
-final class TaskText {
+public final class TaskText {
 
   private static final Pattern CODE = Pattern.compile("[A-Z][A-Z0-9_]{0,49}");
 
@@ -33,7 +33,7 @@ final class TaskText {
   }
 
   /** {@code value} cut to {@code max} characters, without splitting a surrogate pair. */
-  static String truncate(String value, int max) {
+  public static String truncate(String value, int max) {
     if (value == null || value.length() <= max) {
       return value;
     }
@@ -45,7 +45,7 @@ final class TaskText {
    * Text the Core reports but did not choose, such as an exception message: kept even when it is
    * not clean, with each refused character replaced by U+FFFD and the whole cut to {@code max}.
    */
-  static String clean(String value, int max) {
+  public static String clean(String value, int max) {
     if (value == null) {
       return null;
     }

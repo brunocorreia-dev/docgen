@@ -22,6 +22,7 @@ public enum ErrorCode {
   PROJECT_EXISTS(409, "Project already registered"),
   REPOSITORY_UNAVAILABLE(409, "Repository unavailable"),
   TASK_ACTIVE(409, "Project has an active task"),
+  MODEL_NOT_CHOSEN(409, "No model chosen"),
   NOTE_EXISTS(409, "Note already exists"),
   NOTE_CONFLICT(409, "Note changed since it was read"),
   NOTE_READ_ONLY(409, "Note is read-only"),

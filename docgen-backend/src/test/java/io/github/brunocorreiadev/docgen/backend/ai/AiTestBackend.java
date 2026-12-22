@@ -8,6 +8,8 @@ import io.github.brunocorreiadev.docgen.backend.settings.Settings;
 import io.github.brunocorreiadev.docgen.backend.settings.SettingsService;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 
 /** The real backend with the real engine running its fake provider, and a model chosen. */
 public final class AiTestBackend {
@@ -16,12 +18,11 @@ public final class AiTestBackend {
 
   private AiTestBackend() {}
 
-  public static BackendContext start(Path dataDirectory) throws IOException {
-    BackendContext backend =
-        BackendContext.start(
-            dataDirectory,
-            "--docgen.engine.command=" + String.join(",", TestEngines.fakeProviderEngine()),
-            "--docgen.engine.autostart=false");
+  public static BackendContext start(Path dataDirectory, String... args) throws IOException {
+    List<String> all = new ArrayList<>(List.of(args));
+    all.add("--docgen.engine.command=" + String.join(",", TestEngines.fakeProviderEngine()));
+    all.add("--docgen.engine.autostart=false");
+    BackendContext backend = BackendContext.start(dataDirectory, all.toArray(String[]::new));
     try {
       if (backend.bean(EngineProcessManager.class).start().state() != State.AVAILABLE) {
         throw new IllegalStateException("engine did not start");

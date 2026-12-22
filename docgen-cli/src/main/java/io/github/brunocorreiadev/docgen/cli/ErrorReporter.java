@@ -1,5 +1,6 @@
 package io.github.brunocorreiadev.docgen.cli;
 
+import io.github.brunocorreiadev.docgen.backend.agents.AgentException;
 import io.github.brunocorreiadev.docgen.backend.ai.ConfirmationRequiredException;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ErrorCode;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineException;
@@ -10,6 +11,7 @@ import io.github.brunocorreiadev.docgen.backend.memory.MemoryException;
 import io.github.brunocorreiadev.docgen.backend.persistence.DatabaseKeyException;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskException;
 import io.github.brunocorreiadev.docgen.backend.workspace.WorkspaceException;
+import io.github.brunocorreiadev.docgen.cli.core.AgentHints;
 import io.github.brunocorreiadev.docgen.cli.core.MemoryHints;
 import io.github.brunocorreiadev.docgen.cli.output.Output;
 import java.io.PrintWriter;
@@ -99,6 +101,7 @@ final class ErrorReporter implements IExecutionExceptionHandler, IParameterExcep
       case TaskException e -> task(e);
       case MemoryException e -> memory(e);
       case KnowledgeException e -> knowledge(e);
+      case AgentException e -> agent(e);
       case RepositoryPathException e -> repositoryPath(e);
       case EngineUnavailableException e ->
           new Failure(
@@ -214,6 +217,24 @@ final class ErrorReporter implements IExecutionExceptionHandler, IParameterExcep
       case INVALID_INPUT ->
           new Failure(
               ExitCodes.USAGE, "VALIDATION_FAILED", "Invalid input: " + detail(e) + ".", null);
+    };
+  }
+
+  /** The sentences are the API's (its {@code CoreProblemHandler}), as for the memory. */
+  private static Failure agent(AgentException e) {
+    return switch (e.reason()) {
+      case MODEL_NOT_CHOSEN ->
+          new Failure(
+              ExitCodes.USAGE,
+              "MODEL_NOT_CHOSEN",
+              "No model was chosen for the task.",
+              AgentHints.MODEL_NOT_CHOSEN);
+      case INVALID_MODEL ->
+          new Failure(
+              ExitCodes.USAGE,
+              "VALIDATION_FAILED",
+              "One or more fields are invalid: model is not a valid model name.",
+              null);
     };
   }
 

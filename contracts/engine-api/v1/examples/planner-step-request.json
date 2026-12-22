@@ -1,0 +1,31 @@
+{
+  "operation_id": "7a3e5c1d-9b2f-4d68-a1c4-3e5f7a9b1c2d",
+  "model": "qwen2.5-coder:7b",
+  "project_name": "sample-app",
+  "request": "Implement JWT authentication",
+  "feedback": "Keep the current session login working.",
+  "tools": [
+    {
+      "name": "read_file",
+      "description": "Reads a text file. Argument: its path, optionally followed by :<first line>."
+    },
+    {
+      "name": "search_code",
+      "description": "Finds the parts of the project that match some words. Argument: the words."
+    }
+  ],
+  "context": [
+    {
+      "kind": "project",
+      "title": "Project map",
+      "content": "Maven module sample-app (Java, Spring Boot)."
+    },
+    {
+      "kind": "tool_result",
+      "title": "read_file src/main/java/org/example/Login.java",
+      "content": "package org.example;\nclass Login {}\n"
+    }
+  ],
+  "steps_left": 5,
+  "context_window": 8192
+}

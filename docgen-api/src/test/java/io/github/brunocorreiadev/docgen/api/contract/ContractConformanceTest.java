@@ -8,6 +8,8 @@ import io.github.brunocorreiadev.docgen.api.RawHttp.Response;
 import io.github.brunocorreiadev.docgen.api.SseClient;
 import io.github.brunocorreiadev.docgen.api.TestServer;
 import io.github.brunocorreiadev.docgen.api.knowledge.StoredAnalysis;
+import io.github.brunocorreiadev.docgen.api.model.AgentActivityView;
+import io.github.brunocorreiadev.docgen.api.model.AgentView;
 import io.github.brunocorreiadev.docgen.api.model.ApprovalDecision;
 import io.github.brunocorreiadev.docgen.api.model.ArchitectureView;
 import io.github.brunocorreiadev.docgen.api.model.DependencyListView;
@@ -29,6 +31,7 @@ import io.github.brunocorreiadev.docgen.api.model.SearchResultView;
 import io.github.brunocorreiadev.docgen.api.model.SnippetResultView;
 import io.github.brunocorreiadev.docgen.api.model.StatusView;
 import io.github.brunocorreiadev.docgen.api.model.SyncReportView;
+import io.github.brunocorreiadev.docgen.api.model.TaskCreate;
 import io.github.brunocorreiadev.docgen.api.model.TaskPageView;
 import io.github.brunocorreiadev.docgen.api.model.TaskTransitionView;
 import io.github.brunocorreiadev.docgen.api.model.TaskView;
@@ -38,6 +41,10 @@ import io.github.brunocorreiadev.docgen.api.model.VersionInfo;
 import io.github.brunocorreiadev.docgen.api.security.ApiCredentials;
 import io.github.brunocorreiadev.docgen.api.system.ApiVersion;
 import io.github.brunocorreiadev.docgen.api.system.Health;
+import io.github.brunocorreiadev.docgen.backend.agents.AgentActivityLog;
+import io.github.brunocorreiadev.docgen.backend.agents.AgentDefinition;
+import io.github.brunocorreiadev.docgen.backend.agents.AgentRegistry;
+import io.github.brunocorreiadev.docgen.backend.agents.ToolOutcome;
 import io.github.brunocorreiadev.docgen.backend.audit.Actor;
 import io.github.brunocorreiadev.docgen.backend.events.EventLog;
 import io.github.brunocorreiadev.docgen.backend.memory.MemoryCategory;
@@ -93,8 +100,7 @@ class ContractConformanceTest {
   /** Statuses any operation may answer (the contract's description, api-conventions §3). */
   private static final Set<Integer> ANY_OPERATION = Set.of(400, 403, 413, 429, 500);
 
-  // The DTO each schema reads into. Problem is Spring's ProblemDetail; TaskCreate and Agent have
-  // no DTO before their operations are served (B7).
+  // The DTO each schema reads into. Problem is Spring's ProblemDetail.
   private static final Map<String, Class<?>> DTOS =
       Map.ofEntries(
           Map.entry("Health", Health.class),
@@ -107,6 +113,9 @@ class ContractConformanceTest {
           Map.entry("ProjectPage", ProjectPageView.class),
           Map.entry("ProjectInspection", InspectionView.class),
           Map.entry("Task", TaskView.class),
+          Map.entry("TaskCreate", TaskCreate.class),
+          Map.entry("Agent", AgentView.class),
+          Map.entry("AgentActivity", AgentActivityView.class),
           Map.entry("TaskPage", TaskPageView.class),
           Map.entry("TaskTransition", TaskTransitionView.class),
           Map.entry("Plan", PlanView.class),
@@ -171,7 +180,7 @@ class ContractConformanceTest {
     }
 
     assertThat(mapped).isEqualTo(CONTRACT.operations(false));
-    assertThat(mapped).doesNotContainAnyElementsOf(CONTRACT.operations(true));
+    assertThat(mapped).noneMatch(CONTRACT.operations(true)::contains);
   }
 
   @Test
@@ -279,6 +288,27 @@ class ContractConformanceTest {
     }
 
     private void tasks(UUID project) throws IOException {
+      call("GET", "/agents", 200, null);
+      String create = "{\"projectId\":\"" + project + "\",\"request\":\"Add a test\"";
+      call("POST", "/tasks", 409, create + "}"); // no model chosen
+      UUID created = id(call("POST", "/tasks", 201, create + ",\"model\":\"qwen3:8b\"}"));
+      call("POST", "/tasks", 400, create + ",\"model\":\"no spaces allowed\"}");
+      call("POST", "/tasks", 400, "{\"projectId\":\"" + project + "\"}");
+      call(
+          "POST",
+          "/tasks",
+          404,
+          "{\"projectId\":\"" + UUID.randomUUID() + "\",\"request\":\"x\",\"model\":\"m\"}");
+      AgentActivityLog activity = server.bean(AgentActivityLog.class);
+      AgentDefinition planner = server.bean(AgentRegistry.class).agents().getLast();
+      activity.started(created, planner, "Planning");
+      activity.tool(created, planner, "read_file", ToolOutcome.SUCCEEDED, "README.md");
+      activity.finished(created, planner, "Planning: done");
+      call("GET", "/tasks/{taskId}/activity", 200, null, created);
+      call("GET", "/tasks/{taskId}/activity?after=2&limit=1", 200, null, created);
+      call("GET", "/tasks/{taskId}/activity?after=-1", 400, null, created);
+      call("GET", "/tasks/{taskId}/activity", 404, null, UUID.randomUUID());
+
       UUID task = tasks.create(project, "Expose the health of the service").id();
       workflow.advance(task, TaskState.ANALYZING, "analysing");
       workflow.advance(task, TaskState.PLANNING, "planning");

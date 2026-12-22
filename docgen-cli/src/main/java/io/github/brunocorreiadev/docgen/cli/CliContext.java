@@ -70,6 +70,10 @@ public final class CliContext implements AutoCloseable {
   private final AtomicBoolean cancellationReported = new AtomicBoolean();
   private volatile boolean interrupted;
   private volatile String interruptNotice = "Cancelling...";
+  private volatile InterruptReport interruptReport =
+      new InterruptReport("The operation was cancelled.", null);
+
+  private record InterruptReport(String message, String hint) {}
 
   /**
    * A context that finds a running server with {@link ServerLocator#connect}.
@@ -372,6 +376,14 @@ public final class CliContext implements AutoCloseable {
     this.interruptNotice = Objects.requireNonNull(notice, "notice");
   }
 
+  /**
+   * What the command reports as its end after Ctrl+C, when "cancelled" is not the whole story: a
+   * task that can be resumed, or one that goes on in the server.
+   */
+  public void interruptReport(String message, String hint) {
+    this.interruptReport = new InterruptReport(Objects.requireNonNull(message, "message"), hint);
+  }
+
   /** Whether the user pressed Ctrl+C during this invocation. */
   public boolean interrupted() {
     return interrupted;
@@ -420,7 +432,8 @@ public final class CliContext implements AutoCloseable {
    */
   public void reportCancelled() {
     if (cancellationReported.compareAndSet(false, true)) {
-      output().error("CANCELLED", "The operation was cancelled.", null, ExitCodes.INTERRUPTED);
+      InterruptReport report = interruptReport;
+      output().error("CANCELLED", report.message(), report.hint(), ExitCodes.INTERRUPTED);
     }
   }
 

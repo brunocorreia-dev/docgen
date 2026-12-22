@@ -79,6 +79,7 @@ class TaskViews {
         task.id(),
         task.projectId(),
         task.request(),
+        task.model(),
         task.state(),
         pending,
         new TaskInfo.Progress(task.completedSteps(), task.totalSteps(), task.currentStep()),

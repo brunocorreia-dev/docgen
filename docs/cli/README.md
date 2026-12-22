@@ -27,10 +27,13 @@ para a API sem mudar o mapeamento.
 | `docgen task show <tarefa>` | Estado, progresso, falha e pedido de uma tarefa, com o próximo passo possível | Sim | Não |
 | `docgen task history <tarefa>` | Todas as mudanças de estado da tarefa, da mais antiga para a mais nova | Sim | Não |
 | `docgen task cancel <tarefa>` | Cancela a tarefa. Pede confirmação, porque não tem volta | Sim | Não |
-| `docgen task resume <tarefa>` | Retoma uma tarefa interrompida a partir do último ponto salvo | Sim | Não |
+| `docgen task resume <tarefa>` | Retoma uma tarefa interrompida, ou que falhou por uma causa já resolvida, e espera o plano (seção 12) | Sim | Se a tarefa ainda não tem plano |
+| `docgen plan "<pedido>" [--project=<projeto>] [--model=<nome>]` | Cria uma tarefa, espera os agentes planejarem e mostra o plano (seção 12) | Sim | Sim |
 | `docgen plan show <tarefa>` | Mostra a versão mais recente do plano: resumo, etapas, riscos e critérios de aceitação | Sim | Não |
 | `docgen plan approve <tarefa> [--version=<n>]` | Aprova a versão do plano que você leu (seção 2.1) | Sim | Não |
-| `docgen plan reject <tarefa> --comment=<texto> [--version=<n>]` | Recusa o plano e diz o que mudar; a tarefa volta para `PLANNING` | Sim | Não |
+| `docgen plan reject <tarefa> --comment=<texto> [--version=<n>]` | Recusa o plano, diz o que mudar e espera o plano novo | Sim | Sim |
+| `docgen agent list` | Os agentes, o que cada um faz e o que pode usar | Sim | Não |
+| `docgen agent status` | Em que tarefa cada agente está trabalhando | Sim | Não |
 | `docgen memory status` | Vault conectado, notas ativas e propostas esperando aprovação, e onde as notas ficam | Sim | Não |
 | `docgen memory connect <vault-path> [--include-folder=<pasta>]... [--export-notes]` | Conecta um vault do Obsidian, ou muda as pastas lidas do vault conectado (seção 10) | Sim | Não |
 | `docgen memory disconnect` | Desconecta o vault. Os arquivos ficam; o DocGen esquece as notas lidas lá. Pede confirmação | Sim | Não |
@@ -51,12 +54,9 @@ pasta atual.
 8 primeiros). Um começo que serve para mais de uma tarefa é recusado com o código 2 e a lista das
 candidatas. Só letras de `a` a `f`, dígitos e hífen são aceitos. `<nota>` segue as mesmas regras.
 
-**Nenhum comando cria tarefas ainda.** Os comandos `task` e `plan` funcionam sobre o estado salvo no
-banco, mas a tarefa nasce de `docgen plan "<pedido>"`, que chega na fase B7 com o Planner. Até lá, os
-testes criam tarefas pelo serviço do Core.
-
-Os outros comandos da visão (`plan "<pedido>"`, `execute`, `review`, `debug`, `agent`, `ui`) só
-aparecem na ajuda quando funcionarem. A fase de cada um está no
+**Um plano aprovado ainda não é executado.** A tarefa fica em `APPROVED` até a próxima entrega da fase
+B7, que traz o Executor. Os outros comandos da visão (`execute`, `review`, `debug`, `ui`) só aparecem
+na ajuda quando funcionarem. A fase de cada um está no
 [roadmap](../implementation/backend-roadmap.md).
 
 `docgen help <comando>` ou `docgen <comando> --help` mostra as opções de cada comando.
@@ -87,8 +87,9 @@ Valem para todos os comandos:
   - Sem `--version`, num terminal, o comando mostra o plano e pergunta. Aprova exatamente a versão
     mostrada.
   - Sem `--version`, em modo não interativo ou com `-o json`, sai com o código 6 e não aprova nada.
-- `plan reject` não pede confirmação, porque não destrói nada: a tarefa volta para `PLANNING` e o
-  comentário fica no histórico. Sem `--version`, recusa a versão que espera decisão.
+- `plan reject` não pede confirmação, porque não destrói nada: a tarefa volta para `PLANNING`, o
+  comentário fica no histórico e vai para o Planner, que faz outro plano. Sem `--version`, recusa a
+  versão que espera decisão.
 
 ## 3. Saída e códigos de saída
 
@@ -109,9 +110,11 @@ Valem para todos os comandos:
 
   `code` usa o vocabulário de erros da API (`VALIDATION_FAILED`, `NOT_FOUND`, `PROJECT_EXISTS`,
   `INVALID_STATE`, `APPROVAL_OUTDATED`, `RESUME_CONFLICT`, `REPOSITORY_UNAVAILABLE`,
+  `MODEL_NOT_CHOSEN`,
   `NOTE_EXISTS`, `NOTE_CONFLICT`, `NOTE_READ_ONLY`, `VAULT_NOT_CONNECTED`, `VAULT_UNAVAILABLE`,
   `DEPENDENCY_UNAVAILABLE`, `INTERNAL_ERROR`). Cinco códigos são só da CLI: `INSTANCE_BUSY`,
-  `SERVER_RUNNING`, `PORT_IN_USE`, `APPROVAL_REQUIRED` e `CANCELLED`.
+  `SERVER_RUNNING`, `PORT_IN_USE`, `APPROVAL_REQUIRED` e `CANCELLED`. Quando uma tarefa falha, `code` é
+  o motivo da falha da tarefa (seção 12).
 - Texto vindo de nomes de arquivo ou do modelo passa por um filtro: caracteres de controle não chegam
   ao terminal (ameaça T-06 do [modelo de ameaças](../arquitetura/modelo-de-ameacas.md)).
 
@@ -224,7 +227,9 @@ history` devolve uma lista de transições (schema `TaskTransition`), da mais an
 
 `plan show` devolve o plano (schema `Plan`): `taskId`, `version`, `summary`, `steps` (cada uma com
 `index`, `title`, `description` e `files`), `risks`, `acceptanceCriteria` e `createdAt`. `plan
-approve` e `plan reject` devolvem a tarefa depois da decisão.
+approve` devolve a tarefa depois da decisão. `plan "<pedido>"`, `plan reject` e `task resume`
+devolvem a tarefa quando os agentes param, também se ela falhou (o erro sai na saída de erro). `agent
+list` e `agent status` devolvem a mesma lista de agentes (schema `Agent`).
 
 Os comandos `memory` devolvem os schemas da tag Memory do contrato:
 
@@ -265,6 +270,7 @@ terminar em 15 segundos, o DocGen fecha mesmo assim.
 Detalhes que valem para scripts:
 
 - A engine ignora o `SIGINT` do terminal: quem a encerra é o Java, na ordem certa.
+- Em `plan "<pedido>"`, `plan reject` e `task resume`, `Ctrl+C` não perde o pedido (seção 12).
 - Em `docgen serve`, `Ctrl+C` é o jeito normal de parar: o aviso é "Stopping the server...", as
   requisições em andamento terminam, os streams de eventos fecham e o comando sai com 130.
 - Um comando iniciado em segundo plano (`&`) num shell não interativo ignora o `SIGINT`, como
@@ -275,7 +281,7 @@ Detalhes que valem para scripts:
 
 - Só um processo abre o banco por vez. Se o aplicativo desktop ou outro comando `docgen` estiver
   usando a mesma pasta de dados, o comando sai com 4 (`INSTANCE_BUSY`). Se quem está usando é um
-  `docgen serve`, os comandos de projeto, tarefa, plano e memória e o `status` enviam o trabalho para ele
+  `docgen serve`, os comandos de projeto, tarefa, plano, agente e memória e o `status` enviam o trabalho para ele
   (seção 9.1). Os que precisam abrir o banco no próprio processo (`init`, `analyze`,
   `architecture --summary`, outro `serve`) saem com 4 (`SERVER_RUNNING`), e a mensagem diz o endereço
   e o PID do servidor.
@@ -381,7 +387,7 @@ Press Ctrl+C to stop it.
 ### 9.1. Os outros comandos com o servidor ligado (modo cliente)
 
 Com um `docgen serve` rodando na mesma pasta de dados, os comandos `project`, `architecture`, `task`,
-`plan`, `memory` e `status` mandam o trabalho para ele pela API, em vez de abrir o banco (D-30, ADR
+`plan`, `agent`, `memory` e `status` mandam o trabalho para ele pela API, em vez de abrir o banco (D-30, ADR
 0013). Não há opção para isso: a escolha é automática, a cada comando.
 
 - **Mesma saída.** Texto, JSON, mensagens de erro e códigos de saída são os mesmos nos dois modos.
@@ -407,8 +413,8 @@ Com um `docgen serve` rodando na mesma pasta de dados, os comandos `project`, `a
 - **Rede.** A CLI ignora configurações de proxy para falar com o servidor local e nunca segue um
   redirecionamento: o token só vai para o endereço do arquivo de descoberta.
 - `init`, `analyze` e `architecture --summary` ainda precisam do banco no próprio processo e, com o
-  servidor ligado, saem com 4 (`SERVER_RUNNING`). A análise passa a rodar no servidor quando os
-  agentes chegarem (B7).
+  servidor ligado, saem com 4 (`SERVER_RUNNING`). A análise pelo servidor ainda não existe; está
+  prevista para a fase B7.
 
 ## 10. Memória (`docgen memory`)
 
@@ -495,7 +501,7 @@ docgen architecture
 - As tabelas mostram as 30 primeiras linhas; `-o json` traz tudo.
 
 `docgen project search` responde "que partes do código interessam a este pedido?", com a mesma busca
-que os agentes vão usar (fase B7):
+que os agentes usam:
 
 ```bash
 docgen project search "validação de caminhos do repositório" --max-tokens 2000
@@ -507,3 +513,47 @@ docgen project search "validação de caminhos do repositório" --max-tokens 200
 - Cada resultado traz o arquivo, as linhas e o trecho. No máximo 3 trechos de um mesmo arquivo.
 - `--max-tokens` limita o total (100 a 32000, padrão 4000), estimado em 4 caracteres por token.
 - Arquivos ignorados e sensíveis não são pesquisados, e segredos aparecem como `[REDACTED]`.
+
+## 12. Pedir um plano (`docgen plan "<pedido>"`)
+
+```bash
+cd meu-projeto
+docgen plan "Adicionar um endpoint de saúde que devolve a versão" --model qwen3:8b
+```
+
+O comando cria uma tarefa, mostra o que os agentes fazem (na saída de erro) e termina com o plano:
+resumo, etapas com os arquivos, riscos, critérios de aceitação e os comandos para aprovar ou recusar.
+
+- **Planejar só lê.** O Planner pode listar e ler arquivos do projeto, buscar trechos e buscar na
+  memória. Ele não escreve, não roda comandos e não vê arquivos ignorados ou sensíveis. Os segredos
+  aparecem para ele como `[REDACTED]`. O pedido e os trechos lidos vão para o modelo no Ollama local.
+- **Modelo.** `--model` vale para a tarefa inteira, também quando ela é retomada. Sem ele, vale o modelo
+  das preferências; sem nenhum dos dois, o comando sai com 2 (`MODEL_NOT_CHOSEN`) e não cria tarefa.
+- **Pedido.** Uma frase entre aspas, até 8000 caracteres. Uma palavra só é recusada, para um subcomando
+  digitado errado (`docgen plan aprove`) não virar tarefa.
+- **Tempo.** Com um modelo local, um plano pode levar alguns minutos. Depois de 30 segundos sem novidade,
+  o comando avisa que continua trabalhando.
+- **Riscos.** Os que começam com `[DocGen]` foram conferidos pelo DocGen, sem modelo. Os outros foram
+  escritos pelo modelo: leia o plano antes de aprovar.
+
+**Quem faz o trabalho.** Sem servidor, os agentes rodam dentro deste comando, que por isso só termina
+quando eles param. Com um `docgen serve` ligado, eles rodam no servidor, e o comando acompanha.
+
+| `Ctrl+C` | O que acontece com a tarefa |
+|---|---|
+| Sem servidor | Para e fica como `FAILED (INTERRUPTED)`. `docgen task resume <tarefa>` continua depois |
+| Com servidor | Continua no servidor; só este comando para de acompanhar. `docgen task cancel <tarefa>` a cancela |
+
+**Quando a tarefa falha**, o comando sai com o código abaixo e diz como continuar. O pedido não se
+perde: resolvida a causa, `docgen task resume <tarefa>` tenta de novo.
+
+| `code` | Causa | Código de saída |
+|---|---|---|
+| `ENGINE_UNAVAILABLE` | A engine não está instalada ou não iniciou | 5 |
+| `PROVIDER_UNAVAILABLE` | O Ollama não responde | 5 |
+| `TIMEOUT` | A engine não respondeu a tempo | 5 |
+| `MODEL_NOT_FOUND` | O modelo não está no Ollama | 3 |
+| `REPOSITORY_UNAVAILABLE` | A pasta do projeto não está no lugar | 4 |
+| `CONTEXT_TOO_SMALL` | O pedido não cabe na janela de contexto do modelo; peça menos numa tarefa nova | 1 |
+| `STEP_LIMIT` | O modelo pediu ferramentas até acabar o limite de passos, sem chegar a um plano | 1 |
+| `OUTPUT_INVALID` | As respostas do modelo não formaram um plano válido | 1 |

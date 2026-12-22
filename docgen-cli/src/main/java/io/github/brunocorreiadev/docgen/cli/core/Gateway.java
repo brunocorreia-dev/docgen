@@ -1,5 +1,7 @@
 package io.github.brunocorreiadev.docgen.cli.core;
 
+import io.github.brunocorreiadev.docgen.api.model.AgentActivityView;
+import io.github.brunocorreiadev.docgen.api.model.AgentView;
 import io.github.brunocorreiadev.docgen.api.model.ArchitectureView;
 import io.github.brunocorreiadev.docgen.api.model.DependencyListView;
 import io.github.brunocorreiadev.docgen.api.model.InspectionView;
@@ -15,6 +17,7 @@ import io.github.brunocorreiadev.docgen.api.model.SearchResultView;
 import io.github.brunocorreiadev.docgen.api.model.SnippetResultView;
 import io.github.brunocorreiadev.docgen.api.model.StatusView;
 import io.github.brunocorreiadev.docgen.api.model.SyncReportView;
+import io.github.brunocorreiadev.docgen.api.model.TaskCreate;
 import io.github.brunocorreiadev.docgen.api.model.TaskPageView;
 import io.github.brunocorreiadev.docgen.api.model.TaskTransitionView;
 import io.github.brunocorreiadev.docgen.api.model.TaskView;
@@ -65,6 +68,15 @@ public interface Gateway extends AutoCloseable {
 
   /** The parts of the project's files that best match, within {@code maxTokens} together. */
   SnippetResultView searchSnippets(UUID projectId, String text, int limit, int maxTokens);
+
+  /** Creates a task; the agents start on it in the background. */
+  TaskView createTask(TaskCreate request);
+
+  /** What the agents did on a task after the line {@code after}, oldest first. */
+  List<AgentActivityView> activity(UUID taskId, int after, int limit);
+
+  /** The agents, and the task each one is on. */
+  List<AgentView> agents();
 
   /** One page of tasks. */
   TaskPageView tasks(TaskFilter filter);
