@@ -21,6 +21,9 @@ import org.springframework.stereotype.Component;
  * <p>Several files cannot be written at once, so this looks at every file before the first write,
  * and puts back what it wrote when a later one fails. It can also be run again after a crash: the
  * hashes say which files already are as approved.
+ *
+ * <p>Putting back can fail as well, on the same full disk that stopped the write. What is on disk
+ * afterwards is therefore checked and not assumed, and what is left is reported by name.
  */
 @Component
 class ChangeApplier {
@@ -44,6 +47,8 @@ class ChangeApplier {
    *     nothing of the change set is left on disk
    * @throws WriteRefusedException when the project does not allow writes
    * @throws UncheckedIOException when a write failed; what had been written was put back
+   * @throws RollbackIncompleteException when files could not be put back, whatever the reason to do
+   *     it was; running this again with {@code resumed} finishes the write or the undoing
    */
   List<String> apply(ProjectInfo project, UUID taskId, List<FileChange> changes, boolean resumed) {
     if (!project.repositoryWriteAllowed()) {
@@ -62,20 +67,23 @@ class ChangeApplier {
       }
     }
     if (!conflicts.isEmpty()) {
-      undo(project, taskId, written);
+      undo(project, taskId, written, null);
       return conflicts;
     }
     for (FileChange change : todo) {
       try {
         written.add(write(project, taskId, change));
       } catch (WriteRefusedException e) {
-        undo(project, taskId, written);
+        undo(project, taskId, written, e);
         if (e.problem() == Problem.WRITE_NOT_ALLOWED) {
           throw e;
         }
         return List.of(change.path()); // Changed, or replaced by a link, since the check above.
-      } catch (UncheckedIOException e) {
-        undo(project, taskId, written);
+      } catch (RuntimeException e) {
+        if (!isNow(project, change, change.beforeSha256())) {
+          written.add(new Written(change, null)); // It failed after the file had changed.
+        }
+        undo(project, taskId, written, e);
         throw e;
       }
     }
@@ -102,8 +110,14 @@ class ChangeApplier {
     return new Written(change, null);
   }
 
-  /** Puts files back, the last one first. One that cannot be put back is logged, and stays. */
-  private void undo(ProjectInfo project, UUID taskId, List<Written> written) {
+  /**
+   * Puts files back, the last one first. One that fails does not stop the others.
+   *
+   * @throws RollbackIncompleteException when, after trying all, a file is not as it was
+   */
+  private void undo(
+      ProjectInfo project, UUID taskId, List<Written> written, RuntimeException cause) {
+    List<String> left = new ArrayList<>();
     for (Written file : written.reversed()) {
       FileChange change = file.change();
       try {
@@ -119,9 +133,15 @@ class ChangeApplier {
               file.permissions(),
               true);
         }
-      } catch (WriteRefusedException | UncheckedIOException e) {
+      } catch (RuntimeException e) {
         log.error("Could not put {} back as it was", change.path(), e);
       }
+      if (!isNow(project, change, change.beforeSha256())) {
+        left.addFirst(change.path());
+      }
+    }
+    if (!left.isEmpty()) {
+      throw new RollbackIncompleteException(left, cause);
     }
   }
 }

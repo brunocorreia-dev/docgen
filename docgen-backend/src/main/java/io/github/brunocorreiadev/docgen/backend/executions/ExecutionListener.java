@@ -161,7 +161,9 @@ class ExecutionListener {
           if (abandoned) {
             operation.finish(
                 OperationStatus.FAILED,
-                "Interrupted: some of its files may have been written",
+                operation.comment() != null
+                    ? operation.comment() // Which files it left changed is already known.
+                    : "Interrupted: some of its files may have been written",
                 clock.instant());
           }
         }

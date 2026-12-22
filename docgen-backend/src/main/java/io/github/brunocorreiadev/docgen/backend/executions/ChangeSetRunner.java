@@ -26,23 +26,28 @@ public class ChangeSetRunner {
    * then proposed again.
    *
    * @throws io.github.brunocorreiadev.docgen.backend.files.WriteRefusedException when the project
-   *     no longer allows writes; nothing was written, and a resume tries again
+   *     no longer allows writes; this run wrote nothing, and a resume tries again
    * @throws java.io.UncheckedIOException when the disk refused a write; what was written was put
    *     back, and a resume tries again
+   * @throws RollbackIncompleteException when some files could not be put back; the operation names
+   *     them, and a resume finishes the write or the undoing
    */
   public void run(ProjectInfo project, UUID taskId, int number) {
     ExecutionWorkflow.Begun begun = workflow.begin(taskId, number);
     List<String> conflicts;
     try {
       conflicts = applier.apply(project, taskId, begun.changes(), begun.resumed());
+    } catch (RollbackIncompleteException e) {
+      workflow.failed(taskId, number, e.files());
+      throw e;
     } catch (RuntimeException e) {
-      workflow.failed(taskId, number);
+      workflow.failed(taskId, number, List.of());
       throw e;
     }
     if (conflicts.isEmpty()) {
       workflow.applied(taskId, number);
     } else {
-      workflow.outdated(taskId, number, conflicts);
+      workflow.outdated(taskId, number, conflicts, begun.resumed());
     }
   }
 }

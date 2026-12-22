@@ -308,6 +308,46 @@ class ExecuteCommandTest {
     assertThat(cli().run("operation").exitCode()).isEqualTo(ExitCodes.USAGE);
   }
 
+  /** The files left changed are named, and DocGen's own words are not shown as the user's. */
+  @Test
+  void aWriteThatCouldNotBeUndoneNamesTheFilesAndTheWayOut() throws Exception {
+    CompletableFuture<UUID> work =
+        agents.when(
+            project.id(),
+            TaskState.EXECUTING,
+            started -> {
+              propose("two");
+              agents
+                  .when(
+                      project.id(),
+                      TaskState.EXECUTING,
+                      approved ->
+                          workflow.fail(
+                              approved,
+                              "ROLLBACK_INCOMPLETE",
+                              "the changes stopped halfway, and 1 file could not be put back:"
+                                  + " Makefile",
+                              true,
+                              Actor.SYSTEM))
+                  .join();
+            });
+
+    Result failed = cli().terminal(new Person("y")).run("execute", id);
+
+    work.join();
+    assertThat(failed.exitCode()).isEqualTo(ExitCodes.FAILURE);
+    assertThat(failed.err())
+        .contains("could not be put back: Makefile", "docgen task resume " + id, "--replan");
+
+    // The approved operation finds the file changed by somebody else: that is DocGen speaking.
+    tasks.resume(task);
+    Files.writeString(repository.resolve("Makefile"), "all:\n\techo mine\n");
+    core.service(ChangeSetRunner.class).run(project, task, 1);
+    assertThat(cli().run("operation", "show", id, "1").out())
+        .contains("OUTDATED", "What happened", "Changed since the proposal: Makefile")
+        .doesNotContain("Your comment");
+  }
+
   @Test
   void aFailedVerificationFailsTheCommandAndReplanningIsAWayOut() {
     CompletableFuture<UUID> work =

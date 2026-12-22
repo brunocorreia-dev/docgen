@@ -411,9 +411,15 @@ public class ExecutionWorkflow {
             touched));
   }
 
-  /** Records that nothing was written because files changed; the step will be proposed again. */
+  /**
+   * Records that nothing of the change set is on disk because files changed; the step will be
+   * proposed again.
+   *
+   * @param resumed whether an interrupted attempt came before: it may have written files, which
+   *     were put back now, and the changed ones may still have some of it
+   */
   @Transactional
-  void outdated(UUID taskId, int number, List<String> changed) {
+  void outdated(UUID taskId, int number, List<String> changed, boolean resumed) {
     workflow.lock(taskId);
     Execution execution = latest(taskId);
     ExecutionOperation operation = operation(taskId, number);
@@ -421,18 +427,38 @@ public class ExecutionWorkflow {
     operation.finish(
         OperationStatus.OUTDATED, TaskText.clean(why, MAX_SUMMARY_LENGTH), clock.instant());
     askAgain(execution, operation);
-    log.add(execution, LogLevel.WARN, "Nothing was written. " + why);
+    log.add(
+        execution,
+        LogLevel.WARN,
+        resumed
+            ? "What the interrupted attempt had written was put back, except in the files somebody"
+                + " changed after it, which stay as they are. "
+                + why
+            : "Nothing was written. " + why);
   }
 
   /**
-   * Records that a write failed and was undone. The operation stays open, so that a resume tries
-   * again without asking again; unless the task is over, and nobody will resume it.
+   * Records that a write failed. The operation stays open, so that a resume tries again without
+   * asking again; unless the task is over, and nobody will resume it.
+   *
+   * @param left the files that could not be put back; empty when the write was undone. They are
+   *     kept with the operation, because a cancelled task has no failure to tell them in.
    */
   @Transactional
-  void failed(UUID taskId, int number) {
-    if (workflow.lock(taskId).isFinal()) {
-      operation(taskId, number)
-          .finish(OperationStatus.FAILED, "The files could not be written", clock.instant());
+  void failed(UUID taskId, int number, List<String> left) {
+    boolean over = workflow.lock(taskId).isFinal();
+    ExecutionOperation operation = operation(taskId, number);
+    String why = "The files could not be written";
+    if (!left.isEmpty()) {
+      why =
+          TaskText.clean(
+              "Not everything could be undone. Still changed: " + String.join(", ", left),
+              MAX_SUMMARY_LENGTH);
+      operation.explain(why);
+      log.add(latest(taskId), LogLevel.ERROR, "Operation " + number + " stopped. " + why);
+    }
+    if (over) {
+      operation.finish(OperationStatus.FAILED, why, clock.instant());
     }
   }
 

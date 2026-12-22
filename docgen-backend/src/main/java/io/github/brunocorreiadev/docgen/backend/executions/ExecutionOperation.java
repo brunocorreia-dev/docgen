@@ -105,6 +105,13 @@ class ExecutionOperation {
       require(OperationStatus.APPROVED);
     }
     state = OperationStatus.RUNNING;
+    comment = null; // What an earlier attempt left behind is up to this one.
+  }
+
+  /** Says what an attempt left behind, while the operation waits for another one. */
+  void explain(String comment) {
+    require(OperationStatus.RUNNING);
+    this.comment = comment;
   }
 
   void finish(OperationStatus end, String comment, Instant now) {

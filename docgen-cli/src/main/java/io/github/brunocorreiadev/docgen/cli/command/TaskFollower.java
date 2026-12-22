@@ -391,6 +391,11 @@ final class TaskFollower {
                   + resume;
           case "WRITE_NOT_ALLOWED" ->
               "Allow it with 'docgen project allow-writes <project>', then run " + resume;
+          case "ROLLBACK_INCOMPLETE" ->
+              "Those files are not as they were before. Solve what stopped the write (disk space,"
+                  + " permissions, a file in use) and finish it with "
+                  + resume
+                  + " To give it up, restore them yourself and add --replan to that command.";
           case "CONTEXT_TOO_SMALL" ->
               "Ask for less in a new task: this one does not fit the model.";
           default -> "Try again with " + resume;

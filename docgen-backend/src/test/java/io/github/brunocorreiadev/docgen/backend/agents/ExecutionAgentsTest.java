@@ -2,6 +2,11 @@ package io.github.brunocorreiadev.docgen.backend.agents;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.spy;
 
 import io.github.brunocorreiadev.docgen.backend.BackendContext;
 import io.github.brunocorreiadev.docgen.backend.agents.AgentModelGateway.ExecutorInput;
@@ -12,11 +17,13 @@ import io.github.brunocorreiadev.docgen.backend.commands.CommandFixture;
 import io.github.brunocorreiadev.docgen.backend.commands.CommandService;
 import io.github.brunocorreiadev.docgen.backend.executions.ChangeAction;
 import io.github.brunocorreiadev.docgen.backend.executions.ChangeDraft;
+import io.github.brunocorreiadev.docgen.backend.executions.ChangeSetRunner;
 import io.github.brunocorreiadev.docgen.backend.executions.ExecutionService;
 import io.github.brunocorreiadev.docgen.backend.executions.ExecutionState;
 import io.github.brunocorreiadev.docgen.backend.executions.OperationInfo;
 import io.github.brunocorreiadev.docgen.backend.executions.OperationKind;
 import io.github.brunocorreiadev.docgen.backend.executions.OperationStatus;
+import io.github.brunocorreiadev.docgen.backend.files.AuthorizedWriter;
 import io.github.brunocorreiadev.docgen.backend.settings.Settings;
 import io.github.brunocorreiadev.docgen.backend.settings.SettingsService;
 import io.github.brunocorreiadev.docgen.backend.tasks.ApprovalKind;
@@ -28,6 +35,7 @@ import io.github.brunocorreiadev.docgen.backend.tasks.TaskState;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskWorkflow;
 import io.github.brunocorreiadev.docgen.backend.workspace.ProjectService;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -39,6 +47,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.test.util.ReflectionTestUtils;
 
 /**
  * An approved plan carried out to its end with a scripted model, real files and real processes:
@@ -320,6 +329,44 @@ class ExecutionAgentsTest {
     tasks.approve(id, ApprovalKind.OPERATION, 2);
     // The step starts again after the approval; the answer above is taken by that run.
     waitFor(id, TaskState.COMPLETED);
+  }
+
+  /** The disk fails in the write and again in the undo: the failure says what is left changed. */
+  @Test
+  void aHalfDoneChangeSetIsReportedWithItsFilesAndTheResumeFinishesIt() throws IOException {
+    write("a.txt", "a\n");
+    model.executorProposes("change", modify("a.txt", "a", "A"), modify("old.txt", "old", "OLD"));
+    UUID id = approvedPlan(1);
+    executions.start(id);
+    waitForOperation(id, 1);
+    Object applier = ReflectionTestUtils.getField(backend.bean(ChangeSetRunner.class), "applier");
+    AuthorizedWriter real = backend.bean(AuthorizedWriter.class);
+    AuthorizedWriter failing = spy(real);
+    UncheckedIOException full =
+        new UncheckedIOException(new IOException("No space left on device"));
+    doThrow(full)
+        .when(failing)
+        .writeChange(any(), any(), eq("old.txt"), any(), any(), any(), anyBoolean());
+    doThrow(full)
+        .when(failing)
+        .writeChange(any(), any(), eq("a.txt"), eq("a\n"), any(), any(), anyBoolean());
+    ReflectionTestUtils.setField(applier, "writer", failing);
+
+    tasks.approve(id, ApprovalKind.OPERATION, 1);
+
+    TaskInfo.Failure failure = waitFor(id, TaskState.FAILED).failure();
+    assertThat(failure.code()).isEqualTo(ExecutionFlow.ROLLBACK_INCOMPLETE);
+    assertThat(failure.message())
+        .contains("1 file could not be put back: a.txt")
+        .doesNotContain("old.txt");
+    assertThat(failure.recoverable()).isTrue();
+    assertThat(read("a.txt")).isEqualTo("A\n");
+
+    ReflectionTestUtils.setField(applier, "writer", real);
+    tasks.resume(id);
+    waitFor(id, TaskState.COMPLETED);
+    assertThat(read("old.txt")).isEqualTo("OLD\n");
+    assertThat(executions.operations(id)).as("asked only once").hasSize(1);
   }
 
   @Test

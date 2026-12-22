@@ -74,7 +74,10 @@ final class OperationFormats {
     }
     if (operation.comment() != null && !operation.comment().isBlank()) {
       output.line();
-      output.line(Style.BOLD, "Your comment");
+      // Only a rejection carries the user's words; any other comment is DocGen saying what
+      // happened.
+      boolean rejected = operation.status().equals(OperationStatus.REJECTED.name());
+      output.line(Style.BOLD, rejected ? "Your comment" : "What happened");
       output.block(TaskFormats.indent(operation.comment()));
     }
   }

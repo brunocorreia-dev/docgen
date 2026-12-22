@@ -638,6 +638,7 @@ editado depois, `task resume` sai com 4 (`RESUME_CONFLICT`) e lista os arquivos.
 | `VALIDATION_FAILED` | Uma verificação falhou. Num erro com código de saída 2, o mesmo nome quer dizer argumento inválido | 1 |
 | `WRITE_NOT_ALLOWED` | O projeto deixou de permitir escrita no meio da execução | 4 |
 | `WRITE_FAILED` | Um arquivo não pôde ser escrito; os escritos antes dele voltaram ao que eram | 1 |
+| `ROLLBACK_INCOMPLETE` | Uma alteração parou no meio e **nem tudo voltou ao que era**. A mensagem diz quais arquivos continuam mudados, e `docgen operation show` guarda a lista. `docgen task resume <tarefa>` termina a escrita; com `--replan`, o plano novo parte dos arquivos como estão | 1 |
 
 As falhas da seção 12 também valem aqui.
 

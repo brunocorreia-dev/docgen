@@ -565,6 +565,10 @@ Este documento continua a numeração do [registro de decisões](../arquitetura/
     número não depende da marca. Um tempo-limite reduzido vale para o que já estava aprovado; um
     aumentado, não, porque ninguém o aprovou para aquela execução. As verificações que ainda não
     rodaram são conferidas de novo antes de `VALIDATING`, de onde não se volta a perguntar.
+  - **Desfazer também pode falhar** (item 6), por exemplo no mesmo disco cheio que parou a escrita. O
+    DocGen confere no disco se cada arquivo voltou ao que era. Se algum não voltou, a tarefa falha com
+    `ROLLBACK_INCOMPLETE` e diz o nome dos arquivos, em vez de afirmar que nada foi escrito. A operação
+    continua aberta: a retomada termina a escrita ou a reversão, sem perguntar de novo.
 - **Risco aceito:** um comando de testes executa o código do projeto, inclusive o que o modelo escreveu
   e o usuário aprovou no diff. Com um comando pré-aprovado, aprovar o diff é também aprovar que ele
   rode. O DocGen não é um sandbox, e a documentação diz isso no lugar em que se declara o comando.

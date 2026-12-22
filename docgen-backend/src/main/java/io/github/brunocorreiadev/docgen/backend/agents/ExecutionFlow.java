@@ -17,6 +17,7 @@ import io.github.brunocorreiadev.docgen.backend.executions.OperationInfo;
 import io.github.brunocorreiadev.docgen.backend.executions.OperationKind;
 import io.github.brunocorreiadev.docgen.backend.executions.OperationStatus;
 import io.github.brunocorreiadev.docgen.backend.executions.PreparedChanges;
+import io.github.brunocorreiadev.docgen.backend.executions.RollbackIncompleteException;
 import io.github.brunocorreiadev.docgen.backend.files.WriteRefusedException;
 import io.github.brunocorreiadev.docgen.backend.tasks.PlanInfo;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskInfo;
@@ -47,6 +48,9 @@ class ExecutionFlow {
 
   static final String VALIDATION_FAILED = "VALIDATION_FAILED";
   static final String WRITE_FAILED = "WRITE_FAILED";
+
+  /** A write failed and could not be undone: the message names the files left changed. */
+  static final String ROLLBACK_INCOMPLETE = "ROLLBACK_INCOMPLETE";
 
   private static final Logger log = LoggerFactory.getLogger(ExecutionFlow.class);
 
@@ -251,6 +255,10 @@ class ExecutionFlow {
     }
     try {
       writer.run(project, id, number);
+    } catch (RollbackIncompleteException e) {
+      log.warn("Task {}: operation {} was left half done", id, number, e);
+      throw new AgentFailure(
+          ROLLBACK_INCOMPLETE, "the changes stopped halfway, and " + e.getMessage(), e);
     } catch (WriteRefusedException e) {
       throw new AgentFailure(
           e.problem().name(), "the project no longer accepts the approved changes", e);

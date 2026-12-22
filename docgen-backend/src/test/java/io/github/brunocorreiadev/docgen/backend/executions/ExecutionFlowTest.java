@@ -2,6 +2,12 @@ package io.github.brunocorreiadev.docgen.backend.executions;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.spy;
 
 import io.github.brunocorreiadev.docgen.backend.BackendContext;
 import io.github.brunocorreiadev.docgen.backend.audit.Actor;
@@ -15,6 +21,7 @@ import io.github.brunocorreiadev.docgen.backend.commands.CommandService;
 import io.github.brunocorreiadev.docgen.backend.events.EventLog;
 import io.github.brunocorreiadev.docgen.backend.events.EventRecord;
 import io.github.brunocorreiadev.docgen.backend.executions.NextMove.Kind;
+import io.github.brunocorreiadev.docgen.backend.files.AuthorizedWriter;
 import io.github.brunocorreiadev.docgen.backend.tasks.ApprovalKind;
 import io.github.brunocorreiadev.docgen.backend.tasks.PlanDraft;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskException;
@@ -25,6 +32,7 @@ import io.github.brunocorreiadev.docgen.backend.tasks.TaskWorkflow;
 import io.github.brunocorreiadev.docgen.backend.workspace.ProjectInfo;
 import io.github.brunocorreiadev.docgen.backend.workspace.ProjectService;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -281,6 +289,112 @@ class ExecutionFlowTest {
         .extracting(OperationInfo::status)
         .containsExactly(OperationStatus.DONE, OperationStatus.WITHDRAWN);
     assertThatThrownBy(() -> workflow.startStep(task, 1)).isInstanceOf(TaskException.class);
+  }
+
+  /** The user must not read that nothing changed while a file of the change set is still there. */
+  @Test
+  void aRollbackThatIsNotCompleteIsRecordedAndTheResumeFinishesTheWrite() throws IOException {
+    UUID task = approvedTwoFiles();
+    AuthorizedWriter failing = failing();
+    ChangeSetRunner broken = new ChangeSetRunner(workflow, new ChangeApplier(failing));
+
+    assertThatThrownBy(() -> broken.run(project, task, 1))
+        .isInstanceOfSatisfying(
+            RollbackIncompleteException.class, e -> assertThat(e.files()).containsExactly("a.txt"));
+
+    assertThat(root.resolve("a.txt")).as("still changed").hasContent("A\n");
+    OperationInfo open = executions.operation(task, 1);
+    assertThat(open.status()).as("not over").isEqualTo(OperationStatus.RUNNING);
+    assertThat(open.comment()).contains("a.txt").doesNotContain("old.txt");
+    assertThat(log(task)).last().asString().contains("a.txt").doesNotContain("Nothing was written");
+
+    taskWorkflow.fail(task, "ROLLBACK_INCOMPLETE", "a.txt", true, Actor.SYSTEM);
+    tasks.resume(task);
+    workflow.startStep(task, 1);
+    assertThat(workflow.next(task, 1)).isEqualTo(new NextMove(Kind.CARRY_OUT, 1));
+    runner.run(project, task, 1);
+    assertThat(root.resolve("old.txt")).hasContent("OLD\n");
+    assertThat(executions.operation(task, 1).status()).isEqualTo(OperationStatus.DONE);
+    assertThat(executions.operation(task, 1).comment()).as("solved").isNull();
+  }
+
+  @Test
+  void aCancelledOrReplannedTaskKeepsTheListOfFilesThatStayedChanged() throws IOException {
+    UUID cancelled = approvedTwoFiles();
+    AuthorizedWriter failing = failing();
+    ChangeSetRunner broken = new ChangeSetRunner(workflow, new ChangeApplier(failing));
+    doAnswer(
+            call -> {
+              tasks.cancel(cancelled); // The user gives up while the files are being written.
+              throw new UncheckedIOException(new IOException("No space left on device"));
+            })
+        .when(failing)
+        .writeChange(any(), any(), eq("old.txt"), any(), any(), any(), anyBoolean());
+    assertThatThrownBy(() -> broken.run(project, cancelled, 1))
+        .isInstanceOf(RollbackIncompleteException.class);
+    assertThat(executions.operation(cancelled, 1).status()).isEqualTo(OperationStatus.FAILED);
+    assertThat(executions.operation(cancelled, 1).comment()).contains("a.txt");
+
+    write("a.txt", "a\n");
+    UUID replanned = approvedTwoFiles();
+    ChangeSetRunner again = new ChangeSetRunner(workflow, new ChangeApplier(failing()));
+    assertThatThrownBy(() -> again.run(project, replanned, 1))
+        .isInstanceOf(RollbackIncompleteException.class);
+    taskWorkflow.fail(replanned, "ROLLBACK_INCOMPLETE", "a.txt", true, Actor.SYSTEM);
+    tasks.replan(replanned);
+    assertThat(executions.operation(replanned, 1).status()).isEqualTo(OperationStatus.FAILED);
+    assertThat(executions.operation(replanned, 1).comment()).contains("a.txt");
+  }
+
+  /** After a crash DocGen may have written already: "nothing was written" would be a guess. */
+  @Test
+  void aConflictFoundByAResumeDoesNotSayThatNothingWasWritten() throws IOException {
+    UUID task = approvedTwoFiles();
+    workflow.begin(task, 1);
+    write("a.txt", "A\n");
+    backend.close();
+    open();
+    write("old.txt", "mine\n");
+    tasks.resume(task);
+    workflow.startStep(task, 1);
+
+    runner.run(project, task, 1);
+
+    assertThat(root.resolve("a.txt")).as("put back").hasContent("a\n");
+    assertThat(executions.operation(task, 1).status()).isEqualTo(OperationStatus.OUTDATED);
+    assertThat(log(task))
+        .noneMatch(line -> line.contains("Nothing was written"))
+        .anyMatch(line -> line.contains("put back") && line.contains("old.txt"));
+  }
+
+  /** Operation 1 changes a.txt and old.txt, and the user approved it. */
+  private UUID approvedTwoFiles() {
+    UUID task = executing(1);
+    workflow.startStep(task, 1);
+    propose(task, 1, modify("a.txt", "a", "A"), modify("old.txt", "old", "OLD"));
+    workflow.ask(task, 1);
+    tasks.approve(task, ApprovalKind.OPERATION, 1);
+    return task;
+  }
+
+  /** The real writer on a disk that gets full at old.txt, and then refuses to restore a.txt. */
+  private AuthorizedWriter failing() {
+    AuthorizedWriter writer = spy(backend.bean(AuthorizedWriter.class));
+    UncheckedIOException full =
+        new UncheckedIOException(new IOException("No space left on device"));
+    doThrow(full)
+        .when(writer)
+        .writeChange(any(), any(), eq("old.txt"), any(), any(), any(), anyBoolean());
+    doThrow(full)
+        .when(writer)
+        .writeChange(any(), any(), eq("a.txt"), eq("a\n"), any(), any(), anyBoolean());
+    return writer;
+  }
+
+  private List<String> log(UUID task) {
+    return executions.log(executions.list(task).getLast().id(), 0, 500).stream()
+        .map(LogEntry::message)
+        .toList();
   }
 
   @Test

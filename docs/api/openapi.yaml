@@ -2702,8 +2702,10 @@ components:
           description: |
             Stable code, e.g. `INTERRUPTED`, `ENGINE_UNAVAILABLE`, `PROVIDER_UNAVAILABLE`,
             `MODEL_NOT_FOUND`, `CONTEXT_TOO_SMALL`, `STEP_LIMIT`, `OUTPUT_INVALID`, and while
-            executing `VALIDATION_FAILED` (a verification command failed), `WRITE_NOT_ALLOWED` and
-            `WRITE_FAILED`. New values may appear: treat an unknown one as a general failure and show `message`.
+            executing `VALIDATION_FAILED` (a verification command failed), `WRITE_NOT_ALLOWED`,
+            `WRITE_FAILED` (what had been written was put back) and `ROLLBACK_INCOMPLETE` (it was
+            not: `message` names the files that are still changed). New values may appear: treat an
+            unknown one as a general failure and show `message`.
         message:
           type: string
         recoverable:
@@ -3090,7 +3092,9 @@ components:
             - type: "null"
         comment:
           type: [string, "null"]
-          description: The user's words on a rejection, or why it could not be carried out.
+          description: |
+            The user's words when `status` is `REJECTED`; otherwise what DocGen says happened to it.
+            On a `RUNNING` operation of a failed task, the files that could not be put back.
         createdAt:
           type: string
           format: date-time

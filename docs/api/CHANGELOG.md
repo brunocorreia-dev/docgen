@@ -44,6 +44,9 @@ alteração de arquivo, remoção e comando espera a aprovação do usuário ant
 - Novos valores de `failure.code`: `VALIDATION_FAILED` (um comando de verificação falhou; não é o
   código HTTP de mesmo nome), `WRITE_FAILED`, `WRITE_NOT_ALLOWED` e outros motivos de escrita recusada.
   Todos com `recoverable: true`.
+- `ROLLBACK_INCOMPLETE` é outro valor novo de `failure.code`, também recuperável: uma escrita parou no
+  meio e nem todos os arquivos voltaram ao que eram. `message` diz quais. **Não mostre como "nada foi
+  alterado"**. `Operation.comment` guarda a lista completa, também quando a tarefa foi cancelada.
 - `OperationDetail.diffs` mostra o arquivo como ele é, **com segredos, se houver**: o usuário precisa
   ver o que aprova. Não registre em log nem guarde.
 - `summary` é texto do modelo; `warnings` são avisos do próprio DocGen e devem aparecer junto do diff.

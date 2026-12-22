@@ -302,6 +302,12 @@ fazer é mais uma.
 - **`OUTDATED`.** Um arquivo mudou entre a aprovação e a escrita, ou o comando mudou: outra declaração,
   comandos desligados ou pré-aprovação retirada. Nada foi feito, `comment` diz o motivo, e o que ainda
   for necessário é pedido de novo com outro número.
+- **Reversão incompleta.** `failure.code = ROLLBACK_INCOMPLETE` é a única falha de escrita que deixa
+  arquivos mudados. Mostre `failure.message` inteira, com destaque: ela diz quais são. `resume` termina
+  a escrita e `replan` parte do que está no disco. Se a tarefa foi cancelada no meio, não há `failure`:
+  a lista fica em `comment` da operação, que termina em `FAILED`.
+- **`comment`.** Só são palavras do usuário quando `status` é `REJECTED`; nos outros casos quem fala é o
+  DocGen.
 - **Verificações.** Comandos com `verification: true` rodam depois da última etapa; a operação tem
   `stepIndex: null`. Se um falhar, a tarefa vai para `FAILED` com `VALIDATION_FAILED`: o usuário
   corrige o arquivo e chama `resume`, que só repete as verificações.
