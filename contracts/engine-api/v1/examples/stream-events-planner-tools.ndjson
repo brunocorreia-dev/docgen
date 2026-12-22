@@ -1,0 +1,4 @@
+{"type": "progress", "operation_id": "7a3e5c1d-9b2f-4d68-a1c4-3e5f7a9b1c2d", "seq": 0, "stage": "preparing"}
+{"type": "progress", "operation_id": "7a3e5c1d-9b2f-4d68-a1c4-3e5f7a9b1c2d", "seq": 1, "stage": "generating"}
+{"type": "progress", "operation_id": "7a3e5c1d-9b2f-4d68-a1c4-3e5f7a9b1c2d", "seq": 2, "stage": "validating"}
+{"type": "result", "operation_id": "7a3e5c1d-9b2f-4d68-a1c4-3e5f7a9b1c2d", "seq": 3, "payload": {"tool_calls": [{"tool": "search_code", "argument": "login session filter"}, {"tool": "read_file", "argument": "pom.xml"}]}, "provenance": {"provider": "ollama", "model": "qwen2.5-coder:7b", "parameters": {"num_ctx": 8192}, "prompt_version": "planner-step-v1", "result_schema_version": "1"}}

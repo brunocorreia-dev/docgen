@@ -462,7 +462,8 @@ Este documento continua a numeração do [registro de decisões](../arquitetura/
   5. **Tudo o que o modelo lê passou pelo guardião.** As ferramentas de arquivo usam o
      `FileGuardian.Reader` e a busca de trechos da B6, e as notas passam pelo mesmo redator de
      segredos. Cada item vai para a engine com tipo e título, e ela o coloca entre marcadores
-     aleatórios, como dado. O pedido do usuário é o único texto tratado como instrução.
+     aleatórios, como dado. Só o que o usuário escreveu, o pedido e o comentário de uma recusa, é tratado como
+     instrução.
   6. **O orçamento é do Java.** O contexto de um passo cabe na janela do modelo pela mesma estimativa
      da engine. Quando não cabe, saem primeiro os resultados de ferramenta mais antigos, trocados
      por um aviso de uma linha. A engine recusa o que passar, em vez de cortar.

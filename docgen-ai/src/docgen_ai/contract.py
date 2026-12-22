@@ -365,6 +365,73 @@ class RequirementsReviewResult(_Model):
     findings: Annotated[list[ReviewFinding], Field(max_length=50)]
 
 
+# ---------- Agents (1.5) ----------
+
+
+MAX_TOOL_CALLS = 3
+ToolName = Annotated[str, Field(pattern=r"^[a-z][a-z_]{0,39}$")]
+
+
+class AgentTool(_Model):
+    name: ToolName
+    description: Annotated[str, Field(min_length=1, max_length=500)]
+
+
+class AgentContextItem(_Model):
+    kind: Literal["project", "snippet", "note", "plan", "tool_result", "notice"]
+    title: Annotated[str, Field(min_length=1, max_length=400)]
+    content: Annotated[str, Field(max_length=200_000)]
+
+
+class PlannerStepRequest(_Model):
+    operation_id: UUID
+    model: ModelName
+    project_name: Annotated[str, Field(min_length=1, max_length=100)]
+    request: Annotated[str, Field(min_length=1, max_length=8000)]
+    feedback: Annotated[str, Field(min_length=1, max_length=4000)] | None = None
+    tools: Annotated[list[AgentTool], Field(max_length=20)] = []
+    context: Annotated[list[AgentContextItem], Field(max_length=200)] = []
+    steps_left: Annotated[int, Field(ge=1, le=50)]
+    context_window: ContextWindow = DEFAULT_CONTEXT_WINDOW
+    parameters: InferenceParameters | None = None
+
+
+class ToolCall(_Model):
+    tool: ToolName
+    argument: Annotated[str, Field(max_length=1000)] = ""
+
+
+class ProposedStep(_Model):
+    title: Annotated[str, Field(min_length=1, max_length=200)]
+    description: Annotated[str, Field(min_length=1, max_length=4000)]
+    files: Annotated[
+        list[Annotated[str, Field(min_length=1, max_length=400)]], Field(max_length=100)
+    ] = []
+
+
+ShortText = Annotated[str, Field(min_length=1, max_length=4000)]
+
+
+class ProposedPlan(_Model):
+    summary: ShortText
+    steps: Annotated[list[ProposedStep], Field(min_length=1, max_length=50)]
+    risks: Annotated[list[ShortText], Field(max_length=50)] = []
+    acceptance_criteria: Annotated[list[ShortText], Field(min_length=1, max_length=50)]
+
+
+class PlannerStepResult(_Model):
+    """One step of the planner: tools to run before the next step, or the plan. Never both."""
+
+    tool_calls: Annotated[list[ToolCall], Field(max_length=MAX_TOOL_CALLS)] = []
+    plan: ProposedPlan | None = None
+
+    @model_validator(mode="after")
+    def _one_outcome(self) -> "PlannerStepResult":
+        if bool(self.tool_calls) == (self.plan is not None):
+            raise ValueError("answer with tool_calls or with a plan, exactly one of them")
+        return self
+
+
 # ---------- Streaming events (NDJSON) ----------
 
 

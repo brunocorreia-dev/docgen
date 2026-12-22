@@ -264,6 +264,58 @@ public final class EngineContract {
 
   public record RequirementsReviewResult(String summary, List<ReviewFinding> findings) {}
 
+  // ---------- Agents (1.5) ----------
+
+  public record AgentTool(String name, String description) {}
+
+  /** What a context item is; every kind is untrusted data for the model. */
+  public enum AgentContextKind {
+    @JsonProperty("project")
+    PROJECT,
+    @JsonProperty("snippet")
+    SNIPPET,
+    @JsonProperty("note")
+    NOTE,
+    @JsonProperty("plan")
+    PLAN,
+    @JsonProperty("tool_result")
+    TOOL_RESULT,
+    @JsonProperty("notice")
+    NOTICE
+  }
+
+  public record AgentContextItem(AgentContextKind kind, String title, String content) {}
+
+  /**
+   * @param request what the user asked for
+   * @param feedback the user's comment on the plan they rejected, or null
+   * @param stepsLeft steps the agent still has, this one included; with 1 only a plan comes back
+   */
+  public record PlannerStepRequest(
+      UUID operationId,
+      String model,
+      String projectName,
+      String request,
+      String feedback,
+      List<AgentTool> tools,
+      List<AgentContextItem> context,
+      int stepsLeft,
+      Integer contextWindow,
+      InferenceParameters parameters) {}
+
+  public record ToolCall(String tool, String argument) {}
+
+  public record ProposedStep(String title, String description, List<String> files) {}
+
+  public record ProposedPlan(
+      String summary,
+      List<ProposedStep> steps,
+      List<String> risks,
+      List<String> acceptanceCriteria) {}
+
+  /** One step of the planner: tool calls or a plan, exactly one of them. */
+  public record PlannerStepResult(List<ToolCall> toolCalls, ProposedPlan plan) {}
+
   // ---------- Streaming events ----------
 
   public record Provenance(

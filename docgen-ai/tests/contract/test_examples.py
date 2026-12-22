@@ -19,6 +19,7 @@ JSON_EXAMPLES: dict[str, type[BaseModel]] = {
     "code-analysis-request.json": contract.CodeAnalysisRequest,
     "document-request.json": contract.DocumentRequest,
     "requirements-review-request.json": contract.RequirementsReviewRequest,
+    "planner-step-request.json": contract.PlannerStepRequest,
     "echo-request.json": contract.EchoRequest,
     "error-operation-already-running.json": contract.ErrorResponse,
     "error-operation-not-found.json": contract.ErrorResponse,
@@ -48,6 +49,8 @@ STREAM_EXAMPLES = [
     "stream-events-document.ndjson",
     "stream-events-chat.ndjson",
     "stream-events-requirements-review.ndjson",
+    "stream-events-planner-tools.ndjson",
+    "stream-events-planner-plan.ndjson",
 ]
 # Result payload schema of each pipeline stream example.
 RESULT_PAYLOADS: dict[str, type[BaseModel]] = {
@@ -58,6 +61,8 @@ RESULT_PAYLOADS: dict[str, type[BaseModel]] = {
     "stream-events-document.ndjson": contract.DocumentResult,
     "stream-events-chat.ndjson": contract.ChatResult,
     "stream-events-requirements-review.ndjson": contract.RequirementsReviewResult,
+    "stream-events-planner-tools.ndjson": contract.PlannerStepResult,
+    "stream-events-planner-plan.ndjson": contract.PlannerStepResult,
 }
 EVENTS: TypeAdapter[Any] = TypeAdapter(contract.StreamEvent)
 
@@ -150,6 +155,21 @@ def test_result_payload_matches_its_schema(name: str, model: type[BaseModel]) ->
                 "project_name": "p",
                 "context": {"files": []},
                 "context_window": 100,
+            },
+        ),
+        ("PlannerStepResult", {}),
+        ("PlannerStepResult", {"tool_calls": []}),
+        ("PlannerStepResult", {"tool_calls": [{"tool": "read_file"}] * 4}),
+        ("PlannerStepResult", {"tool_calls": [{"tool": "../sh"}]}),
+        (
+            "PlannerStepResult",
+            {
+                "tool_calls": [{"tool": "read_file", "argument": "a"}],
+                "plan": {
+                    "summary": "s",
+                    "steps": [{"title": "t", "description": "d"}],
+                    "acceptance_criteria": ["c"],
+                },
             },
         ),
     ],

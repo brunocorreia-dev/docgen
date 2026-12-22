@@ -103,8 +103,32 @@ def default_reply(call: ChatCall) -> str:
                 ],
             }
         )
+    if title == "PlannerStepResult" and not _saw_tool_result(call):
+        # One look at the project first, so that end-to-end tests go through the tool loop.
+        return json.dumps({"tool_calls": [{"tool": "list_files", "argument": ""}]})
+    if title in ("PlannerStepResult", "FinalPlan"):
+        return json.dumps(
+            {
+                "plan": {
+                    "summary": "Plan written by the fake provider.",
+                    "steps": [
+                        {
+                            "title": "Change the README",
+                            "description": "Describe the change in the README.",
+                            "files": ["README.md"],
+                        }
+                    ],
+                    "risks": ["No model was called."],
+                    "acceptance_criteria": ["The README describes the change."],
+                }
+            }
+        )
     users = [m.content for m in call.messages if m.role == "user"]
     return f"Fake reply to: {users[-1][:200]}" if users else "Fake reply."
+
+
+def _saw_tool_result(call: ChatCall) -> bool:
+    return any(' kind="tool_result" ' in m.content for m in call.messages if m.role == "user")
 
 
 @dataclass
