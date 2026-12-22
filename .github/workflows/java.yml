@@ -75,6 +75,12 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: maven
+          # What the build downloads depends on the POMs and on the Maven version (its default
+          # plugins). security.yml resolves far less, so it must not share this key: a cache is
+          # never rewritten, and the first job to finish decides what every later one restores.
+          cache-dependency-path: |
+            **/pom.xml
+            .mvn/wrapper/maven-wrapper.properties
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.11.32"
@@ -136,6 +142,12 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: maven
+          # What the build downloads depends on the POMs and on the Maven version (its default
+          # plugins). security.yml resolves far less, so it must not share this key: a cache is
+          # never rewritten, and the first job to finish decides what every later one restores.
+          cache-dependency-path: |
+            **/pom.xml
+            .mvn/wrapper/maven-wrapper.properties
       # The package includes the engine, built with PyInstaller through uv (D-08, D-09).
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:

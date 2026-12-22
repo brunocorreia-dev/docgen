@@ -60,6 +60,11 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: maven
+          # A key of its own (see java.yml). This file is part of it because it sets the version
+          # of the CycloneDX plugin, the only thing downloaded here besides the dependencies.
+          cache-dependency-path: |
+            **/pom.xml
+            .github/workflows/security.yml
       # OSV-Scanner cannot resolve the Maven tree on its own: docgen-desktop depends on the
       # unpublished docgen-backend snapshot. Maven resolves the real runtime tree (the jars that
       # ship in the installer) into a CycloneDX SBOM, and OSV-Scanner checks that SBOM.
