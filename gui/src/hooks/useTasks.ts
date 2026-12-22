@@ -1,7 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useWorkspace } from '@/app/providers/AppProviders';
 import { isApiError } from '@/services/api/errors';
-import type { TaskActionInput, TaskFilterParams, TaskRejectionInput } from '@/types/domain';
+import type {
+  CreateTaskInput,
+  TaskActionInput,
+  TaskFilterParams,
+  TaskRejectionInput,
+} from '@/types/domain';
 
 export type TaskLifecycleAction = 'approve' | 'reject' | 'cancel' | 'resume';
 
@@ -21,12 +26,44 @@ export function useTasks(filters: TaskFilterParams) {
   });
 }
 
+export function useCreateTask() {
+  const { apiClient } = useWorkspace();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (input: CreateTaskInput) => apiClient.createTask(input),
+    onSuccess: (envelope) => {
+      queryClient.setQueryData(
+        ['task', envelope.data.id, apiClient.mode, apiClient.baseUrl],
+        envelope,
+      );
+      void queryClient.invalidateQueries({ queryKey: ['tasks'] });
+      void queryClient.invalidateQueries({ queryKey: ['overview'] });
+      void queryClient.invalidateQueries({ queryKey: ['agents'] });
+    },
+  });
+}
+
 export function useTaskDetail(taskId: string | undefined) {
   const { apiClient } = useWorkspace();
 
   return useQuery({
     queryKey: ['task', taskId, apiClient.mode, apiClient.baseUrl],
     queryFn: ({ signal }) => apiClient.getTask(taskId!, signal),
+    enabled: Boolean(taskId),
+  });
+}
+
+/**
+ * Loads the persisted agent & tool activity log for a task (`GET /api/v1/tasks/{taskId}/activity`).
+ * Automatically re-fetches when SSE delivers `agent.activity` or `tool.result` for this task.
+ */
+export function useTaskActivity(taskId: string | undefined) {
+  const { apiClient } = useWorkspace();
+
+  return useQuery({
+    queryKey: ['task-activity', taskId, apiClient.mode, apiClient.baseUrl],
+    queryFn: ({ signal }) => apiClient.listTaskActivity(taskId!, { limit: 200 }, signal),
     enabled: Boolean(taskId),
   });
 }
@@ -62,7 +99,9 @@ export function useTaskAction(taskId: string) {
     onSuccess: (envelope) => {
       queryClient.setQueryData(['task', taskId, apiClient.mode, apiClient.baseUrl], envelope);
       void queryClient.invalidateQueries({ queryKey: ['tasks'] });
+      void queryClient.invalidateQueries({ queryKey: ['task-activity', taskId] });
       void queryClient.invalidateQueries({ queryKey: ['overview'] });
+      void queryClient.invalidateQueries({ queryKey: ['agents'] });
     },
     onError: (error) => {
       if (

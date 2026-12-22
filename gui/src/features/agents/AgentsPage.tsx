@@ -148,14 +148,23 @@ export function AgentsPage() {
           description="The Backend returned an empty agent registry."
         />
       ) : (
-        <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
-          {/* Roster of all specialized agents */}
-          <Panel
-            className="xl:col-span-7"
-            title="Specialized Agent Roster"
-            subtitle="Agents only report WORKING when an actual Backend execution is active"
-            action={<Bot aria-hidden="true" className="h-4 w-4 text-[var(--dg-text-muted)]" />}
-          >
+        <>
+          {agents.length < 7 && (
+            <div className="rounded-[var(--dg-radius-lg)] border border-[var(--dg-border-subtle)] bg-[var(--dg-bg-surface)] px-4 py-2.5 text-[12px] text-[var(--dg-text-secondary)]">
+              Showing the <strong className="font-mono text-[var(--dg-text-primary)]">{agents.length}</strong>{' '}
+              agent(s) currently active on this Backend build. Remaining specialized agents
+              (Executor, Reviewer, Debugger, Documenter, Memory Agent) appear automatically as they
+              are enabled in Backend phases B7.2–B7.3.
+            </div>
+          )}
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+            {/* Roster of all specialized agents */}
+            <Panel
+              className="xl:col-span-7"
+              title="Specialized Agent Roster"
+              subtitle="Agents only report WORKING when an actual Backend execution is active"
+              action={<Bot aria-hidden="true" className="h-4 w-4 text-[var(--dg-text-muted)]" />}
+            >
             <ul className="divide-y divide-[var(--dg-border-subtle)]" aria-label="Registered agents">
               {agents.map((agent) => {
                 const isSelected = selectedAgent?.id === agent.id;
@@ -389,6 +398,7 @@ export function AgentsPage() {
             )}
           </div>
         </div>
+        </>
       )}
     </div>
   );
