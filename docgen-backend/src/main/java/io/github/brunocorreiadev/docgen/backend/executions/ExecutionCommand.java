@@ -11,6 +11,7 @@ import jakarta.persistence.Lob;
 import jakarta.persistence.Table;
 import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
@@ -34,7 +35,7 @@ class ExecutionCommand {
   @Column(name = "command_line", nullable = false, updatable = false)
   private String line;
 
-  @Column(name = "timeout_seconds", nullable = false, updatable = false)
+  @Column(name = "timeout_seconds", nullable = false)
   private int timeoutSeconds;
 
   @Column(nullable = false, updatable = false)
@@ -63,6 +64,28 @@ class ExecutionCommand {
     this.line = JSON.writeValueAsString(command.line());
     this.timeoutSeconds = Math.toIntExact(command.timeout().toSeconds());
     this.preapproved = command.preapproved();
+  }
+
+  /**
+   * Why this copy may no longer run, when {@code now} is how the command is declared; empty when it
+   * may.
+   *
+   * <p>An approval the user gave for this very operation needs only the same line. One that came
+   * from the pre-approval has nothing else behind it, so it ends when the pre-approval does.
+   */
+  Optional<String> voidedBy(CommandInfo now) {
+    if (!now.line().equals(line())) {
+      return Optional.of("The command was changed since the proposal");
+    }
+    if (preapproved && !now.preapproved()) {
+      return Optional.of("The command is no longer pre-approved, and nobody approved this run");
+    }
+    return Optional.empty();
+  }
+
+  /** Lowers the time limit to {@code timeout}; a higher one is not what was approved. */
+  void limitTo(Duration timeout) {
+    timeoutSeconds = Math.min(timeoutSeconds, Math.toIntExact(timeout.toSeconds()));
   }
 
   void finish(CommandResult result) {

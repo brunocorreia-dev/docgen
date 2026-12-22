@@ -558,6 +558,13 @@ Este documento continua a numeração do [registro de decisões](../arquitetura/
       `PLANNING`, o estado atual do disco vira a nova base e o Planner recebe o que já foi feito.
   14. **`--yes` não aprova operações,** como já não aprova planos. Sem pessoa para perguntar, o
       comando sai com o código 6 e mostra como aprovar pelo número.
+- **Precisões da revisão do PR #59 (2026-12-22):** a revisão achou casos em que o código não seguia as
+  decisões acima. Elas continuam valendo, com estes detalhes:
+  - **A pré-aprovação vale enquanto o usuário a mantém** (itens 8 e 11). Se ele a retira, uma operação
+    que só tinha a pré-aprovação perde o valor e é pedida de novo, com pergunta. A aprovação dada pelo
+    número não depende da marca. Um tempo-limite reduzido vale para o que já estava aprovado; um
+    aumentado, não, porque ninguém o aprovou para aquela execução. As verificações que ainda não
+    rodaram são conferidas de novo antes de `VALIDATING`, de onde não se volta a perguntar.
 - **Risco aceito:** um comando de testes executa o código do projeto, inclusive o que o modelo escreveu
   e o usuário aprovou no diff. Com um comando pré-aprovado, aprovar o diff é também aprovar que ele
   rode. O DocGen não é um sandbox, e a documentação diz isso no lugar em que se declara o comando.

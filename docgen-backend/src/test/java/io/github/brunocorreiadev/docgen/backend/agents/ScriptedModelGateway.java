@@ -8,6 +8,7 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.function.BiFunction;
+import java.util.function.Supplier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Component;
@@ -26,7 +27,8 @@ public class ScriptedModelGateway implements AgentModelGateway {
   private final BlockingQueue<BiFunction<PlannerInput, AgentRun, AgentStep<PlanDraft>>> script =
       new LinkedBlockingQueue<>();
   private final List<PlannerInput> seen = new ArrayList<>();
-  private final BlockingQueue<AgentStep<ChangeDraft>> executorScript = new LinkedBlockingQueue<>();
+  private final BlockingQueue<Supplier<AgentStep<ChangeDraft>>> executorScript =
+      new LinkedBlockingQueue<>();
   private final List<ExecutorInput> executorSeen = new ArrayList<>();
 
   @Override
@@ -50,7 +52,7 @@ public class ScriptedModelGateway implements AgentModelGateway {
     if (next == null) {
       throw new IllegalStateException("the executor's script is over");
     }
-    return next;
+    return next.get();
   }
 
   List<ExecutorInput> executorSeen() {
@@ -60,12 +62,20 @@ public class ScriptedModelGateway implements AgentModelGateway {
   }
 
   ScriptedModelGateway executorAsks(String tool, String argument) {
-    executorScript.add(new AgentStep<>(List.of(new AgentStep.ToolRequest(tool, argument)), null));
+    return executorAsksAfter(() -> {}, tool, argument);
+  }
+
+  /** Asks for a tool after {@code meanwhile}: what the user does while the model is working. */
+  ScriptedModelGateway executorAsksAfter(Runnable meanwhile, String tool, String argument) {
+    executorScript.add(() -> {
+      meanwhile.run();
+      return new AgentStep<>(List.of(new AgentStep.ToolRequest(tool, argument)), null);
+    });
     return this;
   }
 
   ScriptedModelGateway executorProposes(String summary, ChangeDraft.File... files) {
-    executorScript.add(new AgentStep<>(List.of(), new ChangeDraft(summary, List.of(files))));
+    executorScript.add(() -> new AgentStep<>(List.of(), new ChangeDraft(summary, List.of(files))));
     return this;
   }
 

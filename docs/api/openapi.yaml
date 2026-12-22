@@ -2967,8 +2967,9 @@ components:
         `PROPOSED` waits its turn to be asked; `WAITING_APPROVAL` is the one in
         `Task.pendingApproval`; `APPROVED` and `RUNNING` are being carried out. The rest are final:
         `DONE` (a command that ran is `DONE` whatever its exit code), `REJECTED`, `WITHDRAWN` (the
-        task stopped, or a new proposal replaced it), `OUTDATED` (approved, but a file or the command
-        changed first, so nothing was done) and `FAILED`.
+        task stopped, or a new proposal replaced it), `OUTDATED` (a file or the
+        command changed first, or its pre-approval was withdrawn, so it was not carried out) and
+        `FAILED`.
       enum:
         - PROPOSED
         - WAITING_APPROVAL
@@ -3014,6 +3015,9 @@ components:
         timeoutSeconds:
           type: integer
           minimum: 1
+          description: |
+            The limit it runs with: the one it was proposed with, or a lower one the user declared
+            before it started.
         preapproved:
           type: boolean
           description: Whether it ran without asking.

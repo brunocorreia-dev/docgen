@@ -299,8 +299,9 @@ fazer é mais uma.
 - **Recusar.** Um `CHANGE_SET` recusado volta ao Executor com o comentário e chega outro, com número
   novo. Uma `DELETION` ou um `COMMAND` recusado fica de fora e a tarefa segue. Para parar tudo, use
   `cancel`.
-- **`OUTDATED`.** Um arquivo mudou entre a aprovação e a escrita. Nada foi escrito e o Executor propõe
-  de novo.
+- **`OUTDATED`.** Um arquivo mudou entre a aprovação e a escrita, ou o comando mudou: outra declaração,
+  comandos desligados ou pré-aprovação retirada. Nada foi feito, `comment` diz o motivo, e o que ainda
+  for necessário é pedido de novo com outro número.
 - **Verificações.** Comandos com `verification: true` rodam depois da última etapa; a operação tem
   `stepIndex: null`. Se um falhar, a tarefa vai para `FAILED` com `VALIDATION_FAILED`: o usuário
   corrige o arquivo e chama `resume`, que só repete as verificações.

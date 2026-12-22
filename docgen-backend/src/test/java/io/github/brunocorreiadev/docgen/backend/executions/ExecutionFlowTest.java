@@ -10,6 +10,7 @@ import io.github.brunocorreiadev.docgen.backend.audit.AuditService;
 import io.github.brunocorreiadev.docgen.backend.commands.CommandDraft;
 import io.github.brunocorreiadev.docgen.backend.commands.CommandFixture;
 import io.github.brunocorreiadev.docgen.backend.commands.CommandInfo;
+import io.github.brunocorreiadev.docgen.backend.commands.CommandResult;
 import io.github.brunocorreiadev.docgen.backend.commands.CommandService;
 import io.github.brunocorreiadev.docgen.backend.events.EventLog;
 import io.github.brunocorreiadev.docgen.backend.events.EventRecord;
@@ -26,11 +27,13 @@ import io.github.brunocorreiadev.docgen.backend.workspace.ProjectService;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
@@ -376,12 +379,107 @@ class ExecutionFlowTest {
     assertThat(executions.operations(task)).hasSize(4);
   }
 
+  /** An approval the user gave in advance lasts only as long as the user keeps giving it. */
+  @Test
+  void aWithdrawnPreapprovalNoLongerLetsItsOperationRun() {
+    CommandInfo free = declare("build", true, "print", "one");
+    UUID task = executing(1);
+    workflow.startStep(task, 1);
+    int number = workflow.proposeCommand(task, 1, free);
+
+    CommandInfo asked = declare("build", false, "print", "one");
+
+    assertThat(commandRunner.run(project, task, number, stop -> {})).isEmpty();
+    assertThat(executions.operation(task, number).status()).isEqualTo(OperationStatus.OUTDATED);
+    assertThat(executions.operation(task, number).comment()).contains("pre-approved");
+    int again = workflow.proposeCommand(task, 1, asked);
+    assertThat(workflow.next(task, 1)).as("now it asks").isEqualTo(new NextMove(Kind.ASK, again));
+  }
+
+  @Test
+  void anApprovalTheUserGaveByNumberDoesNotDependOnPreapproval() {
+    CommandInfo asked = declare("build", false, "print", "one");
+    UUID task = executing(1);
+    workflow.startStep(task, 1);
+    int number = workflow.proposeCommand(task, 1, asked);
+    workflow.ask(task, number);
+    declare("build", true, "print", "one");
+    tasks.approve(task, ApprovalKind.OPERATION, number);
+    declare("build", false, "print", "one");
+
+    assertThat(commandRunner.run(project, task, number, stop -> {})).isPresent();
+  }
+
+  @Test
+  @Timeout(40)
+  void aShorterTimeLimitHoldsForWhatWasAlreadyApprovedAndALongerOneDoesNot() {
+    UUID task = executing(1);
+    workflow.startStep(task, 1);
+    int cut = workflow.proposeCommand(task, 1, declare("slow", true, "sleep"));
+    declare("slow", 1, true, "sleep");
+
+    assertThat(commandRunner.run(project, task, cut, stop -> {}))
+        .hasValueSatisfying(
+            result -> assertThat(result.outcome()).isEqualTo(CommandResult.Outcome.TIMED_OUT));
+    assertThat(executions.operation(task, cut).command().timeout())
+        .as("the record has the limit that was applied")
+        .isEqualTo(Duration.ofSeconds(1));
+
+    int kept = workflow.proposeCommand(task, 1, declare("slow", 1, true, "sleep"));
+    declare("slow", 50, true, "sleep");
+    assertThat(commandRunner.run(project, task, kept, stop -> {}))
+        .hasValueSatisfying(
+            result -> assertThat(result.outcome()).isEqualTo(CommandResult.Outcome.TIMED_OUT));
+  }
+
+  /** The long window: one verification is approved in advance while another waits for hours. */
+  @Test
+  void whatChangedWhileAVerificationWaitedIsAskedAgainBeforeAnyOfThemRuns() {
+    CommandInfo lint = declare("lint", true, "print", "lint");
+    CommandInfo test = declare("test", false, "print", "test");
+    CommandInfo unit = declare("unit", true, "print", "unit");
+    UUID task = executing(1);
+    workflow.startStep(task, 1);
+    propose(task, 1);
+    workflow.finishStep(task, 1);
+    assertThat(workflow.nextVerification(task, List.of(lint, test, unit)))
+        .isEqualTo(new NextMove(Kind.ASK, 2));
+    workflow.ask(task, 2);
+
+    lint = declare("lint", false, "print", "lint");
+    backend.bean(CommandService.class).remove(project.id(), "unit");
+    tasks.approve(task, ApprovalKind.OPERATION, 2);
+
+    List<CommandInfo> now = List.of(lint, test);
+    assertThat(workflow.nextVerification(task, now))
+        .as("lint is asked for, as the user now wants")
+        .isEqualTo(new NextMove(Kind.ASK, 4));
+    assertThat(executions.operations(task))
+        .extracting(OperationInfo::status)
+        .containsExactly(
+            OperationStatus.OUTDATED,
+            OperationStatus.APPROVED,
+            OperationStatus.OUTDATED,
+            OperationStatus.PROPOSED);
+    workflow.ask(task, 4);
+    tasks.reject(task, ApprovalKind.OPERATION, 4, "Not today");
+    assertThat(workflow.nextVerification(task, now).kind())
+        .as("a rejected one is not asked for again")
+        .isEqualTo(Kind.FINISH);
+    taskWorkflow.advance(task, TaskState.VALIDATING, null);
+    assertThat(workflow.approvedVerifications(task)).containsExactly(2);
+  }
+
   private CommandInfo declare(String name, boolean preapproved, String... arguments) {
+    return declare(name, 50, preapproved, arguments);
+  }
+
+  private CommandInfo declare(String name, int seconds, boolean preapproved, String... arguments) {
     CommandService commands = backend.bean(CommandService.class);
     commands.setEnabled(project.id(), true);
     return commands.declare(
         project.id(),
-        new CommandDraft(name, CommandFixture.line(arguments), 50, true, preapproved));
+        new CommandDraft(name, CommandFixture.line(arguments), seconds, true, preapproved));
   }
 
   private UUID approved(int steps) {

@@ -255,7 +255,7 @@ Alterações de arquivos e comandos declarados. Os testes ficam em `docgen-backe
 | T-49 | Coberto | Edição por trecho sobre o arquivo real; proposta que acrescenta o marcador é recusada | `ChangeSetTest` |
 | T-50 | Coberto | Caractere invisível, de controle ou de direção de texto novo é recusado; o diff mostra mudança só de fim de linha | `ChangeSetTest`, `UnifiedDiffTest` |
 | T-51 | Coberto | Declarar, remover e ligar comandos responde `403 TOKEN_REQUIRED` a uma sessão, antes de qualquer consulta; o token só está com a CLI | `ExecutionsApiTest.aSessionReadsTheCommandsButCannotChangeThem`, `ContractConformanceTest` |
-| T-52 | Coberto no que é possível (risco aceito, seção 6) | Execução desligada até o usuário ligar; ambiente por lista do que passa; a aprovação perde o valor se a declaração mudar ou os comandos forem desligados | `CommandProcessTest.onlyVariablesABuildNeedsArePassedOn`, `ExecutionFlowTest.anApprovalIsVoidWhenTheDeclarationChangedOrCommandsWereTurnedOff` |
+| T-52 | Coberto no que é possível (risco aceito, seção 6) | Execução desligada até o usuário ligar; ambiente por lista do que passa; a aprovação perde o valor se a declaração mudar, se os comandos forem desligados ou se a pré-aprovação que a sustentava for retirada; um tempo-limite reduzido vale para o que já estava aprovado | `CommandProcessTest.onlyVariablesABuildNeedsArePassedOn`, `ExecutionFlowTest` (`anApprovalIsVoidWhenTheDeclarationChangedOrCommandsWereTurnedOff`, `aWithdrawnPreapprovalNoLongerLetsItsOperationRun`, `whatChangedWhileAVerificationWaitedIsAskedAgainBeforeAnyOfThemRuns`), `ExecutionAgentsTest.aPreapprovalWithdrawnWhileTheModelWorksMakesTheCommandAsk` |
 
 ## 8. Manutenção deste documento
 

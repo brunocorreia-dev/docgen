@@ -208,7 +208,11 @@ public class ExecutionWorkflow {
    * What to do next once every step is done: ask about the verifications one by one, while the task
    * may still wait for the user, and then {@code FINISH}. The first call of a round records them.
    *
-   * @param verifications the commands the project runs to check a result
+   * <p>Between two calls the user may take hours to answer, and change the commands meanwhile. Each
+   * call therefore looks again at what has not run: once the task is {@code VALIDATING}, there is
+   * no way back to a question.
+   *
+   * @param verifications the commands the project runs to check a result, as declared now
    */
   @Transactional
   public NextMove nextVerification(UUID taskId, List<CommandInfo> verifications) {
@@ -216,12 +220,40 @@ public class ExecutionWorkflow {
     if (execution.verificationFrom() == null) {
       execution.verifyFrom(nextNumber(taskId));
       verifications.forEach(command -> saveCommand(execution, null, command));
+    } else {
+      renewVerifications(execution, verifications);
     }
     return round(execution).stream()
         .filter(operation -> operation.state() == OperationStatus.PROPOSED)
         .findFirst()
         .map(operation -> new NextMove(NextMove.Kind.ASK, operation.number()))
         .orElse(new NextMove(NextMove.Kind.FINISH, 0));
+  }
+
+  /** Proposes again, as declared now, the verifications whose approval or proposal is void. */
+  private void renewVerifications(Execution execution, List<CommandInfo> verifications) {
+    for (ExecutionOperation operation : round(execution)) {
+      if (operation.state() != OperationStatus.PROPOSED
+          && operation.state() != OperationStatus.APPROVED) {
+        continue; // Rejected: the user already said no to it in this round.
+      }
+      ExecutionCommand command = commands.findById(operation.id()).orElseThrow();
+      Optional<CommandInfo> now =
+          verifications.stream().filter(other -> other.name().equals(command.name())).findFirst();
+      Optional<String> why =
+          now.isEmpty()
+              ? Optional.of("The command is no longer one of the project's verifications")
+              : command.voidedBy(now.get());
+      if (why.isPresent()) {
+        outdateCommand(execution, operation, why.get());
+        now.ifPresent(declaration -> saveCommand(execution, null, declaration));
+      }
+    }
+  }
+
+  private void outdateCommand(Execution execution, ExecutionOperation operation, String why) {
+    operation.finish(OperationStatus.OUTDATED, why, clock.instant());
+    log.add(execution, LogLevel.WARN, "Operation " + operation.number() + " did not run. " + why);
   }
 
   /** The numbers of the verifications of this round the user approved and that have not run. */
@@ -245,7 +277,9 @@ public class ExecutionWorkflow {
 
   /**
    * Records that an approved command is about to run. What the user approved is a copy of the
-   * declaration: when that changed since, or commands were turned off, the approval is void.
+   * declaration: when that changed since, commands were turned off, or the approval was only the
+   * pre-approval and the user withdrew it, the approval is void. A time limit that was reduced
+   * since holds too; one that was raised does not, because nobody approved it for this run.
    *
    * <p>A command found already running was interrupted. Unlike a change set it is not repeated,
    * since nothing says how far it went: its operation fails, and whoever wants it proposes it
@@ -265,18 +299,16 @@ public class ExecutionWorkflow {
       return Optional.empty();
     }
     UUID projectId = tasks.get(taskId).projectId();
-    boolean stands =
-        declared
-            .policy(projectId)
-            .allowed(command.name())
-            .filter(now -> now.line().equals(command.line()))
-            .isPresent();
-    if (!stands) {
-      String why = "The command was changed, removed or turned off since the proposal";
-      operation.finish(OperationStatus.OUTDATED, why, clock.instant());
-      log.add(execution, LogLevel.WARN, "Operation " + number + " did not run. " + why);
+    Optional<CommandInfo> now = declared.policy(projectId).allowed(command.name());
+    Optional<String> why =
+        now.isEmpty()
+            ? Optional.of("The command was removed or turned off since the proposal")
+            : command.voidedBy(now.get());
+    if (why.isPresent()) {
+      outdateCommand(execution, operation, why.get());
       return Optional.empty();
     }
+    command.limitTo(now.orElseThrow().timeout());
     operation.run();
     audit.record(
         Actor.AGENT,

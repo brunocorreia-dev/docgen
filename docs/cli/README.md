@@ -657,6 +657,11 @@ docgen project command enable
 - **`--verify`** também roda o comando depois da última etapa de cada plano.
 - **`--preapproved`** roda sem perguntar. Sem essa opção, cada execução pede aprovação.
 - **`--timeout`** vai de 1 a 3600 segundos (padrão: 600).
+- **Mudar uma declaração** vale também para o que ainda não rodou. Se você troca o programa ou os
+  argumentos, retira a pré-aprovação ou desliga os comandos, o que dependia disso não roda, e o DocGen
+  pergunta de novo se ainda precisar do comando. Um tempo-limite menor passa a valer na hora; um maior,
+  só a partir do próximo pedido. Um comando que já está rodando não é afetado: para pará-lo, cancele a
+  tarefa.
 - **Desligados por padrão.** `enable` liga todos os comandos do projeto, e `disable` desliga sem apagar as
   declarações. Um projeto tem no máximo 10.
 - **Segredos.** Um argumento que parece um segredo é recusado, porque a declaração é guardada e mostrada.

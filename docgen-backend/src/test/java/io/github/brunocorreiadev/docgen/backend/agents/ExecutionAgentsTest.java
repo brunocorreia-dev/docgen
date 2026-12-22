@@ -244,6 +244,19 @@ class ExecutionAgentsTest {
         .anySatisfy(text -> assertThat(text).contains("exit code 7"));
   }
 
+  /** The model got its list of commands before the user changed their mind. */
+  @Test
+  void aPreapprovalWithdrawnWhileTheModelWorksMakesTheCommandAsk() {
+    declare("free", true, false, "print", "x");
+    model.executorAsksAfter(
+        () -> declare("free", false, false, "print", "x"), "run_command", "free");
+    UUID id = approvedPlan(1);
+    executions.start(id);
+
+    waitForOperation(id, 1);
+    assertThat(executions.operation(id, 1).command().outcome()).as("it did not run").isNull();
+  }
+
   @Test
   void aFailedVerificationFailsTheTaskAndAFixAndAResumeCompleteIt() throws IOException {
     // Passes once the file it looks for exists: "exists" exits with 1 until then.

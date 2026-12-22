@@ -150,7 +150,8 @@ class ExecutionFlow {
                 new RunCommandTool(
                     allowed,
                     (command, maxTokens) ->
-                        command(run, work.project(), work.step().index(), command, maxTokens)));
+                        command(
+                            run, work.project(), work.step().index(), command.name(), maxTokens)));
     return desk.doing(
         id,
         executor,
@@ -184,8 +185,15 @@ class ExecutionFlow {
    * already known, so a model cannot make the user approve the same thing over and over.
    */
   private ToolResult command(
-      AgentRun run, ProjectInfo project, int index, CommandInfo command, int maxTokens) {
+      AgentRun run, ProjectInfo project, int index, String name, int maxTokens) {
     UUID id = run.taskId();
+    // As declared now, not as it was when the step began: a model can work for many minutes, and
+    // the user may have withdrawn a pre-approval in the meantime.
+    CommandInfo command =
+        commands
+            .policy(project.id())
+            .allowed(name)
+            .orElseThrow(() -> new ToolFailure("the command was removed or turned off meanwhile"));
     for (OperationInfo earlier : ofStep(id, index).reversed()) {
       if (earlier.command() == null || !earlier.command().name().equals(command.name())) {
         continue;
