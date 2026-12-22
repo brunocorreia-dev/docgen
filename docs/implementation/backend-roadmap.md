@@ -334,6 +334,15 @@ Fica para depois:
 | B7-T6 | Reviewer (`docgen review <id>`), Debugger (`docgen debug <id>`), Documenter, Memory Agent. |
 | B7-T7 | `docgen agent list`, `agent status`; endpoints Agents e Executions; eventos de atividade. |
 
+A fase sai em três entregas, um PR cada, separadas pelo risco do que cada uma pode fazer
+([D-47](../architecture/architecture-decisions.md#d-47)):
+
+| Entrega | Tarefas | O que os agentes podem fazer |
+|---|---|---|
+| **B7.1** | T1, T2, T3 e, da T7, os agentes e as suas atividades | Só ler: arquivos permitidos, trechos e memória |
+| **B7.2** | T4, T5 e, da T7, os endpoints de execuções | Propor alterações e comandos, aplicados só com aprovação |
+| **B7.3** | T6 | Revisar, depurar, documentar e propor notas |
+
 **Testes:** fluxos completos com `FakeProvider` roteirizado, incluindo saídas inválidas, pedidos de
 ferramenta proibidos, tentativa de injeção vinda de arquivo/memória, limite de iterações, cancelamento
 no meio da execução e retomada.
@@ -342,7 +351,7 @@ no meio da execução e retomada.
 
 | Tarefa | Entrega |
 |---|---|
-| B8-T1 | Pipelines `/v1/agents/<papel>/step` com prompts versionados e saída estruturada validada. |
+| B8-T1 | Revisão das pipelines `/v1/agents/<papel>/step`, que nascem na B7 com cada agente (D-47): prompts ajustados com modelos reais. |
 | B8-T2 | Contrato `engine-api` (versão MINOR ou `v2`) com exemplos testados nos dois lados. |
 | B8-T3 | Timeouts, indisponibilidade e reinício revisados para sessões longas de agentes. |
 | B8-T4 | Avaliação com modelos locais (tamanhos recomendados, taxa de planos válidos) registrada em documento. |

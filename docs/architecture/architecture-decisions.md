@@ -3,7 +3,7 @@
 | Campo | Valor |
 |---|---|
 | Documento | Decisões propostas para o backend CLI-first |
-| Status | **Decidido** — D-28 a D-43 aprovadas pelo autor em 2026-12-19, sem alterações. D-44 aceita como recomendada em 2026-12-19. D-45 é decisão de implementação da B5 (2026-12-21) e D-46, da B6 (2026-12-22) |
+| Status | **Decidido** — D-28 a D-43 aprovadas pelo autor em 2026-12-19, sem alterações. D-44 aceita como recomendada em 2026-12-19. D-45 é decisão de implementação da B5 (2026-12-21); D-46, da B6 (2026-12-22); D-47, da B7 (2026-12-22) |
 | Data | 2026-12-19 |
 | Relacionados | [Arquitetura de destino](target-architecture.md), [Decisões pendentes da v0.1](../arquitetura/decisoes-pendentes.md), [ADRs](../adr/README.md), [Plano de migração](../implementation/migration-plan.md) |
 
@@ -38,6 +38,7 @@ Este documento continua a numeração do [registro de decisões](../arquitetura/
 | [D-44](#d-44) | Tempo de partida da CLI | Aceitar ~4–5 s na B2; reaproveitar o servidor local (D-30) na B4; medir de novo | Não | Nada agora; B4 | **Aceita** (2026-12-19) |
 | [D-45](#d-45) | Modelo de notas e escrita da memória | Catálogo no H2; categorias fixas; frontmatter restrito sem lib YAML; propostas no H2 | Não (detalha ADR 0016) | Fase B5 | **Decisão de implementação** (2026-12-21), revisável no PR |
 | [D-46](#d-46) | Mapa do projeto e recuperação de trechos | Mapa no Java, sem modelo; snapshot por projeto; índice de trechos em memória; orçamento em tokens | Não (detalha a arquitetura §8) | Fase B6 | **Decisão de implementação** (2026-12-22), revisável no PR |
+| [D-47](#d-47) | Laço dos agentes e Planner | Passo único e sem estado na engine; ferramentas só de leitura com um argumento; Orchestrator reage às decisões do usuário; contexto refeito, não guardado | Não (detalha D-37, D-38 e D-42) | Fase B7 | **Decisão de implementação (2026-12-22)** |
 
 ---
 
@@ -433,6 +434,69 @@ Este documento continua a numeração do [registro de decisões](../arquitetura/
   - Histórico de snapshots: nenhum caso de uso o pede; o mapa é recalculável a partir do Git.
 - **Situação:** decisão de implementação da B6 (2026-12-22), dentro da arquitetura aprovada (§8).
   Pode ser revista no PR da B6.
+
+### D-47
+**Laço dos agentes, ferramentas e Planner (B7)**
+
+- **Contexto:** as decisões D-35 a D-38 fixaram quem manda (o Java), o que o modelo pode (propor) e o
+  papel de cada agente. Faltava definir o formato de um passo, as ferramentas, quem aciona o
+  Orchestrator, o que se guarda para retomar uma tarefa e a fronteira com a B8.
+- **Decisões:**
+  1. **Três entregas, um PR cada.** A B7 junta leitura, escrita em arquivos e execução de comandos,
+     que têm riscos muito diferentes. **B7.1:** base dos agentes, Orchestrator e Planner, só com
+     leitura. **B7.2:** Executor, conjuntos de alterações (D-36) e comandos permitidos (D-35).
+     **B7.3:** Reviewer, Debugger, Documenter e Memory Agent. Um comando só aparece no `--help` na
+     entrega que o implementa.
+  2. **A rota da engine nasce junto com o agente que a usa.** `docgen plan` sem um passo real na
+     engine seria um comando de fachada. A B7.1 traz `POST /v1/agents/planner/step` (contrato 1.5,
+     só acréscimos). A B8 fica com o que depende de modelos reais: avaliação, prompts ajustados,
+     tempos-limite de sessões longas.
+  3. **Um passo = uma resposta estruturada:** ou de 1 a 3 chamadas de ferramenta, ou o plano. No
+     último passo permitido, a engine só aceita o plano: o esquema enviado ao modelo nem descreve
+     as ferramentas. O limite também é conferido no Java, que não confia na engine para isso.
+  4. **Ferramenta = nome + um argumento de texto.** `list_files`, `read_file`, `search_code` e
+     `search_memory`. Um esquema de argumentos por ferramenta seria mais expressivo, mas modelos
+     locais pequenos erram mais quanto maior o esquema, e nenhuma das quatro precisa de mais.
+     A lista de cada agente fica no `AgentDefinition`. Um pedido fora dela não roda, vai para a
+     auditoria e volta ao modelo como recusa.
+  5. **Tudo o que o modelo lê passou pelo guardião.** As ferramentas de arquivo usam o
+     `FileGuardian.Reader` e a busca de trechos da B6, e as notas passam pelo mesmo redator de
+     segredos. Cada item vai para a engine com tipo e título, e ela o coloca entre marcadores
+     aleatórios, como dado. O pedido do usuário é o único texto tratado como instrução.
+  6. **O orçamento é do Java.** O contexto de um passo cabe na janela do modelo pela mesma estimativa
+     da engine. Quando não cabe, saem primeiro os resultados de ferramenta mais antigos, trocados
+     por um aviso de uma linha. A engine recusa o que passar, em vez de cortar.
+  7. **O Orchestrator reage a decisões do usuário.** Ele escuta as transições já confirmadas no banco
+     e assume a tarefa quando o **usuário** a cria, recusa o plano ou a retoma. Assim a API, a CLI e
+     a GUI têm o mesmo comportamento sem que cada uma lembre de chamá-lo. Uma tarefa por vez, em
+     ordem: a inferência já é uma por vez (D-24).
+  8. **Sem servidor, a CLI espera o trabalho terminar.** O processo que cria a tarefa é o que a
+     executa. `docgen plan "<pedido>"`, `plan reject` e `task resume` mostram o progresso e só voltam
+     quando a tarefa para. Com servidor, o comando acompanha a tarefa do mesmo jeito; Ctrl+C deixa de
+     acompanhar, e a tarefa continua no servidor. Em processo, Ctrl+C interrompe a tarefa, que fica
+     `FAILED(INTERRUPTED)` e pode ser retomada.
+  9. **O contexto é refeito, não guardado.** `TaskContext` é montado a partir do pedido, dos planos
+     anteriores com o comentário da recusa, do mapa do projeto, dos trechos e das notas. O checkpoint
+     guarda só **referências** (id e hash das notas, caminho e linhas dos trechos). Guardar o conteúdo
+     copiaria código do usuário para o banco e, na retomada, planejaria sobre arquivos velhos.
+  10. **Riscos em duas fontes.** O modelo escreve os dele, e o Java acrescenta os que consegue
+      verificar: arquivo sensível ou ignorado no plano, manifesto de build, CI, migração de banco,
+      arquivo que não existe e plano grande demais. Os do Java vêm primeiro e marcados `[DocGen]`,
+      porque um modelo influenciado por um arquivo malicioso pode omitir os seus.
+  11. **Falhas com código estável:** o código da engine quando a falha é dela (`ENGINE_UNAVAILABLE`,
+      `MODEL_NOT_FOUND`, `OUTPUT_INVALID`...), `STEP_LIMIT` e `REPOSITORY_UNAVAILABLE`. Todas são
+      retomáveis: nada foi escrito, e tentar de novo depois de corrigir a causa é seguro.
+  12. **Tarefa criada e nunca iniciada também é recuperada.** Na inicialização, `CREATED` passa a virar
+      `FAILED(INTERRUPTED)`, como os estados de trabalho. Só um processo abre o banco por vez (D-30),
+      então ninguém mais vai assumi-la, e sem isso ela não teria saída.
+- **Alternativas descartadas:**
+  - *Tool calling* nativo do Ollama: varia por modelo, não valida argumentos e amarraria os agentes a
+    um provedor (o ADR 0005 já preferiu saída estruturada validada).
+  - Guardar a conversa inteira para retomar do passo exato: cópia de código no banco e contexto velho
+    em troca de poupar alguns passos de leitura.
+  - Cada interface chamar o Orchestrator: quem esquecesse deixaria a tarefa parada em `PLANNING`.
+- **Situação:** decisão de implementação da B7 (2026-12-22), dentro das decisões aprovadas D-35 a D-38
+  e D-42. Pode ser revista no PR da B7.1.
 
 ---
 
