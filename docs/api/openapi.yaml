@@ -485,6 +485,135 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /projects/{projectId}/analyses:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    get:
+      tags: [Architecture]
+      operationId: listAnalyses
+      summary: Latest AI analyses of a project
+      description: |
+        The 20 newest, newest first, with `report: null`: read one by its id to get its report. This is
+        how a client that was reloaded finds the analysis it was following.
+      x-status: draft
+      responses:
+        "200":
+          description: Analyses, newest first.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Analysis"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      tags: [Architecture]
+      operationId: startAnalysis
+      summary: Analyze a project with the AI model
+      description: |
+        The same as `docgen analyze`. The files are read now, without the ignored and the sensitive
+        ones and with secrets redacted, and the analysis waits for its turn: one model call runs at a
+        time. The engine is started if it does not run. The answer does not wait for the model; follow
+        the analysis by its id or by `analysis.state_changed`.
+
+        `409 INVALID_STATE` while the project is being analyzed already; `409 MODEL_NOT_CHOSEN` when
+        neither the request nor the settings name a model; `409 REPOSITORY_UNAVAILABLE` when the
+        repository cannot be read. A failure after that, such as a model that is not installed, is in
+        the analysis, with `state: FAILED`.
+      x-status: draft
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AnalysisCreate"
+            example:
+              model: qwen3:8b
+      responses:
+        "201":
+          description: The analysis, waiting for its turn.
+          headers:
+            Location:
+              description: URL of the analysis.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Analysis"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /projects/{projectId}/analyses/{analysisId}:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - $ref: "#/components/parameters/AnalysisId"
+    get:
+      tags: [Architecture]
+      operationId: getAnalysis
+      summary: One analysis, with its report once it is over
+      x-status: draft
+      responses:
+        "200":
+          description: The analysis.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Analysis"
+              example:
+                id: 9d2f6a31-7c0e-4b7a-8a55-2f1f6f0f8b10
+                projectId: 3f0c1f8e-2d4b-4c55-9a43-7f0b8f1d2a10
+                state: RUNNING
+                model: qwen3:8b
+                createdAt: "2026-12-22T09:30:00Z"
+                startedAt: "2026-12-22T09:30:01Z"
+                finishedAt: null
+                progress:
+                  stage: summarizing
+                  percent: 40
+                failure: null
+                report: null
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /projects/{projectId}/analyses/{analysisId}/cancel:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - $ref: "#/components/parameters/AnalysisId"
+    post:
+      tags: [Architecture]
+      operationId: cancelAnalysis
+      summary: Cancel an analysis
+      description: |
+        One that waits is `CANCELLED` in the answer. One the model works on may still be `RUNNING` in
+        the answer, and is `CANCELLED` once the engine lets go of it. `409 INVALID_STATE` when it is
+        over already.
+      x-status: draft
+      responses:
+        "202":
+          description: The analysis, as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Analysis"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
   /projects/{projectId}/architecture:
     parameters:
       - $ref: "#/components/parameters/ProjectId"
@@ -497,8 +626,8 @@ paths:
         run. The map is stored and computed again only when a file changed, so asking often is
         cheap. Ignored and sensitive files are never on it.
 
-        `analysis` is what the latest AI analysis (`docgen analyze`) says about the project, with
-        its own date; it is `null` until the first analysis.
+        `analysis` is what the latest AI analysis (`docgen analyze` or `POST .../analyses`) says about
+        the project, with its own date; it is `null` until the first analysis.
 
         When the repository cannot be read, the last map is returned with `stale: true`; with no
         map stored, the answer is `409 REPOSITORY_UNAVAILABLE`.
@@ -2160,6 +2289,13 @@ components:
       schema:
         type: string
         format: uuid
+    AnalysisId:
+      name: analysisId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
     ExecutionId:
       name: executionId
       in: path
@@ -2706,6 +2842,254 @@ components:
         title:
           type: [string, "null"]
           description: The first heading of the file.
+
+    AnalysisCreate:
+      type: object
+      properties:
+        model:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: As the provider names it. Without it, the model of the settings.
+
+    Analysis:
+      type: object
+      description: An AI analysis someone asked for, from the queue to its report.
+      required:
+        - id
+        - projectId
+        - state
+        - model
+        - createdAt
+        - startedAt
+        - finishedAt
+        - progress
+        - failure
+        - report
+      properties:
+        id:
+          type: string
+          format: uuid
+        projectId:
+          type: string
+          format: uuid
+        state:
+          type: string
+          enum: [PENDING, RUNNING, SUCCEEDED, FAILED, CANCELLED]
+        model:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        startedAt:
+          type: [string, "null"]
+          format: date-time
+        finishedAt:
+          type: [string, "null"]
+          format: date-time
+        progress:
+          description: What the engine does now; null unless `RUNNING`, and until it says so.
+          oneOf:
+            - $ref: "#/components/schemas/AnalysisProgress"
+            - type: "null"
+        failure:
+          description: Why there is no report; null unless `FAILED`.
+          oneOf:
+            - $ref: "#/components/schemas/AnalysisFailure"
+            - type: "null"
+        report:
+          description: Null until `SUCCEEDED`, and in a list.
+          oneOf:
+            - $ref: "#/components/schemas/AnalysisReport"
+            - type: "null"
+
+    AnalysisProgress:
+      type: object
+      required: [stage, percent]
+      properties:
+        stage:
+          type: string
+          description: |
+            Open list; today `extracting_facts`, `summarizing`, `combining_summaries`, `generating`,
+            `retrying_invalid_output`, `validating` and `waiting_for_model`. Show an unknown one as
+            plain "working".
+        percent:
+          type: [number, "null"]
+          description: How much of the stage is done, 0 to 100; null when it cannot be told.
+
+    AnalysisFailure:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          description: |
+            Stable code, as in `TaskFailure.code`; `INTERRUPTED` when DocGen stopped before the end.
+        message:
+          type: string
+
+    AnalysisReport:
+      type: object
+      description: |
+        What an analysis found, and what was sent to the model for it. `docgen analyze` prints this
+        same document. `narrative` was written by the model: untrusted text.
+      required:
+        - id
+        - projectId
+        - operationId
+        - createdAt
+        - model
+        - promptVersion
+        - narrative
+        - facts
+        - analyzedFiles
+        - chunks
+        - context
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The report's own id, also in `AnalysisSummary.id`.
+        projectId:
+          type: string
+          format: uuid
+        operationId:
+          type: string
+          format: uuid
+          description: The id of its `Analysis`.
+        createdAt:
+          type: string
+          format: date-time
+        model:
+          type: string
+        promptVersion:
+          type: string
+        narrative:
+          type: object
+          required: [summary, architecture, components, observations]
+          properties:
+            summary:
+              type: string
+            architecture:
+              type: string
+            components:
+              type: array
+              items:
+                type: object
+                required: [name, description, paths]
+                properties:
+                  name:
+                    type: string
+                  description:
+                    type: string
+                  paths:
+                    type: array
+                    items:
+                      type: string
+            observations:
+              type: array
+              items:
+                type: string
+        facts:
+          type: object
+          description: What the analyzers found, without the model.
+          required: [languages, manifests, technologies]
+          properties:
+            languages:
+              type: array
+              items:
+                type: object
+                required: [name, files, lines]
+                properties:
+                  name:
+                    type: string
+                  files:
+                    type: integer
+                  lines:
+                    type: integer
+            manifests:
+              type: array
+              items:
+                type: object
+                required: [path, ecosystem, name, version, dependencies, error]
+                properties:
+                  path:
+                    type: string
+                  ecosystem:
+                    type: string
+                  name:
+                    type: [string, "null"]
+                  version:
+                    type: [string, "null"]
+                  dependencies:
+                    type: array
+                    items:
+                      type: object
+                      required: [name, version, scope]
+                      properties:
+                        name:
+                          type: string
+                        version:
+                          type: [string, "null"]
+                        scope:
+                          type: [string, "null"]
+                  error:
+                    type: [string, "null"]
+                    description: Why the manifest could not be read.
+            technologies:
+              type: array
+              items:
+                type: object
+                required: [name, evidence]
+                properties:
+                  name:
+                    type: string
+                  evidence:
+                    type: array
+                    items:
+                      type: string
+        analyzedFiles:
+          type: array
+          items:
+            type: string
+        chunks:
+          type: integer
+          description: In how many parts the project was read; more than 1 when it did not fit at once.
+        context:
+          type: object
+          description: What was sent to the model and what was held back.
+          required: [included, excluded, bytes, truncated, redactions]
+          properties:
+            included:
+              type: array
+              items:
+                type: object
+                required: [path, bytes, redactions]
+                properties:
+                  path:
+                    type: string
+                  bytes:
+                    type: integer
+                  redactions:
+                    type: integer
+                    description: Secrets replaced before the file was sent.
+            excluded:
+              type: array
+              items:
+                type: object
+                required: [path, reason]
+                properties:
+                  path:
+                    type: string
+                  reason:
+                    $ref: "#/components/schemas/ExclusionReason"
+            bytes:
+              type: integer
+            truncated:
+              type: boolean
+              description: Whether a limit left readable files out.
+            redactions:
+              type: integer
 
     AnalysisSummary:
       type: object
@@ -3929,6 +4313,7 @@ components:
         - tool.result
         - execution.log
         - review.finished
+        - analysis.state_changed
         - memory.note_changed
         - memory.status_changed
 

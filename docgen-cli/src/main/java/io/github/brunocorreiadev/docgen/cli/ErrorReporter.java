@@ -2,6 +2,7 @@ package io.github.brunocorreiadev.docgen.cli;
 
 import io.github.brunocorreiadev.docgen.backend.agents.AgentException;
 import io.github.brunocorreiadev.docgen.backend.ai.ConfirmationRequiredException;
+import io.github.brunocorreiadev.docgen.backend.analysis.AnalysisException;
 import io.github.brunocorreiadev.docgen.backend.commands.CommandException;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ErrorCode;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineException;
@@ -107,6 +108,7 @@ final class ErrorReporter implements IExecutionExceptionHandler, IParameterExcep
       case AgentException e -> agent(e);
       case ExecutionException e -> execution(e);
       case ReviewException e -> review(e);
+      case AnalysisException refused -> analysis(refused);
       case CommandException e -> command(e);
       case RepositoryPathException e -> repositoryPath(e);
       case EngineUnavailableException e ->
@@ -241,6 +243,40 @@ final class ErrorReporter implements IExecutionExceptionHandler, IParameterExcep
               "VALIDATION_FAILED",
               "One or more fields are invalid: model is not a valid model name.",
               null);
+    };
+  }
+
+  private static Failure analysis(AnalysisException e) {
+    return switch (e.reason()) {
+      case MODEL_NOT_CHOSEN ->
+          new Failure(
+              ExitCodes.USAGE,
+              "MODEL_NOT_CHOSEN",
+              "No model chosen for the analysis.",
+              AgentHints.MODEL_NOT_CHOSEN);
+      case INVALID_MODEL ->
+          new Failure(
+              ExitCodes.USAGE,
+              "VALIDATION_FAILED",
+              "One or more fields are invalid: model is not a valid model name.",
+              null);
+      case REPOSITORY_UNAVAILABLE ->
+          new Failure(
+              ExitCodes.CONFLICT,
+              "REPOSITORY_UNAVAILABLE",
+              "The project's repository is not available.",
+              "Put the repository back where it was registered and run the command again.");
+      case ANALYSIS_NOT_FOUND ->
+          new Failure(
+              ExitCodes.NOT_FOUND, "NOT_FOUND", "The project has no analysis with this id.", null);
+      case ANALYSIS_RUNNING ->
+          new Failure(
+              ExitCodes.CONFLICT,
+              "INVALID_STATE",
+              "The project is being analyzed already.",
+              AgentHints.ANALYSIS_RUNNING);
+      case ANALYSIS_OVER ->
+          new Failure(ExitCodes.CONFLICT, "INVALID_STATE", "The analysis is already over.", null);
     };
   }
 

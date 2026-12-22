@@ -9,7 +9,6 @@ import io.github.brunocorreiadev.docgen.cli.CliContext;
 import io.github.brunocorreiadev.docgen.cli.CliException;
 import io.github.brunocorreiadev.docgen.cli.ExitCodes;
 import io.github.brunocorreiadev.docgen.cli.core.Gateway;
-import io.github.brunocorreiadev.docgen.cli.core.LocalGateway;
 import io.github.brunocorreiadev.docgen.cli.output.Output;
 import io.github.brunocorreiadev.docgen.cli.output.Output.Style;
 import java.util.List;
@@ -84,15 +83,11 @@ public final class ArchitectureCommand implements Callable<Integer> {
     if (summary && dependencies) {
       throw CliException.usage("--summary and --dependencies cannot be used together.", null);
     }
-    Gateway gateway;
-    ProjectView project;
-    if (summary) {
-      project = new AnalysisRunner(context).run(reference, model).project();
-      gateway = new LocalGateway(context.core());
-    } else {
-      gateway = context.gateway();
-      project = new ProjectResolver(gateway, context.workingDirectory()).resolve(reference);
-    }
+    Gateway gateway = context.gateway();
+    ProjectView project =
+        summary
+            ? new AnalysisRunner(context).run(reference, model).project()
+            : new ProjectResolver(gateway, context.workingDirectory()).resolve(reference);
     UUID id = UUID.fromString(project.id());
     Output output = context.output();
     ArchitectureView architecture = null;

@@ -7,9 +7,13 @@ import io.github.brunocorreiadev.docgen.api.RawHttp;
 import io.github.brunocorreiadev.docgen.api.RawHttp.Response;
 import io.github.brunocorreiadev.docgen.api.SseClient;
 import io.github.brunocorreiadev.docgen.api.TestServer;
+import io.github.brunocorreiadev.docgen.api.analyses.BusyLane;
 import io.github.brunocorreiadev.docgen.api.knowledge.StoredAnalysis;
 import io.github.brunocorreiadev.docgen.api.model.AgentActivityView;
 import io.github.brunocorreiadev.docgen.api.model.AgentView;
+import io.github.brunocorreiadev.docgen.api.model.AnalysisCreate;
+import io.github.brunocorreiadev.docgen.api.model.AnalysisReportView;
+import io.github.brunocorreiadev.docgen.api.model.AnalysisView;
 import io.github.brunocorreiadev.docgen.api.model.ApprovalDecision;
 import io.github.brunocorreiadev.docgen.api.model.ArchitectureView;
 import io.github.brunocorreiadev.docgen.api.model.CommandDeclaration;
@@ -53,6 +57,7 @@ import io.github.brunocorreiadev.docgen.backend.agents.AgentActivityLog;
 import io.github.brunocorreiadev.docgen.backend.agents.AgentDefinition;
 import io.github.brunocorreiadev.docgen.backend.agents.AgentRegistry;
 import io.github.brunocorreiadev.docgen.backend.agents.ToolOutcome;
+import io.github.brunocorreiadev.docgen.backend.analysis.AnalysisRuns;
 import io.github.brunocorreiadev.docgen.backend.audit.Actor;
 import io.github.brunocorreiadev.docgen.backend.commands.CommandInfo;
 import io.github.brunocorreiadev.docgen.backend.commands.CommandService;
@@ -178,6 +183,11 @@ class ContractConformanceTest {
           Map.entry("Operation", OperationView.class),
           Map.entry("OperationDetail", OperationDetailView.class),
           Map.entry("OperationCorrection", OperationView.CorrectionView.class),
+          Map.entry("AnalysisCreate", AnalysisCreate.class),
+          Map.entry("Analysis", AnalysisView.class),
+          Map.entry("AnalysisProgress", AnalysisView.ProgressView.class),
+          Map.entry("AnalysisFailure", AnalysisView.FailureView.class),
+          Map.entry("AnalysisReport", AnalysisReportView.class),
           Map.entry("Review", ReviewView.class),
           Map.entry("ReviewFinding", ReviewView.FindingView.class),
           Map.entry("ReviewFailure", ReviewView.FailureView.class),
@@ -695,11 +705,39 @@ class ContractConformanceTest {
       call("GET", "/projects/{projectId}/snippets", 400, null, project);
       call("GET", "/projects/{projectId}/snippets?q=pay&maxTokens=1", 400, null, project);
 
+      analyses(project);
+
       UUID gone = id(call("POST", "/projects", 201, newProjectBody()));
       Files.delete(server.bean(ProjectService.class).open(gone).project().repositoryPath());
+      call("POST", "/projects/{projectId}/analyses", 409, "{\"model\":\"qwen3:8b\"}", gone);
       call("GET", "/projects/{projectId}/architecture", 409, null, gone);
       call("GET", "/projects/{projectId}/architecture/dependencies", 409, null, gone);
       call("GET", "/projects/{projectId}/snippets?q=pay", 409, null, gone);
+    }
+
+    private void analyses(UUID project) throws IOException {
+      String path = "/projects/{projectId}/analyses";
+      String body = "{\"model\":\"qwen3:8b\"}";
+      call("GET", path, 200, null, project);
+      call("GET", path, 404, null, UUID.randomUUID());
+      UUID stored =
+          server.bean(AnalysisRuns.class).list(project).getFirst().id(); // StoredAnalysis's
+      call("GET", path + "/{analysisId}", 200, null, project, stored);
+      call("GET", path + "/{analysisId}", 404, null, project, UUID.randomUUID());
+      call("POST", path, 400, "{\"model\":\"\"}", project);
+      SettingsService settings = server.bean(SettingsService.class);
+      String chosen = settings.get(Settings.AI_MODEL);
+      settings.set(Settings.AI_MODEL, "");
+      call("POST", path, 409, "{}", project); // no model chosen
+      settings.set(Settings.AI_MODEL, chosen);
+
+      try (BusyLane busy = new BusyLane(server)) {
+        UUID waiting = id(call("POST", path, 201, body, project));
+        call("POST", path, 409, body, project); // one at a time
+        call("POST", path + "/{analysisId}/cancel", 202, null, project, waiting);
+        call("POST", path + "/{analysisId}/cancel", 404, null, project, UUID.randomUUID());
+      }
+      call("POST", path + "/{analysisId}/cancel", 409, null, project, stored); // over already
     }
 
     private void memory(UUID project) throws IOException {

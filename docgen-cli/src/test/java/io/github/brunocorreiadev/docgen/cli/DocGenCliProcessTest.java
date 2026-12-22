@@ -217,9 +217,12 @@ class DocGenCliProcessTest {
     assertThat(run.exitCode()).isZero();
   }
 
+  /** Slow enough for the CLI, which looks four times a second, to see the model writing. */
+  private static final String UNHURRIED = "--fake-token-delay-ms=50";
+
   @Test
   void analyzeSendsOnlyWhatTheGuardianAllowsAndPrintsTheReport() throws Exception {
-    List<String> engine = engineOptions(enginePython());
+    List<String> engine = engineOptions(enginePython(), UNHURRIED);
     Path repository = sampleRepository();
     assertThat(docgen("project", "add", repository.toString()).exitCode()).isZero();
 
@@ -262,7 +265,7 @@ class DocGenCliProcessTest {
 
     Run summary =
         docgen(
-            engineOptions(enginePython()),
+            engineOptions(enginePython(), UNHURRIED),
             "architecture",
             repository.toString(),
             "--summary",

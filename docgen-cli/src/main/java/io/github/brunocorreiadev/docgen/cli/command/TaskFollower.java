@@ -449,7 +449,7 @@ final class TaskFollower {
     lastWords = System.nanoTime();
   }
 
-  private void pause(Duration time) {
+  static void pause(Duration time) {
     try {
       Thread.sleep(time);
     } catch (InterruptedException e) {

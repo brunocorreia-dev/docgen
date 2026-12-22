@@ -4,6 +4,8 @@ import io.github.brunocorreiadev.docgen.api.error.ErrorCode;
 import io.github.brunocorreiadev.docgen.api.error.Problem;
 import io.github.brunocorreiadev.docgen.api.model.AgentActivityView;
 import io.github.brunocorreiadev.docgen.api.model.AgentView;
+import io.github.brunocorreiadev.docgen.api.model.AnalysisCreate;
+import io.github.brunocorreiadev.docgen.api.model.AnalysisView;
 import io.github.brunocorreiadev.docgen.api.model.ApprovalDecision;
 import io.github.brunocorreiadev.docgen.api.model.ArchitectureView;
 import io.github.brunocorreiadev.docgen.api.model.CommandDeclaration;
@@ -349,6 +351,17 @@ public final class RemoteGateway implements Gateway {
   @Override
   public TaskView debug(UUID taskId) {
     return post("/tasks/" + taskId + "/debug", null, TaskView.class);
+  }
+
+  @Override
+  public AnalysisView analyze(UUID projectId, String model) {
+    return post(
+        "/projects/" + projectId + "/analyses", new AnalysisCreate(model), AnalysisView.class);
+  }
+
+  @Override
+  public AnalysisView analysis(UUID projectId, UUID analysisId) {
+    return get("/projects/" + projectId + "/analyses/" + analysisId, AnalysisView.class);
   }
 
   @Override
@@ -700,7 +713,10 @@ public final class RemoteGateway implements Gateway {
                       : task
                           ? "Run 'docgen task list' to see the tasks."
                           : "Run 'docgen project list' to see the registered projects.";
-      case "INVALID_STATE" -> "Run 'docgen task show <task>' to see its state.";
+      case "INVALID_STATE" ->
+          path.endsWith("/analyses")
+              ? AgentHints.ANALYSIS_RUNNING
+              : "Run 'docgen task show <task>' to see its state.";
       case "APPROVAL_OUTDATED" -> AgentHints.APPROVAL_OUTDATED;
       case "RESUME_CONFLICT" -> AgentHints.RESUME_CONFLICT;
       case "WRITE_NOT_ALLOWED" -> AgentHints.WRITE_NOT_ALLOWED;

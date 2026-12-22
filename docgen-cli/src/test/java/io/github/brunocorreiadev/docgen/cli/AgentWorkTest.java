@@ -30,6 +30,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * The CLI with the real agents: planning through the real engine with its fake provider, in process
@@ -37,6 +40,8 @@ import org.junit.jupiter.api.io.TempDir;
  */
 @Timeout(120)
 class AgentWorkTest {
+
+  private static final JsonMapper JSON = JsonMapper.builder().build();
 
   private static final String AUTOSTART = "docgen.agents.autostart";
   private static final String ENGINE = "docgen.engine.command";
@@ -157,6 +162,38 @@ class AgentWorkTest {
     assertThat(there.exitCode()).as(there.err()).isZero();
     assertThat(withoutTimes(there.out())).isEqualTo(withoutTimes(here.out()));
     assertThat(Files.readString(repository.resolve("README.md"))).contains("fake provider");
+  }
+
+  @Test
+  void analyzesInProcessAndThroughAServerAlike() throws Exception {
+    engine(fakeProviderEngine());
+    String[] analyze = {"analyze", "--model", "fake-model", "--output", "json"};
+    Result here;
+    try (InProcessCore core = InProcessCore.open(data())) {
+      AgentsByHand.project(core, repository);
+      here = cli().sharedCore(core).run(analyze);
+    }
+    Result there;
+    Result summary;
+    try (ServerCore server = ServerCore.start(data(), 0)) {
+      there = cli().run(analyze); // The server starts its engine for it.
+      summary = cli().run("architecture", "--summary", "--model", "fake-model");
+    }
+
+    assertThat(here.exitCode()).as(here.err()).isZero();
+    assertThat(there.exitCode()).as(there.err()).isZero();
+    JsonNode report = JSON.readTree(there.out());
+    assertThat(report.at("/narrative/summary").asString()).isNotBlank();
+    assertThat(report.at("/context/included/0/path").asString()).isEqualTo("README.md");
+    assertThat(withoutIdentity(there)).isEqualTo(withoutIdentity(here));
+    assertThat(summary.exitCode()).as(summary.err()).isZero();
+    assertThat(summary.out()).contains("By fake-model on ");
+  }
+
+  /** A report without what sets two analyses of the same files apart. */
+  private static JsonNode withoutIdentity(Result analysis) {
+    return ((ObjectNode) JSON.readTree(analysis.out()))
+        .remove(List.of("id", "operationId", "createdAt"));
   }
 
   /** Decides, as the user would, on the note the Memory Agent proposed at the end of a task. */

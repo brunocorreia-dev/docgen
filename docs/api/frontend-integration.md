@@ -19,7 +19,7 @@
 | `docgen ui` (abre o navegador com o código de sessão) e a GUI servida pelo Java | Ainda não implementado (B9). Até lá, use a sessão de desenvolvimento da seção 2.1 |
 | Regras das tarefas (estados, aprovação, cancelamento, retomada) | Implementadas no Core (B3) e servidas pelos endpoints de Tasks com os mesmos códigos de erro. `POST /tasks` cria a tarefa e os agentes a levam até um plano (B7.1). Um plano aprovado fica em `APPROVED` até alguém chamar `POST /tasks/{taskId}/execute` (B7.2) |
 | Memory | **Implementado (B5).** Estado, vault, busca, notas e propostas (seção 8), com eventos SSE desde a B7.3 |
-| Architecture | **Implementado (B6).** Mapa do projeto, dependências e busca de trechos (seção 9). A análise com IA ainda só é iniciada por `docgen analyze` |
+| Architecture | **Implementado (B6).** Mapa do projeto, dependências e busca de trechos (seção 9). Análise com IA iniciada pela API desde a B7.3 |
 | Models | Ainda não está no contrato; entra na fase B8 |
 
 Os testes de conformidade do backend conferem cada resposta do servidor contra o `openapi.yaml`.
@@ -172,6 +172,7 @@ garantido**; podem ganhar campos.
 | `tool.result` | Uma ferramenta de agente terminou | `{ "agentId", "tool", "outcome", "summary" }` |
 | `execution.log` | Linha de log de uma execução | `{ "level", "message" }` |
 | `review.finished` | Uma revisão terminou | `{ "review", "state": "DONE" \| "FAILED", "verdict", "findings" }`; `review` é o número, `findings` é a quantidade e `verdict` só vem com `DONE` |
+| `analysis.state_changed` | Uma análise com IA entrou na fila ou mudou de estado | `{ "projectId", "analysisId", "state", "failureCode" }`; `failureCode` só vem preenchido com `FAILED` |
 | `memory.note_changed` | O DocGen criou, mudou ou decidiu uma nota | `{ "noteId", "projectId", "change": "CREATED" \| "UPDATED" \| "PROPOSED" \| "APPROVED" \| "REJECTED" }`; `taskId` vem no envelope quando a nota é de uma tarefa |
 | `memory.status_changed` | O vault foi conectado ou desconectado, ou uma varredura achou mudanças | `{ "connected" }` |
 
@@ -257,6 +258,17 @@ O mapa é calculado sem modelo: funciona com a engine e o Ollama desligados.
   `Module.partial`: o build pode acrescentar dependências que o DocGen não vê.
 - **Resumo da IA.** `analysis: null` é "ainda sem análise". Quando existe, mostre `createdAt` e
   `model`: a análise tem data própria e pode ser mais antiga que o mapa.
+- **Pedir uma análise.** `POST /projects/{projectId}/analyses` com `{ "model" }`, ou `{}` para usar o
+  modelo das configurações. A resposta vem na hora, com a análise em `PENDING`; um modelo local leva
+  minutos. Acompanhe por `analysis.state_changed` e, para mostrar o progresso, repita o
+  `GET .../analyses/{analysisId}` a cada um ou dois segundos: o progresso não vira evento.
+  - `SUCCEEDED`: o `report` está na análise, e o mapa passa a trazer o resumo dela.
+  - `FAILED`: mostre `failure.message`. `ENGINE_UNAVAILABLE` e `PROVIDER_UNAVAILABLE` pedem para
+    olhar a engine e o Ollama; `MODEL_NOT_FOUND`, para instalar o modelo.
+  - Ao recarregar a página, `GET .../analyses` acha a que ainda está em andamento.
+  - `409 INVALID_STATE` no `POST`: já há uma em andamento. Leve o usuário até ela.
+  - `report.context` lista o que foi enviado ao modelo e o que ficou de fora, com o motivo. Vale
+    mostrar: é como o usuário confere que nada sensível saiu.
 - **Busca de trechos.** `GET .../snippets?q=...` mostra o que um agente receberia para o mesmo
   pedido. `text` é código do repositório: **dado não confiável**, exiba como texto. Segredos já vêm
   como `[REDACTED]`. `partial: true` avisa que o repositório é grande demais para a busca cobrir tudo.

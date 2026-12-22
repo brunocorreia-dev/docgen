@@ -4,6 +4,7 @@ import io.github.brunocorreiadev.docgen.api.error.ErrorCode;
 import io.github.brunocorreiadev.docgen.api.error.Problem;
 import io.github.brunocorreiadev.docgen.api.error.Problem.FieldError;
 import io.github.brunocorreiadev.docgen.backend.agents.AgentException;
+import io.github.brunocorreiadev.docgen.backend.analysis.AnalysisException;
 import io.github.brunocorreiadev.docgen.backend.commands.CommandException;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineUnavailableException;
 import io.github.brunocorreiadev.docgen.backend.executions.ExecutionException;
@@ -107,6 +108,31 @@ class CoreProblemHandler {
               "One or more fields are invalid.",
               List.of(new FieldError("model", "is not a valid model name")),
               request);
+    };
+  }
+
+  @ExceptionHandler(AnalysisException.class)
+  ResponseEntity<Problem> analysis(AnalysisException e, HttpServletRequest request) {
+    return switch (e.reason()) {
+      case ANALYSIS_NOT_FOUND ->
+          problem(ErrorCode.NOT_FOUND, "The project has no analysis with this id.", request);
+      case MODEL_NOT_CHOSEN ->
+          problem(ErrorCode.MODEL_NOT_CHOSEN, "No model chosen for the analysis.", request);
+      case INVALID_MODEL ->
+          ProblemExceptionHandler.problem(
+              ErrorCode.VALIDATION_FAILED,
+              "One or more fields are invalid.",
+              List.of(new FieldError("model", "is not a valid model name")),
+              request);
+      case REPOSITORY_UNAVAILABLE ->
+          problem(
+              ErrorCode.REPOSITORY_UNAVAILABLE,
+              "The project's repository is not available.",
+              request);
+      case ANALYSIS_RUNNING ->
+          problem(ErrorCode.INVALID_STATE, "The project is being analyzed already.", request);
+      case ANALYSIS_OVER ->
+          problem(ErrorCode.INVALID_STATE, "The analysis is already over.", request);
     };
   }
 

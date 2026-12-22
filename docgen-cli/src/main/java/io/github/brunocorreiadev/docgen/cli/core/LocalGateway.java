@@ -2,6 +2,7 @@ package io.github.brunocorreiadev.docgen.cli.core;
 
 import io.github.brunocorreiadev.docgen.api.model.AgentActivityView;
 import io.github.brunocorreiadev.docgen.api.model.AgentView;
+import io.github.brunocorreiadev.docgen.api.model.AnalysisView;
 import io.github.brunocorreiadev.docgen.api.model.ArchitectureView;
 import io.github.brunocorreiadev.docgen.api.model.CommandDeclaration;
 import io.github.brunocorreiadev.docgen.api.model.CommandPolicyView;
@@ -32,6 +33,7 @@ import io.github.brunocorreiadev.docgen.api.model.VaultConnect;
 import io.github.brunocorreiadev.docgen.api.model.VaultConnectedView;
 import io.github.brunocorreiadev.docgen.backend.agents.AgentActivityLog;
 import io.github.brunocorreiadev.docgen.backend.agents.Orchestrator;
+import io.github.brunocorreiadev.docgen.backend.analysis.AnalysisRuns;
 import io.github.brunocorreiadev.docgen.backend.commands.CommandService;
 import io.github.brunocorreiadev.docgen.backend.executions.ExecutionService;
 import io.github.brunocorreiadev.docgen.backend.knowledge.ArchitectureService;
@@ -237,6 +239,16 @@ public final class LocalGateway implements Gateway {
   @Override
   public TaskView debug(UUID taskId) {
     return TaskView.of(tasks().debug(taskId));
+  }
+
+  @Override
+  public AnalysisView analyze(UUID projectId, String model) {
+    return AnalysisView.of(core.service(AnalysisRuns.class).start(projectId, model));
+  }
+
+  @Override
+  public AnalysisView analysis(UUID projectId, UUID analysisId) {
+    return AnalysisView.of(core.service(AnalysisRuns.class).get(projectId, analysisId));
   }
 
   @Override

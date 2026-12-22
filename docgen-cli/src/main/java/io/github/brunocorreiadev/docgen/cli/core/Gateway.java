@@ -2,6 +2,7 @@ package io.github.brunocorreiadev.docgen.cli.core;
 
 import io.github.brunocorreiadev.docgen.api.model.AgentActivityView;
 import io.github.brunocorreiadev.docgen.api.model.AgentView;
+import io.github.brunocorreiadev.docgen.api.model.AnalysisView;
 import io.github.brunocorreiadev.docgen.api.model.ArchitectureView;
 import io.github.brunocorreiadev.docgen.api.model.CommandDeclaration;
 import io.github.brunocorreiadev.docgen.api.model.CommandPolicyView;
@@ -126,6 +127,15 @@ public interface Gateway extends AutoCloseable {
 
   /** Goes back to a task whose verifications failed, with every round of corrections back. */
   TaskView debug(UUID taskId);
+
+  /**
+   * Queues the AI analysis of a project, which goes on in the background.
+   *
+   * @param model null for the model of the settings
+   */
+  AnalysisView analyze(UUID projectId, String model);
+
+  AnalysisView analysis(UUID projectId, UUID analysisId);
 
   /** The reviews of what a task changed, oldest first. */
   List<ReviewView> reviews(UUID taskId);
