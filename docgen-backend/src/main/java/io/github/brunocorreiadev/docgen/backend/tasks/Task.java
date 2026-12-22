@@ -27,6 +27,10 @@ class Task {
   @Column(nullable = false, length = TaskService.MAX_REQUEST_LENGTH)
   private String request;
 
+  /** The model the agents use; null only for a task older than V9. */
+  @Column(length = TaskService.MAX_MODEL_LENGTH, updatable = false)
+  private String model;
+
   @Enumerated(EnumType.STRING)
   @Column(nullable = false, length = 20)
   private TaskState state;
@@ -62,10 +66,11 @@ class Task {
 
   protected Task() {}
 
-  Task(UUID id, UUID projectId, String request, Instant now) {
+  Task(UUID id, UUID projectId, String request, String model, Instant now) {
     this.id = id;
     this.projectId = projectId;
     this.request = request;
+    this.model = model;
     this.state = TaskState.CREATED;
     this.createdAt = now;
     this.updatedAt = now;
@@ -144,6 +149,10 @@ class Task {
 
   String request() {
     return request;
+  }
+
+  String model() {
+    return model;
   }
 
   TaskState state() {

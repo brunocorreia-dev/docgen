@@ -12,5 +12,8 @@ interface ApprovalRepository extends JpaRepository<Approval, UUID> {
 
   List<Approval> findByTaskIdInAndState(Collection<UUID> taskIds, ApprovalState state);
 
+  Optional<Approval> findByTaskIdAndKindAndSubjectVersionAndState(
+      UUID taskId, ApprovalKind kind, int subjectVersion, ApprovalState state);
+
   long countByTaskIdAndKind(UUID taskId, ApprovalKind kind);
 }

@@ -7,6 +7,7 @@ import java.util.UUID;
  * A task as the rest of the application sees it: the shape of the contract's {@code Task} schema,
  * so the API (B4) maps it field by field.
  *
+ * @param model the model the agents use; null only for a task older than the agents
  * @param pendingApproval what the task waits for; null unless it is {@code WAITING_APPROVAL}
  * @param failure why it failed; null unless it is {@code FAILED}
  */
@@ -14,6 +15,7 @@ public record TaskInfo(
     UUID id,
     UUID projectId,
     String request,
+    String model,
     TaskState state,
     PendingApproval pendingApproval,
     Progress progress,

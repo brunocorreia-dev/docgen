@@ -75,10 +75,13 @@ class TaskRecoveryTest {
       assertThat(backend.bean(AuditService.class).forTask(running))
           .extracting(AuditEventInfo::action)
           .endsWith("TASK_FAILED");
-      // Only working states were interrupted: a task waiting for the user, or not started, waits.
+      // A task waiting for the user goes on waiting. One nobody started would wait for ever,
+      // because the process that was going to start it is gone (D-47).
       assertThat(tasks.get(waiting).state()).isEqualTo(TaskState.WAITING_APPROVAL);
       assertThat(tasks.get(waiting).pendingApproval()).isNotNull();
-      assertThat(tasks.get(created).state()).isEqualTo(TaskState.CREATED);
+      assertThat(tasks.get(created).state()).isEqualTo(TaskState.FAILED);
+      assertThat(tasks.get(created).failure().code()).isEqualTo(TaskWorkflow.INTERRUPTED);
+      assertThat(tasks.resume(created).state()).isEqualTo(TaskState.CREATED);
 
       TaskInfo resumed = tasks.resume(running);
 

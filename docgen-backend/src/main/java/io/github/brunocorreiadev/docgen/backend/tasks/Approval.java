@@ -78,6 +78,10 @@ class Approval {
     return kind;
   }
 
+  String comment() {
+    return comment;
+  }
+
   int subjectVersion() {
     return subjectVersion;
   }
