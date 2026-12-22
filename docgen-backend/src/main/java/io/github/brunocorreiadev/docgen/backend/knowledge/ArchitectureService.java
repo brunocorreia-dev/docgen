@@ -17,6 +17,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.locks.ReentrantLock;
@@ -107,6 +108,29 @@ public class ArchitectureService {
     } finally {
       lock.unlock();
     }
+  }
+
+  /**
+   * The dependencies the manifests declare, from the same map as {@link #get}.
+   *
+   * @param manifest only the module of this manifest, or null for all of them
+   * @throws KnowledgeException with {@code MODULE_NOT_FOUND}, or {@code REPOSITORY_UNAVAILABLE}
+   */
+  public ProjectDependencies dependencies(UUID projectId, String manifest) {
+    Architecture architecture = get(projectId, false);
+    List<ProjectMap.Module> modules =
+        architecture.map().modules().stream()
+            .filter(module -> manifest == null || module.manifest().equals(manifest))
+            .toList();
+    if (manifest != null && modules.isEmpty()) {
+      throw new KnowledgeException(Reason.MODULE_NOT_FOUND, "no module has that manifest");
+    }
+    return new ProjectDependencies(
+        projectId,
+        architecture.generatedAt(),
+        architecture.stale(),
+        architecture.map().truncated(),
+        modules);
   }
 
   private void store(KnowledgeSnapshot snapshot) {

@@ -4,6 +4,36 @@ Formato: cada versão lista o motivo, os endpoints afetados e se a mudança é c
 ([convenções §1](api-conventions.md#1-versão-e-compatibilidade)). Toda entrada é avisada ao
 responsável pelo Frontend antes do merge.
 
+## 0.4.0-draft — 2026-12-22 (fase B6)
+
+Vale a partir da mesclagem da `backend` na `main` (PR da B6). **Compatível:** só acrescenta
+operações e schemas. Nenhum código de erro novo, e nada que já existia mudou de formato.
+
+**Motivo:** a fase B6 implementa o Knowledge Engine (D-46): o mapa do projeto, feito sem modelo, e a
+recuperação dos trechos que interessam a um pedido, sem mandar o repositório inteiro a um modelo.
+
+**Novas operações (tag `Architecture`, todas `x-status: draft`):**
+
+| Operação | O que faz |
+|---|---|
+| `GET /projects/{projectId}/architecture` | Módulos e as ligações entre eles, linguagens, tecnologias, pontos de entrada, documentação e o resumo da última análise com IA (`Architecture`). `refresh=true` refaz o mapa mesmo sem mudança aparente |
+| `GET /projects/{projectId}/architecture/dependencies` | Todas as dependências que os manifestos declaram, ou só as de um módulo (`module=<manifesto>`) (`DependencyList`) |
+| `GET /projects/{projectId}/snippets` | Trechos dos arquivos que respondem a uma busca, dentro de um limite de tokens: `q` (1 a 1000 caracteres), `limit` (1 a 50, padrão 10), `maxTokens` (100 a 32000, padrão 4000) (`SnippetResult`) |
+
+**Pontos que o cliente precisa saber:**
+
+- `Module.manifest` identifica o módulo dentro do projeto. `parent`, `internalDependencies`,
+  `EntryPoint.module`, `Dependency.module` e `Dependency.target` apontam para ele.
+- `generatedAt` é quando o mapa foi calculado, não a hora da resposta. O servidor só recalcula
+  quando algum arquivo mudou.
+- Com o repositório fora do lugar, a resposta é o último mapa com `stale: true`. Sem mapa guardado, é
+  `409 REPOSITORY_UNAVAILABLE`. A busca de trechos precisa do repositório e responde sempre `409`.
+- `analysis` é `null` até a primeira análise. Ela ainda só é feita por `docgen analyze`; o endpoint
+  que a inicia chega na B7.
+- `Module.error` preenchido é um manifesto que o DocGen não conseguiu ler; os outros módulos continuam
+  valendo. `partial: true` é um manifesto com partes que só o build resolveria (comum em Gradle).
+- Nomes, títulos, trechos e o texto da análise são **dados não confiáveis**: exiba como texto.
+
 ## 0.3.0-draft — 2026-12-21 (fase B5)
 
 Vale a partir da mesclagem da `backend` na `main` (PR da B5). **Compatível:** só acrescenta
