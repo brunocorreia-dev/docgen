@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.brunocorreiadev.docgen.api.RawHttp;
 import io.github.brunocorreiadev.docgen.api.RawHttp.Response;
+import io.github.brunocorreiadev.docgen.api.SseClient;
 import io.github.brunocorreiadev.docgen.api.TestServer;
 import io.github.brunocorreiadev.docgen.backend.memory.MemoryCategory;
 import io.github.brunocorreiadev.docgen.backend.memory.MemoryService;
@@ -14,6 +15,9 @@ import io.github.brunocorreiadev.docgen.backend.memory.NoteContent;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -198,6 +202,33 @@ class MemoryApiTest {
     assertThat(gone.status()).isEqualTo(204);
     assertThat(gone.body()).isEmpty();
     problem(server.call("GET", "/api/v1/memory/notes/" + rejected).send(), 404, "NOT_FOUND");
+  }
+
+  /** The GUI learns that a note changed, and reads it: the event has none of its text. */
+  @Test
+  void aChangedNoteIsAnEventWithoutItsText() throws Exception {
+    UUID project = project();
+    MemoryService memory = server.bean(MemoryService.class);
+    try (SseClient events =
+        SseClient.open(
+            server.port(), "/api/v1/events", Map.of("Authorization", "Bearer " + server.token()))) {
+      UUID proposed = proposal(memory, project, "Use records for DTOs");
+      ok(send("POST", "/api/v1/memory/notes/" + proposed + "/approve", null), 200);
+
+      List<JsonNode> seen =
+          events.drain(Duration.ofMillis(700)).stream()
+              .map(message -> JSON.readTree(message.data()))
+              .filter(event -> event.get("type").asString().equals("memory.note_changed"))
+              .toList();
+      assertThat(seen)
+          .extracting(event -> event.at("/payload/change").asString())
+          .containsExactly("PROPOSED", "APPROVED");
+      assertThat(seen)
+          .allSatisfy(event -> {
+            assertThat(event.at("/payload/noteId").asString()).isEqualTo(proposed.toString());
+            assertThat(event.toString()).doesNotContain("records", "Proposed.");
+          });
+    }
   }
 
   private UUID project() throws IOException {

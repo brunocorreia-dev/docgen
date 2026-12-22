@@ -11,6 +11,7 @@ import io.github.brunocorreiadev.docgen.backend.files.RepositoryPathException;
 import io.github.brunocorreiadev.docgen.backend.knowledge.KnowledgeException;
 import io.github.brunocorreiadev.docgen.backend.memory.MemoryException;
 import io.github.brunocorreiadev.docgen.backend.persistence.DatabaseKeyException;
+import io.github.brunocorreiadev.docgen.backend.reviews.ReviewException;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskException;
 import io.github.brunocorreiadev.docgen.backend.workspace.WorkspaceException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -106,6 +107,21 @@ class CoreProblemHandler {
               "One or more fields are invalid.",
               List.of(new FieldError("model", "is not a valid model name")),
               request);
+    };
+  }
+
+  @ExceptionHandler(ReviewException.class)
+  ResponseEntity<Problem> review(ReviewException e, HttpServletRequest request) {
+    return switch (e.reason()) {
+      case REVIEW_NOT_FOUND ->
+          problem(ErrorCode.NOT_FOUND, "The task has no review with this number.", request);
+      case TASK_NOT_OVER ->
+          problem(
+              ErrorCode.INVALID_STATE, "The task is not over: it is reviewed at its end.", request);
+      case NOTHING_TO_REVIEW ->
+          problem(ErrorCode.INVALID_STATE, "The task changed no file.", request);
+      case REVIEW_RUNNING ->
+          problem(ErrorCode.INVALID_STATE, "A review of the task is already running.", request);
     };
   }
 

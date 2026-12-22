@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: DocGen local API
-  version: 0.6.0-draft
+  version: 0.7.0-draft
   summary: Local REST API of the DocGen core, consumed by the Web GUI and by the CLI in client mode.
   description: |
     Source of truth for the communication between the DocGen backend and its frontends
@@ -46,6 +46,8 @@ tags:
     description: Engineering tasks driven by the task state machine.
   - name: Executions
     description: Carrying out an approved plan, with each change and command approved by the user.
+  - name: Reviews
+    description: What the Reviewer and DocGen's own rules found in what a task changed.
   - name: Agents
     description: Specialised agents and their current activity.
   - name: Events
@@ -964,7 +966,8 @@ paths:
         Valid only in `WAITING_APPROVAL`. `version` must be the version shown to the user; if the
         plan or operation changed since, the call fails with `409 APPROVAL_OUTDATED`.
         An approved plan moves the task to `APPROVED`; an approved operation moves it back to
-        `EXECUTING`, which carries on with that operation.
+        `EXECUTING`, which carries on with that operation. An approved `CORRECTION` changes nothing by
+        itself: it becomes one more step, whose changes are asked as any other's.
       x-status: draft
       requestBody:
         required: true
@@ -1002,7 +1005,10 @@ paths:
         A rejected plan sends the task back to `PLANNING` with the comment as input. A rejected
         operation sends it back to `EXECUTING`: a rejected `CHANGE_SET` is proposed again with the
         comment as input, while a rejected `DELETION` or `COMMAND` is left out and the task carries
-        on without it. Rejecting a version that is not the one waiting fails with `409 APPROVAL_OUTDATED`.
+        on without it. A `CHANGE_SET` of a `DOCUMENTATION` step is left out when it is rejected twice.
+        A rejected `CORRECTION` ends the task: in `FAILED` with `VALIDATION_FAILED` when a
+        verification failed, in `COMPLETED` when the review had asked for it. Rejecting a version
+        that is not the one waiting fails with `409 APPROVAL_OUTDATED`.
       x-status: draft
       requestBody:
         required: true
@@ -1065,7 +1071,8 @@ paths:
         interruption are checked by hash first; a mismatch fails with `409 RESUME_CONFLICT`, names
         the changed files in `detail`, and leaves the task as it was (`replan` is the way out). When
         every step is done and only the verifications are left, files may have changed: fixing one
-        by hand and resuming is the way to go on after `VALIDATION_FAILED`. Otherwise the task returns to the
+        by hand and resuming is the way to go on after `VALIDATION_FAILED` or `ITERATION_LIMIT`
+        (`debug` does the same with every round of corrections back). Otherwise the task returns to the
         state and step count of its last checkpoint, or to `CREATED` when it has none. Nothing is
         resumed automatically: a task found working, or not started, at startup becomes `FAILED`
         with code `INTERRUPTED` and waits for this call. The agents then go on in the background.
@@ -1073,6 +1080,33 @@ paths:
       responses:
         "200":
           description: The task after resuming.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Task"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /tasks/{taskId}/debug:
+    parameters:
+      - $ref: "#/components/parameters/TaskId"
+    post:
+      tags: [Tasks]
+      operationId: debugTask
+      summary: Look again for why the verifications failed
+      description: |
+        Valid only for a task in `FAILED` with `failure.code` `VALIDATION_FAILED` or
+        `ITERATION_LIMIT`; any other answers `409 INVALID_STATE`. The same as `resume`, with every
+        round of corrections back: the verifications run again on the files as they are now, and what
+        still fails is investigated. A correction then waits for approval as an operation.
+      x-status: draft
+      responses:
+        "200":
+          description: The task, in `EXECUTING`.
           content:
             application/json:
               schema:
@@ -1123,7 +1157,9 @@ paths:
         does not wait. The Executor works on one step of the plan at a time, and everything it wants
         to change or run stops the task in `WAITING_APPROVAL`, with `pendingApproval.kind =
         OPERATION` and the operation's number in `version`. After the last step the project's
-        verification commands run, and the task ends in `COMPLETED` or `FAILED`.
+        verification commands run and the Reviewer looks at the result. A verification that fails, or
+        a serious finding, can ask for a correction: a `CORRECTION` operation, which adds a step to
+        the execution once approved. The task ends in `COMPLETED` or `FAILED`.
 
         `409 WRITE_NOT_ALLOWED` when the project does not let DocGen write into its repository
         (`Project.repositoryWriteAllowed`). Nothing starts in that case.
@@ -1148,7 +1184,10 @@ paths:
                 state: RUNNING
                 steps:
                   - index: 1
+                    origin: PLAN
                     title: Add the login filter
+                    description: null
+                    files: []
                     state: PENDING
                     summary: null
                     startedAt: null
@@ -1252,6 +1291,7 @@ paths:
                         added: 1
                         removed: 1
                     command: null
+                    correction: null
                     comment: null
                     createdAt: "2026-12-22T15:03:44.870Z"
                     decidedAt: null
@@ -1281,6 +1321,7 @@ paths:
                       outcome: EXITED
                       exitCode: 0
                       durationMillis: 48211
+                    correction: null
                     comment: null
                     createdAt: "2026-12-22T15:05:02.003Z"
                     decidedAt: "2026-12-22T15:05:20.451Z"
@@ -1288,6 +1329,142 @@ paths:
                     diffs: []
                     output: "Tests run: 42, Failures: 0\n"
                     outputCut: false
+                correction:
+                  value:
+                    id: 2f1e0d9c-8b7a-4c6d-9e5f-4a3b2c1d0e9f
+                    taskId: 9b2e4c11-5d0a-4f7e-8a3b-1c2d3e4f5a6b
+                    executionId: 5a1d7c3e-8b2f-4e6a-9c0d-1f2e3d4c5b6a
+                    number: 3
+                    stepIndex: null
+                    kind: CORRECTION
+                    status: WAITING_APPROVAL
+                    summary: Accept tokens without an expiry date in the tests
+                    warnings: []
+                    files: []
+                    command: null
+                    correction:
+                      source: VERIFICATION
+                      cause: The filter refuses the tokens of the tests, which have no expiry date.
+                      title: Accept tokens without an expiry date in the tests
+                      description: Give the test tokens an expiry date instead of changing the filter.
+                      files: [src/test/LoginTest.java]
+                    comment: null
+                    createdAt: "2026-12-22T15:07:31.118Z"
+                    decidedAt: null
+                    finishedAt: null
+                    diffs: []
+                    output: null
+                    outputCut: false
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /tasks/{taskId}/reviews:
+    parameters:
+      - $ref: "#/components/parameters/TaskId"
+    get:
+      tags: [Reviews]
+      operationId: listTaskReviews
+      summary: Reviews of what a task changed
+      description: |
+        One at the end of each round of an execution that changed something, and the ones the user
+        asked for. An empty list is a task that did not get there, or changed nothing.
+      x-status: draft
+      responses:
+        "200":
+          description: Reviews, oldest first.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Review"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      tags: [Reviews]
+      operationId: requestTaskReview
+      summary: Review again what a finished task changed
+      description: |
+        Compares the files as they were before the task with what is on disk now, by the task's
+        model. The answer does not wait: `review.finished` says when it is over. Neither the task nor
+        any file changes, whatever the review finds.
+
+        `409 INVALID_STATE` when the task is not over, changed no file, or has a review running;
+        `409 MODEL_NOT_CHOSEN` when neither the task nor the settings name a model.
+      x-status: draft
+      responses:
+        "201":
+          description: The review, just asked for.
+          headers:
+            Location:
+              description: URL of the review.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Review"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /tasks/{taskId}/reviews/{number}:
+    parameters:
+      - $ref: "#/components/parameters/TaskId"
+      - name: number
+        in: path
+        required: true
+        description: The review's number, as in the event `review.finished`.
+        schema:
+          type: integer
+          minimum: 1
+    get:
+      tags: [Reviews]
+      operationId: getTaskReview
+      summary: One review
+      x-status: draft
+      responses:
+        "200":
+          description: The review.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Review"
+              example:
+                id: 6e5d4c3b-2a19-4f8e-8d7c-6b5a4f3e2d1c
+                taskId: 9b2e4c11-5d0a-4f7e-8a3b-1c2d3e4f5a6b
+                executionId: 5a1d7c3e-8b2f-4e6a-9c0d-1f2e3d4c5b6a
+                number: 1
+                requested: false
+                model: qwen3:8b
+                state: DONE
+                verdict: CHANGES_REQUESTED
+                summary: The filter works, but it answers 500 to a malformed token.
+                findings:
+                  - source: MODEL
+                    category: SECURITY
+                    severity: HIGH
+                    path: src/LoginFilter.java
+                    message: A malformed token throws before the request is refused.
+                    suggestion: Treat a token that cannot be read as an invalid one.
+                  - source: DOCGEN
+                    category: TESTS
+                    severity: LOW
+                    path: null
+                    message: "[DocGen] Code changed and no test did: src/LoginFilter.java"
+                    suggestion: null
+                failure: null
+                startedAt: "2026-12-22T15:06:09.020Z"
+                finishedAt: "2026-12-22T15:06:58.733Z"
         "400":
           $ref: "#/components/responses/ValidationFailed"
         "401":
@@ -1368,8 +1545,8 @@ paths:
       operationId: listAgents
       summary: List the registered agents and what each is doing
       description: |
-        Only agents that work today are listed: more of them arrive with the next deliveries of
-        phase B7. `orchestrator` coordinates the others and uses no model.
+        Seven today: `orchestrator`, `planner`, `executor`, `reviewer`, `debugger`, `documenter` and
+        `memory`. `orchestrator` coordinates the others and uses no model. New ones may appear.
       x-status: draft
       responses:
         "200":
@@ -2703,7 +2880,8 @@ components:
           description: |
             Stable code, e.g. `INTERRUPTED`, `ENGINE_UNAVAILABLE`, `PROVIDER_UNAVAILABLE`,
             `MODEL_NOT_FOUND`, `CONTEXT_TOO_SMALL`, `STEP_LIMIT`, `OUTPUT_INVALID`, and while
-            executing `VALIDATION_FAILED` (a verification command failed), `WRITE_NOT_ALLOWED`,
+            executing `VALIDATION_FAILED` (a verification command failed), `ITERATION_LIMIT` (it
+            still fails after every correction allowed), `WRITE_NOT_ALLOWED`,
             `WRITE_FAILED` (what had been written was put back) and `ROLLBACK_INCOMPLETE` (it was
             not: `message` names the files that are still changed). New values may appear: treat an
             unknown one as a general failure and show `message`.
@@ -2920,20 +3098,36 @@ components:
 
     ExecutionStep:
       type: object
-      required: [index, title, state, summary, startedAt, finishedAt]
+      required: [index, origin, title, description, files, state, summary, startedAt, finishedAt]
       properties:
         index:
           type: integer
           minimum: 1
-          description: Position in the plan (`PlanStep.index`).
+          description: |
+            Position in the execution. The steps of the plan come first, with their `PlanStep.index`.
+        origin:
+          type: string
+          description: |
+            `PLAN` is a step of the approved plan. The others are added while it runs:
+            `DOCUMENTATION` before the verifications, when something other than documentation changed,
+            and `CORRECTION` when the user accepts one.
+          enum: [PLAN, DOCUMENTATION, CORRECTION]
         title:
           type: string
+        description:
+          type: [string, "null"]
+          description: What to do in an added step; null for `PLAN`, whose text is in the plan.
+        files:
+          type: array
+          description: The files an added step means to change; empty for `PLAN`.
+          items:
+            type: string
         state:
           type: string
           enum: [PENDING, RUNNING, SUCCEEDED, FAILED, SKIPPED]
         summary:
           type: [string, "null"]
-          description: What the Executor said it did. Written by the model; show it as text.
+          description: What the agent said it did. Written by the model; show it as text.
         startedAt:
           type: [string, "null"]
           format: date-time
@@ -2961,8 +3155,8 @@ components:
       type: string
       description: |
         `CHANGE_SET` creates and modifies files, `DELETION` deletes files (always a question of its
-        own), `COMMAND` runs a command the user declared.
-      enum: [CHANGE_SET, DELETION, COMMAND]
+        own), `COMMAND` runs a command the user declared, `CORRECTION` adds a step to the execution.
+      enum: [CHANGE_SET, DELETION, COMMAND, CORRECTION]
 
     OperationStatus:
       type: string
@@ -3034,6 +3228,29 @@ components:
           type: [integer, "null"]
           minimum: 0
 
+    OperationCorrection:
+      type: object
+      description: |
+        One more step, proposed because a verification failed or the review asked for changes. Written
+        by a model: show it as text. What counts is the diff the user approves later.
+      required: [source, cause, title, description, files]
+      properties:
+        source:
+          type: string
+          enum: [VERIFICATION, REVIEW]
+        cause:
+          type: string
+          description: What is wrong, as the Debugger or the Reviewer sees it.
+        title:
+          type: string
+        description:
+          type: string
+        files:
+          type: array
+          description: The files it means to change.
+          items:
+            type: string
+
     Operation:
       type: object
       required:
@@ -3048,6 +3265,7 @@ components:
         - warnings
         - files
         - command
+        - correction
         - comment
         - createdAt
         - decidedAt
@@ -3069,14 +3287,14 @@ components:
         stepIndex:
           type: [integer, "null"]
           minimum: 1
-          description: Null for a verification, which runs after the last step.
+          description: Null for a verification or a correction, which come after the last step.
         kind:
           $ref: "#/components/schemas/OperationKind"
         status:
           $ref: "#/components/schemas/OperationStatus"
         summary:
           type: [string, "null"]
-          description: What the Executor says it is. Written by the model; show it as text.
+          description: What the agent says it is. Written by the model; show it as text.
         warnings:
           type: array
           description: What DocGen itself noticed, such as a file the plan did not name. Show them.
@@ -3090,6 +3308,11 @@ components:
         command:
           oneOf:
             - $ref: "#/components/schemas/OperationCommand"
+            - type: "null"
+        correction:
+          description: Only for `CORRECTION`.
+          oneOf:
+            - $ref: "#/components/schemas/OperationCorrection"
             - type: "null"
         comment:
           type: [string, "null"]
@@ -3138,6 +3361,106 @@ components:
           description: |
             Unified format (`@@` hunks with 3 lines of context), without the two header lines. Empty
             when the text does not change, as for a new empty file.
+
+    Review:
+      type: object
+      required:
+        - id
+        - taskId
+        - executionId
+        - number
+        - requested
+        - model
+        - state
+        - verdict
+        - summary
+        - findings
+        - failure
+        - startedAt
+        - finishedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        taskId:
+          type: string
+          format: uuid
+        executionId:
+          type: string
+          format: uuid
+        number:
+          type: integer
+          minimum: 1
+          description: Order within the task.
+        requested:
+          type: boolean
+          description: Whether the user asked for it, instead of being part of the execution.
+        model:
+          type: string
+        state:
+          type: string
+          enum: [RUNNING, DONE, FAILED]
+        verdict:
+          description: |
+            Null unless `DONE`. DocGen computes it from the findings: a model's finding with severity
+            `HIGH` asks for changes. `APPROVED` means nothing serious was found, not that there is
+            nothing wrong.
+          enum: [APPROVED, CHANGES_REQUESTED, null]
+        summary:
+          type: [string, "null"]
+          description: Written by the model; show it as text. Null unless `DONE`.
+        findings:
+          type: array
+          description: |
+            The ones to be solved first. A `FAILED` review has only the ones of DocGen's rules.
+          items:
+            $ref: "#/components/schemas/ReviewFinding"
+        failure:
+          description: Why there is no review; null unless `FAILED`.
+          oneOf:
+            - $ref: "#/components/schemas/ReviewFailure"
+            - type: "null"
+        startedAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: [string, "null"]
+          format: date-time
+
+    ReviewFinding:
+      type: object
+      required: [source, category, severity, path, message, suggestion]
+      properties:
+        source:
+          type: string
+          description: |
+            `DOCGEN` was found by a rule, without a model, and only informs. `MODEL` can be wrong.
+          enum: [DOCGEN, MODEL]
+        category:
+          type: string
+          enum: [SECURITY, QUALITY, ARCHITECTURE, TESTS]
+        severity:
+          type: string
+          enum: [HIGH, MEDIUM, LOW]
+        path:
+          type: [string, "null"]
+          description: The file it is about, as the model wrote it; it may not exist.
+        message:
+          type: string
+        suggestion:
+          type: [string, "null"]
+
+    ReviewFailure:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          description: |
+            Stable code, as in `TaskFailure.code`, or `NOTHING_TO_REVIEW` when nothing the task
+            changed is still on disk as it left it.
+        message:
+          type: string
 
     CommandPolicy:
       type: object
@@ -3221,9 +3544,9 @@ components:
         capabilities:
           type: array
           description: |
-            What the agent may do, in alphabetical order: `COORDINATE_TASKS`, `PROPOSE_CHANGES`,
-            `PROPOSE_PLAN`, `READ_FILES`, `RUN_COMMANDS`, `SEARCH_CODE`, `SEARCH_MEMORY`. New values
-            may appear.
+            What the agent may do, in alphabetical order: `COORDINATE_TASKS`, `DIAGNOSE_FAILURES`,
+            `PROPOSE_CHANGES`, `PROPOSE_NOTES`, `PROPOSE_PLAN`, `READ_FILES`, `REVIEW_CHANGES`,
+            `RUN_COMMANDS`, `SEARCH_CODE`, `SEARCH_MEMORY`. New values may appear.
           items:
             type: string
         status:
@@ -3605,6 +3928,9 @@ components:
         - agent.activity
         - tool.result
         - execution.log
+        - review.finished
+        - memory.note_changed
+        - memory.status_changed
 
     Event:
       type: object

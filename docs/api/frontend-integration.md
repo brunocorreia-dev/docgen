@@ -3,7 +3,7 @@
 | Campo | Valor |
 |---|---|
 | Documento | Como a GUI Web consome a API local |
-| Status | **Rascunho** (contrato `0.6.0-draft`) |
+| Status | **Rascunho** (contrato `0.7.0-draft`) |
 | Data | 2026-12-22 |
 | Público | Responsável pelo Frontend (Antigravity) |
 | Relacionados | [openapi.yaml](openapi.yaml), [Convenções](api-conventions.md), [Changelog do contrato](CHANGELOG.md), [Arquitetura de destino](../architecture/target-architecture.md) |
@@ -12,13 +12,13 @@
 
 | Parte | Estado |
 |---|---|
-| Contrato `openapi.yaml` (System, Projects, Tasks, Executions, Agents, Events, Memory, Architecture) | **Rascunho** publicado; pode mudar até ser marcado como estável |
-| Servidor `docgen serve` | **Implementado (B4 a B7.2).** Serve System, Session, Projects, Tasks, Executions, Agents, Events (SSE), Memory e Architecture em `http://127.0.0.1:7311` |
-| Agents | **Orchestrator, Planner e Executor (B7.2):** `GET /agents` e `GET /tasks/{taskId}/activity` (seção 10). Reviewer, Debugger, Documenter e Memory Agent chegam na B7.3 |
-| Executions | **Implementado (B7.2).** Executar um plano, decidir sobre cada alteração e acompanhar (seção 11) |
+| Contrato `openapi.yaml` (System, Projects, Tasks, Executions, Reviews, Agents, Events, Memory, Architecture) | **Rascunho** publicado; pode mudar até ser marcado como estável |
+| Servidor `docgen serve` | **Implementado (B4 a B7.3).** Serve System, Session, Projects, Tasks, Executions, Reviews, Agents, Events (SSE), Memory e Architecture em `http://127.0.0.1:7311` |
+| Agents | **Implementado (B7.3).** Os sete agentes: `GET /agents` e `GET /tasks/{taskId}/activity` (seção 10) |
+| Executions e Reviews | **Implementado (B7.3).** Executar um plano, decidir sobre cada alteração e correção, acompanhar (seção 11) e ler a revisão (seção 12) |
 | `docgen ui` (abre o navegador com o código de sessão) e a GUI servida pelo Java | Ainda não implementado (B9). Até lá, use a sessão de desenvolvimento da seção 2.1 |
 | Regras das tarefas (estados, aprovação, cancelamento, retomada) | Implementadas no Core (B3) e servidas pelos endpoints de Tasks com os mesmos códigos de erro. `POST /tasks` cria a tarefa e os agentes a levam até um plano (B7.1). Um plano aprovado fica em `APPROVED` até alguém chamar `POST /tasks/{taskId}/execute` (B7.2) |
-| Memory | **Implementado (B5).** Estado, vault, busca, notas e propostas (seção 8). Ainda sem eventos SSE: eles chegam na B7.3 |
+| Memory | **Implementado (B5).** Estado, vault, busca, notas e propostas (seção 8), com eventos SSE desde a B7.3 |
 | Architecture | **Implementado (B6).** Mapa do projeto, dependências e busca de trechos (seção 9). A análise com IA ainda só é iniciada por `docgen analyze` |
 | Models | Ainda não está no contrato; entra na fase B8 |
 
@@ -156,7 +156,7 @@ Todo evento tem `id`, `type`, `timestamp`, `taskId`, `executionId` e `payload`, 
 garantido**; podem ganhar campos.
 
 **Emitidos hoje:** todos os da tabela. `executionId` vem preenchido nos eventos de uma execução
-(`task.step_started`, `task.step_completed`, `task.progress` e `execution.log`).
+(`task.step_started`, `task.step_completed`, `task.progress`, `execution.log` e `review.finished`).
 
 | `type` | Quando | `payload` |
 |---|---|---|
@@ -171,6 +171,9 @@ garantido**; podem ganhar campos.
 | `agent.activity` | Um agente começou ou terminou algo | `{ "agentId", "activity", "status": "STARTED" \| "FINISHED" }` |
 | `tool.result` | Uma ferramenta de agente terminou | `{ "agentId", "tool", "outcome", "summary" }` |
 | `execution.log` | Linha de log de uma execução | `{ "level", "message" }` |
+| `review.finished` | Uma revisão terminou | `{ "review", "state": "DONE" \| "FAILED", "verdict", "findings" }`; `review` é o número, `findings` é a quantidade e `verdict` só vem com `DONE` |
+| `memory.note_changed` | O DocGen criou, mudou ou decidiu uma nota | `{ "noteId", "projectId", "change": "CREATED" \| "UPDATED" \| "PROPOSED" \| "APPROVED" \| "REJECTED" }`; `taskId` vem no envelope quando a nota é de uma tarefa |
+| `memory.status_changed` | O vault foi conectado ou desconectado, ou uma varredura achou mudanças | `{ "connected" }` |
 
 Textos vindos de arquivos, modelos ou comandos (`summary`, `message`) são **dados não confiáveis**:
 exiba sempre como texto, nunca como HTML.
@@ -227,8 +230,12 @@ usuário são lidas sem nunca serem mudadas.
 - **Busca.** `GET /memory/search?q=...` acha só notas ativas, pelas palavras. `snippet` e `body` são
   texto do usuário ou do modelo: **dados não confiáveis**, exiba como texto, nunca como HTML ou
   Markdown renderizado sem sanitização.
-- **Atualização da tela.** Até a B7.3 não há eventos `memory.*`: depois de cada ação, leia de novo o
-  que mudou.
+- **Atualização da tela.** `memory.note_changed` avisa que uma nota mudou pelo DocGen, e
+  `memory.status_changed`, que o vault foi conectado, desconectado ou mudou por fora. Nenhum traz o
+  texto da nota: leia de novo o que está na tela. Quem edita um arquivo no Obsidian só gera evento na
+  próxima varredura do vault.
+- **Notas de uma tarefa.** Quando uma tarefa termina, o DocGen guarda um relatório dela (categoria
+  `SESSION`, `origin: TASK`), e o Memory Agent pode propor até 3 notas, que esperam em `PROPOSED`.
 
 ## 9. Arquitetura do projeto
 
@@ -293,6 +300,12 @@ fazer é mais uma.
 
 - **Tipos de operação.** `CHANGE_SET` cria e modifica arquivos. `DELETION` só remove e é sempre pedida
   à parte: deixe claro que apaga. `COMMAND` roda um comando declarado: mostre `command.line` inteiro.
+  `CORRECTION` pergunta se o usuário quer mais uma etapa: mostre `correction.cause` e o que ela fará.
+- **Correção.** Aceitar não muda nenhum arquivo: a etapa entra na execução e cada alteração dela é
+  pedida como as outras. Recusar encerra a tarefa. Diga isso ao lado do botão, porque nos outros tipos
+  recusar não encerra nada.
+- **Etapas que aparecem.** `steps` pode crescer: `DOCUMENTATION` antes das verificações e `CORRECTION`
+  depois de aceita. A barra de progresso precisa aceitar um total que aumenta.
 - **O que mostrar.** `diffs` está na ordem de `files`, em formato unificado. `warnings` são avisos do
   DocGen e devem ficar junto do diff. `summary` foi escrito pelo modelo e pode não corresponder à
   alteração: o que vale é o diff.
@@ -311,11 +324,31 @@ fazer é mais uma.
 - **`comment`.** Só são palavras do usuário quando `status` é `REJECTED`; nos outros casos quem fala é o
   DocGen.
 - **Verificações.** Comandos com `verification: true` rodam depois da última etapa; a operação tem
-  `stepIndex: null`. Se um falhar, a tarefa vai para `FAILED` com `VALIDATION_FAILED`: o usuário
-  corrige o arquivo e chama `resume`, que só repete as verificações.
-- **Sem revisão automática.** O Reviewer chega na B7.3. Até lá a tarefa passa por `REVIEWING` sem
-  parar, e o motivo da transição diz isso. Não mostre "revisado".
+  `stepIndex: null`. Se um falhar, o Debugger investiga e pode propor uma `CORRECTION`. Sem correção,
+  ou recusada, a tarefa vai para `FAILED` com `VALIDATION_FAILED`; depois de todas as rodadas, com
+  `ITERATION_LIMIT`. O usuário corrige o arquivo e chama `resume`, que só repete as verificações, ou
+  chama `debug`, que faz o mesmo e devolve as rodadas de correção.
 - **Comandos do projeto.** `GET /projects/{projectId}/commands` serve para mostrar. Declarar, remover e
   ligar só pela CLI (`403 TOKEN_REQUIRED` para qualquer navegador): não faça tela para isso.
 - **Acompanhar.** Use os eventos da seção 5.1 como aviso e leia de novo `GET /executions/{executionId}`.
   O log completo está em `GET /executions/{executionId}/log`, com `after` como na atividade.
+
+## 12. Revisão
+
+No fim de cada execução que mudou algo, o Reviewer compara os arquivos de antes com os de agora. Não há
+chamada para isso: a tarefa passa por `REVIEWING` e `review.finished` avisa que acabou.
+
+- **Ler.** `GET /tasks/{taskId}/reviews` traz todas, da mais antiga para a mais nova. Mostre a última.
+  Lista vazia: a tarefa não chegou lá ou não mudou nada.
+- **Veredito.** `APPROVED` é "nada grave foi achado". Não mostre como garantia: um modelo pode deixar
+  passar um erro e apontar um que não existe.
+- **Achados.** Já vêm na ordem do que resolver primeiro. `source: DOCGEN` veio de uma regra do DocGen e
+  só informa; `MODEL` foi escrito pelo modelo. `path` do modelo pode não existir: não transforme em
+  link sem conferir.
+- **Revisão que falhou.** `state: FAILED` traz `failure` com o motivo e não derruba a tarefa, que
+  termina sem revisão. Mostre "não foi revisado", nunca "aprovado".
+- **Pedir outra.** `POST /tasks/{taskId}/reviews` só vale para tarefa terminada que mudou arquivos. A
+  resposta vem em `RUNNING`. O resultado não altera a tarefa, nem quando pede mudanças: para corrigir,
+  o usuário cria outra tarefa.
+- **Dado não confiável.** `summary`, `message`, `suggestion` e `correction` são texto de modelo: exiba
+  como texto, nunca como HTML.

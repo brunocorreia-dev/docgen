@@ -34,6 +34,7 @@ import io.github.brunocorreiadev.docgen.api.model.ProjectPageView;
 import io.github.brunocorreiadev.docgen.api.model.ProjectUpdate;
 import io.github.brunocorreiadev.docgen.api.model.ProjectView;
 import io.github.brunocorreiadev.docgen.api.model.RejectionDecision;
+import io.github.brunocorreiadev.docgen.api.model.ReviewView;
 import io.github.brunocorreiadev.docgen.api.model.SearchResultView;
 import io.github.brunocorreiadev.docgen.api.model.SnippetResultView;
 import io.github.brunocorreiadev.docgen.api.model.StatusView;
@@ -61,11 +62,22 @@ import io.github.brunocorreiadev.docgen.backend.executions.ChangeDraft;
 import io.github.brunocorreiadev.docgen.backend.executions.ChangePreparer;
 import io.github.brunocorreiadev.docgen.backend.executions.ChangeSetRunner;
 import io.github.brunocorreiadev.docgen.backend.executions.CommandRunner;
+import io.github.brunocorreiadev.docgen.backend.executions.CorrectionInfo;
+import io.github.brunocorreiadev.docgen.backend.executions.CorrectionSource;
 import io.github.brunocorreiadev.docgen.backend.executions.ExecutionWorkflow;
+import io.github.brunocorreiadev.docgen.backend.executions.ExecutionWorkflow.CorrectionAnswer;
 import io.github.brunocorreiadev.docgen.backend.memory.MemoryCategory;
 import io.github.brunocorreiadev.docgen.backend.memory.MemoryService;
 import io.github.brunocorreiadev.docgen.backend.memory.NoteContent;
 import io.github.brunocorreiadev.docgen.backend.memory.NoteDetail;
+import io.github.brunocorreiadev.docgen.backend.reviews.Finding;
+import io.github.brunocorreiadev.docgen.backend.reviews.FindingCategory;
+import io.github.brunocorreiadev.docgen.backend.reviews.FindingSeverity;
+import io.github.brunocorreiadev.docgen.backend.reviews.FindingSource;
+import io.github.brunocorreiadev.docgen.backend.reviews.ReviewInfo;
+import io.github.brunocorreiadev.docgen.backend.reviews.ReviewWorkflow;
+import io.github.brunocorreiadev.docgen.backend.settings.Settings;
+import io.github.brunocorreiadev.docgen.backend.settings.SettingsService;
 import io.github.brunocorreiadev.docgen.backend.tasks.ApprovalKind;
 import io.github.brunocorreiadev.docgen.backend.tasks.CheckpointDraft;
 import io.github.brunocorreiadev.docgen.backend.tasks.PlanDraft;
@@ -165,6 +177,10 @@ class ContractConformanceTest {
           Map.entry("ExecutionLogLine", ExecutionLogLineView.class),
           Map.entry("Operation", OperationView.class),
           Map.entry("OperationDetail", OperationDetailView.class),
+          Map.entry("OperationCorrection", OperationView.CorrectionView.class),
+          Map.entry("Review", ReviewView.class),
+          Map.entry("ReviewFinding", ReviewView.FindingView.class),
+          Map.entry("ReviewFailure", ReviewView.FailureView.class),
           Map.entry("CommandPolicy", CommandPolicyView.class),
           Map.entry("CommandPolicyUpdate", CommandPolicyUpdate.class),
           Map.entry("Command", CommandPolicyView.CommandView.class),
@@ -443,12 +459,67 @@ class ContractConformanceTest {
       call("GET", "/executions/{executionId}/log?limit=501", 400, null, execution);
       call("GET", "/executions/{executionId}/log", 404, null, UUID.randomUUID());
 
+      reviews(task, execution, agents);
       workflow.fail(task, TaskWorkflow.INTERRUPTED, "the server stopped", true, Actor.SYSTEM);
+      call("POST", "/tasks/{taskId}/debug", 409, null, task); // no verification failed
       call("POST", "/tasks/{taskId}/replan", 200, null, task);
       call("POST", "/tasks/{taskId}/replan", 404, null, UUID.randomUUID());
       tasks.cancel(task);
+      server.bean(SettingsService.class).set(Settings.AI_MODEL, "qwen3:8b");
+      call("POST", "/tasks/{taskId}/reviews", 201, null, task);
+      call("POST", "/tasks/{taskId}/reviews", 409, null, task); // the first is not over
+      call("GET", "/tasks/{taskId}/reviews", 200, null, task);
       call("DELETE", commands + "/{name}", 204, null, project, "test");
       call("DELETE", commands + "/{name}", 404, null, project, "test");
+    }
+
+    /** What follows the last step: a failed verification, its correction and a review. */
+    private void reviews(UUID task, UUID execution, ExecutionWorkflow agents) throws IOException {
+      call("POST", "/tasks/{taskId}/reviews", 409, null, task); // the task is not over
+      ReviewWorkflow reviews = server.bean(ReviewWorkflow.class);
+      ReviewInfo done = reviews.begin(task, execution, "qwen3:8b", false);
+      call("GET", "/tasks/{taskId}/reviews", 200, null, task);
+      reviews.finish(
+          done.id(),
+          "One problem",
+          List.of(
+              new Finding(
+                  FindingSource.MODEL,
+                  FindingCategory.SECURITY,
+                  FindingSeverity.HIGH,
+                  "src/New.java",
+                  "It is open to anyone",
+                  "Close it")));
+      ReviewInfo failed = reviews.begin(task, execution, "qwen3:8b", false);
+      reviews.fail(failed.id(), "ENGINE_UNAVAILABLE", "no engine", List.of());
+      call("GET", "/tasks/{taskId}/reviews", 200, null, task);
+      call("GET", "/tasks/{taskId}/reviews", 404, null, UUID.randomUUID());
+      call("GET", "/tasks/{taskId}/reviews/{number}", 200, null, task, 2);
+      call("GET", "/tasks/{taskId}/reviews/{number}", 404, null, task, 9);
+      call("GET", "/tasks/{taskId}/reviews/{number}", 400, null, task, "last");
+
+      agents.startStep(task, 2);
+      agents.finishStep(task, 2);
+      agents.nextVerification(task, List.of());
+      workflow.advance(task, TaskState.VALIDATING, "every step is done");
+      agents.proposeCorrection(
+          task,
+          "a verification failed",
+          new CorrectionInfo(
+              CorrectionSource.VERIFICATION,
+              "No test",
+              "Add one",
+              "Test the new class",
+              List.of("src/NewTest.java")));
+      int number = tasks.get(task).pendingApproval().version();
+      call("GET", "/tasks/{taskId}/operations/{number}", 200, null, task, number);
+      String accepted = "{\"kind\":\"OPERATION\",\"version\":" + number + "}";
+      call("POST", "/tasks/{taskId}/approve", 200, accepted, task);
+      assertThat(agents.settleCorrection(task)).isEqualTo(CorrectionAnswer.ACCEPTED);
+      call("GET", "/executions/{executionId}", 200, null, execution);
+      workflow.advance(task, TaskState.VALIDATING, "checking again");
+      workflow.fail(task, TaskWorkflow.VALIDATION_FAILED, "test failed", true, Actor.SYSTEM);
+      call("POST", "/tasks/{taskId}/debug", 200, null, task);
     }
 
     /** A browser session may not choose what runs on the computer (T-51). */

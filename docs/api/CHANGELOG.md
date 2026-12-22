@@ -4,6 +4,45 @@ Formato: cada versão lista o motivo, os endpoints afetados e se a mudança é c
 ([convenções §1](api-conventions.md#1-versão-e-compatibilidade)). Toda entrada é avisada ao
 responsável pelo Frontend antes do merge.
 
+## 0.7.0-draft — 2026-12-22 (fase B7, terceira entrega)
+
+Vale a partir da mesclagem da `backend` na `main` (PR da B7.3). **Compatível:** acrescenta operações,
+schemas, campos e valores de enum. Nenhum campo que já existia mudou de formato ou de nome.
+
+**Motivo:** a B7.3 completa o fluxo de engenharia (D-49). O resultado de uma execução passa a ser
+revisado, uma verificação que falha passa a ser investigada, e a correção só acontece se o usuário
+aceitar.
+
+**Operações novas (todas `x-status: draft`):**
+
+| Operação | O que faz |
+|---|---|
+| `GET /tasks/{taskId}/reviews` e `/reviews/{number}` | Revisões do que a tarefa mudou (`Review`), com os achados |
+| `POST /tasks/{taskId}/reviews` | Pede outra revisão de uma tarefa terminada (`201`, com `Location`). A tarefa não muda |
+| `POST /tasks/{taskId}/debug` | Volta a uma tarefa parada em `VALIDATION_FAILED` ou `ITERATION_LIMIT`, com todas as rodadas de correção de volta |
+
+**O que muda no que já existia:**
+
+| Onde | O que muda |
+|---|---|
+| `Operation.kind` | Valor novo `CORRECTION`: propõe mais uma etapa. O campo novo `correction` traz origem, causa, título, descrição e arquivos; é `null` nos outros tipos |
+| `POST /tasks/{taskId}/approve` e `/reject` | Aceitar uma `CORRECTION` só acrescenta a etapa: cada alteração dela ainda é pedida. Recusar encerra a tarefa, em `FAILED` se veio de uma verificação e em `COMPLETED` se veio da revisão |
+| `ExecutionStep` | Campos novos `origin` (`PLAN`, `DOCUMENTATION`, `CORRECTION`), `description` e `files` |
+| `Task.progress.totalSteps` | Pode **crescer** durante a execução, porque etapas são acrescentadas |
+| `GET /agents` | Sete agentes, com as capacidades novas `REVIEW_CHANGES`, `DIAGNOSE_FAILURES` e `PROPOSE_NOTES` |
+| `GET /events` | Tipos novos `review.finished`, `memory.note_changed` e `memory.status_changed` |
+| `failure.code` | Valor novo `ITERATION_LIMIT`, recuperável: ainda falha depois de todas as correções permitidas |
+
+**Pontos que o cliente precisa saber:**
+
+- **Trate `CORRECTION` antes de atualizar o servidor.** Um cliente que só conhece os três tipos
+  anteriores mostraria uma pergunta sem diff e sem comando.
+- `verdict: APPROVED` quer dizer "nada grave foi achado", não "está certo". O veredito é calculado pelo
+  DocGen a partir dos achados do modelo, que pode errar.
+- Um achado `source: DOCGEN` veio de uma regra, sem modelo, e só informa.
+- Uma tarefa pode terminar em `COMPLETED` com achados abertos ou sem revisão. O motivo está na última
+  transição (`GET /tasks/{taskId}/transitions`) e os achados, na última `Review`.
+
 ## 0.6.0-draft — 2026-12-22 (fase B7, segunda entrega)
 
 Vale a partir da mesclagem da `backend` na `main` (PR da B7.2). **Compatível:** acrescenta operações,

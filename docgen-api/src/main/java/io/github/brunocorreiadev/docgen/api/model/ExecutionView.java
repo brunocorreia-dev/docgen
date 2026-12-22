@@ -18,12 +18,23 @@ public record ExecutionView(
 
   /** The {@code ExecutionStep} schema; {@code summary} was written by the model. */
   public record StepView(
-      int index, String title, String state, String summary, String startedAt, String finishedAt) {
+      int index,
+      String origin,
+      String title,
+      String description,
+      List<String> files,
+      String state,
+      String summary,
+      String startedAt,
+      String finishedAt) {
 
     static StepView of(StepInfo step) {
       return new StepView(
           step.index(),
+          step.origin().name(),
           step.title(),
+          step.description(),
+          step.files(),
           step.state().name(),
           step.summary(),
           text(step.startedAt()),
