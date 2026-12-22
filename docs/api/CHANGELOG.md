@@ -4,6 +4,41 @@ Formato: cada versão lista o motivo, os endpoints afetados e se a mudança é c
 ([convenções §1](api-conventions.md#1-versão-e-compatibilidade)). Toda entrada é avisada ao
 responsável pelo Frontend antes do merge.
 
+## 0.5.0-draft — 2026-12-22 (fase B7, primeira entrega)
+
+Vale a partir da mesclagem da `backend` na `main` (PR da B7.1). **Compatível:** acrescenta operações,
+um campo e um código de erro. Um código HTTP muda: `POST /tasks` e `GET /agents`, que respondiam `405`
+e `404` por ainda não existirem, agora funcionam.
+
+**Motivo:** a B7.1 implementa o Orchestrator e o Planner (D-47). Uma tarefa pode ser criada por pedido
+e chega sozinha até um plano esperando aprovação. Nesta entrega os agentes só leem o projeto: nenhum
+plano aprovado é executado antes da B7.2, e a tarefa fica em `APPROVED`.
+
+**Operações:**
+
+| Operação | O que muda |
+|---|---|
+| `POST /tasks` | De `planned` para `draft`. Cria a tarefa (`201`, com `Location`) e não espera: o trabalho segue em segundo plano. Novo campo opcional `model` em `TaskCreate`; sem ele, vale o modelo das configurações |
+| `GET /agents` | De `planned` para `draft`. Lista só os agentes que já trabalham: `orchestrator` e `planner` |
+| `GET /tasks/{taskId}/activity` | **Nova.** O que os agentes fizeram na tarefa, da linha mais antiga para a mais nova (`AgentActivity`). `after` (a última `sequence` recebida) e `limit` (1 a 200, padrão 100) |
+| `POST /tasks/{taskId}/cancel` | Só a descrição: a resposta já vem `CANCELLED`, como antes. O agente pode levar um instante para parar, sem efeito na tarefa |
+| `POST /tasks/{taskId}/resume` e `/reject` | Mesmo formato. Agora há quem continue o trabalho: a tarefa volta a andar sozinha depois da resposta |
+
+**Pontos que o cliente precisa saber:**
+
+- `Task.model` é novo e está sempre presente: o modelo da tarefa, ou `null` numa tarefa criada antes
+  dos agentes.
+- Novo código `409 MODEL_NOT_CHOSEN`: nem o pedido nem as configurações dizem o modelo. Nenhuma tarefa
+  é criada.
+- Os eventos `agent.activity` e `tool.result` passam a ser emitidos, com os payloads já combinados.
+- Uma tarefa que ficou em `CREATED` quando o DocGen fechou também vira `FAILED` com `INTERRUPTED`.
+- Códigos mais comuns em `failure.code` nesta entrega, todos com `recoverable: true`:
+  `INTERRUPTED`, `ENGINE_UNAVAILABLE`, `PROVIDER_UNAVAILABLE`, `MODEL_NOT_FOUND`, `MODEL_NOT_CHOSEN`,
+  `TIMEOUT`, `CONTEXT_TOO_SMALL`, `STEP_LIMIT`, `OUTPUT_INVALID`, `REPOSITORY_UNAVAILABLE` e
+  `INTERNAL_ERROR`. Trate um código desconhecido como falha genérica e mostre `failure.message`.
+- `AgentActivity.summary` e `tool` podem ter texto escrito pelo modelo: são **dados não confiáveis**.
+- Riscos do plano que começam com `[DocGen]` foram conferidos pelo Java, não escritos pelo modelo.
+
 ## 0.4.0-draft — 2026-12-22 (fase B6)
 
 Vale a partir da mesclagem da `backend` na `main` (PR da B6). **Compatível:** só acrescenta

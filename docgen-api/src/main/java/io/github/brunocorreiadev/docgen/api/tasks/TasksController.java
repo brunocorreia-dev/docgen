@@ -1,12 +1,17 @@
 package io.github.brunocorreiadev.docgen.api.tasks;
 
+import io.github.brunocorreiadev.docgen.api.model.AgentActivityView;
 import io.github.brunocorreiadev.docgen.api.model.ApprovalDecision;
 import io.github.brunocorreiadev.docgen.api.model.PlanView;
 import io.github.brunocorreiadev.docgen.api.model.RejectionDecision;
+import io.github.brunocorreiadev.docgen.api.model.TaskCreate;
 import io.github.brunocorreiadev.docgen.api.model.TaskPageView;
 import io.github.brunocorreiadev.docgen.api.model.TaskTransitionView;
 import io.github.brunocorreiadev.docgen.api.model.TaskView;
+import io.github.brunocorreiadev.docgen.backend.agents.AgentActivityLog;
+import io.github.brunocorreiadev.docgen.backend.agents.Orchestrator;
 import io.github.brunocorreiadev.docgen.backend.tasks.ApprovalKind;
+import io.github.brunocorreiadev.docgen.backend.tasks.TaskInfo;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskQuery;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskService;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskState;
@@ -15,6 +20,7 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+import java.net.URI;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.UUID;
@@ -28,22 +34,32 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * The {@code Tasks} resources: reading tasks and the user's decisions on them, on the same {@link
- * TaskService} as {@code docgen task} and {@code docgen plan}.
+ * The {@code Tasks} resources: creating and reading tasks, and the user's decisions on them, on the
+ * same services as {@code docgen task} and {@code docgen plan}.
  *
- * <p>Nothing here creates a task or makes one progress: {@code POST /tasks} is {@code x-status:
- * planned} until the agents exist (B7), because a task created now would wait in {@code CREATED}
- * with nothing to pick it up. Every state change goes through the Core's state machine, which
- * refuses a transition the task's state does not allow ({@code 409 INVALID_STATE}).
+ * <p>No request here waits for an agent: the Orchestrator reacts to the decision once it is stored,
+ * and the client follows the events. Every state change goes through the Core's state machine,
+ * which refuses a transition the task's state does not allow ({@code 409 INVALID_STATE}).
  */
 @RestController
 @RequestMapping("/api/v1/tasks")
 class TasksController {
 
   private final TaskService tasks;
+  private final Orchestrator orchestrator;
+  private final AgentActivityLog activity;
 
-  TasksController(TaskService tasks) {
+  TasksController(TaskService tasks, Orchestrator orchestrator, AgentActivityLog activity) {
     this.tasks = tasks;
+    this.orchestrator = orchestrator;
+    this.activity = activity;
+  }
+
+  /** 201 with the task in {@code CREATED}: analysis and planning go on in the background. */
+  @PostMapping
+  ResponseEntity<TaskView> create(@Valid @RequestBody TaskCreate body) {
+    TaskInfo task = orchestrator.submit(body.projectId(), body.request(), body.model());
+    return ResponseEntity.created(URI.create("/api/v1/tasks/" + task.id())).body(TaskView.of(task));
   }
 
   @GetMapping
@@ -85,6 +101,15 @@ class TasksController {
     return tasks.transitions(taskId).stream().map(TaskTransitionView::of).toList();
   }
 
+  /** What the agents did on the task, oldest first, after a position the client already has. */
+  @GetMapping("/{taskId}/activity")
+  List<AgentActivityView> activity(
+      @PathVariable UUID taskId,
+      @RequestParam(defaultValue = "0") @Min(0) int after,
+      @RequestParam(defaultValue = "100") @Min(1) @Max(AgentActivityLog.MAX_LIMIT) int limit) {
+    return activity.list(taskId, after, limit).stream().map(AgentActivityView::of).toList();
+  }
+
   /** The latest plan; 404 before the Planner submitted the first one. */
   @GetMapping("/{taskId}/plan")
   PlanView plan(@PathVariable UUID taskId) {
@@ -103,9 +128,8 @@ class TasksController {
   }
 
   /**
-   * 202: from B7 a running step only stops at its next check, so the answer may still show the task
-   * working. Before B7 nothing runs and the answer already shows {@code CANCELLED}; the client
-   * reads the state from the body either way.
+   * 202: the answer already shows {@code CANCELLED}, but an agent in the middle of a call to the
+   * model takes a moment to stop. Nothing it does after this reaches the task.
    */
   @PostMapping("/{taskId}/cancel")
   ResponseEntity<TaskView> cancel(@PathVariable UUID taskId) {

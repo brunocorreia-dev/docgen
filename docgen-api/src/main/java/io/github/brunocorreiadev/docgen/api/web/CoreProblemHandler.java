@@ -3,6 +3,7 @@ package io.github.brunocorreiadev.docgen.api.web;
 import io.github.brunocorreiadev.docgen.api.error.ErrorCode;
 import io.github.brunocorreiadev.docgen.api.error.Problem;
 import io.github.brunocorreiadev.docgen.api.error.Problem.FieldError;
+import io.github.brunocorreiadev.docgen.backend.agents.AgentException;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineUnavailableException;
 import io.github.brunocorreiadev.docgen.backend.files.RepositoryPathException;
 import io.github.brunocorreiadev.docgen.backend.knowledge.KnowledgeException;
@@ -89,6 +90,20 @@ class CoreProblemHandler {
               request);
       case INVALID_INPUT ->
           problem(ErrorCode.VALIDATION_FAILED, "Invalid input: " + detail(e) + ".", request);
+    };
+  }
+
+  @ExceptionHandler(AgentException.class)
+  ResponseEntity<Problem> agent(AgentException e, HttpServletRequest request) {
+    return switch (e.reason()) {
+      case MODEL_NOT_CHOSEN ->
+          problem(ErrorCode.MODEL_NOT_CHOSEN, "No model was chosen for the task.", request);
+      case INVALID_MODEL ->
+          ProblemExceptionHandler.problem(
+              ErrorCode.VALIDATION_FAILED,
+              "One or more fields are invalid.",
+              List.of(new FieldError("model", "is not a valid model name")),
+              request);
     };
   }
 

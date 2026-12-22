@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: DocGen local API
-  version: 0.4.0-draft
+  version: 0.5.0-draft
   summary: Local REST API of the DocGen core, consumed by the Web GUI and by the CLI in client mode.
   description: |
     Source of truth for the communication between the DocGen backend and its frontends
@@ -654,12 +654,12 @@ paths:
       operationId: createTask
       summary: Create a task from a request in natural language
       description: |
-        The task starts in `CREATED`; analysis and planning run in the background and are reported
-        by events.
+        The task starts in `CREATED` and the answer does not wait: analysis and planning go on in
+        the background, one task at a time, and are reported by events. The task then stops in
+        `WAITING_APPROVAL`, with a plan to approve or reject, or in `FAILED`.
 
-        **Planned for backend phase B7**, when the agents that analyse and plan a task exist. Until
-        then the server answers `405 METHOD_NOT_ALLOWED`, because `GET /tasks` is served.
-      x-status: planned
+        `409 MODEL_NOT_CHOSEN` when neither the request nor the settings name a model.
+      x-status: draft
       requestBody:
         required: true
         content:
@@ -669,6 +669,7 @@ paths:
             example:
               projectId: 3f0c1f8e-2d4b-4c55-9a43-7f0b8f1d2a10
               request: Implement JWT authentication
+              model: qwen3:8b
       responses:
         "201":
           description: Task created.
@@ -687,6 +688,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
 
   /tasks/{taskId}:
     parameters:
@@ -741,6 +744,64 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/TaskTransition"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /tasks/{taskId}/activity:
+    parameters:
+      - $ref: "#/components/parameters/TaskId"
+    get:
+      tags: [Agents]
+      operationId: listTaskActivity
+      summary: What the agents did on a task
+      description: |
+        The same story the events `agent.activity` and `tool.result` tell live, kept for as long as
+        the task: read it when opening a task, then follow the events. To read on, pass the last
+        `sequence` received in `after`; an empty list means there is nothing newer.
+      x-status: draft
+      parameters:
+        - name: after
+          in: query
+          description: Only lines with a greater `sequence`.
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 100
+      responses:
+        "200":
+          description: Activity, oldest first.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AgentActivity"
+              example:
+                - sequence: 3
+                  agentId: planner
+                  kind: STARTED
+                  tool: null
+                  outcome: null
+                  summary: Planning
+                  at: "2026-12-22T14:03:11.512Z"
+                - sequence: 4
+                  agentId: planner
+                  kind: TOOL
+                  tool: read_file
+                  outcome: SUCCEEDED
+                  summary: "src/Login.java: lines 1 to 84"
+                  at: "2026-12-22T14:03:19.027Z"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -846,14 +907,14 @@ paths:
       operationId: cancelTask
       summary: Cancel a task
       description: |
-        The step in progress is asked to stop; the task moves to `CANCELLED` when it does. When no
-        step is running, the response already shows `CANCELLED`: until the agents exist (backend
-        phase B7) that is always the case. A pending approval is withdrawn. Cancelling a final task
-        fails with `409 INVALID_STATE`.
+        The response already shows `CANCELLED` and a pending approval is withdrawn. An agent in the
+        middle of a call to the model is told to stop, which can take a moment: it may still show
+        as `BUSY`, but nothing it does changes the task. Cancelling a final task fails with
+        `409 INVALID_STATE`.
       x-status: draft
       responses:
         "202":
-          description: Cancellation requested; follow the events for the final state.
+          description: The cancelled task.
           content:
             application/json:
               schema:
@@ -877,8 +938,8 @@ paths:
         interruption are checked by hash first; a mismatch fails with `409 RESUME_CONFLICT`, names
         the changed files in `detail`, and leaves the task as it was. Otherwise the task returns to the
         state and step count of its last checkpoint, or to `CREATED` when it has none. Nothing is
-        resumed automatically: a task found working at startup becomes `FAILED` with code
-        `INTERRUPTED` and waits for this call.
+        resumed automatically: a task found working, or not started, at startup becomes `FAILED`
+        with code `INTERRUPTED` and waits for this call. The agents then go on in the background.
       x-status: draft
       responses:
         "200":
@@ -900,9 +961,9 @@ paths:
       operationId: listAgents
       summary: List the registered agents and what each is doing
       description: |
-        **Planned for backend phase B7**, with the Agent Engine. Until then the server answers
-        `404 NOT_FOUND`.
-      x-status: planned
+        Only agents that work today are listed: more of them arrive with the next deliveries of
+        phase B7. `orchestrator` coordinates the others and uses no model.
+      x-status: draft
       responses:
         "200":
           description: Agents.
@@ -915,8 +976,8 @@ paths:
               example:
                 - id: planner
                   name: Planner
-                  description: Turns a request into a plan with risks and acceptance criteria.
-                  capabilities: [READ_SNIPPETS, SEARCH_MEMORY, PROPOSE_PLAN]
+                  description: Turns a request into a plan with steps, risks and acceptance criteria. Only reads.
+                  capabilities: [PROPOSE_PLAN, READ_FILES, SEARCH_CODE, SEARCH_MEMORY]
                   status: IDLE
                   currentTaskId: null
         "401":
@@ -1596,6 +1657,7 @@ components:
       description: |
         The request conflicts with the current state. Codes: `INVALID_STATE` (transition not allowed),
         `APPROVAL_OUTDATED`, `RESUME_CONFLICT`, `PROJECT_EXISTS`, `REPOSITORY_UNAVAILABLE`, `TASK_ACTIVE`,
+        `MODEL_NOT_CHOSEN`,
         and for the memory `NOTE_EXISTS`, `NOTE_CONFLICT`, `NOTE_READ_ONLY`, `VAULT_NOT_CONNECTED`,
         `VAULT_UNAVAILABLE`.
       content:
@@ -2209,7 +2271,10 @@ components:
       properties:
         code:
           type: string
-          description: Stable code, e.g. ENGINE_UNAVAILABLE, INTERRUPTED, VALIDATION_ERROR, ITERATION_LIMIT.
+          description: |
+            Stable code, e.g. `INTERRUPTED`, `ENGINE_UNAVAILABLE`, `PROVIDER_UNAVAILABLE`,
+            `MODEL_NOT_FOUND`, `CONTEXT_TOO_SMALL`, `STEP_LIMIT`, `OUTPUT_INVALID`. New values may
+            appear: treat an unknown one as a general failure and show `message`.
         message:
           type: string
         recoverable:
@@ -2241,6 +2306,11 @@ components:
           format: uuid
         request:
           type: string
+        model:
+          type: [string, "null"]
+          description: |
+            The model the agents use for this task. `null` only for a task created before the
+            agents existed.
         state:
           $ref: "#/components/schemas/TaskState"
         pendingApproval:
@@ -2272,6 +2342,11 @@ components:
           type: string
           minLength: 1
           maxLength: 8000
+        model:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: The model to use; without it, the one in the settings.
 
     TaskPage:
       type: object
@@ -2392,6 +2467,9 @@ components:
           type: string
         capabilities:
           type: array
+          description: |
+            What the agent may do, in alphabetical order: `COORDINATE_TASKS`, `PROPOSE_PLAN`,
+            `READ_FILES`, `SEARCH_CODE`, `SEARCH_MEMORY`. New values may appear.
           items:
             type: string
         status:
@@ -2400,6 +2478,36 @@ components:
         currentTaskId:
           type: [string, "null"]
           format: uuid
+
+    AgentActivity:
+      type: object
+      required: [sequence, agentId, kind, tool, outcome, summary, at]
+      properties:
+        sequence:
+          type: integer
+          minimum: 1
+          description: Position in the task's activity.
+        agentId:
+          type: string
+        kind:
+          type: string
+          enum: [STARTED, FINISHED, TOOL]
+        tool:
+          type: [string, "null"]
+          description: |
+            For `TOOL`, the tool the agent asked for. A refused call may name one that does not
+            exist, because the name comes from the model.
+        outcome:
+          description: |
+            For `TOOL`: `REFUSED` was not run, because the agent may not use that tool; `FAILED`
+            ran without a result, such as a file that does not exist.
+          enum: [SUCCEEDED, REFUSED, FAILED, null]
+        summary:
+          type: string
+          description: One line for the user. May hold text a model wrote; show it as text.
+        at:
+          type: string
+          format: date-time
 
     NoteCategory:
       type: string

@@ -3,7 +3,7 @@
 | Campo | Valor |
 |---|---|
 | Documento | Como a GUI Web consome a API local |
-| Status | **Rascunho** (contrato `0.4.0-draft`) |
+| Status | **Rascunho** (contrato `0.5.0-draft`) |
 | Data | 2026-12-22 |
 | Público | Responsável pelo Frontend (Antigravity) |
 | Relacionados | [openapi.yaml](openapi.yaml), [Convenções](api-conventions.md), [Changelog do contrato](CHANGELOG.md), [Arquitetura de destino](../architecture/target-architecture.md) |
@@ -13,13 +13,13 @@
 | Parte | Estado |
 |---|---|
 | Contrato `openapi.yaml` (System, Projects, Tasks, Agents, Events, Memory, Architecture) | **Rascunho** publicado; pode mudar até ser marcado como estável |
-| Servidor `docgen serve` | **Implementado (B4 a B6).** Serve System, Session, Projects, Tasks, Events (SSE), Memory e Architecture em `http://127.0.0.1:7311` |
-| Agents | Está no contrato como `x-status: planned`: `GET /agents` responde `404` até os agentes existirem (B7) |
+| Servidor `docgen serve` | **Implementado (B4 a B7.1).** Serve System, Session, Projects, Tasks, Agents, Events (SSE), Memory e Architecture em `http://127.0.0.1:7311` |
+| Agents | **Primeira entrega (B7.1).** Orchestrator e Planner: `GET /agents` e `GET /tasks/{taskId}/activity` (seção 10). Executor, Reviewer, Debugger, Documenter e Memory Agent chegam na B7.2 e na B7.3 |
 | `docgen ui` (abre o navegador com o código de sessão) e a GUI servida pelo Java | Ainda não implementado (B9). Até lá, use a sessão de desenvolvimento da seção 2.1 |
-| Regras das tarefas (estados, aprovação, cancelamento, retomada) | Implementadas no Core (B3) e servidas pelos endpoints de Tasks com os mesmos códigos de erro. Nenhuma tarefa é criada por pedido antes da B7: `POST /tasks` está como `x-status: planned` e responde `405` |
-| Memory | **Implementado (B5).** Estado, vault, busca, notas e propostas (seção 8). Ainda sem eventos SSE: eles chegam na B7 |
+| Regras das tarefas (estados, aprovação, cancelamento, retomada) | Implementadas no Core (B3) e servidas pelos endpoints de Tasks com os mesmos códigos de erro. `POST /tasks` cria a tarefa e os agentes a levam até um plano (B7.1). Um plano aprovado ainda não é executado: fica em `APPROVED` até a B7.2 |
+| Memory | **Implementado (B5).** Estado, vault, busca, notas e propostas (seção 8). Ainda sem eventos SSE: eles chegam na B7.3 |
 | Architecture | **Implementado (B6).** Mapa do projeto, dependências e busca de trechos (seção 9). A análise com IA ainda só é iniciada por `docgen analyze` |
-| Executions, Models | Ainda não estão no contrato; entram nas fases B7 e B8 |
+| Executions, Models | Ainda não estão no contrato; entram nas fases B7.2 e B8 |
 
 Os testes de conformidade do backend conferem cada resposta do servidor contra o `openapi.yaml`.
 Os exemplos do contrato continuam servindo de dados de mock para os testes da GUI.
@@ -100,6 +100,7 @@ mesmo cabeçalho.
 | `INVALID_STATE` | Recarrega a tarefa: o estado mudou por outra via (CLI, evento perdido) |
 | `APPROVAL_OUTDATED` | Recarrega o plano e pede uma nova aprovação |
 | `RESUME_CONFLICT` | Mostra o `detail` (os arquivos que mudaram). A tarefa continua `FAILED`; a saída é restaurar os arquivos ou cancelar |
+| `MODEL_NOT_CHOSEN` | Pede um modelo e repete `POST /tasks` com `model` |
 | `DEPENDENCY_UNAVAILABLE` | Mostra qual componente está fora (`GET /system/status`) |
 | `RATE_LIMITED` | Espera o `Retry-After` |
 | `NOTE_EXISTS` | Já existe nota com a mesma categoria, projeto e título: oferece abrir a existente (o id está no `detail`) |
@@ -146,9 +147,9 @@ Todo evento tem `id`, `type`, `timestamp`, `taskId`, `executionId` e `payload`, 
 `taskId` e `executionId` vêm `null` quando não se aplicam. Os payloads abaixo são o **mínimo
 garantido**; podem ganhar campos.
 
-**Emitidos hoje:** `stream.reset`, `task.created`, `task.state_changed`, `task.failed` e
-`task.completed`. Os outros chegam com os agentes (B7); trate-os desde já, mas não espere recebê-los
-antes disso.
+**Emitidos hoje:** `stream.reset`, `task.created`, `task.state_changed`, `task.failed`,
+`task.completed`, `agent.activity` e `tool.result`. Os de etapas e de execução chegam com o Executor
+(B7.2); trate-os desde já, mas não espere recebê-los antes disso.
 
 | `type` | Quando | `payload` |
 |---|---|---|
@@ -181,11 +182,10 @@ Para a GUI:
 
 Não decida transições no cliente: chame a ação e use a resposta (ou `409 INVALID_STATE`).
 
-- `cancel` responde `202` com a tarefa. Até a B7 ela já vem `CANCELLED`; depois, pode vir ainda no
-  estado da etapa em andamento, e o estado final chega pelo evento `task.state_changed`. Use o
-  estado da resposta, não presuma `CANCELLED`.
+- `cancel` responde `202` com a tarefa já em `CANCELLED`. O agente pode levar um instante para parar
+  e ainda aparecer `BUSY` em `GET /agents`; nada que ele faça depois muda a tarefa.
 - `resume` devolve a tarefa no estado do último checkpoint (ou `CREATED`), não em `EXECUTING`.
-- Uma tarefa que estava trabalhando quando o DocGen fechou aparece como `FAILED` com
+- Uma tarefa que estava trabalhando, ou esperando a vez, quando o DocGen fechou aparece como `FAILED` com
   `failure.code = INTERRUPTED` e `recoverable = true`. Nada é retomado sozinho: mostre a ação
   `resume`.
 
@@ -244,3 +244,28 @@ O mapa é calculado sem modelo: funciona com a engine e o Ollama desligados.
 - **Busca de trechos.** `GET .../snippets?q=...` mostra o que um agente receberia para o mesmo
   pedido. `text` é código do repositório: **dado não confiável**, exiba como texto. Segredos já vêm
   como `[REDACTED]`. `partial: true` avisa que o repositório é grande demais para a busca cobrir tudo.
+
+## 10. Agentes
+
+Criar uma tarefa põe os agentes para trabalhar; não há outra chamada para "iniciar".
+
+1. Abra o stream de eventos e chame `POST /tasks` com `projectId`, `request` e, se o usuário
+   escolheu, `model`. A resposta é imediata, com a tarefa em `CREATED`.
+2. Acompanhe por `task.state_changed`. Sem erro, o caminho é `ANALYZING`, `PLANNING` e
+   `WAITING_APPROVAL`. Com um modelo local isso leva de segundos a vários minutos: mostre progresso, não
+   um tempo limite.
+3. Em `WAITING_APPROVAL`, leia `GET /tasks/{taskId}/plan` e ofereça aprovar ou recusar. A recusa com
+   comentário faz o Planner tentar de novo e gera uma nova `version`.
+
+- **Uma tarefa por vez.** Os agentes trabalham em fila. Uma segunda tarefa fica em `CREATED` até a
+  primeira parar; isso não é erro.
+- **Atividade.** Ao abrir uma tarefa, leia `GET /tasks/{taskId}/activity`; depois siga os eventos
+  `agent.activity` e `tool.result`. Eles não trazem `sequence`: para não repetir nem perder linhas,
+  use o evento como aviso e leia de novo com `after` igual à última `sequence` recebida.
+- **Ferramentas.** `outcome: REFUSED` quer dizer que o modelo pediu algo que o agente não pode usar, e
+  nada foi executado. `FAILED` rodou sem resultado (por exemplo, um arquivo que não existe). Os dois são
+  normais: o agente segue trabalhando.
+- **Falha.** `failure.message` diz o motivo e `resume` tenta de novo com o mesmo pedido e o mesmo modelo.
+  Os códigos mais comuns estão no [CHANGELOG](CHANGELOG.md), na versão `0.5.0-draft`.
+- **Riscos.** Os itens de `Plan.risks` que começam com `[DocGen]` foram conferidos pelo Java. Os outros
+  foram escritos pelo modelo e podem estar errados ou faltando.

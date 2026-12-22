@@ -10,6 +10,8 @@ import io.github.brunocorreiadev.docgen.backend.bootstrap.RuntimeMode;
 import io.github.brunocorreiadev.docgen.backend.platform.DataDirectory;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import org.springframework.boot.web.server.context.WebServerApplicationContext;
 import tools.jackson.databind.JsonNode;
@@ -20,6 +22,8 @@ import tools.jackson.databind.json.JsonMapper;
  * over a socket, with the bearer token.
  */
 public final class TestServer implements AutoCloseable {
+
+  public static final String AGENTS_ON = "--docgen.agents.autostart=true";
 
   private static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -33,10 +37,17 @@ public final class TestServer implements AutoCloseable {
     this.token = app.context().getBean(ApiCredentials.class).serverToken();
   }
 
+  /**
+   * Starts a server. The agents stay off unless {@code properties} turns them on: most tests move a
+   * task by hand, and an Orchestrator that took it first would change it under them.
+   */
   public static TestServer start(Path dataDirectory, String... properties) throws IOException {
-    String[] args = new String[properties.length + 1];
-    args[0] = "--server.port=0";
-    System.arraycopy(properties, 0, args, 1, properties.length);
+    List<String> all = new ArrayList<>(List.of("--server.port=0"));
+    all.addAll(List.of(properties));
+    if (!all.contains(AGENTS_ON)) {
+      all.add("--docgen.agents.autostart=false");
+    }
+    String[] args = all.toArray(String[]::new);
     return new TestServer(
         DocGenBootstrap.start(
             ApiApplication.class,

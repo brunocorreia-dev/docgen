@@ -10,6 +10,7 @@ public record TaskView(
     String id,
     String projectId,
     String request,
+    String model,
     String state,
     PendingApprovalView pendingApproval,
     ProgressView progress,
@@ -34,6 +35,7 @@ public record TaskView(
         task.id().toString(),
         task.projectId().toString(),
         task.request(),
+        task.model(),
         task.state().name(),
         pending == null
             ? null
