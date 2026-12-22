@@ -32,6 +32,9 @@ final class ModuleMapper {
   /** Most dependencies, children or commands kept from one manifest. */
   static final int MAX_ENTRIES = 500;
 
+  /** Most dependencies kept in one map, which is stored and sent as a whole. */
+  static final int MAX_DEPENDENCIES = 20_000;
+
   /** Most workspace globs tried in one repository, and most exclusions in one manifest. */
   private static final int MAX_GLOBS = 1_000;
 
@@ -395,10 +398,15 @@ final class ModuleMapper {
       byName.putIfAbsent(key(draft, draft.name), draft.path);
     }
     Map<String, Integer> fileCounts = countFiles(drafts);
+    int kept = 0;
     List<Module> modules = new ArrayList<>();
     for (Draft draft : drafts.values()) {
       List<Dependency> dependencies = new ArrayList<>();
       for (Declared declared : draft.manifest.dependencies()) {
+        if (kept >= MAX_DEPENDENCIES) {
+          truncated = true;
+          break;
+        }
         String target = byName.get(key(draft, declared.name()));
         if (draft.path.equals(target)) {
           target = null;
@@ -412,6 +420,7 @@ final class ModuleMapper {
                 clean(declared.version()),
                 clean(declared.scope()),
                 target));
+        kept++;
       }
       modules.add(
           new Module(
