@@ -1,5 +1,6 @@
 package io.github.brunocorreiadev.docgen.cli;
 
+import io.github.brunocorreiadev.docgen.cli.command.AgentCommand;
 import io.github.brunocorreiadev.docgen.cli.command.AnalyzeCommand;
 import io.github.brunocorreiadev.docgen.cli.command.ArchitectureCommand;
 import io.github.brunocorreiadev.docgen.cli.command.InitCommand;
@@ -40,6 +41,7 @@ import picocli.CommandLine.Spec;
       ArchitectureCommand.class,
       TaskCommand.class,
       PlanCommand.class,
+      AgentCommand.class,
       MemoryCommand.class,
       StatusCommand.class,
       ServeCommand.class,

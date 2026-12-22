@@ -263,9 +263,14 @@ class TaskCommandTest {
     assertThat(cli().run("task", "show", shortId(task)).out())
         .contains("FAILED (INTERRUPTED)", "Recoverable", "Next: docgen task resume");
 
+    // No checkpoint yet: the task starts over from CREATED, and the command waits for its plan.
+    AgentsByHand agents = new AgentsByHand(core);
+    var work =
+        agents.when(
+            project, TaskState.CREATED, again -> agents.plan(again, AgentsByHand.oneStep("Go on")));
     Result resumed = cli().run("task", "resume", shortId(task));
+    work.join();
     assertThat(resumed.exitCode()).isZero();
-    // No checkpoint yet: the task starts over from CREATED.
     assertThat(resumed.out()).contains("now CREATED");
 
     Result again = cli().run("task", "resume", shortId(task), "-o", "json");

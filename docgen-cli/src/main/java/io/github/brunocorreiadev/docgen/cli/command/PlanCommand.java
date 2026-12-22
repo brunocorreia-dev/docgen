@@ -1,7 +1,10 @@
 package io.github.brunocorreiadev.docgen.cli.command;
 
 import io.github.brunocorreiadev.docgen.api.model.PlanView;
+import io.github.brunocorreiadev.docgen.api.model.ProjectView;
+import io.github.brunocorreiadev.docgen.api.model.TaskCreate;
 import io.github.brunocorreiadev.docgen.api.model.TaskView;
+import io.github.brunocorreiadev.docgen.backend.tasks.TaskService;
 import io.github.brunocorreiadev.docgen.cli.CliContext;
 import io.github.brunocorreiadev.docgen.cli.CliException;
 import io.github.brunocorreiadev.docgen.cli.ExitCodes;
@@ -18,26 +21,97 @@ import picocli.CommandLine.Parameters;
 import picocli.CommandLine.Spec;
 
 /**
- * {@code docgen plan}: read a task's plan, then approve or reject it (B3-T6).
+ * {@code docgen plan}: ask for a plan, read it, then approve or reject it.
+ *
+ * <p>{@code docgen plan "<request>"} creates a task and waits for its plan. Planning only reads the
+ * project; nothing is changed before a plan is approved, and no plan is executed yet.
  *
  * <p>The approval is the gate between planning and any change to the repository (D-35), so it is
  * tied to the version the user read: {@code --version N} names it, or the command shows the plan
  * and asks. {@code --yes} never approves a plan, and without a person to ask the command exits with
- * code 6. {@code docgen plan "<request>"}, which creates the task and plans it, arrives with the
- * Planner (B7).
+ * code 6.
  */
 @Command(
     name = "plan",
-    description = "Read, approve or reject the plan of a task.",
+    description = {
+      "Plan a change to a project, or read, approve or reject a plan.",
+      "docgen plan \"<request>\" creates a task and shows the plan the agents make for it."
+          + " Planning only reads the project."
+    },
     subcommands = {PlanCommand.Show.class, PlanCommand.Approve.class, PlanCommand.Reject.class})
 public final class PlanCommand implements Callable<Integer> {
 
   @Spec CommandSpec spec;
 
+  @Parameters(
+      arity = "0..1",
+      paramLabel = "<request>",
+      description = "What you want done, in quotes (up to 8000 characters).")
+  String request;
+
+  @Option(
+      names = "--project",
+      paramLabel = "<project>",
+      description =
+          "Project to work on: id, start of the id, name or directory (default: the project of the"
+              + " current directory).")
+  String project;
+
+  @Option(
+      names = "--model",
+      paramLabel = "<name>",
+      description = "Model to use (default: the one in the settings).")
+  String model;
+
+  private final CliContext context;
+
+  PlanCommand(CliContext context) {
+    this.context = context;
+  }
+
   @Override
   public Integer call() {
-    spec.commandLine().usage(spec.commandLine().getErr());
-    return ExitCodes.USAGE;
+    if (request == null) {
+      spec.commandLine().usage(spec.commandLine().getErr());
+      return ExitCodes.USAGE;
+    }
+    checkRequest();
+    Gateway gateway = context.gateway();
+    ProjectView target = new ProjectResolver(gateway, context.workingDirectory()).resolve(project);
+    TaskView task =
+        gateway.createTask(new TaskCreate(UUID.fromString(target.id()), request, model));
+    context
+        .output()
+        .notice(
+            "Task "
+                + Formats.shortId(task.id())
+                + " on "
+                + target.name()
+                + ", with "
+                + task.model());
+    return TaskFollower.ofNew(context, task).run();
+  }
+
+  /** What the Core would refuse too, but with the names of the API's fields. */
+  private void checkRequest() {
+    if (request.isBlank()) {
+      throw CliException.usage("The request is empty.", "Say what you want done, in quotes.");
+    }
+    if (request.length() > TaskService.MAX_REQUEST_LENGTH) {
+      throw CliException.usage(
+          "The request is longer than " + TaskService.MAX_REQUEST_LENGTH + " characters.",
+          "Ask for one change at a time.");
+    }
+    // A mistyped subcommand must not become a task: 'docgen plan aprove' asks for nothing.
+    if (request.strip().chars().allMatch(c -> c < 128 && (Character.isLetter(c) || c == '-'))) {
+      throw CliException.usage(
+          "'" + request.strip() + "' is not a command of 'docgen plan', nor a request.",
+          "A request is a sentence, in quotes; 'docgen plan --help' lists the commands.");
+    }
+    if (model != null && (model.isBlank() || model.length() > TaskService.MAX_MODEL_LENGTH)) {
+      throw CliException.usage(
+          "Invalid model name: '" + model.strip() + "'.", "Use the name 'ollama list' shows.");
+    }
   }
 
   /** {@code docgen plan show <task>}: the latest version of the plan. */
@@ -63,13 +137,7 @@ public final class PlanCommand implements Callable<Integer> {
         output.json(plan);
         return ExitCodes.OK;
       }
-      print(output, task, plan);
-      String id = Formats.shortId(task.id());
-      if (awaits(task, plan.version())) {
-        output.line();
-        output.line("Approve: docgen plan approve " + id + " --version " + plan.version());
-        output.line("Reject:  docgen plan reject " + id + " --comment \"<what to change>\"");
-      }
+      showPending(output, task, plan);
       return ExitCodes.OK;
     }
   }
@@ -157,7 +225,8 @@ public final class PlanCommand implements Callable<Integer> {
   @Command(
       name = "reject",
       description = {
-        "Reject the plan a task is waiting on; the task goes back to planning with your comment.",
+        "Reject the plan a task is waiting on; the agents plan again with your comment.",
+        "Waits for the new plan and shows it.",
         "Rejecting changes no file, so it does not ask for confirmation."
       })
   static final class Reject implements Callable<Integer> {
@@ -190,11 +259,10 @@ public final class PlanCommand implements Callable<Integer> {
       TaskView task = new TaskResolver(gateway).resolve(reference);
       requirePendingPlan(task);
       int rejected = version != null ? version : task.pendingApproval().version();
+      TaskFollower follower = TaskFollower.fromNow(context, task);
       TaskView after = gateway.rejectPlan(UUID.fromString(task.id()), rejected, comment);
       Output output = context.output();
-      if (output.json()) {
-        output.json(after);
-      } else {
+      if (!output.json()) {
         output.line(
             Style.GREEN,
             "Rejected version "
@@ -205,7 +273,18 @@ public final class PlanCommand implements Callable<Integer> {
                 + after.state()
                 + ".");
       }
-      return ExitCodes.OK;
+      return follower.run();
+    }
+  }
+
+  /** The plan, and the commands to decide on it when the task waits for that. */
+  static void showPending(Output output, TaskView task, PlanView plan) {
+    print(output, task, plan);
+    if (awaits(task, plan.version())) {
+      String id = Formats.shortId(task.id());
+      output.line();
+      output.line("Approve: docgen plan approve " + id + " --version " + plan.version());
+      output.line("Reject:  docgen plan reject " + id + " --comment \"<what to change>\"");
     }
   }
 

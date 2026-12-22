@@ -61,6 +61,16 @@
             </resource>
         </resources>
         <plugins>
+            <!-- Most tests move a task by hand; the Orchestrator would take it first. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <systemPropertyVariables>
+                        <docgen.agents.autostart>false</docgen.agents.autostart>
+                    </systemPropertyVariables>
+                </configuration>
+            </plugin>
             <!-- Plain jar plus lib/ instead of a Spring Boot fat jar: classes load straight from the
                  class path, which starts faster (D-43), and jpackage takes the same layout as the
                  desktop build. `java -jar docgen-cli/target/docgen-cli-<version>.jar` runs it. -->

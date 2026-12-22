@@ -88,6 +88,9 @@ final class TaskFormats {
     output.field("Task", task.id());
     output.field("Project", projectName + " (" + task.projectId() + ")");
     output.field("State", state(task));
+    if (task.model() != null) {
+      output.field("Model", task.model());
+    }
     output.field("Progress", progress(task.progress()));
     if (task.progress().currentStep() != null) {
       output.field("Current step", task.progress().currentStep());

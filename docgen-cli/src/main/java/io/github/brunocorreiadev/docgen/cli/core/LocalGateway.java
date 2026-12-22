@@ -1,5 +1,7 @@
 package io.github.brunocorreiadev.docgen.cli.core;
 
+import io.github.brunocorreiadev.docgen.api.model.AgentActivityView;
+import io.github.brunocorreiadev.docgen.api.model.AgentView;
 import io.github.brunocorreiadev.docgen.api.model.ArchitectureView;
 import io.github.brunocorreiadev.docgen.api.model.DependencyListView;
 import io.github.brunocorreiadev.docgen.api.model.InspectionView;
@@ -15,11 +17,14 @@ import io.github.brunocorreiadev.docgen.api.model.SearchResultView;
 import io.github.brunocorreiadev.docgen.api.model.SnippetResultView;
 import io.github.brunocorreiadev.docgen.api.model.StatusView;
 import io.github.brunocorreiadev.docgen.api.model.SyncReportView;
+import io.github.brunocorreiadev.docgen.api.model.TaskCreate;
 import io.github.brunocorreiadev.docgen.api.model.TaskPageView;
 import io.github.brunocorreiadev.docgen.api.model.TaskTransitionView;
 import io.github.brunocorreiadev.docgen.api.model.TaskView;
 import io.github.brunocorreiadev.docgen.api.model.VaultConnect;
 import io.github.brunocorreiadev.docgen.api.model.VaultConnectedView;
+import io.github.brunocorreiadev.docgen.backend.agents.AgentActivityLog;
+import io.github.brunocorreiadev.docgen.backend.agents.Orchestrator;
 import io.github.brunocorreiadev.docgen.backend.knowledge.ArchitectureService;
 import io.github.brunocorreiadev.docgen.backend.knowledge.SnippetQuery;
 import io.github.brunocorreiadev.docgen.backend.knowledge.SnippetService;
@@ -108,6 +113,25 @@ public final class LocalGateway implements Gateway {
     return SnippetResultView.of(
         core.service(SnippetService.class)
             .search(new SnippetQuery(projectId, text, limit, maxTokens)));
+  }
+
+  @Override
+  public TaskView createTask(TaskCreate request) {
+    return TaskView.of(
+        core.service(Orchestrator.class)
+            .submit(request.projectId(), request.request(), request.model()));
+  }
+
+  @Override
+  public List<AgentActivityView> activity(UUID taskId, int after, int limit) {
+    return core.service(AgentActivityLog.class).list(taskId, after, limit).stream()
+        .map(AgentActivityView::of)
+        .toList();
+  }
+
+  @Override
+  public List<AgentView> agents() {
+    return core.service(Orchestrator.class).agents().stream().map(AgentView::of).toList();
   }
 
   @Override

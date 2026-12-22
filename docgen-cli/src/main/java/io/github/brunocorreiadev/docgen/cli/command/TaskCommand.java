@@ -29,7 +29,7 @@ import picocli.CommandLine.Spec;
  *
  * <p>Every subcommand goes through the {@link Gateway}, which answers with the API's documents
  * (D-28, D-30), so a task looks and behaves the same in the terminal and in the GUI. Tasks are
- * created by {@code docgen plan "<request>"}, which arrives with the Planner (B7).
+ * created by {@code docgen plan "<request>"}.
  */
 @Command(
     name = "task",
@@ -294,14 +294,8 @@ public final class TaskCommand implements Callable<Integer> {
       Output output = context.output();
       if (output.json()) {
         output.json(cancelled);
-      } else if (cancelled.state().equals(TaskState.CANCELLED.name())) {
-        output.line(Style.GREEN, "Cancelled task " + id + ".");
       } else {
-        // From B7 a running step stops at its next check (the API answers 202): say what was
-        // asked, and where the task stands now, rather than claim it is over.
-        output.line(
-            Style.GREEN,
-            "Cancellation requested for task " + id + ": it is " + cancelled.state() + " for now.");
+        output.line(Style.GREEN, "Cancelled task " + id + ".");
       }
       return ExitCodes.OK;
     }
@@ -311,7 +305,8 @@ public final class TaskCommand implements Callable<Integer> {
   @Command(
       name = "resume",
       description = {
-        "Resume a task interrupted by a crash or a shutdown.",
+        "Go on with a task that was interrupted or failed for a cause that can be fixed.",
+        "Waits while the agents work and shows the plan they make.",
         "Files the task changed before stopping are checked first; if any changed since, the task"
             + " stays as it is and the files are listed."
       })
@@ -330,22 +325,21 @@ public final class TaskCommand implements Callable<Integer> {
     public Integer call() {
       Gateway gateway = context.gateway();
       TaskView task = new TaskResolver(gateway).resolve(reference);
+      TaskFollower follower = TaskFollower.fromNow(context, task);
       TaskView resumed = gateway.resume(UUID.fromString(task.id()));
       Output output = context.output();
-      if (output.json()) {
-        output.json(resumed);
-        return ExitCodes.OK;
+      if (!output.json()) {
+        output.line(
+            Style.GREEN,
+            "Resumed task "
+                + Formats.shortId(resumed.id())
+                + ": now "
+                + resumed.state()
+                + ", "
+                + TaskFormats.progress(resumed.progress())
+                + ".");
       }
-      output.line(
-          Style.GREEN,
-          "Resumed task "
-              + Formats.shortId(resumed.id())
-              + ": now "
-              + resumed.state()
-              + ", "
-              + TaskFormats.progress(resumed.progress())
-              + ".");
-      return ExitCodes.OK;
+      return follower.run();
     }
   }
 

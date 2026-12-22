@@ -2,6 +2,8 @@ package io.github.brunocorreiadev.docgen.cli.core;
 
 import io.github.brunocorreiadev.docgen.api.error.ErrorCode;
 import io.github.brunocorreiadev.docgen.api.error.Problem;
+import io.github.brunocorreiadev.docgen.api.model.AgentActivityView;
+import io.github.brunocorreiadev.docgen.api.model.AgentView;
 import io.github.brunocorreiadev.docgen.api.model.ApprovalDecision;
 import io.github.brunocorreiadev.docgen.api.model.ArchitectureView;
 import io.github.brunocorreiadev.docgen.api.model.DependencyListView;
@@ -21,6 +23,7 @@ import io.github.brunocorreiadev.docgen.api.model.SearchResultView;
 import io.github.brunocorreiadev.docgen.api.model.SnippetResultView;
 import io.github.brunocorreiadev.docgen.api.model.StatusView;
 import io.github.brunocorreiadev.docgen.api.model.SyncReportView;
+import io.github.brunocorreiadev.docgen.api.model.TaskCreate;
 import io.github.brunocorreiadev.docgen.api.model.TaskPageView;
 import io.github.brunocorreiadev.docgen.api.model.TaskTransitionView;
 import io.github.brunocorreiadev.docgen.api.model.TaskView;
@@ -79,7 +82,7 @@ public final class RemoteGateway implements Gateway {
 
   /**
    * Longest wait for one answer. The first search in a large repository is the slowest call; the
-   * long work of agents (B7) runs in the background and is followed through events, not here.
+   * long work of the agents runs in the server's background; the CLI asks about it in short calls.
    */
   static final Duration REQUEST_TIMEOUT = Duration.ofMinutes(2);
 
@@ -188,6 +191,24 @@ public final class RemoteGateway implements Gateway {
   }
 
   @Override
+  public TaskView createTask(TaskCreate request) {
+    return post("/tasks", request, TaskView.class);
+  }
+
+  @Override
+  public List<AgentActivityView> activity(UUID taskId, int after, int limit) {
+    Query query = new Query().add("after", after).add("limit", limit);
+    return send(
+        request("/tasks/" + taskId + "/activity" + query).GET().build(),
+        new TypeReference<List<AgentActivityView>>() {});
+  }
+
+  @Override
+  public List<AgentView> agents() {
+    return send(request("/agents").GET().build(), new TypeReference<List<AgentView>>() {});
+  }
+
+  @Override
   public TaskPageView tasks(TaskFilter filter) {
     Query query =
         new Query()
@@ -238,7 +259,7 @@ public final class RemoteGateway implements Gateway {
         TaskView.class);
   }
 
-  /** 202 Accepted: the body is the task as it stands, which may not be cancelled yet (B7). */
+  /** 202 Accepted: the body is the cancelled task; its agent may take a moment to stop. */
   @Override
   public TaskView cancel(UUID taskId) {
     return post("/tasks/" + taskId + "/cancel", null, TaskView.class);
@@ -481,7 +502,7 @@ public final class RemoteGateway implements Gateway {
       return ExitCodes.FAILURE;
     }
     return switch (known) {
-      case VALIDATION_FAILED, PAYLOAD_TOO_LARGE -> ExitCodes.USAGE;
+      case VALIDATION_FAILED, PAYLOAD_TOO_LARGE, MODEL_NOT_CHOSEN -> ExitCodes.USAGE;
       case NOT_FOUND -> ExitCodes.NOT_FOUND;
       case INVALID_STATE,
           APPROVAL_OUTDATED,
@@ -545,6 +566,7 @@ public final class RemoteGateway implements Gateway {
       case "REPOSITORY_UNAVAILABLE" ->
           "Put the repository back where it was registered and run the command again.";
       case "PROJECT_EXISTS" -> "Run 'docgen project list' to find it.";
+      case "MODEL_NOT_CHOSEN" -> AgentHints.MODEL_NOT_CHOSEN;
       case "TASK_ACTIVE" -> "Cancel it with 'docgen task cancel <task>' first.";
       default -> serverHint(code, problem);
     };

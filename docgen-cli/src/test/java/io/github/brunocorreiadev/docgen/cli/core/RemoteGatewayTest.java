@@ -138,7 +138,7 @@ class RemoteGatewayTest {
     remote.rejectPlan(rejected, 1, "Split the first step");
     assertThat(local.transitions(rejected).getLast().reason()).isEqualTo("Split the first step");
 
-    // 202 Accepted with the task in the body: before B7 it is already cancelled.
+    // 202 Accepted with the cancelled task in the body.
     assertThat(remote.cancel(cancelled).state()).isEqualTo("CANCELLED");
   }
 
