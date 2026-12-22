@@ -7,6 +7,8 @@ import static org.assertj.core.api.Assertions.tuple;
 import io.github.brunocorreiadev.docgen.backend.BackendContext;
 import io.github.brunocorreiadev.docgen.backend.audit.AuditEventInfo;
 import io.github.brunocorreiadev.docgen.backend.audit.AuditService;
+import io.github.brunocorreiadev.docgen.backend.events.EventLog;
+import io.github.brunocorreiadev.docgen.backend.events.EventRecord;
 import io.github.brunocorreiadev.docgen.backend.memory.MemoryException.Reason;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskService;
 import io.github.brunocorreiadev.docgen.backend.workspace.ProjectService;
@@ -14,6 +16,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
@@ -188,6 +191,109 @@ class MemoryWritingTest {
   }
 
   // --- the agents -------------------------------------------------------------------------------
+
+  @Test
+  void aTaskHasOneReportWhichIsBroughtUpToDateButNeverOverTheUsersWords() throws IOException {
+    UUID project = newProject("Reports");
+    UUID task = tasks.create(project, "Add rate limiting").id();
+    Path vault = newVault();
+    memory.connect(new VaultConnection(vault.toString(), List.of(), false));
+
+    NoteDetail report = memory.taskReport(project, task, "Task 1: limits", "Interrupted.");
+    NoteDetail again = memory.taskReport(project, task, "Task 1: limits", "Completed.");
+
+    assertThat(report.info().origin()).isEqualTo(NoteOrigin.TASK);
+    assertThat(report.info().state()).isEqualTo(NoteState.ACTIVE);
+    assertThat(again.info().id()).isEqualTo(report.info().id());
+    Path file = vault.resolve(again.info().path());
+    assertThat(Files.readString(file))
+        .contains("source: \"task:" + task + "\"\n")
+        .endsWith("Completed.");
+
+    Files.writeString(file, Files.readString(file).replace("Completed.", "Completed, by me."));
+    memory.sync();
+    assertThat(memory.taskReport(project, task, "Task 1: limits", "Reviewed.").body())
+        .isEqualTo("Completed, by me.");
+    assertThat(Files.readString(file)).endsWith("Completed, by me.");
+  }
+
+  @Test
+  void aNoteWithTheSameTitleOrWordsIsFoundBeforeAnotherIsWritten() throws IOException {
+    UUID project = newProject("Similar");
+    UUID other = newProject("Elsewhere");
+    UUID task = tasks.create(project, "Limit requests").id();
+    NoteDetail known =
+        memory.create(
+            new NoteContent(
+                MemoryCategory.DECISION,
+                project,
+                "Leaky limiter",
+                "Requests are limited with a leaky limiter kept in Redis."));
+    NoteDetail proposal =
+        memory.agentWrite(
+            new NoteContent(
+                MemoryCategory.PROBLEM, project, "Clock skew", "Servers disagree about the time."),
+            task);
+    memory.taskReport(project, task, "Task: limit", "The gateway answers 429 to noisy clients.");
+
+    // Same title in another category, almost the same words, and a proposal nobody approved yet.
+    assertThat(similar(MemoryCategory.CONTEXT, project, "leaky LIMITER!", "Something else."))
+        .contains(known.info().id());
+    assertThat(
+            similar(
+                MemoryCategory.DECISION,
+                project,
+                "Leaky limiter rules",
+                "The requests are limited with a leaky limiter in Redis."))
+        .contains(known.info().id());
+    assertThat(
+            similar(
+                MemoryCategory.CONTEXT, project, "Time", "Servers disagree about the clock time."))
+        .contains(proposal.info().id());
+
+    assertThat(similar(MemoryCategory.DECISION, project, "Redis", "Redis also keeps sessions."))
+        .as("one word in common is not the same note")
+        .isEmpty();
+    assertThat(
+            similar(
+                MemoryCategory.CONTEXT,
+                project,
+                "Noisy clients",
+                "The gateway answers 429 to noisy clients."))
+        .as("the report of a task is no reason to keep nothing of it")
+        .isEmpty();
+    assertThat(similar(MemoryCategory.DECISION, other, "Leaky limiter", "Requests are limited."))
+        .as("another project's note")
+        .isEmpty();
+    assertThat(memory.agentNotes(task))
+        .extracting(NoteInfo::id)
+        .containsExactly(proposal.info().id());
+  }
+
+  @Test
+  void whoeverFollowsTheEventsLearnsOfAChangeWithoutItsText() throws IOException {
+    EventLog events = backend.bean(EventLog.class);
+    UUID project = newProject("Followed");
+    long before = events.newest();
+    NoteDetail proposal =
+        memory.agentWrite(
+            new NoteContent(MemoryCategory.CONTEXT, project, "Hidden title", "Hidden body."), null);
+    memory.approve(proposal.info().id());
+    memory.connect(new VaultConnection(newVault().toString(), List.of(), false));
+
+    List<EventRecord> seen = events.after(before, events.newest(), null, 50);
+    assertThat(seen)
+        .extracting(EventRecord::type)
+        .containsExactly("memory.note_changed", "memory.note_changed", "memory.status_changed");
+    assertThat(seen.get(0).payload()).contains("PROPOSED", proposal.info().id().toString());
+    assertThat(seen.get(1).payload()).contains("APPROVED");
+    assertThat(seen.toString()).doesNotContain("Hidden");
+  }
+
+  private static Optional<UUID> similar(
+      MemoryCategory category, UUID project, String title, String body) {
+    return memory.similar(new NoteContent(category, project, title, body)).map(NoteInfo::id);
+  }
 
   @Test
   void anAgentWritesSessionNotesDirectlyAndProposesTheRest() throws IOException {

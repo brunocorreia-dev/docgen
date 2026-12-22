@@ -1,5 +1,7 @@
 package io.github.brunocorreiadev.docgen.backend.memory;
 
+import io.github.brunocorreiadev.docgen.backend.events.EventLog;
+import io.github.brunocorreiadev.docgen.backend.events.EventType;
 import jakarta.persistence.EntityManager;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -55,6 +57,7 @@ class VaultScanner {
   private final ProjectFolders folders;
   private final MemoryProperties properties;
   private final MemorySources sources;
+  private final EventLog events;
   private final EntityManager entities;
   private final TransactionTemplate transactions;
   private final Clock clock;
@@ -66,6 +69,7 @@ class VaultScanner {
       ProjectFolders folders,
       MemoryProperties properties,
       MemorySources sources,
+      EventLog events,
       EntityManager entities,
       PlatformTransactionManager transactionManager,
       Clock clock) {
@@ -75,6 +79,7 @@ class VaultScanner {
     this.folders = folders;
     this.properties = properties;
     this.sources = sources;
+    this.events = events;
     this.entities = entities;
     this.transactions = new TransactionTemplate(transactionManager);
     this.clock = clock;
@@ -151,6 +156,9 @@ class VaultScanner {
         }
       }
       sources.synced(vault.id(), scan.now);
+      if (scan.added + scan.updated + scan.removed > 0) {
+        events.append(EventType.MEMORY_STATUS_CHANGED, null, Map.of("connected", true));
+      }
     });
     log.info(
         "memory scan: {} files, {} added, {} updated, {} removed, {} skipped{}",

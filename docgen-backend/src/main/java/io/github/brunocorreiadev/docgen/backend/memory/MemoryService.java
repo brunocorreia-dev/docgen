@@ -2,6 +2,8 @@ package io.github.brunocorreiadev.docgen.backend.memory;
 
 import io.github.brunocorreiadev.docgen.backend.audit.Actor;
 import io.github.brunocorreiadev.docgen.backend.audit.AuditService;
+import io.github.brunocorreiadev.docgen.backend.events.EventLog;
+import io.github.brunocorreiadev.docgen.backend.events.EventType;
 import io.github.brunocorreiadev.docgen.backend.files.AuthorizedWriter;
 import io.github.brunocorreiadev.docgen.backend.files.RepositoryPathException;
 import io.github.brunocorreiadev.docgen.backend.files.RepositoryPathPolicy;
@@ -17,6 +19,7 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -29,6 +32,7 @@ import java.util.UUID;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -58,6 +62,12 @@ public class MemoryService {
   /** Most folders outside {@code DocGen/} a user may include (D-40). */
   public static final int MAX_INCLUDED_FOLDERS = 20;
 
+  /** Notes with this share of their words in common say the same (D-49). */
+  private static final double SIMILAR = 0.6;
+
+  /** Far more than an agent's note has; bounds the query. */
+  private static final int MAX_COMPARED_TERMS = 1000;
+
   private final MemoryNoteRepository notes;
   private final NoteSearch search;
   private final LexicalIndex index;
@@ -72,6 +82,7 @@ public class MemoryService {
   private final ProjectService projects;
   private final TaskService tasks;
   private final AuditService audit;
+  private final EventLog events;
   private final Clock clock;
   private final TransactionTemplate transactions;
   private final TransactionTemplate reads;
@@ -95,6 +106,7 @@ public class MemoryService {
       ProjectService projects,
       TaskService tasks,
       AuditService audit,
+      EventLog events,
       Clock clock,
       PlatformTransactionManager transactionManager) {
     this.notes = notes;
@@ -111,6 +123,7 @@ public class MemoryService {
     this.projects = projects;
     this.tasks = tasks;
     this.audit = audit;
+    this.events = events;
     this.clock = clock;
     this.transactions = new TransactionTemplate(transactionManager);
     this.reads = new TransactionTemplate(transactionManager);
@@ -166,10 +179,81 @@ public class MemoryService {
   }
 
   /**
-   * Records a note for an agent (the Memory Agent, or the task flow's session report). In an
-   * automatic category ({@code docgen.memory.automatic-categories}) it is part of the memory at
-   * once; in any other category it is a proposal the user approves or rejects. Check the returned
-   * state.
+   * Records what a task did, written by the task flow and not by a model (D-49). A task has one
+   * report: when its end runs again after an interruption, the report is brought up to date, unless
+   * the user changed it in the vault meanwhile, which is then kept.
+   *
+   * @throws MemoryException {@code NOTE_EXISTS} when another note has the same title
+   */
+  public NoteDetail taskReport(UUID projectId, UUID taskId, String title, String body) {
+    Objects.requireNonNull(taskId, "taskId");
+    NoteContent checked = checked(new NoteContent(MemoryCategory.SESSION, projectId, title, body));
+    requireTask(taskId);
+    return locked(() -> {
+      MemoryNote report =
+          notes
+              .findByTaskIdAndOriginAndCategory(taskId, NoteOrigin.TASK, MemoryCategory.SESSION)
+              .stream()
+              .findFirst()
+              .orElse(null);
+      if (report == null) {
+        return add(checked, Actor.SYSTEM, NoteOrigin.TASK, taskId);
+      }
+      if (!report.editedOutside() && !checked.equals(report.contentOf())) {
+        report.content(checked);
+        if (report.state() == NoteState.ACTIVE) {
+          placeAgain(report);
+        }
+        report.touched(now());
+        save(report);
+        record(Actor.SYSTEM, "MEMORY_NOTE_UPDATED", report, taskId, Map.of());
+      }
+      return NoteDetail.of(report);
+    });
+  }
+
+  /**
+   * A note that already says what {@code content} would: one of the project with the same title, or
+   * one with almost the same words. Asked before an agent writes a new note, so that the user does
+   * not approve the same knowledge twice (D-45, D-49).
+   */
+  public Optional<NoteInfo> similar(NoteContent content) {
+    NoteContent checked = checked(content);
+    String key = NoteText.titleKey(checked.title());
+    Set<String> terms =
+        IndexedText.of(checked.title(), checked.body()).frequencies().keySet().stream()
+            .limit(MAX_COMPARED_TERMS)
+            .collect(Collectors.toSet());
+    refresh();
+    return reads.execute(status -> {
+      Optional<MemoryNote> named =
+          notes.findByTitleKeyAndProjectId(key, checked.projectId()).stream()
+              .filter(
+                  note -> note.revisionOf() == null && note.category() != MemoryCategory.SESSION)
+              .findFirst();
+      if (named.isPresent()) {
+        return named.map(NoteInfo::of);
+      }
+      // The share of the words of both that they have in common.
+      return index.sharing(terms, checked.projectId()).stream()
+          .filter(
+              other -> other.shared() >= SIMILAR * (terms.size() + other.own() - other.shared()))
+          .max(Comparator.comparingInt(LexicalIndex.Shared::shared))
+          .flatMap(other -> notes.findById(other.noteId()))
+          .map(NoteInfo::of);
+    });
+  }
+
+  /** The notes agents proposed or wrote while they worked on a task. */
+  public List<NoteInfo> agentNotes(UUID taskId) {
+    return reads.execute(status ->
+        notes.findByTaskIdAndOrigin(taskId, NoteOrigin.AGENT).stream().map(NoteInfo::of).toList());
+  }
+
+  /**
+   * Records a note for an agent. In an automatic category ({@code
+   * docgen.memory.automatic-categories}) it is part of the memory at once; in any other category it
+   * is a proposal the user approves or rejects. Check the returned state.
    *
    * @param taskId the task the agent is working on, or null outside a task
    * @throws MemoryException {@code NOTE_EXISTS} when a note or a proposal with the same category,
@@ -178,29 +262,27 @@ public class MemoryService {
   public NoteDetail agentWrite(NoteContent content, UUID taskId) {
     NoteContent checked = checked(content);
     requireTask(taskId);
-    return locked(() -> {
-      requireNoDuplicate(checked, null);
-      boolean direct = automatic(checked.category());
-      MemoryNote note =
-          MemoryNote.managed(
-              UUID.randomUUID(),
-              direct ? NoteState.ACTIVE : NoteState.PROPOSED,
-              checked,
-              NoteOrigin.AGENT,
-              taskId,
-              now());
-      if (direct) {
-        placeNew(note);
-      }
-      save(note);
-      record(
-          Actor.AGENT,
-          direct ? "MEMORY_NOTE_CREATED" : "MEMORY_NOTE_PROPOSED",
-          note,
-          taskId,
-          Map.of());
-      return NoteDetail.of(note);
-    });
+    return locked(() -> add(checked, Actor.AGENT, NoteOrigin.AGENT, taskId));
+  }
+
+  /** A new note nobody typed: part of the memory at once only in an automatic category. */
+  private NoteDetail add(NoteContent checked, Actor actor, NoteOrigin origin, UUID taskId) {
+    requireNoDuplicate(checked, null);
+    boolean direct = automatic(checked.category());
+    MemoryNote note =
+        MemoryNote.managed(
+            UUID.randomUUID(),
+            direct ? NoteState.ACTIVE : NoteState.PROPOSED,
+            checked,
+            origin,
+            taskId,
+            now());
+    if (direct) {
+      placeNew(note);
+    }
+    save(note);
+    record(actor, direct ? "MEMORY_NOTE_CREATED" : "MEMORY_NOTE_PROPOSED", note, taskId, Map.of());
+    return NoteDetail.of(note);
   }
 
   /**
@@ -438,6 +520,7 @@ public class MemoryService {
         detail.put("includedFolders", included.size());
         detail.put("exported", exported);
         audit.record(Actor.USER, "MEMORY_VAULT_CONNECTED", null, null, detail);
+        events.append(EventType.MEMORY_STATUS_CHANGED, null, Map.of("connected", true));
         return new VaultConnected(statusNow(), exported, sync);
       });
     } finally {
@@ -460,6 +543,7 @@ public class MemoryService {
       Map<String, Object> detail = new LinkedHashMap<>();
       detail.put("forgottenNotes", forgotten);
       audit.record(Actor.USER, "MEMORY_VAULT_DISCONNECTED", null, null, detail);
+      events.append(EventType.MEMORY_STATUS_CHANGED, null, Map.of("connected", false));
       return statusNow();
     });
   }
@@ -824,7 +908,7 @@ public class MemoryService {
     return notes.findById(id).orElseThrow(() -> MemoryException.notFound(id));
   }
 
-  /** The audit trail keeps what happened to which note, never the note's text. */
+  /** The audit trail and the event say what happened to which note, never the note's text. */
   private void record(
       Actor actor, String action, MemoryNote note, UUID taskId, Map<String, Object> more) {
     Map<String, Object> detail = new LinkedHashMap<>();
@@ -833,6 +917,12 @@ public class MemoryService {
     detail.put("store", note.store().name());
     detail.putAll(more);
     audit.record(actor, action, note.projectId(), taskId, detail);
+    Map<String, Object> changed = new LinkedHashMap<>();
+    changed.put("noteId", note.id().toString());
+    changed.put("projectId", note.projectId() == null ? null : note.projectId().toString());
+    // MEMORY_NOTE_CREATED, MEMORY_PROPOSAL_APPROVED: the last word is the change.
+    changed.put("change", action.substring(action.lastIndexOf('_') + 1));
+    events.append(EventType.MEMORY_NOTE_CHANGED, taskId, changed);
   }
 
   private Instant now() {

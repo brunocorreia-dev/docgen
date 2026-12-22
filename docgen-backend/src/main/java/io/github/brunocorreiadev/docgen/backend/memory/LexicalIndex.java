@@ -5,6 +5,7 @@ import io.github.brunocorreiadev.docgen.backend.search.Terms;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -48,6 +49,32 @@ class LexicalIndex {
       jdbc.batchUpdate(
           "INSERT INTO memory_index_term (term, note_id, frequency) VALUES (?, ?, ?)", rows);
     }
+  }
+
+  /** A note that shares terms with a text: how many, and how many distinct ones it has itself. */
+  record Shared(UUID noteId, int shared, int own) {}
+
+  /**
+   * The notes a new one about the project could repeat, with the terms they share with it.
+   * Proposals count, since approving one would make it knowledge; session reports do not, because
+   * they tell what happened to whoever wrote the text being compared.
+   *
+   * @param terms distinct, already folded terms
+   */
+  List<Shared> sharing(Collection<String> terms, UUID projectId) {
+    if (terms.isEmpty()) {
+      return List.of();
+    }
+    List<Object> args = new ArrayList<>(terms);
+    args.add(projectId);
+    return jdbc.query(
+        "SELECT n.id, COUNT(*), (SELECT COUNT(*) FROM memory_index_term o WHERE o.note_id = n.id)"
+            + " FROM memory_index_term t JOIN memory_note n ON n.id = t.note_id WHERE t.term IN ("
+            + String.join(", ", Collections.nCopies(terms.size(), "?"))
+            + ") AND (n.project_id = ? OR n.project_id IS NULL) AND n.revision_of IS NULL"
+            + " AND (n.category IS NULL OR n.category <> 'SESSION') GROUP BY n.id",
+        (rs, row) -> new Shared(rs.getObject(1, UUID.class), rs.getInt(2), rs.getInt(3)),
+        args.toArray());
   }
 
   /**
