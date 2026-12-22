@@ -14,6 +14,8 @@ import io.github.brunocorreiadev.docgen.backend.executions.FileChange;
 import io.github.brunocorreiadev.docgen.backend.executions.OperationInfo;
 import io.github.brunocorreiadev.docgen.backend.executions.OperationKind;
 import io.github.brunocorreiadev.docgen.backend.executions.UnifiedDiff;
+import io.github.brunocorreiadev.docgen.backend.memory.MemoryService;
+import io.github.brunocorreiadev.docgen.backend.memory.NoteState;
 import io.github.brunocorreiadev.docgen.backend.reviews.Finding;
 import io.github.brunocorreiadev.docgen.backend.reviews.FindingSource;
 import io.github.brunocorreiadev.docgen.backend.reviews.ReviewInfo;
@@ -138,6 +140,11 @@ class AgentsWithEngineTest {
           .extracting(Finding::source)
           .as("DocGen has nothing to add: it was verified, and all of it was shown")
           .containsOnly(FindingSource.MODEL);
+
+      assertThat(backend.bean(MemoryService.class).agentNotes(id))
+          .as("what the Memory Agent proposed")
+          .isNotEmpty()
+          .allMatch(note -> note.state() == NoteState.PROPOSED);
 
       // The plan of the fake provider only changes documentation, so the Documenter had no step.
       ProjectContext context = backend.bean(ProjectContext.class);

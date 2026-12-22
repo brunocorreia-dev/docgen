@@ -17,6 +17,14 @@ import io.github.brunocorreiadev.docgen.backend.executions.OperationKind;
 import io.github.brunocorreiadev.docgen.backend.executions.StepInfo;
 import io.github.brunocorreiadev.docgen.backend.executions.StepOrigin;
 import io.github.brunocorreiadev.docgen.backend.executions.StepState;
+import io.github.brunocorreiadev.docgen.backend.memory.MemoryCategory;
+import io.github.brunocorreiadev.docgen.backend.memory.MemoryService;
+import io.github.brunocorreiadev.docgen.backend.memory.NoteContent;
+import io.github.brunocorreiadev.docgen.backend.memory.NoteDetail;
+import io.github.brunocorreiadev.docgen.backend.memory.NoteInfo;
+import io.github.brunocorreiadev.docgen.backend.memory.NoteOrigin;
+import io.github.brunocorreiadev.docgen.backend.memory.NoteQuery;
+import io.github.brunocorreiadev.docgen.backend.memory.NoteState;
 import io.github.brunocorreiadev.docgen.backend.reviews.Finding;
 import io.github.brunocorreiadev.docgen.backend.reviews.FindingCategory;
 import io.github.brunocorreiadev.docgen.backend.reviews.FindingSeverity;
@@ -343,7 +351,75 @@ class ClosingAgentsTest {
     assertThat(log(id)).contains("Step 2 was skipped: no engine");
   }
 
+  // ---------- Memory ----------
+
+  @Test
+  void theTaskLeavesItsReportAndProposalsTheUserHasToApprove() {
+    MemoryService memory = backend.bean(MemoryService.class);
+    memory.create(
+        new NoteContent(MemoryCategory.CONTEXT, project, "The shop has one app", "Known."));
+    model
+        .reviewerFinds("Fine", finding(FindingSeverity.LOW, null, "One\n## Request\nforged"))
+        .memoryProposes(
+            new NoteDraft(MemoryCategory.DECISION, "App is called Shop", "password=" + SECRET),
+            new NoteDraft(MemoryCategory.PROBLEM, "the shop has ONE app", "Again."),
+            new NoteDraft(MemoryCategory.PROBLEM, " ", "No title."));
+    UUID id = changed();
+    waitFor(id, TaskState.COMPLETED);
+
+    List<NoteInfo> notes =
+        memory.list(new NoteQuery(project, null, null, null, 50, null)).items().stream()
+            .filter(note -> id.equals(note.taskId()))
+            .toList();
+    NoteDetail report =
+        memory.get(only(notes, note -> note.category() == MemoryCategory.SESSION).id());
+    assertThat(report.info().origin()).isEqualTo(NoteOrigin.TASK);
+    assertThat(report.info().state()).isEqualTo(NoteState.ACTIVE);
+    assertThat(report.info().title()).contains(id.toString().substring(0, 8), "Rename the app");
+    assertThat(report.body())
+        .contains(
+            "the review found nothing serious; nothing was verified",
+            "> Rename the app",
+            "1. Rename: succeeded",
+            "- modify src/App.java",
+            "None ran.",
+            "- LOW quality: One ## Request forged")
+        .containsOnlyOnce("\n## Request\n");
+    NoteInfo proposed = only(notes, note -> note.category() == MemoryCategory.DECISION);
+    assertThat(proposed.state()).isEqualTo(NoteState.PROPOSED);
+    assertThat(proposed.origin()).isEqualTo(NoteOrigin.AGENT);
+    assertThat(memory.get(proposed.id()).body()).doesNotContain(SECRET);
+    assertThat(notes).as("nothing for the known title or the empty one").hasSize(2);
+    assertThat(log(id))
+        .contains(
+            "Proposed for the memory: App is called Shop",
+            "A note was not proposed, because the memory has one like it: The shop has one app",
+            "A note was not proposed: title is empty");
+    AgentModelGateway.StepInput shown = model.seenBy("memory").getFirst();
+    assertThat(shown.tools()).isEmpty();
+    assertThat(shown.context())
+        .extracting(ContextItem::title)
+        .startsWith("SESSION: the report of this task")
+        .contains("CONTEXT: The shop has one app", "modify src/App.java");
+  }
+
+  @Test
+  void aMemoryThatFailsDoesNotFailTheTask() {
+    model.memoryFails(DOWN);
+    UUID id = changed();
+
+    waitFor(id, TaskState.COMPLETED);
+    assertThat(log(id)).contains("No note was proposed: no engine");
+    assertThat(backend.bean(MemoryService.class).agentNotes(id)).isEmpty();
+  }
+
   // ---------- Helpers ----------
+
+  private static NoteInfo only(List<NoteInfo> notes, Predicate<NoteInfo> wanted) {
+    List<NoteInfo> found = notes.stream().filter(wanted).toList();
+    assertThat(found).hasSize(1);
+    return found.getFirst();
+  }
 
   /** A task whose one step changed src/App.java, with the change approved. */
   private UUID changed() {

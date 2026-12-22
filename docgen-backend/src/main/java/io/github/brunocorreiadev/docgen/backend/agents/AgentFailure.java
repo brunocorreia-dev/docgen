@@ -1,5 +1,7 @@
 package io.github.brunocorreiadev.docgen.backend.agents;
 
+import io.github.brunocorreiadev.docgen.backend.knowledge.KnowledgeException;
+import io.github.brunocorreiadev.docgen.backend.memory.MemoryException;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -19,6 +21,8 @@ final class AgentFailure extends RuntimeException {
 
   /** The model's answers did not become a valid outcome. The engine uses the same code. */
   static final String OUTPUT_INVALID = "OUTPUT_INVALID";
+
+  static final String REPOSITORY_UNAVAILABLE = "REPOSITORY_UNAVAILABLE";
 
   /** A defect of DocGen; the log has the details. */
   static final String INTERNAL_ERROR = "INTERNAL_ERROR";
@@ -51,6 +55,15 @@ final class AgentFailure extends RuntimeException {
       case AgentFailure failure -> failure;
       case AgentRun.Stopped stopped -> throw stopped;
       case TaskException refused -> throw refused; // Cancelled, or removed with its project.
+      case KnowledgeException unread ->
+          new AgentFailure(
+              REPOSITORY_UNAVAILABLE, "the project's repository cannot be read", unread);
+      // The message starts with the reason, which is the code here.
+      case MemoryException memory ->
+          new AgentFailure(
+              memory.reason().name(),
+              memory.getMessage().substring(memory.reason().name().length() + 2),
+              memory);
       default -> {
         log.error("An agent failed unexpectedly", e);
         yield new AgentFailure(INTERNAL_ERROR, "unexpected error; see the log", e);

@@ -38,6 +38,10 @@ class ChangeContexts {
   private static final double DOCUMENT_LIST_SHARE = 0.08;
   private static final double DOCUMENT_README_SHARE = 0.15;
 
+  private static final double KEEP_REPORT_SHARE = 0.25;
+  private static final double KEEP_NOTES_SHARE = 0.15;
+  private static final double KEEP_CHANGES_SHARE = 0.45;
+
   private static final double NOTES_SHARE = 0.06;
 
   /** Below this a diff says nothing, and the file is named as not shown instead. */
@@ -139,6 +143,26 @@ class ChangeContexts {
           }
         });
     items.addAll(notes(task, share(budget, NOTES_SHARE)));
+    return new TaskContext(budget, items, Map.of());
+  }
+
+  /**
+   * @param report what the task did, as the memory keeps it
+   */
+  TaskContext forNotes(TaskInfo task, String report, Changes changes, Toolbox.Session tools) {
+    int budget = budget(task, null, tools);
+    List<ContextItem> items = new ArrayList<>();
+    items.add(
+        new ContextItem(
+            ContextItem.Kind.NOTE,
+            "SESSION: the report of this task",
+            ToolText.cut(report, share(budget, KEEP_REPORT_SHARE))));
+    // The report itself would be the best match for the request: it is above already.
+    notes.find(task.projectId(), task.request(), share(budget, KEEP_NOTES_SHARE)).stream()
+        .filter(note -> !note.title().endsWith(TaskReport.title(task)))
+        .forEach(
+            note -> items.add(new ContextItem(ContextItem.Kind.NOTE, note.title(), note.body())));
+    items.addAll(changes(changes, share(budget, KEEP_CHANGES_SHARE), new ArrayList<>()));
     return new TaskContext(budget, items, Map.of());
   }
 

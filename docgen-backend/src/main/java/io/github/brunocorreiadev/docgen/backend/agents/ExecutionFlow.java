@@ -77,6 +77,7 @@ class ExecutionFlow {
   private final DebuggerAgent debugging;
   private final DocumenterAgent documenting;
   private final ReviewFlow reviews;
+  private final ClosingMemory memory;
   private final ArchitectureService architecture;
   private final Toolbox toolbox;
   private final AgentDesk desk;
@@ -99,6 +100,7 @@ class ExecutionFlow {
       DebuggerAgent debugging,
       DocumenterAgent documenting,
       ReviewFlow reviews,
+      ClosingMemory memory,
       ArchitectureService architecture,
       Toolbox toolbox,
       AgentDesk desk,
@@ -119,6 +121,7 @@ class ExecutionFlow {
     this.debugging = debugging;
     this.documenting = documenting;
     this.reviews = reviews;
+    this.memory = memory;
     this.architecture = architecture;
     this.toolbox = toolbox;
     this.desk = desk;
@@ -143,7 +146,12 @@ class ExecutionFlow {
         // Nothing changed since the verifications and the review, so neither runs again.
         workflow.advance(id, TaskState.VALIDATING, "the files are as they were verified");
         workflow.advance(id, TaskState.REVIEWING, "the files are as they were reviewed");
-        complete(id, "the user kept the result, with findings of the review still open");
+        complete(
+            run,
+            task,
+            project,
+            "the user kept the result, with findings of the review still open",
+            model);
         return;
       }
       case ACCEPTED, NONE -> {
@@ -537,10 +545,15 @@ class ExecutionFlow {
     } else {
       how = "no correction is left, and findings of the review are still open";
     }
-    complete(id, unverified ? how + "; nothing was verified" : how);
+    complete(run, task, project, unverified ? how + "; nothing was verified" : how, model);
   }
 
-  private void complete(UUID id, String how) {
+  /** The memory comes before the end: after it, nothing would pick up an interrupted run. */
+  private void complete(
+      AgentRun run, TaskInfo task, ProjectInfo project, String how, Supplier<String> model) {
+    UUID id = task.id();
+    memory.keep(run, task, project, how, model);
+    run.check();
     workflow.advance(id, TaskState.COMPLETED, how);
     log.info("Task {} is completed", id);
   }

@@ -14,6 +14,8 @@ import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.Documenter
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ErrorCode;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ExecutorStepRequest;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ExecutorStepResult;
+import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.MemoryNotesRequest;
+import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.MemoryNotesResult;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.PlannerStepRequest;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.PlannerStepResult;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ProposedChangeSet;
@@ -29,6 +31,7 @@ import io.github.brunocorreiadev.docgen.backend.engine.EngineStatus;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineUnavailableException;
 import io.github.brunocorreiadev.docgen.backend.executions.ChangeAction;
 import io.github.brunocorreiadev.docgen.backend.executions.ChangeDraft;
+import io.github.brunocorreiadev.docgen.backend.memory.MemoryCategory;
 import io.github.brunocorreiadev.docgen.backend.reviews.Finding;
 import io.github.brunocorreiadev.docgen.backend.reviews.FindingCategory;
 import io.github.brunocorreiadev.docgen.backend.reviews.FindingSeverity;
@@ -53,6 +56,7 @@ class EngineAgentGateway implements AgentModelGateway {
   static final String REVIEWER_OPERATION = "AGENT_REVIEWER";
   static final String DEBUGGER_OPERATION = "AGENT_DEBUGGER";
   static final String DOCUMENTER_OPERATION = "AGENT_DOCUMENTER";
+  static final String MEMORY_OPERATION = "AGENT_MEMORY";
   static final String ENGINE_UNAVAILABLE = "ENGINE_UNAVAILABLE";
 
   private final AiOperations ai;
@@ -147,6 +151,36 @@ class EngineAgentGateway implements AgentModelGateway {
             EngineClient::documenterStep);
     return answer(
         result.toolCalls(), result.changeSet() == null ? null : draft(result.changeSet()));
+  }
+
+  @Override
+  public List<NoteDraft> memoryNotes(StepInput input, AgentRun run) {
+    MemoryNotesResult result =
+        call(
+            run,
+            input.project().id(),
+            input.model(),
+            MEMORY_OPERATION,
+            MemoryNotesResult.class,
+            (client, operationId, events) ->
+                client.memoryNotes(
+                    new MemoryNotesRequest(
+                        operationId,
+                        input.model(),
+                        input.project().name(),
+                        input.request(),
+                        items(input.context()),
+                        input.contextWindow(),
+                        null),
+                    events));
+    return result.notes() == null
+        ? List.of()
+        : result.notes().stream()
+            .filter(note -> note.category() != null)
+            .map(note ->
+                new NoteDraft(
+                    MemoryCategory.valueOf(note.category().name()), note.title(), note.body()))
+            .toList();
   }
 
   private interface AgentCall {

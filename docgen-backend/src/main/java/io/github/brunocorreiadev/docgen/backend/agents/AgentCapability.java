@@ -22,5 +22,7 @@ public enum AgentCapability {
   /** Reports findings about what was changed. The verdict is not its own: DocGen computes it. */
   REVIEW_CHANGES,
   /** Explains a failed verification and proposes a correction, which waits for the user. */
-  DIAGNOSE_FAILURES
+  DIAGNOSE_FAILURES,
+  /** Proposes notes for the memory, which nobody finds before the user approves them. */
+  PROPOSE_NOTES
 }

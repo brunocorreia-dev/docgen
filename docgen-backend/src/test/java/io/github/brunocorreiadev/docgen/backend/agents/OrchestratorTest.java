@@ -294,7 +294,7 @@ class OrchestratorTest {
     Files.move(repository, temp.resolve("moved"));
     UUID gone = orchestrator.submit(project, "x", "named").id();
     assertThat(waitFor(gone, TaskState.FAILED).failure().code())
-        .isEqualTo(Orchestrator.REPOSITORY_UNAVAILABLE);
+        .isEqualTo(AgentFailure.REPOSITORY_UNAVAILABLE);
   }
 
   private List<String> activity(UUID task) {

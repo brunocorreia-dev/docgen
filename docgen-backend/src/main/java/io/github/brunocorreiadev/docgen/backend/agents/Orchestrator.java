@@ -56,7 +56,6 @@ import org.springframework.transaction.event.TransactionalEventListener;
 public class Orchestrator implements AutoCloseable {
 
   static final String MODEL_NOT_CHOSEN = "MODEL_NOT_CHOSEN";
-  static final String REPOSITORY_UNAVAILABLE = "REPOSITORY_UNAVAILABLE";
 
   private static final Duration CLOSE_WAIT = Duration.ofSeconds(10);
   private static final Logger log = LoggerFactory.getLogger(Orchestrator.class);
@@ -269,12 +268,14 @@ public class Orchestrator implements AutoCloseable {
       fail(id, e.code(), e.getMessage());
     } catch (TaskException e) {
       // Cancelled between two checks: the task is final and refuses everything else.
+      endReviews(id);
       if (!over(id)) {
         log.error("Task {} refused a step of its own workflow", id, e);
         fail(id, AgentFailure.INTERNAL_ERROR, "DocGen could not go on with the task; see the log");
       }
     } catch (KnowledgeException e) {
-      fail(id, REPOSITORY_UNAVAILABLE, "the project's repository cannot be read");
+      AgentFailure failure = AgentFailure.of(e);
+      fail(id, failure.code(), failure.getMessage());
     } catch (RuntimeException e) {
       endReviews(id);
       if (!over(id)) {
@@ -380,7 +381,7 @@ public class Orchestrator implements AutoCloseable {
     OpenedProject opened = projects.open(task.projectId());
     if (opened.repositoryStatus() != RepositoryStatus.AVAILABLE) {
       throw new AgentFailure(
-          REPOSITORY_UNAVAILABLE,
+          AgentFailure.REPOSITORY_UNAVAILABLE,
           "the project's repository is "
               + opened.repositoryStatus().name().toLowerCase(Locale.ROOT));
     }

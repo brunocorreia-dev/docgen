@@ -67,6 +67,8 @@ public class ScriptedModelGateway implements AgentModelGateway {
       new LinkedBlockingQueue<>();
   private final BlockingQueue<Supplier<AgentStep<ChangeDraft>>> documentation =
       new LinkedBlockingQueue<>();
+  private final BlockingQueue<Supplier<AgentStep<List<NoteDraft>>>> notes =
+      new LinkedBlockingQueue<>();
   private final Map<String, List<StepInput>> helpersSeen = new ConcurrentHashMap<>();
 
   @Override
@@ -82,6 +84,23 @@ public class ScriptedModelGateway implements AgentModelGateway {
   @Override
   public AgentStep<ChangeDraft> documenterStep(StepInput input, AgentRun run) {
     return helper("documenter", input, documentation, new ChangeDraft("Still true", List.of()));
+  }
+
+  @Override
+  public List<NoteDraft> memoryNotes(StepInput input, AgentRun run) {
+    return helper("memory", input, notes, List.<NoteDraft>of()).outcome();
+  }
+
+  ScriptedModelGateway memoryProposes(NoteDraft... proposed) {
+    notes.add(() -> new AgentStep<>(List.of(), List.of(proposed)));
+    return this;
+  }
+
+  ScriptedModelGateway memoryFails(RuntimeException failure) {
+    notes.add(() -> {
+      throw failure;
+    });
+    return this;
   }
 
   private <T> AgentStep<T> helper(

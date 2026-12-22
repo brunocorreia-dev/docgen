@@ -32,6 +32,9 @@ interface AgentModelGateway {
   /** One step of the Documenter; the same rules as {@link #plannerStep}. */
   AgentStep<ChangeDraft> documenterStep(StepInput input, AgentRun run);
 
+  /** The notes the Memory Agent proposes: one call, without tools. */
+  List<NoteDraft> memoryNotes(StepInput input, AgentRun run);
+
   /**
    * Everything one step of an agent that works on what was changed is given.
    *

@@ -97,4 +97,15 @@ class AgentConfiguration {
             AgentCapability.PROPOSE_CHANGES),
         properties.documenterSteps());
   }
+
+  @Bean
+  @Order(7)
+  AgentDefinition memoryDefinition() {
+    return new AgentDefinition(
+        "memory",
+        "Memory Agent",
+        "Proposes what a finished task leaves worth remembering. Sees no tool.",
+        Set.of(AgentCapability.PROPOSE_NOTES),
+        1);
+  }
 }
