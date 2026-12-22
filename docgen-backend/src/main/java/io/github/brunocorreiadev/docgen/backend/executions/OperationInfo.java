@@ -13,6 +13,7 @@ import java.util.UUID;
  * @param warnings what DocGen itself noticed
  * @param files what a change set or a deletion does; empty for a command
  * @param command what a command runs and how it ended; null for the other kinds
+ * @param correction the step a correction asks for; null for the other kinds
  * @param comment the user's words on a rejection, or why it could not be carried out
  */
 public record OperationInfo(
@@ -27,6 +28,7 @@ public record OperationInfo(
     List<String> warnings,
     List<FileSummary> files,
     CommandRun command,
+    CorrectionInfo correction,
     String comment,
     Instant createdAt,
     Instant decidedAt,

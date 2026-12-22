@@ -608,7 +608,9 @@ Este documento continua a numeração do [registro de decisões](../arquitetura/
      abertos. Isso também protege o usuário de um achado errado do modelo.
   2. **Etapas acrescentadas.** O plano aprovado não muda. A execução ganha etapas com `origin`: `PLAN`,
      `DOCUMENTATION` ou `CORRECTION`. O total de etapas da tarefa cresce junto, e uma etapa
-     acrescentada tem as mesmas regras de aprovação, checkpoint e retomada das outras.
+     acrescentada tem as mesmas regras de aprovação, checkpoint e retomada das outras. Uma exceção:
+     ninguém pediu a documentação, então ela não insiste. Recusada uma vez, é escrita de novo com as
+     palavras do usuário; recusada duas vezes, fica de fora e a tarefa segue.
   3. **O Debugger investiga; o Executor corrige.** O Debugger recebe a saída das verificações que
      falharam e o que a execução mudou, lê o que precisar e responde com a causa provável e uma
      correção (título, o que fazer, arquivos) — ou diz que mudar arquivos do projeto não resolve. Ele

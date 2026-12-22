@@ -122,9 +122,21 @@ class Task {
     correctionCount++;
   }
 
+  /** The user asked for more corrections than the limit allows. */
+  void forgetCorrections() {
+    correctionCount = 0;
+  }
+
+  /** The execution goes on after the last step of the plan. */
+  void stepAdded(Instant now) {
+    totalSteps = totalSteps + 1;
+    updatedAt = now;
+  }
+
   void planned(int steps, Instant now) {
     totalSteps = steps;
     completedSteps = 0;
+    correctionCount = 0; // The rounds are for getting one plan right.
     updatedAt = now;
   }
 

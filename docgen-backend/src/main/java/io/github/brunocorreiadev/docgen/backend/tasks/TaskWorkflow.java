@@ -41,7 +41,13 @@ public class TaskWorkflow {
   /** Failure code of a task that was running when DocGen stopped. Recoverable. */
   public static final String INTERRUPTED = "INTERRUPTED";
 
-  /** Failure code of a task that needed more correction rounds than allowed. Not recoverable. */
+  /** Failure code of a task whose result did not pass one of the project's verifications. */
+  public static final String VALIDATION_FAILED = "VALIDATION_FAILED";
+
+  /**
+   * Failure code of a task that needed more correction rounds than allowed. Recoverable (D-49): the
+   * user can correct by hand what is missing, and what they approved so far is not lost.
+   */
   public static final String ITERATION_LIMIT = "ITERATION_LIMIT";
 
   private static final Pattern SHA256 = Pattern.compile("[0-9a-f]{64}");
@@ -116,7 +122,7 @@ public class TaskWorkflow {
             task,
             ITERATION_LIMIT,
             "more than " + properties.maxCorrections() + " correction rounds",
-            false,
+            true,
             Actor.SYSTEM);
         return views.info(task);
       }
@@ -246,6 +252,37 @@ public class TaskWorkflow {
     if (state != expected) {
       throw TaskException.invalidState(id, state, "not " + expected);
     }
+  }
+
+  /** How many correction rounds the task still has. */
+  @Transactional(readOnly = true)
+  public int correctionsLeft(UUID id) {
+    return Math.max(properties.maxCorrections() - service.load(id).correctionCount(), 0);
+  }
+
+  /**
+   * Gives an {@code EXECUTING} task whose steps are all done one more (D-49).
+   *
+   * <p>With a step left to do, a resume compares the files again with what the earlier steps wrote.
+   * The user may have corrected some by hand since: they are recorded as they are now, or that
+   * resume would refuse to go on because of them.
+   *
+   * @param stepKey names the checkpoint this takes
+   */
+  @Transactional
+  public void addStep(UUID id, String stepKey) {
+    Task task = service.loadForUpdate(id);
+    if (task.state() != TaskState.EXECUTING) {
+      throw TaskException.invalidState(id, task.state(), "steps are added while EXECUTING");
+    }
+    if (task.totalSteps() == null || task.completedSteps() < task.totalSteps()) {
+      throw TaskException.invalidState(id, task.state(), "a step is not done yet");
+    }
+    task.stepAdded(transitions.now());
+    checkpoint(
+        id,
+        new CheckpointDraft(
+            stepKey, task.completedSteps(), Map.of(), service.touchedFilesNow(task).hashes()));
   }
 
   /** Shows which step runs now ({@code progress.currentStep}). */

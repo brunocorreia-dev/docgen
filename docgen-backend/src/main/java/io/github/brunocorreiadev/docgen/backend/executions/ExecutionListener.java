@@ -7,6 +7,7 @@ import io.github.brunocorreiadev.docgen.backend.tasks.TaskState;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskTransitioned;
 import java.time.Clock;
 import java.util.Locale;
+import java.util.Objects;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
@@ -64,7 +65,9 @@ class ExecutionListener {
     // A rejected deletion is left out and the step goes on; rejected changes are proposed again,
     // with the user's words (D-48).
     if (status == OperationStatus.WITHDRAWN
-        || (status == OperationStatus.REJECTED && operation.kind() == OperationKind.CHANGE_SET)) {
+        || (status == OperationStatus.REJECTED
+            && operation.kind() == OperationKind.CHANGE_SET
+            && !unwantedDocumentation(operation))) {
       workflow.askAgain(execution, operation);
     }
     if (decided.decision() != ApprovalState.WITHDRAWN) {
@@ -77,6 +80,27 @@ class ExecutionListener {
               + status.name().toLowerCase(Locale.ROOT)
               + " by the user");
     }
+  }
+
+  /**
+   * Nobody asked for the documentation step (D-49), so it does not insist: rejected twice, it is
+   * left out, and the user is not kept from the end of the task by it.
+   */
+  private boolean unwantedDocumentation(ExecutionOperation operation) {
+    boolean documents =
+        operation.stepIndex() != null
+            && steps
+                .findByExecutionIdAndIndex(operation.executionId(), operation.stepIndex())
+                .filter(step -> step.origin() == StepOrigin.DOCUMENTATION)
+                .isPresent();
+    return documents
+        && operations.findByExecutionIdOrderByNumberAsc(operation.executionId()).stream()
+                .filter(other ->
+                    Objects.equals(other.stepIndex(), operation.stepIndex())
+                        && other.kind() == OperationKind.CHANGE_SET
+                        && other.state() == OperationStatus.REJECTED)
+                .count()
+            > 1;
   }
 
   @EventListener
