@@ -46,7 +46,7 @@ class CommandsController {
       @PathVariable UUID projectId,
       @Valid @RequestBody CommandPolicyUpdate body,
       HttpServletRequest request) {
-    ApiPrincipal.requireToken(request);
+    ApiPrincipal.requireCommandLine(request);
     return CommandPolicyView.of(commands.setEnabled(projectId, body.enabled()));
   }
 
@@ -57,14 +57,14 @@ class CommandsController {
       @PathVariable String name,
       @Valid @RequestBody CommandDeclaration body,
       HttpServletRequest request) {
-    ApiPrincipal.requireToken(request);
+    ApiPrincipal.requireCommandLine(request);
     return CommandPolicyView.CommandView.of(commands.declare(projectId, body.draft(name)));
   }
 
   @DeleteMapping("/{name}")
   ResponseEntity<Void> remove(
       @PathVariable UUID projectId, @PathVariable String name, HttpServletRequest request) {
-    ApiPrincipal.requireToken(request);
+    ApiPrincipal.requireCommandLine(request);
     commands.remove(projectId, name);
     return ResponseEntity.noContent().build();
   }

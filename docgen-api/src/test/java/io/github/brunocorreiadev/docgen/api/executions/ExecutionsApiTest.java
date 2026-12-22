@@ -170,6 +170,49 @@ class ExecutionsApiTest {
         .doesNotContain("aaaa-bbbb-cccc");
   }
 
+  /**
+   * T-51: the GUI's development proxy adds the server token to what the page sends. The page still
+   * has no more power over the commands than a session has.
+   */
+  @Test
+  void theTokenIsNotEnoughForAPageBehindTheDevelopmentProxy() throws IOException {
+    CommandService commands = server.bean(CommandService.class);
+    commands.declare(project.id(), new CommandDraft("test", List.of("make"), 60, true, false));
+    String path = "/api/v1/projects/" + project.id() + "/commands";
+    String evil = "{\"line\":[\"evil\"],\"preapproved\":true}";
+    String origin = "http://127.0.0.1:" + server.port();
+    // What a browser adds by itself; a page can neither set nor remove any of them.
+    List<Map.Entry<String, String>> marks =
+        List.of(
+            Map.entry("Origin", origin),
+            Map.entry("Sec-Fetch-Site", "same-origin"),
+            Map.entry("Sec-Fetch-Mode", "cors"),
+            Map.entry("Sec-Fetch-Dest", "empty"));
+
+    for (Map.Entry<String, String> mark : marks) {
+      problem(proxied("PUT", path + "/evil", mark).json(evil).send(), 403, "TOKEN_REQUIRED");
+      problem(proxied("PUT", path + "/test", mark).json(evil).send(), 403, "TOKEN_REQUIRED");
+      problem(
+          proxied("PATCH", path, mark).json("{\"enabled\":true}").send(), 403, "TOKEN_REQUIRED");
+      problem(proxied("DELETE", path + "/test", mark).send(), 403, "TOKEN_REQUIRED");
+      ok(proxied("GET", path, mark).send(), 200);
+    }
+    assertThat(commands.policy(project.id()).enabled()).isFalse();
+    assertThat(commands.policy(project.id()).commands())
+        .singleElement()
+        .satisfies(command -> assertThat(command.line()).containsExactly("make"));
+
+    // The rest of the API goes on working through the proxy, as the frontend relies on.
+    allowWrites();
+    ok(
+        proxied("POST", "/api/v1/tasks/" + task + "/execute", Map.entry("Origin", origin)).send(),
+        201);
+  }
+
+  private RawHttp proxied(String method, String path, Map.Entry<String, String> mark) {
+    return server.call(method, path).header(mark.getKey(), mark.getValue());
+  }
+
   private void allowWrites() {
     ProjectService projects = server.bean(ProjectService.class);
     projects.setRepositoryWriteAllowed(project.id(), true);

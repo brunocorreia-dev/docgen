@@ -78,8 +78,10 @@ Condições para usar essa saída:
 - Ela não existe no build de produção. O fluxo da seção 1 continua sendo o da GUI entregue.
 - O servidor não registra o token em log, e o proxy também não deve registrar.
 
-**Diferença a lembrar:** com o token no proxy, a GUI em desenvolvimento consegue declarar comandos do
-projeto; com a sessão real do navegador, a mesma chamada responde `403 TOKEN_REQUIRED` (seção 11).
+**O token do proxy não dá mais poder que a sessão real:** declarar, remover e ligar comandos do projeto
+responde `403 TOKEN_REQUIRED` também por aqui (seção 11). O servidor reconhece o navegador por `Origin`
+e pelos cabeçalhos `Sec-Fetch-*`, que uma página não consegue mudar. Por isso o proxy **não pode
+removê-los**: reescrever `Origin`, como a seção 2 pede, está certo.
 
 Com o token, `POST /api/v1/session` não é necessário. O `EventSource` passa pelo proxy e recebe o
 mesmo cabeçalho.
@@ -314,6 +316,6 @@ fazer é mais uma.
 - **Sem revisão automática.** O Reviewer chega na B7.3. Até lá a tarefa passa por `REVIEWING` sem
   parar, e o motivo da transição diz isso. Não mostre "revisado".
 - **Comandos do projeto.** `GET /projects/{projectId}/commands` serve para mostrar. Declarar, remover e
-  ligar só pela CLI (`403 TOKEN_REQUIRED` numa sessão): não faça tela para isso.
+  ligar só pela CLI (`403 TOKEN_REQUIRED` para qualquer navegador): não faça tela para isso.
 - **Acompanhar.** Use os eventos da seção 5.1 como aviso e leia de novo `GET /executions/{executionId}`.
   O log completo está em `GET /executions/{executionId}/log`, com `after` como na atividade.

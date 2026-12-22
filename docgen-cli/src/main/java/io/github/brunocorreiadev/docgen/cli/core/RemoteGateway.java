@@ -624,7 +624,8 @@ public final class RemoteGateway implements Gateway {
           VAULT_NOT_CONNECTED,
           VAULT_UNAVAILABLE ->
           ExitCodes.CONFLICT;
-      // The CLI always sends the token, so TOKEN_REQUIRED means it reached something else.
+      // The CLI always sends the token and never looks like a browser, so TOKEN_REQUIRED means
+      // that it reached something else, or that a proxy in between changed the request.
       case DEPENDENCY_UNAVAILABLE,
           RATE_LIMITED,
           UNAUTHENTICATED,

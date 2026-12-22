@@ -23,7 +23,7 @@ alteração de arquivo, remoção e comando espera a aprovação do usuário ant
 | `GET /tasks/{taskId}/operations/{number}` | Uma operação com os diffs dos arquivos ou a saída do comando (`OperationDetail`): é o que o usuário lê antes de decidir |
 | `POST /tasks/{taskId}/replan` | Novo plano para uma tarefa que falhou. É a saída para `RESUME_CONFLICT` |
 | `GET /projects/{projectId}/commands` | Comandos que o projeto deixa o DocGen rodar (`CommandPolicy`) |
-| `PATCH /projects/{projectId}/commands`, `PUT` e `DELETE .../commands/{name}` | Ligar, declarar e remover comandos. **Só com o token do servidor, que é da CLI** |
+| `PATCH /projects/{projectId}/commands`, `PUT` e `DELETE .../commands/{name}` | Ligar, declarar e remover comandos. **Só pela CLI, com o token do servidor** |
 
 **O que muda no que já existia:**
 
@@ -38,8 +38,10 @@ alteração de arquivo, remoção e comando espera a aprovação do usuário ant
 
 - Novo código `409 WRITE_NOT_ALLOWED`: o projeto não permite escrita (`repositoryWriteAllowed`). Nada
   começa.
-- Novo código `403 TOKEN_REQUIRED`: a sessão do navegador não pode declarar, remover nem ligar
-  comandos. É intencional (D-48): uma sessão roubada não pode escolher o que roda no computador. **Não
+- Novo código `403 TOKEN_REQUIRED`: o navegador não pode declarar, remover nem ligar comandos, nem com
+  o token que o proxy de desenvolvimento acrescenta. É intencional (D-48): uma sessão roubada ou um
+  script na página não podem escolher o que roda no computador. O proxy precisa manter `Origin` e
+  `Sec-Fetch-*` na requisição; ele já faz isso. **Não
   faça tela para isso**; mostre os comandos e o comando da CLI que os altera.
 - Novos valores de `failure.code`: `VALIDATION_FAILED` (um comando de verificação falhou; não é o
   código HTTP de mesmo nome), `WRITE_FAILED`, `WRITE_NOT_ALLOWED` e outros motivos de escrita recusada.

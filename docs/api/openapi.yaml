@@ -396,8 +396,8 @@ paths:
       operationId: updateProjectCommands
       summary: Let the project's commands run, or stop them all
       description: |
-        **Only with the server token**, which the CLI has: a browser session answers
-        `403 TOKEN_REQUIRED`. Off until the user turns it on; turning it off keeps the declarations.
+        **Only from the CLI**, with the server token: a request that comes from a browser answers
+        `403 TOKEN_REQUIRED`, even when a proxy adds the token to it. Off until the user turns it on; turning it off keeps the declarations.
       x-status: draft
       requestBody:
         required: true
@@ -437,8 +437,8 @@ paths:
       operationId: declareProjectCommand
       summary: Declare a command, or replace the one with this name
       description: |
-        **Only with the server token**, which the CLI has: a browser session answers
-        `403 TOKEN_REQUIRED`. A project has at most 10 commands. An argument that looks like a secret
+        **Only from the CLI**, with the server token: a request that comes from a browser answers
+        `403 TOKEN_REQUIRED`, even when a proxy adds the token to it. A project has at most 10 commands. An argument that looks like a secret
         is refused, because the command is stored and shown.
       x-status: draft
       requestBody:
@@ -470,8 +470,8 @@ paths:
       operationId: removeProjectCommand
       summary: Remove a command
       description: |
-        **Only with the server token**, which the CLI has: a browser session answers
-        `403 TOKEN_REQUIRED`.
+        **Only from the CLI**, with the server token: a request that comes from a browser answers
+        `403 TOKEN_REQUIRED`, even when a proxy adds the token to it.
       x-status: draft
       responses:
         "204":
@@ -2062,8 +2062,9 @@ components:
             $ref: "#/components/schemas/Problem"
     TokenRequired:
       description: |
-        Only the CLI, with the server token, may do this (`code` TOKEN_REQUIRED). Also a rejected
-        `Host` or `Origin` (`code` FORBIDDEN_ORIGIN).
+        Only the CLI, with the server token, may do this (`code` TOKEN_REQUIRED). A request with
+        `Origin` or a `Sec-Fetch-*` header comes from a browser and is refused whatever it presents.
+        Also a rejected `Host` or `Origin` (`code` FORBIDDEN_ORIGIN).
       content:
         application/problem+json:
           schema:

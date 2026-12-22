@@ -574,6 +574,10 @@ Este documento continua a numeração do [registro de decisões](../arquitetura/
     execução. Isso vale para as permissões POSIX. Dono, ACL, atributos estendidos e datas não são
     guardados: o arquivo volta como um arquivo novo do usuário, e no Windows herda as permissões da
     pasta.
+  - **O token não basta para declarar comandos** (item 10). O proxy de desenvolvimento da GUI põe o
+    token em tudo o que a página envia, e por ali a página podia escolher o que roda no computador. O
+    servidor passou a recusar também o que vem de um navegador, reconhecido por cabeçalhos que uma
+    página não pode mudar. O proxy e o resto da API continuam como estavam.
 - **Risco aceito:** um comando de testes executa o código do projeto, inclusive o que o modelo escreveu
   e o usuário aprovou no diff. Com um comando pré-aprovado, aprovar o diff é também aprovar que ele
   rode. O DocGen não é um sandbox, e a documentação diz isso no lugar em que se declara o comando.
