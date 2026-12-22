@@ -1,5 +1,6 @@
 package io.github.brunocorreiadev.docgen.backend.agents;
 
+import io.github.brunocorreiadev.docgen.backend.executions.ChangeDraft;
 import io.github.brunocorreiadev.docgen.backend.tasks.PlanDraft;
 import java.util.List;
 import java.util.UUID;
@@ -17,6 +18,23 @@ interface AgentModelGateway {
    * @throws AgentFailure when there is no answer, with the code to fail the task with
    */
   AgentStep<PlanDraft> plannerStep(PlannerInput input, AgentRun run);
+
+  /** One step of the Executor; the same rules as {@link #plannerStep}. */
+  AgentStep<ChangeDraft> executorStep(ExecutorInput input, AgentRun run);
+
+  /**
+   * Everything one step of the Executor is given.
+   *
+   * @param context what was gathered, untrusted, already within the model's window
+   * @param stepsLeft this one included; with 1 the model may only answer with the changes
+   */
+  record ExecutorInput(
+      StepWork work,
+      String model,
+      int contextWindow,
+      List<AgentTool> tools,
+      List<ContextItem> context,
+      int stepsLeft) {}
 
   /**
    * Everything one step of the Planner is given. The engine keeps nothing between steps.

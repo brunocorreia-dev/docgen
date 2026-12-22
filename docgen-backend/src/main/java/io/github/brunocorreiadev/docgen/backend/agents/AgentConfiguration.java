@@ -36,4 +36,20 @@ class AgentConfiguration {
             AgentCapability.PROPOSE_PLAN),
         properties.plannerSteps());
   }
+
+  @Bean
+  @Order(3)
+  AgentDefinition executorDefinition(AgentProperties properties) {
+    return new AgentDefinition(
+        "executor",
+        "Executor",
+        "Turns each step of an approved plan into changes, which you approve one set at a time.",
+        Set.of(
+            AgentCapability.READ_FILES,
+            AgentCapability.SEARCH_CODE,
+            AgentCapability.SEARCH_MEMORY,
+            AgentCapability.PROPOSE_CHANGES,
+            AgentCapability.RUN_COMMANDS),
+        properties.executorSteps());
+  }
 }

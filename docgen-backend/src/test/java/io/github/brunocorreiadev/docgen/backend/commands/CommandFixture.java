@@ -46,6 +46,7 @@ public final class CommandFixture {
         }
       }
       case "ask" -> System.out.println("read " + System.in.read());
+      case "exists" -> System.exit(Files.exists(Path.of(args[1])) ? 0 : 1);
       case "sleep" -> Thread.sleep(60_000);
       case "write" -> Files.writeString(Path.of(args[1]), args[2]);
       // Starts a child that sleeps, leaves its process id in a file, and sleeps too.

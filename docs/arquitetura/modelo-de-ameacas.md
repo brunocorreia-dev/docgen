@@ -246,6 +246,7 @@ Alterações de arquivos e comandos declarados. Os testes ficam em `docgen-backe
 
 | ID | Situação | Controle conferido | Testes |
 |---|---|---|---|
+| T-39 | Coberto | A ferramenta `run_command` só aceita o nome exato de um comando declarado e ligado; nome desconhecido ou texto a mais não roda; sem comandos ligados, a ferramenta não existe para o modelo e a chamada é recusada e auditada | `ExecutionAgentsTest.onlyTheNameOfADeclaredCommandRunsAndOnlyOncePerStep`, `withCommandsOffTheToolDoesNotExistAndACallToItIsAudited` |
 | T-40 | Coberto | A declaração só existe no banco do DocGen e só `CommandService` a escreve, com o usuário como autor na auditoria; nada é lido do repositório | `CommandServiceTest.nothingIsAllowedUntilTheUserTurnsItOn` |
 | T-41 | Coberto | Prazo por comando; o processo e seus filhos recebem um pedido de término e depois são mortos; só os últimos 64 KB da saída ficam na memória; entrada fechada, para uma pergunta não travar | `CommandProcessTest` (prazo com filho, parada, saída longa, filho que segura a saída, comando que pergunta) |
 | T-42 | Coberto (melhor esforço, seção 6) | `SecretRedactor` e `SensitiveDataMasker` antes de guardar; depois de um corte, a saída recomeça numa linha inteira; um argumento com cara de segredo é recusado na declaração | `CommandProcessTest.aLongOutputKeepsItsEndAndSecretsAreMasked`, `CommandServiceTest.refusesNamesLinesAndTimeoutsThatAreNotValid` |

@@ -2,7 +2,8 @@ package io.github.brunocorreiadev.docgen.backend.agents;
 
 /**
  * Why an agent could not finish, with the stable code the task fails with (D-47). Every one of them
- * is recoverable: nothing was written, so trying again after fixing the cause is safe.
+ * is recoverable. A plan writes nothing, and an execution records what it wrote as it goes, so
+ * trying again after fixing the cause is safe.
  */
 final class AgentFailure extends RuntimeException {
 

@@ -4,6 +4,7 @@ import io.github.brunocorreiadev.docgen.backend.files.FileGuardian;
 import io.github.brunocorreiadev.docgen.backend.files.Inventory;
 import io.github.brunocorreiadev.docgen.backend.workspace.ProjectInfo;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import org.springframework.stereotype.Component;
 
@@ -26,7 +27,15 @@ class Toolbox {
 
   /** The tools of {@code agent} for one run on one project. */
   Session open(AgentDefinition agent, AgentRun run, ProjectInfo project) {
-    return new Session(agent, run, project);
+    return open(agent, run, project, List.of());
+  }
+
+  /**
+   * @param extra tools made for this run only; like the others, offered only if the agent has their
+   *     capability
+   */
+  Session open(AgentDefinition agent, AgentRun run, ProjectInfo project, List<AgentTool> extra) {
+    return new Session(agent, run, project, extra);
   }
 
   final class Session {
@@ -41,13 +50,25 @@ class Toolbox {
 
     private final FileGuardian.Reader reader;
 
-    private Session(AgentDefinition agent, AgentRun run, ProjectInfo project) {
+    private Session(
+        AgentDefinition agent, AgentRun run, ProjectInfo project, List<AgentTool> extra) {
       this.agent = agent;
       this.run = run;
       this.project = project;
       this.inventory = guardian.inventory(project);
       this.reader = guardian.reader(project, inventory);
       registry.toolsOf(agent).forEach(tool -> allowed.put(tool.name(), tool));
+      extra.stream()
+          .filter(tool -> agent.can(tool.capability()))
+          .forEach(tool -> allowed.put(tool.name(), tool));
+    }
+
+    List<AgentTool> offered() {
+      return List.copyOf(allowed.values());
+    }
+
+    ToolContext context(int maxTokens) {
+      return new ToolContext(project, inventory, reader, maxTokens);
     }
 
     Inventory inventory() {
@@ -68,8 +89,7 @@ class Toolbox {
         return notice(title, "Refused. Your tools are: " + String.join(", ", allowed.keySet()));
       }
       try {
-        AgentTool.ToolResult result =
-            tool.run(new ToolContext(project, inventory, reader, maxTokens), request.argument());
+        AgentTool.ToolResult result = tool.run(context(maxTokens), request.argument());
         activity.tool(run.taskId(), agent, tool.name(), ToolOutcome.SUCCEEDED, result.summary());
         return new ContextItem(ContextItem.Kind.TOOL_RESULT, title, result.text());
       } catch (AgentTool.ToolFailure e) {

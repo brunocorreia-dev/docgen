@@ -9,7 +9,6 @@ import io.github.brunocorreiadev.docgen.backend.tasks.TaskWorkflow;
 import io.github.brunocorreiadev.docgen.backend.workspace.ProjectInfo;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.regex.Pattern;
 import org.springframework.stereotype.Component;
 
 /**
@@ -22,9 +21,6 @@ class PlannerAgent {
 
   /** Most tool calls taken from one answer; the engine contract has the same limit. */
   private static final int MAX_CALLS = 3;
-
-  private static final Pattern FORGED_MARK =
-      Pattern.compile("[\\[]docgen[\\]]", Pattern.CASE_INSENSITIVE);
 
   private final AgentModelGateway model;
   private final AgentRegistry registry;
@@ -128,7 +124,7 @@ class PlannerAgent {
         break;
       }
       // Only DocGen's own risks carry its mark, wherever in the text the model wrote it.
-      risks.add(FORGED_MARK.matcher(risk).replaceAll("(DocGen)"));
+      risks.add(DocGenMark.unforged(risk));
     }
     return new PlanDraft(draft.summary(), draft.steps(), risks, draft.acceptanceCriteria());
   }

@@ -4,8 +4,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.brunocorreiadev.docgen.backend.BackendContext;
 import io.github.brunocorreiadev.docgen.backend.ai.AiTestBackend;
+import io.github.brunocorreiadev.docgen.backend.executions.ExecutionService;
+import io.github.brunocorreiadev.docgen.backend.executions.FileChange;
+import io.github.brunocorreiadev.docgen.backend.executions.UnifiedDiff;
 import io.github.brunocorreiadev.docgen.backend.settings.Settings;
 import io.github.brunocorreiadev.docgen.backend.settings.SettingsService;
+import io.github.brunocorreiadev.docgen.backend.tasks.ApprovalKind;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskInfo;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskService;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskState;
@@ -19,10 +23,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * The Planner through the real engine process with its fake provider: the wire format, the budget
+ * The agents through the real engine process with its fake provider: the wire format, the budget
  * both sides must agree on, and an engine that is not there.
  */
-class PlannerWithEngineTest {
+class AgentsWithEngineTest {
 
   @TempDir Path temp;
 
@@ -44,6 +48,38 @@ class PlannerWithEngineTest {
             assertThat(line.tool()).isEqualTo("list_files");
             assertThat(line.outcome()).isEqualTo(ToolOutcome.SUCCEEDED);
           });
+    }
+  }
+
+  @Test
+  void executesThroughTheEngineAlsoInTheSmallestWindow() throws IOException {
+    try (BackendContext backend =
+        AiTestBackend.start(temp.resolve("data"), BackendContext.AGENTS + "true")) {
+      UUID project = project(backend, "# Shop\n" + "The shop sells books and pens.\n".repeat(400));
+      backend.bean(ProjectService.class).setRepositoryWriteAllowed(project, true);
+      backend.bean(SettingsService.class).set(Settings.AI_CONTEXT_WINDOW, "2048");
+      TaskService tasks = backend.bean(TaskService.class);
+      UUID id = plan(backend, project, "Describe the shop in the README").id();
+      tasks.approve(id, ApprovalKind.PLAN, 1);
+
+      ExecutionService executions = backend.bean(ExecutionService.class);
+      executions.start(id);
+      TaskInfo task = waitForUser(tasks, id);
+
+      assertThat(task.state())
+          .as(String.valueOf(task.failure()))
+          .isEqualTo(TaskState.WAITING_APPROVAL);
+      FileChange change = executions.changes(id, 1).getFirst();
+      assertThat(UnifiedDiff.of(change.before(), change.after()).added()).isPositive();
+      tasks.approve(id, ApprovalKind.OPERATION, 1);
+      while ((task = waitForUser(tasks, id)).state() == TaskState.WAITING_APPROVAL) {
+        tasks.approve(id, ApprovalKind.OPERATION, task.pendingApproval().version());
+      }
+      assertThat(task.state()).as(String.valueOf(task.failure())).isEqualTo(TaskState.COMPLETED);
+      assertThat(Files.readString(temp.resolve("repo/README.md")))
+          .startsWith("# Shop\n")
+          .contains("Changed by the fake provider.")
+          .endsWith("The shop sells books and pens.\n");
     }
   }
 
@@ -92,7 +128,10 @@ class PlannerWithEngineTest {
 
   private TaskInfo plan(BackendContext backend, UUID project, String request) {
     TaskService tasks = backend.bean(TaskService.class);
-    UUID id = backend.bean(Orchestrator.class).submit(project, request, null).id();
+    return waitForUser(tasks, backend.bean(Orchestrator.class).submit(project, request, null).id());
+  }
+
+  private static TaskInfo waitForUser(TaskService tasks, UUID id) {
     long deadline = System.nanoTime() + Duration.ofSeconds(60).toNanos();
     TaskInfo task = tasks.get(id);
     while (task.state() != TaskState.WAITING_APPROVAL && !task.state().isFinal()) {

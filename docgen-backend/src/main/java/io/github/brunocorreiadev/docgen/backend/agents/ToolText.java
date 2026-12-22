@@ -47,6 +47,20 @@ final class ToolText {
   }
 
   /**
+   * The end of {@code text}, marked when something was left out: where a build says what failed.
+   */
+  static String tail(String text, int maxTokens) {
+    if (tokens(text) <= maxTokens) {
+      return text;
+    }
+    String start = text.substring(text.length() - Math.max(maxTokens * 4 - CUT.length(), 1));
+    if (Character.isLowSurrogate(start.charAt(0))) {
+      start = start.substring(1);
+    }
+    return CUT.substring(1) + "\n" + start;
+  }
+
+  /**
    * A path as the inventory writes it. Models write {@code ./src/}, {@code /src} or {@code src\a};
    * this only changes the spelling. Whether the path may be read is the inventory's decision, and
    * {@code ..} matches nothing in it.

@@ -1,6 +1,12 @@
 package io.github.brunocorreiadev.docgen.backend.agents;
 
 import io.github.brunocorreiadev.docgen.backend.ai.ProjectContext;
+import io.github.brunocorreiadev.docgen.backend.executions.CommandRun;
+import io.github.brunocorreiadev.docgen.backend.executions.FileChange;
+import io.github.brunocorreiadev.docgen.backend.executions.OperationInfo;
+import io.github.brunocorreiadev.docgen.backend.executions.OperationKind;
+import io.github.brunocorreiadev.docgen.backend.executions.OperationStatus;
+import io.github.brunocorreiadev.docgen.backend.executions.UnifiedDiff;
 import io.github.brunocorreiadev.docgen.backend.files.SecretRedactor;
 import io.github.brunocorreiadev.docgen.backend.knowledge.ArchitectureService;
 import io.github.brunocorreiadev.docgen.backend.knowledge.KnowledgeException;
@@ -15,7 +21,9 @@ import io.github.brunocorreiadev.docgen.backend.tasks.TaskText;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -34,35 +42,55 @@ class ContextBuilder {
   private static final double MAP_SHARE = 0.15;
   private static final double NOTES_SHARE = 0.12;
   private static final double SNIPPETS_SHARE = 0.25;
+
+  // For a step of the plan: its own files matter most.
+  private static final double STEP_FILES_SHARE = 0.40;
+  private static final double STEP_REJECTED_SHARE = 0.12;
+  private static final double STEP_COMMANDS_SHARE = 0.10;
+  private static final double STEP_PLAN_SHARE = 0.06;
+  private static final double STEP_NOTES_SHARE = 0.06;
+  private static final double STEP_SNIPPETS_SHARE = 0.08;
+
   private static final int MAX_SNIPPETS = 8;
   private static final int MAX_LISTED = 30;
 
   private final ArchitectureService architecture;
   private final SnippetService snippets;
   private final ProjectNotes notes;
+  private final ReadFileTool files;
   private final ProjectContext settings;
 
   ContextBuilder(
       ArchitectureService architecture,
       SnippetService snippets,
       ProjectNotes notes,
+      ReadFileTool files,
       ProjectContext settings) {
     this.architecture = architecture;
     this.snippets = snippets;
     this.notes = notes;
+    this.files = files;
     this.settings = settings;
   }
 
   /**
    * @param rejection the plan the user sent back, or null
+   * @param done what earlier executions of the task already did, or null
    * @param tools the tools the agent is offered: their descriptions take room too
    */
-  TaskContext build(TaskInfo task, PlanRejection rejection, List<AgentTool> tools) {
+  TaskContext build(TaskInfo task, PlanRejection rejection, String done, List<AgentTool> tools) {
     String feedback = rejection == null ? null : rejection.comment();
     int budget =
         ContextBudget.input(settings.contextWindow())
             - ContextBudget.fixed(task.request(), feedback, tools);
     List<ContextItem> items = new ArrayList<>();
+    if (done != null) {
+      items.add(
+          new ContextItem(
+              ContextItem.Kind.NOTICE,
+              "Already on disk from an earlier plan of this task; plan only what is missing",
+              ToolText.cut(done, share(budget, PLAN_SHARE))));
+    }
     if (rejection != null) {
       items.add(
           new ContextItem(
@@ -95,6 +123,141 @@ class ContextBuilder {
             .toList());
     references.put("snippets", code.stream().map(ContextBuilder::reference).toList());
     return new TaskContext(budget, items, references);
+  }
+
+  /**
+   * What the Executor needs for one step: the files the step names, as they are now, and what
+   * already happened in the step.
+   *
+   * @param operations what was proposed or run in this step so far
+   * @param changes reads the files of a change set
+   */
+  TaskContext forStep(
+      StepWork work,
+      List<OperationInfo> operations,
+      Function<OperationInfo, List<FileChange>> changes,
+      Toolbox.Session tools) {
+    PlanInfo.Step step = work.step();
+    List<String> texts = new ArrayList<>(List.of(step.title(), step.description()));
+    texts.addAll(step.files());
+    int budget =
+        ContextBudget.input(settings.contextWindow())
+            - ContextBudget.fixed(work.task().request(), work.feedback(), texts, tools.offered());
+    List<ContextItem> items = new ArrayList<>();
+    operations.stream()
+        .filter(operation -> operation.kind() == OperationKind.CHANGE_SET)
+        .reduce((first, last) -> last)
+        .ifPresent(last -> {
+          if (last.status() == OperationStatus.REJECTED) {
+            items.add(
+                new ContextItem(
+                    ContextItem.Kind.PLAN,
+                    "Your change set, rejected by the user. Nothing of it was written",
+                    ToolText.cut(diff(changes.apply(last)), share(budget, STEP_REJECTED_SHARE))));
+          } else if (last.status() == OperationStatus.OUTDATED) {
+            items.add(
+                new ContextItem(
+                    ContextItem.Kind.NOTICE,
+                    "Your last change set was not written",
+                    ToolText.cut(
+                        last.comment() + ". Propose it again on the files as they are.", 200)));
+          }
+        });
+    items.addAll(filesOf(step, share(budget, STEP_FILES_SHARE), tools));
+    for (OperationInfo operation : operations) {
+      if (operation.command() != null) {
+        commandItem(operation, share(budget, STEP_COMMANDS_SHARE)).ifPresent(items::add);
+      }
+    }
+    items.add(
+        new ContextItem(
+            ContextItem.Kind.PLAN,
+            step.index() == 1
+                ? "The approved plan. Nothing of it is done yet"
+                : "The approved plan. The steps before yours are done",
+            ToolText.cut(describe(work.plan()), share(budget, STEP_PLAN_SHARE))));
+    String query = step.title() + "\n" + step.description() + "\n" + work.task().request();
+    UUID projectId = work.project().id();
+    for (ProjectNotes.Note note : notes.find(projectId, query, share(budget, STEP_NOTES_SHARE))) {
+      items.add(new ContextItem(ContextItem.Kind.NOTE, note.title(), note.body()));
+    }
+    for (SnippetResult.Snippet snippet :
+        search(projectId, query, share(budget, STEP_SNIPPETS_SHARE))) {
+      if (!step.files().contains(snippet.path())) {
+        items.add(new ContextItem(ContextItem.Kind.SNIPPET, reference(snippet), snippet.text()));
+      }
+    }
+    return new TaskContext(budget, items, Map.of());
+  }
+
+  /** The files of the step, read as the read_file tool does; room a short one leaves is shared. */
+  private List<ContextItem> filesOf(PlanInfo.Step step, int budget, Toolbox.Session tools) {
+    List<ContextItem> items = new ArrayList<>();
+    int room = budget;
+    int left = step.files().size();
+    for (String path : step.files()) {
+      int part = Math.max(room / left--, 60);
+      ContextItem item;
+      try {
+        item =
+            new ContextItem(
+                ContextItem.Kind.SNIPPET, path, files.run(tools.context(part), path).text());
+      } catch (AgentTool.ToolFailure e) {
+        item =
+            new ContextItem(
+                ContextItem.Kind.NOTICE,
+                path,
+                "It does not exist yet, or it is not text DocGen may read.");
+      }
+      room = Math.max(room - item.tokens(), 0);
+      items.add(item);
+    }
+    return items;
+  }
+
+  private static Optional<ContextItem> commandItem(OperationInfo operation, int maxTokens) {
+    CommandRun command = operation.command();
+    String title = RunCommandTool.NAME + " \"" + command.name() + "\"";
+    if (operation.status() == OperationStatus.REJECTED) {
+      String comment = operation.comment();
+      return Optional.of(
+          new ContextItem(
+              ContextItem.Kind.NOTICE,
+              title,
+              ToolText.cut(
+                  "The user did not allow it."
+                      + (comment == null || comment.isBlank() ? "" : " They said: " + comment),
+                  200)));
+    }
+    return ExecutionFlow.hasResult(command)
+        ? Optional.of(
+            new ContextItem(ContextItem.Kind.TOOL_RESULT, title, describe(command, maxTokens)))
+        : Optional.empty();
+  }
+
+  /** How a command ended and the end of its output, already without secrets. */
+  static String describe(CommandRun command, int maxTokens) {
+    String how = "It ended with " + ExecutionFlow.ending(command) + ". Its last output:\n";
+    return how + ToolText.tail(command.output(), maxTokens - ToolText.tokens(how));
+  }
+
+  /**
+   * The rejected changes as the model may see them. Each side is redacted whole, before comparing:
+   * in the lines of a diff, a key that spans several lines would no longer look like one.
+   */
+  private static String diff(List<FileChange> changes) {
+    StringBuilder text = new StringBuilder();
+    for (FileChange change : changes) {
+      text.append(change.action().name().toLowerCase(Locale.ROOT)).append(' ');
+      text.append(change.path()).append('\n');
+      text.append(UnifiedDiff.of(redacted(change.before()), redacted(change.after())).text());
+      text.append('\n');
+    }
+    return text.toString();
+  }
+
+  private static String redacted(String text) {
+    return text == null ? null : SecretRedactor.redact(text).text();
   }
 
   private List<SnippetResult.Snippet> search(UUID projectId, String text, int maxTokens) {
