@@ -10,7 +10,6 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.TreeMap;
 
 /**
@@ -26,9 +25,6 @@ final class EntryPoints {
 
   /** Most source read while looking for main functions. */
   static final long MAX_SOURCE_BYTES = 32L * 1024 * 1024;
-
-  private static final Set<String> TEST_FOLDERS =
-      Set.of("test", "tests", "testfixtures", "__tests__", "spec", "e2e");
 
   /** How the line of a main function begins, by extension. */
   private static final Map<String, List<String>> MAIN =
@@ -63,7 +59,7 @@ final class EntryPoints {
     boolean truncated = false;
     for (InventoryEntry file : files) {
       String path = file.path();
-      if (isTest(path)) {
+      if (FileKinds.inTestFolder(path)) {
         continue;
       }
       String directory = ModuleMapper.moduleDirectory(path, manifests.keySet());
@@ -116,15 +112,6 @@ final class EntryPoints {
     return folder.equals(directory)
         || folder.equals(RepositoryPaths.join(directory, "public"))
         || folder.equals(RepositoryPaths.join(directory, "src"));
-  }
-
-  private static boolean isTest(String path) {
-    for (String folder : RepositoryPaths.parent(path).toLowerCase(Locale.ROOT).split("/")) {
-      if (TEST_FOLDERS.contains(folder)) {
-        return true;
-      }
-    }
-    return false;
   }
 
   private static String extension(String name) {
