@@ -1,0 +1,26 @@
+{
+  "operation_id": "7b1d9c3e-5f20-4c86-8a4d-2e6f0b9a1c5d",
+  "model": "qwen2.5-coder:7b",
+  "project_name": "sample-app",
+  "request": "Implement JWT authentication",
+  "tools": [
+    {
+      "name": "read_file",
+      "description": "Reads a text file. Argument: its path, optionally followed by :<first line>."
+    }
+  ],
+  "context": [
+    {
+      "kind": "plan",
+      "title": "The approved plan",
+      "content": "Adds tokens.\n1. Issue tokens: Create a service that signs and checks tokens.\nAcceptance criteria:\n- An expired token is refused.\n"
+    },
+    {
+      "kind": "change",
+      "title": "src/main/java/org/example/TokenService.java",
+      "content": "create src/main/java/org/example/TokenService.java\n@@ -0,0 +1,3 @@\n+package org.example;\n+\n+class TokenService {}\n"
+    }
+  ],
+  "steps_left": 4,
+  "context_window": 8192
+}

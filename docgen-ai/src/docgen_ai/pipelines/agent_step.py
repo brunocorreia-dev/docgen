@@ -1,4 +1,4 @@
-"""What every agent step has in common (D-37, D-47, D-48).
+"""What every agent step has in common (D-37, D-47 to D-49).
 
 An agent's loop runs in the Java application. The engine keeps nothing between steps: each call
 brings the agent's work, what was gathered so far and how many steps are left, and returns either
@@ -132,3 +132,44 @@ async def run[T: BaseModel](
         metrics=collector.to_inference_metrics(),
     )
     return result, provenance
+
+
+async def run_or_finish[T: BaseModel](
+    request: StepRequest,
+    provider: ModelProvider,
+    emitter: Emitter,
+    *,
+    instructions: Prompt,
+    fixed: Iterable[str],
+    work: Sequence[str],
+    outcome: str,
+    answer: type[T],
+    final: type[BaseModel],
+) -> tuple[T, Provenance]:
+    """:func:`run` for an agent with tools.
+
+    ``answer`` is a step's result, tool calls or the outcome. ``final`` has only the outcome, under
+    the same name, and is what the model may answer on the last step.
+    """
+    if not is_last(request):
+        return await run(
+            request,
+            provider,
+            emitter,
+            instructions=instructions,
+            fixed=fixed,
+            work=work,
+            outcome=outcome,
+            schema=answer,
+        )
+    last, provenance = await run(
+        request,
+        provider,
+        emitter,
+        instructions=instructions,
+        fixed=fixed,
+        work=work,
+        outcome=outcome,
+        schema=final,
+    )
+    return answer.model_validate(last.model_dump()), provenance

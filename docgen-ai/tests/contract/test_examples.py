@@ -21,6 +21,10 @@ JSON_EXAMPLES: dict[str, type[BaseModel]] = {
     "requirements-review-request.json": contract.RequirementsReviewRequest,
     "planner-step-request.json": contract.PlannerStepRequest,
     "executor-step-request.json": contract.ExecutorStepRequest,
+    "reviewer-step-request.json": contract.AgentStepRequest,
+    "debugger-step-request.json": contract.AgentStepRequest,
+    "documenter-step-request.json": contract.AgentStepRequest,
+    "memory-notes-request.json": contract.MemoryNotesRequest,
     "echo-request.json": contract.EchoRequest,
     "error-operation-already-running.json": contract.ErrorResponse,
     "error-operation-not-found.json": contract.ErrorResponse,
@@ -53,6 +57,10 @@ STREAM_EXAMPLES = [
     "stream-events-planner-tools.ndjson",
     "stream-events-planner-plan.ndjson",
     "stream-events-executor-changes.ndjson",
+    "stream-events-reviewer-review.ndjson",
+    "stream-events-debugger-diagnosis.ndjson",
+    "stream-events-documenter-changes.ndjson",
+    "stream-events-memory-notes.ndjson",
 ]
 # Result payload schema of each pipeline stream example.
 RESULT_PAYLOADS: dict[str, type[BaseModel]] = {
@@ -66,6 +74,10 @@ RESULT_PAYLOADS: dict[str, type[BaseModel]] = {
     "stream-events-planner-tools.ndjson": contract.PlannerStepResult,
     "stream-events-planner-plan.ndjson": contract.PlannerStepResult,
     "stream-events-executor-changes.ndjson": contract.ExecutorStepResult,
+    "stream-events-reviewer-review.ndjson": contract.ReviewerStepResult,
+    "stream-events-debugger-diagnosis.ndjson": contract.DebuggerStepResult,
+    "stream-events-documenter-changes.ndjson": contract.DocumenterStepResult,
+    "stream-events-memory-notes.ndjson": contract.MemoryNotesResult,
 }
 EVENTS: TypeAdapter[Any] = TypeAdapter(contract.StreamEvent)
 

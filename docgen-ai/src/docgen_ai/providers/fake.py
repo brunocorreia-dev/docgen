@@ -125,9 +125,55 @@ def default_reply(call: ChatCall) -> str:
         )
     if title in ("ExecutorStepResult", "FinalChangeSet"):
         return json.dumps(_executor_reply(call))
+    if title in _AGENT_REPLIES:
+        return json.dumps(_AGENT_REPLIES[title])
     users = [m.content for m in call.messages if m.role == "user"]
     return f"Fake reply to: {users[-1][:200]}" if users else "Fake reply."
 
+
+_REVIEW = {
+    "review": {
+        "summary": "Review written by the fake provider.",
+        "findings": [
+            {
+                "category": "quality",
+                "severity": "low",
+                "path": "README.md",
+                "message": "No model looked at this change.",
+                "suggestion": "Review it with a real model.",
+            }
+        ],
+    }
+}
+_DIAGNOSIS = {
+    "diagnosis": {
+        "cause": "Cause guessed by the fake provider.",
+        "correction": {
+            "title": "Change the README again",
+            "description": "Add the line the verification looks for.",
+            "files": ["README.md"],
+        },
+    }
+}
+_DOCUMENTATION = {"change_set": {"summary": "The fake provider documents nothing.", "changes": []}}
+# The agents that work after the last step of a plan, which answer without using a tool.
+_AGENT_REPLIES: dict[str, Any] = {
+    "ReviewerStepResult": _REVIEW,
+    "FinalReview": _REVIEW,
+    "DebuggerStepResult": _DIAGNOSIS,
+    "FinalDiagnosis": _DIAGNOSIS,
+    "DocumenterStepResult": _DOCUMENTATION,
+    "FinalDocumentation": _DOCUMENTATION,
+    "MemoryNotesResult": {
+        "notes": [
+            {
+                "category": "decision",
+                "title": "The README describes each change",
+                "body": "Decided by the fake provider, to have something to remember.",
+            }
+        ]
+    },
+}
 
 _README_READ = re.compile(
     r"^<<<ITEM [0-9a-f]{12} kind=\"(tool_result|notice)\" title=\"read_file 'README\.md'\">>>\n"
