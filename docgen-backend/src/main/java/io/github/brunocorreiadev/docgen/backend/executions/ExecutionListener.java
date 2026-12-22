@@ -6,6 +6,7 @@ import io.github.brunocorreiadev.docgen.backend.tasks.ApprovalState;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskState;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskTransitioned;
 import java.time.Clock;
+import java.util.Locale;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
@@ -73,7 +74,7 @@ class ExecutionListener {
           "Operation "
               + operation.number()
               + " was "
-              + status.name().toLowerCase(java.util.Locale.ROOT)
+              + status.name().toLowerCase(Locale.ROOT)
               + " by the user");
     }
   }
@@ -133,6 +134,13 @@ class ExecutionListener {
         .findTopByTaskIdOrderByNumberDesc(transition.taskId())
         .filter(latest -> latest.state() == ExecutionState.FAILED)
         .ifPresent(execution -> {
+          for (ExecutionOperation operation :
+              operations.findByExecutionIdOrderByNumberAsc(execution.id())) {
+            if (operation.stepIndex() == null && !operation.state().isFinal()) {
+              // The user may have changed files meanwhile: every verification starts over.
+              operation.finish(OperationStatus.WITHDRAWN, null, clock.instant());
+            }
+          }
           execution.reopen();
           log.add(execution, LogLevel.INFO, "Execution resumed");
         });

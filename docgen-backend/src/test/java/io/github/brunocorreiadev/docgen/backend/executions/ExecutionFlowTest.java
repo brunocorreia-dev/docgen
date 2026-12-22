@@ -5,6 +5,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.brunocorreiadev.docgen.backend.BackendContext;
 import io.github.brunocorreiadev.docgen.backend.audit.Actor;
+import io.github.brunocorreiadev.docgen.backend.audit.AuditEventInfo;
+import io.github.brunocorreiadev.docgen.backend.audit.AuditService;
+import io.github.brunocorreiadev.docgen.backend.commands.CommandDraft;
+import io.github.brunocorreiadev.docgen.backend.commands.CommandFixture;
+import io.github.brunocorreiadev.docgen.backend.commands.CommandInfo;
+import io.github.brunocorreiadev.docgen.backend.commands.CommandService;
 import io.github.brunocorreiadev.docgen.backend.events.EventLog;
 import io.github.brunocorreiadev.docgen.backend.events.EventRecord;
 import io.github.brunocorreiadev.docgen.backend.executions.NextMove.Kind;
@@ -42,6 +48,7 @@ class ExecutionFlowTest {
   private ExecutionService executions;
   private ExecutionWorkflow workflow;
   private ChangeSetRunner runner;
+  private CommandRunner commandRunner;
   private ChangePreparer preparer;
   private ProjectInfo project;
 
@@ -63,6 +70,7 @@ class ExecutionFlowTest {
     executions = backend.bean(ExecutionService.class);
     workflow = backend.bean(ExecutionWorkflow.class);
     runner = backend.bean(ChangeSetRunner.class);
+    commandRunner = backend.bean(CommandRunner.class);
     preparer = backend.bean(ChangePreparer.class);
   }
 
@@ -270,6 +278,110 @@ class ExecutionFlowTest {
         .extracting(OperationInfo::status)
         .containsExactly(OperationStatus.DONE, OperationStatus.WITHDRAWN);
     assertThatThrownBy(() -> workflow.startStep(task, 1)).isInstanceOf(TaskException.class);
+  }
+
+  @Test
+  void aCommandAsksRunsAndKeepsItsResult() {
+    CommandInfo hello = declare("hello", false, "print", "hi");
+    UUID task = executing(1);
+    workflow.startStep(task, 1);
+    int number = workflow.proposeCommand(task, 1, hello);
+    assertThat(workflow.next(task, 1)).isEqualTo(new NextMove(Kind.ASK, number));
+    workflow.ask(task, number);
+    assertThat(tasks.transitions(task).getLast().reason())
+        .startsWith("Operation 1: run hello: ")
+        .contains("print hi");
+    tasks.approve(task, ApprovalKind.OPERATION, number);
+    assertThat(workflow.next(task, 1)).isEqualTo(new NextMove(Kind.CARRY_OUT, number));
+
+    assertThat(commandRunner.run(project, task, number, stop -> {}))
+        .hasValueSatisfying(result -> assertThat(result.succeeded()).isTrue());
+
+    // The step is not answered: the Executor still has to say what it does with the result.
+    assertThat(workflow.next(task, 1)).isEqualTo(new NextMove(Kind.WORK, 0));
+    OperationInfo done = executions.operation(task, number);
+    assertThat(done.status()).isEqualTo(OperationStatus.DONE);
+    assertThat(done.command().output()).startsWith("hi").contains(root.toString());
+    assertThat(done.command().succeeded()).isTrue();
+    assertThat(backend.bean(AuditService.class).forTask(task))
+        .extracting(AuditEventInfo::action)
+        .contains("COMMAND_STARTED", "COMMAND_FINISHED");
+  }
+
+  @Test
+  void anApprovalIsVoidWhenTheDeclarationChangedOrCommandsWereTurnedOff() {
+    CommandInfo first = declare("build", true, "print", "one");
+    UUID task = executing(1);
+    workflow.startStep(task, 1);
+    int preapproved = workflow.proposeCommand(task, 1, first);
+    assertThat(workflow.next(task, 1))
+        .as("no question for a pre-approved command")
+        .isEqualTo(new NextMove(Kind.CARRY_OUT, preapproved));
+    CommandInfo second = declare("build", true, "print", "two");
+    assertThat(commandRunner.run(project, task, preapproved, stop -> {})).isEmpty();
+
+    int again = workflow.proposeCommand(task, 1, second);
+    backend.bean(CommandService.class).setEnabled(project.id(), false);
+    assertThat(commandRunner.run(project, task, again, stop -> {})).isEmpty();
+    assertThat(executions.operations(task))
+        .extracting(OperationInfo::status)
+        .containsOnly(OperationStatus.OUTDATED);
+  }
+
+  @Test
+  void anInterruptedCommandIsNotRunAgainByItself() throws IOException {
+    CommandInfo build = declare("build", true, "print", "x");
+    UUID task = executing(1);
+    workflow.startStep(task, 1);
+    int number = workflow.proposeCommand(task, 1, build);
+    assertThat(workflow.beginCommand(task, number)).isPresent();
+
+    backend.close(); // The power went out while it ran.
+    open();
+    tasks.resume(task);
+    workflow.startStep(task, 1);
+    assertThat(commandRunner.run(project, task, number, stop -> {})).isEmpty();
+    assertThat(executions.operation(task, number).status()).isEqualTo(OperationStatus.FAILED);
+    assertThat(executions.operation(task, number).comment()).contains("Interrupted");
+  }
+
+  @Test
+  void verificationsAreAskedOneByOneAndStartOverAfterAResume() {
+    CommandInfo lint = declare("lint", true, "exit", "0");
+    CommandInfo test = declare("test", false, "exit", "1");
+    List<CommandInfo> verifications = List.of(lint, test);
+    UUID task = executing(1);
+    workflow.startStep(task, 1);
+    propose(task, 1);
+    workflow.finishStep(task, 1);
+
+    assertThat(workflow.nextVerification(task, verifications))
+        .as("lint is pre-approved")
+        .isEqualTo(new NextMove(Kind.ASK, 2));
+    workflow.ask(task, 2);
+    tasks.approve(task, ApprovalKind.OPERATION, 2);
+    assertThat(workflow.nextVerification(task, verifications).kind()).isEqualTo(Kind.FINISH);
+    taskWorkflow.advance(task, TaskState.VALIDATING, null);
+    assertThat(workflow.approvedVerifications(task)).containsExactly(1, 2);
+    commandRunner.run(project, task, 1, stop -> {});
+    assertThat(commandRunner.run(project, task, 2, stop -> {}))
+        .hasValueSatisfying(result -> assertThat(result.exitCode()).isOne());
+    assertThat(workflow.approvedVerifications(task)).isEmpty();
+
+    taskWorkflow.fail(task, "VALIDATION_FAILED", "test failed", true, Actor.SYSTEM);
+    tasks.resume(task);
+    assertThat(workflow.nextVerification(task, verifications))
+        .as("a new round, with new operations")
+        .isEqualTo(new NextMove(Kind.ASK, 4));
+    assertThat(executions.operations(task)).hasSize(4);
+  }
+
+  private CommandInfo declare(String name, boolean preapproved, String... arguments) {
+    CommandService commands = backend.bean(CommandService.class);
+    commands.setEnabled(project.id(), true);
+    return commands.declare(
+        project.id(),
+        new CommandDraft(name, CommandFixture.line(arguments), 50, true, preapproved));
   }
 
   private UUID approved(int steps) {

@@ -93,6 +93,13 @@ class ExecutionOperation {
     }
   }
 
+  /** Approved in advance by the user, when they declared the command. */
+  void preapprove(Instant now) {
+    require(OperationStatus.PROPOSED);
+    state = OperationStatus.APPROVED;
+    decidedAt = now;
+  }
+
   void run() {
     if (state != OperationStatus.RUNNING) {
       require(OperationStatus.APPROVED);

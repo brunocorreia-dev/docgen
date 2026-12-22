@@ -12,10 +12,10 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
 /**
- * DocGen never runs repository code or a command an AI suggested (T-17). The only process the
- * application starts is the local engine, from {@code EngineProcessManager}, with a command taken
- * from its own configuration. Checked on the sources, so new code cannot start another one by
- * accident.
+ * DocGen never runs a command a model wrote (T-17, ADR 0015). Two classes start processes: {@code
+ * EngineProcessManager}, the local engine, with a command from its own configuration; and {@code
+ * CommandProcess}, what the user declared for a project. Checked on the sources, so new code cannot
+ * start another one by accident.
  */
 class NoProcessExecutionTest {
 
@@ -29,10 +29,12 @@ class NoProcessExecutionTest {
           "ProcessHandle.of");
 
   private static final Set<String> ALLOWED =
-      Set.of("io/github/brunocorreiadev/docgen/backend/engine/EngineProcessManager.java");
+      Set.of(
+          "io/github/brunocorreiadev/docgen/backend/engine/EngineProcessManager.java",
+          "io/github/brunocorreiadev/docgen/backend/commands/CommandProcess.java");
 
   @Test
-  void onlyTheEngineManagerStartsAProcess() throws IOException {
+  void onlyTheEngineManagerAndADeclaredCommandStartAProcess() throws IOException {
     Path sources = Path.of("src/main/java");
     try (Stream<Path> files = Files.walk(sources)) {
       List<String> offenders =
@@ -49,10 +51,14 @@ class NoProcessExecutionTest {
   }
 
   @Test
-  void theEngineManagerStartsItsCommandWithoutAShell() throws IOException {
-    String text = read(Path.of("src/main/java").resolve(ALLOWED.iterator().next()));
-    assertThat(text).contains("new ProcessBuilder(");
-    assertThat(text).doesNotContain("\"sh\"", "\"/bin/sh\"", "\"bash\"", "cmd.exe", "\"-c\"");
+  void neitherOfThemUsesAShell() {
+    for (String file : ALLOWED) {
+      String text = read(Path.of("src/main/java").resolve(file));
+      assertThat(text).as(file).contains("new ProcessBuilder(command");
+      assertThat(text)
+          .as(file)
+          .doesNotContain("\"sh\"", "\"/bin/sh\"", "\"bash\"", "cmd.exe", "\"-c\"");
+    }
   }
 
   private static String relative(Path root, Path file) {

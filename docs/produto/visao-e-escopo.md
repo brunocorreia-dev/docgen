@@ -88,8 +88,10 @@ relatório final distingue o que é fato extraído do que é interpretação do 
 ## 6. Fora do escopo (v1)
 
 - Provedores remotos de LLM (OpenAI, Anthropic, Gemini etc.).
-- Execução de comandos sugeridos pela IA. A partir da fase B7, só comandos **declarados pelo
-  usuário**, chamados pelo id, sem shell e com aprovação ([ADR 0015](../adr/0015-execucao-de-comandos-permitidos.md)).
+- Execução de comandos sugeridos pela IA. O DocGen só roda comandos **declarados pelo usuário** em
+  cada projeto, chamados pelo nome, sem shell e com aprovação
+  ([ADR 0015](../adr/0015-execucao-de-comandos-permitidos.md)). Ele não é um sandbox: um comando
+  declarado roda com os privilégios do usuário, como no terminal.
 - Electron. A GUI Web existe, mas é complementar à CLI e consome a API local
   ([ADR 0011](../adr/0011-plataforma-cli-first-com-gui-web.md)).
 - Colaboração multiusuário, sincronização em nuvem, contas de usuário.

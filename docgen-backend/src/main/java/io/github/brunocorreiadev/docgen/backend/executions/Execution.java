@@ -29,6 +29,9 @@ class Execution {
   @Column(nullable = false, length = 20)
   private ExecutionState state;
 
+  @Column(name = "verification_from")
+  private Integer verificationFrom;
+
   @Column(name = "started_at", nullable = false, updatable = false)
   private Instant startedAt;
 
@@ -51,10 +54,20 @@ class Execution {
     finishedAt = now;
   }
 
-  /** A failed execution goes on when its task is resumed. */
+  /** A failed execution goes on when its task is resumed, and is verified from the start. */
   void reopen() {
     state = ExecutionState.RUNNING;
     finishedAt = null;
+    verificationFrom = null;
+  }
+
+  /** Starts a round of verifications whose operations are numbered from {@code number}. */
+  void verifyFrom(int number) {
+    verificationFrom = number;
+  }
+
+  Integer verificationFrom() {
+    return verificationFrom;
   }
 
   UUID id() {

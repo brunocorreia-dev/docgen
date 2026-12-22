@@ -30,9 +30,10 @@ preparação. Este guia resume como as mudanças entram no projeto; os detalhes 
 ## Princípios que não se negociam
 
 - Nenhum dado do usuário sai da máquina; nenhum provedor remoto de LLM.
-- Nenhum comando sugerido pela IA é executado. O único caminho de execução previsto é o de comandos
-  declarados pelo usuário, chamados pelo id, sem shell e com aprovação
-  ([ADR 0015](docs/adr/0015-execucao-de-comandos-permitidos.md)); ainda não implementado.
+- Nenhum comando sugerido pela IA é executado. Só rodam comandos declarados pelo usuário, chamados
+  pelo nome, sem shell e com aprovação
+  ([ADR 0015](docs/adr/0015-execucao-de-comandos-permitidos.md)). Só `EngineProcessManager` e
+  `CommandProcess` iniciam processos, e o `NoProcessExecutionTest` falha se outra classe tentar.
 - Nenhuma escrita em arquivo do usuário sem confirmação explícita.
 - A segurança é implementada em código, não apenas em instruções ao modelo.
 

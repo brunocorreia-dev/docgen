@@ -40,6 +40,7 @@ public class ExecutionService {
   private final ExecutionStepRepository steps;
   private final ExecutionOperationRepository operations;
   private final ExecutionFileRepository files;
+  private final ExecutionCommandRepository commands;
   private final ExecutionLogRepository lines;
   private final ExecutionLog log;
   private final Clock clock;
@@ -52,6 +53,7 @@ public class ExecutionService {
       ExecutionStepRepository steps,
       ExecutionOperationRepository operations,
       ExecutionFileRepository files,
+      ExecutionCommandRepository commands,
       ExecutionLogRepository lines,
       ExecutionLog log,
       Clock clock) {
@@ -62,6 +64,7 @@ public class ExecutionService {
     this.steps = steps;
     this.operations = operations;
     this.files = files;
+    this.commands = commands;
     this.lines = lines;
     this.log = log;
     this.clock = clock;
@@ -193,6 +196,15 @@ public class ExecutionService {
                             new OperationInfo.FileSummary(
                                 row.getAction(), row.getPath(), row.getAdded(), row.getRemoved()),
                         Collectors.toList())));
+    Map<UUID, CommandRun> runs =
+        commands
+            .findAllById(
+                found.stream()
+                    .filter(operation -> operation.kind() == OperationKind.COMMAND)
+                    .map(ExecutionOperation::id)
+                    .toList())
+            .stream()
+            .collect(Collectors.toMap(ExecutionCommand::operationId, ExecutionCommand::toRun));
     return found.stream()
         .map(operation ->
             new OperationInfo(
@@ -206,6 +218,7 @@ public class ExecutionService {
                 operation.summary(),
                 JSON.readValue(operation.warnings(), STRINGS),
                 byOperation.getOrDefault(operation.id(), List.of()),
+                runs.get(operation.id()),
                 operation.comment(),
                 operation.createdAt(),
                 operation.decidedAt(),

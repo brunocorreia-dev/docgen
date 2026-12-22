@@ -1,5 +1,11 @@
 package io.github.brunocorreiadev.docgen.backend.executions;
 
+import io.github.brunocorreiadev.docgen.backend.audit.Actor;
+import io.github.brunocorreiadev.docgen.backend.audit.AuditService;
+import io.github.brunocorreiadev.docgen.backend.commands.CommandInfo;
+import io.github.brunocorreiadev.docgen.backend.commands.CommandResult;
+import io.github.brunocorreiadev.docgen.backend.commands.CommandService;
+import io.github.brunocorreiadev.docgen.backend.commands.CommandText;
 import io.github.brunocorreiadev.docgen.backend.tasks.CheckpointDraft;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskService;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskState;
@@ -9,8 +15,10 @@ import java.time.Clock;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
@@ -40,6 +48,9 @@ public class ExecutionWorkflow {
   private final ExecutionStepRepository steps;
   private final ExecutionOperationRepository operations;
   private final ExecutionFileRepository files;
+  private final ExecutionCommandRepository commands;
+  private final CommandService declared;
+  private final AuditService audit;
   private final ExecutionLog log;
   private final Clock clock;
 
@@ -50,6 +61,9 @@ public class ExecutionWorkflow {
       ExecutionStepRepository steps,
       ExecutionOperationRepository operations,
       ExecutionFileRepository files,
+      ExecutionCommandRepository commands,
+      CommandService declared,
+      AuditService audit,
       ExecutionLog log,
       Clock clock) {
     this.workflow = workflow;
@@ -58,6 +72,9 @@ public class ExecutionWorkflow {
     this.steps = steps;
     this.operations = operations;
     this.files = files;
+    this.commands = commands;
+    this.declared = declared;
+    this.audit = audit;
     this.log = log;
     this.clock = clock;
   }
@@ -156,6 +173,156 @@ public class ExecutionWorkflow {
     for (FileChange change : changes) {
       files.save(new ExecutionFile(operation.id(), position++, change));
     }
+  }
+
+  /**
+   * Records that a command is wanted: by the Executor in a step, or as a verification.
+   *
+   * @param index the step, or null for a verification
+   * @return the operation's number; it is already approved when the user pre-approved the command
+   */
+  @Transactional
+  public int proposeCommand(UUID taskId, Integer index, CommandInfo command) {
+    return saveCommand(lock(taskId), index, command);
+  }
+
+  private int saveCommand(Execution execution, Integer index, CommandInfo command) {
+    ExecutionOperation operation =
+        new ExecutionOperation(
+            execution,
+            nextNumber(execution.taskId()),
+            index,
+            OperationKind.COMMAND,
+            "Run the command " + command.name(),
+            "[]",
+            clock.instant());
+    if (command.preapproved()) {
+      operation.preapprove(clock.instant());
+    }
+    operations.save(operation);
+    commands.save(new ExecutionCommand(operation.id(), command));
+    return operation.number();
+  }
+
+  /**
+   * What to do next once every step is done: ask about the verifications one by one, while the task
+   * may still wait for the user, and then {@code FINISH}. The first call of a round records them.
+   *
+   * @param verifications the commands the project runs to check a result
+   */
+  @Transactional
+  public NextMove nextVerification(UUID taskId, List<CommandInfo> verifications) {
+    Execution execution = lock(taskId);
+    if (execution.verificationFrom() == null) {
+      execution.verifyFrom(nextNumber(taskId));
+      verifications.forEach(command -> saveCommand(execution, null, command));
+    }
+    return round(execution).stream()
+        .filter(operation -> operation.state() == OperationStatus.PROPOSED)
+        .findFirst()
+        .map(operation -> new NextMove(NextMove.Kind.ASK, operation.number()))
+        .orElse(new NextMove(NextMove.Kind.FINISH, 0));
+  }
+
+  /** The numbers of the verifications of this round the user approved and that have not run. */
+  @Transactional
+  public List<Integer> approvedVerifications(UUID taskId) {
+    workflow.requireLocked(taskId, TaskState.VALIDATING);
+    return round(latest(taskId)).stream()
+        .filter(operation -> operation.state() == OperationStatus.APPROVED)
+        .map(ExecutionOperation::number)
+        .toList();
+  }
+
+  private List<ExecutionOperation> round(Execution execution) {
+    return operations.findByExecutionIdOrderByNumberAsc(execution.id()).stream()
+        .filter(operation ->
+            operation.stepIndex() == null
+                && execution.verificationFrom() != null
+                && operation.number() >= execution.verificationFrom())
+        .toList();
+  }
+
+  /**
+   * Records that an approved command is about to run. What the user approved is a copy of the
+   * declaration: when that changed since, or commands were turned off, the approval is void.
+   *
+   * <p>A command found already running was interrupted. Unlike a change set it is not repeated,
+   * since nothing says how far it went: its operation fails, and whoever wants it proposes it
+   * again.
+   */
+  @Transactional
+  Optional<CommandRun> beginCommand(UUID taskId, int number) {
+    TaskState state = workflow.lock(taskId);
+    if (state != TaskState.VALIDATING) {
+      workflow.requireLocked(taskId, TaskState.EXECUTING);
+    }
+    Execution execution = latest(taskId);
+    ExecutionOperation operation = operation(taskId, number);
+    ExecutionCommand command = commands.findById(operation.id()).orElseThrow();
+    if (operation.state() == OperationStatus.RUNNING) {
+      operation.finish(OperationStatus.FAILED, "Interrupted before it finished", clock.instant());
+      return Optional.empty();
+    }
+    UUID projectId = tasks.get(taskId).projectId();
+    boolean stands =
+        declared
+            .policy(projectId)
+            .allowed(command.name())
+            .filter(now -> now.line().equals(command.line()))
+            .isPresent();
+    if (!stands) {
+      String why = "The command was changed, removed or turned off since the proposal";
+      operation.finish(OperationStatus.OUTDATED, why, clock.instant());
+      log.add(execution, LogLevel.WARN, "Operation " + number + " did not run. " + why);
+      return Optional.empty();
+    }
+    operation.run();
+    audit.record(
+        Actor.AGENT,
+        "COMMAND_STARTED",
+        projectId,
+        taskId,
+        Map.of("operation", number, "name", command.name()));
+    log.add(execution, LogLevel.INFO, "Started. " + describe(operation));
+    return Optional.of(command.toRun());
+  }
+
+  /** Records how a command ended; also when the task was cancelled, which is what stopped it. */
+  @Transactional
+  void commandFinished(UUID taskId, int number, CommandResult result) {
+    workflow.lock(taskId);
+    ExecutionOperation operation = operation(taskId, number);
+    ExecutionCommand command = commands.findById(operation.id()).orElseThrow();
+    command.finish(result);
+    String how =
+        switch (result.outcome()) {
+          case EXITED -> "exited with code " + result.exitCode();
+          case TIMED_OUT -> "took too long and was stopped";
+          case STOPPED -> "was stopped";
+          case NOT_STARTED -> "could not be started";
+        };
+    boolean exited = result.outcome() == CommandResult.Outcome.EXITED;
+    operation.finish(
+        exited ? OperationStatus.DONE : OperationStatus.FAILED,
+        exited ? null : "The command " + how,
+        clock.instant());
+    Map<String, Object> detail = new LinkedHashMap<>();
+    detail.put("operation", number);
+    detail.put("name", command.name());
+    detail.put("outcome", result.outcome().name());
+    detail.put("exitCode", result.exitCode());
+    audit.record(Actor.AGENT, "COMMAND_FINISHED", tasks.get(taskId).projectId(), taskId, detail);
+    log.add(
+        latest(taskId),
+        result.succeeded() ? LogLevel.INFO : LogLevel.WARN,
+        "The command "
+            + command.name()
+            + " "
+            + how
+            + " after "
+            + result.duration().toSeconds()
+            + " s");
   }
 
   /** Stops the task until the user decides on the operation. */
@@ -266,12 +433,23 @@ public class ExecutionWorkflow {
 
   /** One sentence about an operation, from its files and not from the model's words. */
   private String describe(ExecutionOperation operation) {
+    if (operation.kind() == OperationKind.COMMAND) {
+      ExecutionCommand command = commands.findById(operation.id()).orElseThrow();
+      return TaskText.truncate(
+          "Operation "
+              + operation.number()
+              + ": run "
+              + command.name()
+              + ": "
+              + CommandText.of(command.line()),
+          TaskService.MAX_COMMENT_LENGTH);
+    }
     List<ExecutionFileRepository.Row> rows = files.summaries(List.of(operation.id()));
     List<String> what = new ArrayList<>();
     for (ChangeAction action : ChangeAction.values()) {
       long count = rows.stream().filter(row -> row.getAction() == action).count();
       if (count > 0) {
-        what.add(action.name().toLowerCase(java.util.Locale.ROOT) + " " + count);
+        what.add(action.name().toLowerCase(Locale.ROOT) + " " + count);
       }
     }
     return "Operation "
