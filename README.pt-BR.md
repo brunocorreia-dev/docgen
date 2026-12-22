@@ -10,9 +10,9 @@ projetos, sem enviar código, documentos ou conversas a serviços externos.
 > **Status: em desenvolvimento, nenhuma versão publicada ainda.** O DocGen está deixando de ser um
 > aplicativo desktop para virar uma plataforma de linha de comando com API local, agentes
 > especializados e GUI Web ([ADR 0011](docs/adr/0011-plataforma-cli-first-com-gui-web.md)). Tudo o que
-> está na tabela abaixo funciona, e é gerado e testado no CI em Windows, macOS e Linux. Por enquanto
-> os agentes só leem: um plano aprovado ainda não é executado, e a qualidade dos planos ainda não foi
-> medida com modelos reais. Os próximos passos estão no
+> está na tabela abaixo funciona, e é gerado e testado no CI em Windows, macOS e Linux. A qualidade dos
+> planos e das alterações de código ainda não foi medida com modelos reais, e nenhum agente revisa as
+> alterações: quem revisa é você. Os próximos passos estão no
 > [roadmap](docs/implementation/backend-roadmap.md).
 
 ## O que já funciona
@@ -23,6 +23,8 @@ projetos, sem enviar código, documentos ou conversas a serviços externos.
 | Arquitetura | `docgen architecture` | Mapeia módulos, dependências, tecnologias e pontos de entrada, sem usar modelo. |
 | Análise | `docgen analyze` | Escreve um relatório do projeto com um modelo local e lista os arquivos que o modelo recebeu. |
 | Planejamento | `docgen plan`, `docgen agent` | Agentes leem o projeto e propõem um plano com etapas, riscos e critérios de aceitação. Você aprova ou diz o que mudar. |
+| Execução | `docgen execute`, `docgen operation` | Um agente segue o plano aprovado e mostra cada alteração como um diff. Nada é escrito antes do seu "sim". |
+| Comandos do projeto | `docgen project command` | Declara os comandos que o DocGen pode rodar, como os testes. Desligados por padrão. Eles rodam com as suas permissões: o DocGen não é um sandbox. |
 | Tarefas | `docgen task` | Guarda cada pedido com o seu histórico. Uma tarefa interrompida pode ser retomada. |
 | Memória | `docgen memory` | Guarda preferências, decisões e contexto dos projetos no banco local ou num vault do Obsidian. |
 | Servidor local | `docgen serve` | Serve a API REST e os eventos em tempo real em `127.0.0.1`. |
@@ -31,9 +33,11 @@ projetos, sem enviar código, documentos ou conversas a serviços externos.
 docgen project add .
 docgen plan "Adicionar um endpoint de saúde que devolve a versão" --model qwen3:8b
 docgen plan approve <tarefa> --version 1
+docgen project allow-writes
+docgen execute <tarefa>
 ```
 
-O planejamento e a análise precisam do [Ollama](https://ollama.com) ligado, com o modelo já baixado.
+O planejamento, a execução e a análise precisam do [Ollama](https://ollama.com) ligado, com o modelo já baixado.
 Para instalar o DocGen ou rodar a partir do código, veja o
 [guia da linha de comando](docs/cli/README.md#7-instalação-o-comando-docgen-no-path).
 
