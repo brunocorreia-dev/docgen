@@ -53,31 +53,36 @@ class EngineContractTest {
           Map.entry(
               "requirements-review-request.json", EngineContract.RequirementsReviewRequest.class),
           Map.entry("planner-step-request.json", EngineContract.PlannerStepRequest.class),
-          Map.entry("executor-step-request.json", EngineContract.ExecutorStepRequest.class));
+          Map.entry("executor-step-request.json", EngineContract.ExecutorStepRequest.class),
+          Map.entry("reviewer-step-request.json", EngineContract.AgentStepRequest.class),
+          Map.entry("debugger-step-request.json", EngineContract.AgentStepRequest.class),
+          Map.entry("documenter-step-request.json", EngineContract.AgentStepRequest.class),
+          Map.entry("memory-notes-request.json", EngineContract.MemoryNotesRequest.class));
 
   /** Typed payload of the result event of each pipeline stream. */
   private static final Map<String, Class<?>> RESULT_PAYLOADS =
-      Map.of(
-          "stream-events-planner-tools.ndjson",
-          EngineContract.PlannerStepResult.class,
-          "stream-events-planner-plan.ndjson",
-          EngineContract.PlannerStepResult.class,
-          "stream-events-executor-changes.ndjson",
-          EngineContract.ExecutorStepResult.class,
-          "stream-events-pull.ndjson",
-          EngineContract.ModelPullResult.class,
-          "stream-events-inference-test.ndjson",
-          EngineContract.InferenceTestResult.class,
-          "stream-events-code-analysis.ndjson",
-          EngineContract.CodeAnalysisResult.class,
-          "stream-events-document.ndjson",
-          EngineContract.DocumentResult.class,
-          "stream-events-chat.ndjson",
-          EngineContract.ChatResult.class,
-          "stream-events-requirements-review.ndjson",
-          EngineContract.RequirementsReviewResult.class,
-          "stream-events-echo.ndjson",
-          EngineContract.EchoResult.class);
+      Map.ofEntries(
+          Map.entry("stream-events-planner-tools.ndjson", EngineContract.PlannerStepResult.class),
+          Map.entry("stream-events-planner-plan.ndjson", EngineContract.PlannerStepResult.class),
+          Map.entry(
+              "stream-events-executor-changes.ndjson", EngineContract.ExecutorStepResult.class),
+          Map.entry(
+              "stream-events-reviewer-review.ndjson", EngineContract.ReviewerStepResult.class),
+          Map.entry(
+              "stream-events-debugger-diagnosis.ndjson", EngineContract.DebuggerStepResult.class),
+          Map.entry(
+              "stream-events-documenter-changes.ndjson", EngineContract.DocumenterStepResult.class),
+          Map.entry("stream-events-memory-notes.ndjson", EngineContract.MemoryNotesResult.class),
+          Map.entry("stream-events-pull.ndjson", EngineContract.ModelPullResult.class),
+          Map.entry(
+              "stream-events-inference-test.ndjson", EngineContract.InferenceTestResult.class),
+          Map.entry("stream-events-code-analysis.ndjson", EngineContract.CodeAnalysisResult.class),
+          Map.entry("stream-events-document.ndjson", EngineContract.DocumentResult.class),
+          Map.entry("stream-events-chat.ndjson", EngineContract.ChatResult.class),
+          Map.entry(
+              "stream-events-requirements-review.ndjson",
+              EngineContract.RequirementsReviewResult.class),
+          Map.entry("stream-events-echo.ndjson", EngineContract.EchoResult.class));
 
   private static final List<String> STREAM_EXAMPLES =
       List.of(
@@ -92,7 +97,11 @@ class EngineContractTest {
           "stream-events-requirements-review.ndjson",
           "stream-events-planner-tools.ndjson",
           "stream-events-planner-plan.ndjson",
-          "stream-events-executor-changes.ndjson");
+          "stream-events-executor-changes.ndjson",
+          "stream-events-reviewer-review.ndjson",
+          "stream-events-debugger-diagnosis.ndjson",
+          "stream-events-documenter-changes.ndjson",
+          "stream-events-memory-notes.ndjson");
 
   @Test
   void everyExampleIsCovered() throws IOException {

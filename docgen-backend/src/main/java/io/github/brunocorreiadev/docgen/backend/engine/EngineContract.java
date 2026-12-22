@@ -264,7 +264,7 @@ public final class EngineContract {
 
   public record RequirementsReviewResult(String summary, List<ReviewFinding> findings) {}
 
-  // ---------- Agents (1.5, executor in 1.6) ----------
+  // ---------- Agents (1.5 to 1.7) ----------
 
   public record AgentTool(String name, String description) {}
 
@@ -281,7 +281,11 @@ public final class EngineContract {
     @JsonProperty("tool_result")
     TOOL_RESULT,
     @JsonProperty("notice")
-    NOTICE
+    NOTICE,
+    @JsonProperty("change")
+    CHANGE,
+    @JsonProperty("check")
+    CHECK
   }
 
   public record AgentContextItem(AgentContextKind kind, String title, String content) {}
@@ -319,7 +323,7 @@ public final class EngineContract {
   /**
    * @param request what the user asked for when they created the task
    * @param step the step of the approved plan to carry out
-   * @param stepNumber its position in the plan, from 1
+   * @param stepNumber its position in the execution, from 1
    * @param feedback the user's comment on the change set they rejected, or null
    * @param stepsLeft calls to the model the agent still has for this step, this one included
    */
@@ -365,6 +369,100 @@ public final class EngineContract {
 
   /** One step of the executor: tool calls or a change set, exactly one of them. */
   public record ExecutorStepResult(List<ToolCall> toolCalls, ProposedChangeSet changeSet) {}
+
+  /**
+   * What a step of the reviewer, the debugger or the documenter is given.
+   *
+   * @param request what the user asked for when they created the task
+   * @param feedback the user's comment on the change set they rejected, or null; only for the
+   *     documenter
+   * @param stepsLeft calls to the model the agent still has, this one included
+   */
+  public record AgentStepRequest(
+      UUID operationId,
+      String model,
+      String projectName,
+      String request,
+      String feedback,
+      List<AgentTool> tools,
+      List<AgentContextItem> context,
+      int stepsLeft,
+      Integer contextWindow,
+      InferenceParameters parameters) {}
+
+  /** What a finding of the reviewer is about. */
+  public enum FindingCategory {
+    @JsonProperty("security")
+    SECURITY,
+    @JsonProperty("quality")
+    QUALITY,
+    @JsonProperty("architecture")
+    ARCHITECTURE,
+    @JsonProperty("tests")
+    TESTS
+  }
+
+  /** How much a finding matters; only a high one has to be solved. */
+  public enum FindingSeverity {
+    @JsonProperty("high")
+    HIGH,
+    @JsonProperty("medium")
+    MEDIUM,
+    @JsonProperty("low")
+    LOW
+  }
+
+  /**
+   * @param path the file as the model wrote it, or null
+   */
+  public record CodeFinding(
+      FindingCategory category,
+      FindingSeverity severity,
+      String path,
+      String message,
+      String suggestion) {}
+
+  /** A review as the model wrote it. It has no verdict: the Core computes it. */
+  public record ProposedReview(String summary, List<CodeFinding> findings) {}
+
+  /** One step of the reviewer: tool calls or a review, exactly one of them. */
+  public record ReviewerStepResult(List<ToolCall> toolCalls, ProposedReview review) {}
+
+  /**
+   * @param correction what to change, or null when changing files does not solve the failure
+   */
+  public record Diagnosis(String cause, ProposedStep correction) {}
+
+  /** One step of the debugger: tool calls or a diagnosis, exactly one of them. */
+  public record DebuggerStepResult(List<ToolCall> toolCalls, Diagnosis diagnosis) {}
+
+  /** One step of the documenter: tool calls or a change set, exactly one of them. */
+  public record DocumenterStepResult(List<ToolCall> toolCalls, ProposedChangeSet changeSet) {}
+
+  public record MemoryNotesRequest(
+      UUID operationId,
+      String model,
+      String projectName,
+      String request,
+      List<AgentContextItem> context,
+      Integer contextWindow,
+      InferenceParameters parameters) {}
+
+  /** The categories the memory agent may propose a note in. */
+  public enum NoteCategory {
+    @JsonProperty("decision")
+    DECISION,
+    @JsonProperty("architecture")
+    ARCHITECTURE,
+    @JsonProperty("context")
+    CONTEXT,
+    @JsonProperty("problem")
+    PROBLEM
+  }
+
+  public record ProposedNote(NoteCategory category, String title, String body) {}
+
+  public record MemoryNotesResult(List<ProposedNote> notes) {}
 
   // ---------- Streaming events ----------
 
