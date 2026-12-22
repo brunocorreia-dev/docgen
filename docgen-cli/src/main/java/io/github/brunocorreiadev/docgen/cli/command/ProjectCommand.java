@@ -34,9 +34,16 @@ import picocli.CommandLine.Spec;
       ProjectCommand.Add.class,
       ProjectCommand.ListProjects.class,
       ProjectCommand.Inspect.class,
-      ProjectCommand.Search.class
+      ProjectCommand.Search.class,
+      ProjectCommand.AllowWrites.class,
+      ProjectCommand.DenyWrites.class,
+      ProjectCommandsCommand.class
     })
 public final class ProjectCommand implements Callable<Integer> {
+
+  private static final String PROJECT_DESCRIPTION =
+      "Id, start of the id, name or directory of the project (default: the project of the current"
+          + " directory).";
 
   @Spec CommandSpec spec;
 
@@ -90,12 +97,76 @@ public final class ProjectCommand implements Callable<Integer> {
         output.line(Style.GREEN, "Registered project " + project.name());
         output.field("Id", project.id());
         output.field("Repository", project.repositoryPath());
-        output.field("Writes", "not allowed: DocGen only reads this repository");
+        output.field("Writes", writes(project));
         output.line();
         output.line("Next: docgen project inspect " + Formats.shortId(project.id()));
       }
       return ExitCodes.OK;
     }
+  }
+
+  /** {@code docgen project allow-writes [<project>]}. */
+  @Command(
+      name = "allow-writes",
+      description = {
+        "Let DocGen write into a project's repository, which 'docgen execute' needs.",
+        "Every change is still shown as a diff and asked before it is written."
+      })
+  static final class AllowWrites implements Callable<Integer> {
+
+    @Parameters(arity = "0..1", paramLabel = "<project>", description = PROJECT_DESCRIPTION)
+    String reference;
+
+    private final CliContext context;
+
+    AllowWrites(CliContext context) {
+      this.context = context;
+    }
+
+    @Override
+    public Integer call() {
+      return writes(context, reference, true);
+    }
+  }
+
+  /** {@code docgen project deny-writes [<project>]}. */
+  @Command(name = "deny-writes", description = "Make DocGen only read a project's repository.")
+  static final class DenyWrites implements Callable<Integer> {
+
+    @Parameters(arity = "0..1", paramLabel = "<project>", description = PROJECT_DESCRIPTION)
+    String reference;
+
+    private final CliContext context;
+
+    DenyWrites(CliContext context) {
+      this.context = context;
+    }
+
+    @Override
+    public Integer call() {
+      return writes(context, reference, false);
+    }
+  }
+
+  private static int writes(CliContext context, String reference, boolean allowed) {
+    Gateway gateway = context.gateway();
+    ProjectView found = new ProjectResolver(gateway, context.workingDirectory()).resolve(reference);
+    ProjectView project = gateway.allowWrites(UUID.fromString(found.id()), allowed);
+    Output output = context.output();
+    if (output.json()) {
+      output.json(project);
+      return ExitCodes.OK;
+    }
+    output.line(Style.GREEN, "Changed project " + project.name());
+    output.field("Repository", project.repositoryPath());
+    output.field("Writes", writes(project));
+    return ExitCodes.OK;
+  }
+
+  private static String writes(ProjectView project) {
+    return project.repositoryWriteAllowed()
+        ? "allowed: every change is shown and asked before it is written"
+        : "not allowed: DocGen only reads this repository";
   }
 
   /** {@code docgen project list}. */
@@ -274,6 +345,7 @@ public final class ProjectCommand implements Callable<Integer> {
       }
       output.field("Project", project.name() + " (" + project.id() + ")");
       output.field("Repository", project.repositoryPath());
+      output.field("Writes", writes(project));
       if (!inspection.repositoryStatus().equals(RepositoryStatus.AVAILABLE.name())) {
         // A moved repository is a state to report, not a failure of the command: the API answers
         // 200 with the same status, and the exit code stays 0 so scripts can read the JSON.

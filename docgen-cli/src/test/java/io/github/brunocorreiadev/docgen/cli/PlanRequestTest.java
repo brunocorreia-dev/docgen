@@ -62,7 +62,11 @@ class PlanRequestTest {
     workflow = core.service(TaskWorkflow.class);
     agents = new AgentsByHand(core);
     activity = core.service(AgentActivityLog.class);
-    planner = core.service(AgentRegistry.class).agents().getLast();
+    planner =
+        core.service(AgentRegistry.class).agents().stream()
+            .filter(agent -> agent.id().equals("planner"))
+            .findFirst()
+            .orElseThrow();
   }
 
   @AfterAll
@@ -246,7 +250,8 @@ class PlanRequestTest {
     assertThat(list.exitCode()).isZero();
     assertThat(list.out())
         .contains("orchestrator", "COORDINATE_TASKS")
-        .contains("planner", "PROPOSE_PLAN, READ_FILES, SEARCH_CODE, SEARCH_MEMORY");
+        .contains("planner", "PROPOSE_PLAN, READ_FILES, SEARCH_CODE, SEARCH_MEMORY")
+        .contains("executor", "PROPOSE_CHANGES", "RUN_COMMANDS");
     assertThat(cli().run("agent", "status").out()).containsSubsequence("planner", "IDLE");
     JsonNode json = JSON.readTree(cli().run("agent", "status", "-o", "json").out());
     assertThat(json.get(0).get("status").asString()).isEqualTo("IDLE");

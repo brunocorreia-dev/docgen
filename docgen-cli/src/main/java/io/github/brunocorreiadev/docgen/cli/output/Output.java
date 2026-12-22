@@ -2,10 +2,12 @@ package io.github.brunocorreiadev.docgen.cli.output;
 
 import java.io.PrintWriter;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.stream.Collectors;
 import tools.jackson.core.SerializableString;
 import tools.jackson.core.io.CharacterEscapes;
 import tools.jackson.core.io.SerializedString;
@@ -125,6 +127,27 @@ public final class Output {
       return;
     }
     text.lines().forEach(this::line);
+  }
+
+  /**
+   * Writes a unified diff, one color per kind of line. Unlike {@link #line(String)} it keeps the
+   * tabs: the user approves what is shown, and a tab turned into a space is a different file. A tab
+   * only moves the cursor forward, so it is safe.
+   */
+  public void diff(String text) {
+    // Not lines(): a carriage return alone must not look like the start of another line.
+    for (String line : text.split("\n")) {
+      String safe =
+          Arrays.stream(line.split("\t", -1)).map(Output::safe).collect(Collectors.joining("\t"));
+      Style style =
+          switch (line.isEmpty() ? ' ' : line.charAt(0)) {
+            case '+' -> Style.GREEN;
+            case '-' -> Style.RED;
+            case '@', '\\' -> Style.FAINT;
+            default -> null;
+          };
+      print(style == null || !color ? safe : style.sequence + safe + RESET);
+    }
   }
 
   /** Writes a label and a value aligned on a column, for key-value summaries. */

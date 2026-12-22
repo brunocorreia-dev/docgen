@@ -2,12 +2,17 @@ package io.github.brunocorreiadev.docgen.cli;
 
 import java.io.Console;
 
-/** Asks the person at the terminal a yes/no question. */
+/** Asks the person at the terminal. */
 @FunctionalInterface
 public interface Prompter {
 
   /** Shows the question and returns true only for an explicit yes. */
   boolean confirm(String question);
+
+  /** Shows the question and returns one line, or an empty text when there is no answer. */
+  default String read(String question) {
+    return "";
+  }
 
   /**
    * The system console, or null when the JVM has none: standard input or output is a pipe or a
@@ -18,13 +23,18 @@ public interface Prompter {
     if (console == null) {
       return null;
     }
-    return question -> {
-      String answer = console.readLine("%s [y/N] ", question);
-      if (answer == null) {
-        return false;
+    return new Prompter() {
+      @Override
+      public boolean confirm(String question) {
+        String answer = read(question + " [y/N]");
+        return answer.equalsIgnoreCase("y") || answer.equalsIgnoreCase("yes");
       }
-      String trimmed = answer.strip();
-      return trimmed.equalsIgnoreCase("y") || trimmed.equalsIgnoreCase("yes");
+
+      @Override
+      public String read(String question) {
+        String answer = console.readLine("%s ", question);
+        return answer == null ? "" : answer.strip();
+      }
     };
   }
 }

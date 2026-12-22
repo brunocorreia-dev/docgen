@@ -10,10 +10,12 @@ import io.github.brunocorreiadev.docgen.backend.memory.MemoryService;
 import io.github.brunocorreiadev.docgen.backend.memory.NoteContent;
 import io.github.brunocorreiadev.docgen.backend.memory.NoteState;
 import io.github.brunocorreiadev.docgen.backend.platform.DataDirectory;
+import io.github.brunocorreiadev.docgen.backend.tasks.ApprovalKind;
 import io.github.brunocorreiadev.docgen.backend.tasks.PlanDraft;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskService;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskState;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskWorkflow;
+import io.github.brunocorreiadev.docgen.backend.workspace.ProjectInfo;
 import io.github.brunocorreiadev.docgen.backend.workspace.ProjectService;
 import io.github.brunocorreiadev.docgen.cli.CliRunner.Result;
 import io.github.brunocorreiadev.docgen.cli.core.InProcessCore;
@@ -117,6 +119,9 @@ class ClientModeTest {
     // as interrupted when the Core opens again.
     UUID unplanned = server.service(TaskService.class).create(project, "Never planned").id();
     server.service(TaskService.class).cancel(unplanned);
+    UUID approved = waitingForPlan(server, project);
+    server.service(TaskService.class).approve(approved, ApprovalKind.PLAN, 1);
+    String approvedId = approved.toString().substring(0, 8);
     String plannedId = planned.toString().substring(0, 8);
     String unplannedId = unplanned.toString().substring(0, 8);
 
@@ -133,6 +138,28 @@ class ClientModeTest {
             List.of("plan", "show", unplannedId),
             List.of("plan", "approve", plannedId, "--version", "7"),
             List.of("task", "resume", unplannedId),
+            List.of("operation", "list", plannedId),
+            List.of("operation", "show", plannedId, "1"),
+            List.of("operation", "approve", plannedId, "1"),
+            List.of("execute", plannedId),
+            List.of("execute", unplannedId),
+            List.of("execute", approvedId),
+            List.of("project", "command", "list", "--project", "billing"),
+            List.of("project", "command", "add", "lint", "--project", "billing", "--", "make"),
+            List.of("project", "command", "list", "--project", "billing"),
+            List.of("project", "command", "enable", "--project", "billing"),
+            List.of(
+                "project",
+                "command",
+                "add",
+                "t",
+                "--project",
+                "billing",
+                "--",
+                "password=aaaa-bbbb"),
+            List.of("project", "command", "remove", "lint", "--project", "billing"),
+            List.of("project", "command", "remove", "gone", "--project", "billing"),
+            List.of("project", "command", "disable", "--project", "billing"),
             List.of("agent", "list"),
             List.of("agent", "status"),
             List.of("plan", "Add a test", "--project", "billing"),
@@ -160,9 +187,11 @@ class ClientModeTest {
       for (List<String> command : commands) {
         Result there = remote.get(command);
         Result here = local.get(command);
-        assertThat(withoutCheckTimes(there.out()))
+        // Each side declares its own command, a moment apart.
+        String unlike = command.contains("command") ? "(\"updatedAt\" : )\"[^\"]*\"" : "(?!)()";
+        assertThat(withoutCheckTimes(there.out()).replaceAll(unlike, "$1"))
             .as("standard output of %s", command)
-            .isEqualTo(withoutCheckTimes(here.out()));
+            .isEqualTo(withoutCheckTimes(here.out()).replaceAll(unlike, "$1"));
         assertThat(there.err()).as("standard error of %s", command).isEqualTo(here.err());
         assertThat(there.exitCode()).as("exit code of %s", command).isEqualTo(here.exitCode());
       }
@@ -172,6 +201,7 @@ class ClientModeTest {
         .isEqualTo(ExitCodes.NOT_FOUND);
     assertThat(remote.get(List.of("plan", "approve", plannedId, "--version", "7")).exitCode())
         .isEqualTo(ExitCodes.CONFLICT);
+    assertThat(remote.get(List.of("execute", approvedId)).err()).contains("does not allow DocGen");
   }
 
   @Test
@@ -395,12 +425,16 @@ class ClientModeTest {
     Result approved =
         client().run("-o", "json", "plan", "approve", planned.toString(), "--version", "1");
     Result cancelled = client().run("-o", "json", "task", "cancel", created.toString(), "--yes");
+    Result allowed = client().run("-o", "json", "project", "allow-writes", "billing");
 
     assertThat(approved.exitCode()).as(approved.err()).isZero();
     assertThat(cancelled.exitCode()).as(cancelled.err()).isZero();
     TaskService tasks = server.service(TaskService.class);
     assertThat(tasks.get(planned).state()).isEqualTo(TaskState.APPROVED);
     assertThat(tasks.get(created).state()).isEqualTo(TaskState.CANCELLED);
+    assertThat(allowed.exitCode()).as(allowed.err()).isZero();
+    assertThat(server.service(ProjectService.class).open(project).project())
+        .matches(ProjectInfo::repositoryWriteAllowed);
   }
 
   @Test

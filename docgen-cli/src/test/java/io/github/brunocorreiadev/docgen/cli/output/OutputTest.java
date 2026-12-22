@@ -143,4 +143,21 @@ class OutputTest {
 
     assertThat(err.toString()).isEqualTo("warning: shown" + System.lineSeparator());
   }
+
+  @Test
+  void aDiffKeepsItsTabsAndLosesWhatCouldFoolTheReader() {
+    StringWriter text = new StringWriter();
+    new Output(new PrintWriter(text), new PrintWriter(new StringWriter()), false, false)
+        .diff("@@ -1,1 +1,1 @@\n-\tone\n+\ttwo\r+hidden \u001B[2K\u202E\n");
+    assertThat(text.toString().replace(System.lineSeparator(), "\n"))
+        .isEqualTo("@@ -1,1 +1,1 @@\n-\tone\n+\ttwo\uFFFD+hidden \uFFFD[2K\uFFFD\n");
+
+    StringWriter color = new StringWriter();
+    new Output(new PrintWriter(color), new PrintWriter(new StringWriter()), false, true)
+        .diff("-a\n+b\n c\n");
+    assertThat(color.toString())
+        .contains("\u001B[31m-a\u001B[0m", "\u001B[32m+b\u001B[0m")
+        .contains(" c")
+        .doesNotContain("m c");
+  }
 }

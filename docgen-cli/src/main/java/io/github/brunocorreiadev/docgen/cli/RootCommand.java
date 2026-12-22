@@ -3,8 +3,10 @@ package io.github.brunocorreiadev.docgen.cli;
 import io.github.brunocorreiadev.docgen.cli.command.AgentCommand;
 import io.github.brunocorreiadev.docgen.cli.command.AnalyzeCommand;
 import io.github.brunocorreiadev.docgen.cli.command.ArchitectureCommand;
+import io.github.brunocorreiadev.docgen.cli.command.ExecuteCommand;
 import io.github.brunocorreiadev.docgen.cli.command.InitCommand;
 import io.github.brunocorreiadev.docgen.cli.command.MemoryCommand;
+import io.github.brunocorreiadev.docgen.cli.command.OperationCommand;
 import io.github.brunocorreiadev.docgen.cli.command.PlanCommand;
 import io.github.brunocorreiadev.docgen.cli.command.ProjectCommand;
 import io.github.brunocorreiadev.docgen.cli.command.ServeCommand;
@@ -41,6 +43,8 @@ import picocli.CommandLine.Spec;
       ArchitectureCommand.class,
       TaskCommand.class,
       PlanCommand.class,
+      ExecuteCommand.class,
+      OperationCommand.class,
       AgentCommand.class,
       MemoryCommand.class,
       StatusCommand.class,

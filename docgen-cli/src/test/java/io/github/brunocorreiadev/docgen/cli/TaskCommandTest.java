@@ -25,6 +25,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -33,6 +34,7 @@ import tools.jackson.databind.json.JsonMapper;
  * {@code docgen task list|show|history|cancel|resume} on the real Core. One Core for the class;
  * every test has its own project, so lists are filtered with {@code --project}.
  */
+@Timeout(120) // A task nobody works on is followed for ever.
 class TaskCommandTest {
 
   private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -301,8 +303,19 @@ class TaskCommandTest {
     assertThat(tasks.get(task).state()).isEqualTo(TaskState.FAILED);
 
     Files.writeString(repository.resolve("src/App.java"), "class App {}\n");
+    var work =
+        new AgentsByHand(core)
+            .when(
+                project,
+                TaskState.EXECUTING,
+                again -> {
+                  workflow.advance(again, TaskState.VALIDATING, "every step is done");
+                  workflow.advance(again, TaskState.REVIEWING, "no verification ran");
+                  workflow.advance(again, TaskState.COMPLETED, "no automatic review");
+                });
     Result resumed = cli().run("task", "resume", shortId(task));
-    assertThat(resumed.exitCode()).isZero();
+    work.join();
+    assertThat(resumed.exitCode()).as(resumed.err()).isZero();
     assertThat(resumed.out()).contains("now EXECUTING", "0 of 1 step");
   }
 

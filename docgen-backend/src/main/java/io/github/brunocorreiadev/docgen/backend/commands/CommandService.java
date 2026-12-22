@@ -48,6 +48,11 @@ public class CommandService {
     this.clock = clock;
   }
 
+  /** Lower-case letters, digits and {@code -}, starting with a letter. */
+  public static boolean isValidName(String name) {
+    return name != null && NAME.matcher(name).matches();
+  }
+
   @Transactional(readOnly = true)
   public CommandPolicy policy(UUID projectId) {
     projects.open(projectId);
@@ -119,7 +124,7 @@ public class CommandService {
   }
 
   private static void requireValid(CommandDraft draft) {
-    if (draft.name() == null || !NAME.matcher(draft.name()).matches()) {
+    if (!isValidName(draft.name())) {
       throw invalid(
           "a name has lower-case letters, digits and '-', starts with a letter and has at most "
               + ProjectCommand.MAX_NAME_LENGTH

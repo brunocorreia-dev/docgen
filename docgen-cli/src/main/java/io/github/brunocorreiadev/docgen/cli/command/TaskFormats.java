@@ -7,7 +7,6 @@ import io.github.brunocorreiadev.docgen.cli.output.Output;
 import io.github.brunocorreiadev.docgen.cli.output.Output.Style;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
-import java.util.Locale;
 
 /**
  * Text of tasks shared by {@code docgen task} and {@code docgen plan}. Every value goes through
@@ -27,9 +26,7 @@ final class TaskFormats {
     if (task.pendingApproval() != null) {
       TaskView.PendingApprovalView pending = task.pendingApproval();
       return state
-          + " ("
-          + pending.kind().toLowerCase(Locale.ROOT)
-          + " v"
+          + (pending.kind().equals(ApprovalKind.OPERATION.name()) ? " (operation " : " (plan v")
           + pending.version()
           + ")";
     }
@@ -66,6 +63,19 @@ final class TaskFormats {
   static boolean awaitsPlan(TaskView task) {
     return task.pendingApproval() != null
         && task.pendingApproval().kind().equals(ApprovalKind.PLAN.name());
+  }
+
+  /** Whether the task waits for a decision on something its execution wants to do. */
+  static boolean awaitsOperation(TaskView task) {
+    return task.pendingApproval() != null
+        && task.pendingApproval().kind().equals(ApprovalKind.OPERATION.name());
+  }
+
+  /** Whether the task stopped for a cause that can be fixed. */
+  static boolean canResume(TaskView task) {
+    return task.state().equals(TaskState.FAILED.name())
+        && task.failure() != null
+        && task.failure().recoverable();
   }
 
   /** The first line of a text, cut to {@code max} characters, for a table cell. */
@@ -114,9 +124,12 @@ final class TaskFormats {
     if (awaitsPlan(task)) {
       output.line(
           "Next: read the plan with 'docgen plan show " + id + "', then approve or reject it");
-    } else if (task.state().equals(TaskState.FAILED.name())
-        && task.failure() != null
-        && task.failure().recoverable()) {
+    } else if (awaitsOperation(task)) {
+      output.line("Next: read operation " + task.pendingApproval().version() + " and decide with");
+      output.line("      docgen execute " + id);
+    } else if (task.state().equals(TaskState.APPROVED.name())) {
+      output.line("Next: docgen execute " + id);
+    } else if (canResume(task)) {
       output.line("Next: docgen task resume " + id);
     } else if (!isFinal(task)) {
       output.line("History: docgen task history " + id + "    Cancel: docgen task cancel " + id);

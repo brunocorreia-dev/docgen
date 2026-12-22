@@ -45,6 +45,9 @@ public final class Cli {
         // "-o json" and "-o JSON" both work; abbreviations stay off so scripts keep working when
         // a later option shares a prefix.
         .setCaseInsensitiveEnumValuesAllowed(true)
+        // Picocli would replace "@file" with what the file holds. In 'project command add' that
+        // would declare another command than the one typed, and say nothing.
+        .setExpandAtFiles(false)
         .setAbbreviatedOptionsAllowed(false)
         .setAbbreviatedSubcommandsAllowed(false);
   }

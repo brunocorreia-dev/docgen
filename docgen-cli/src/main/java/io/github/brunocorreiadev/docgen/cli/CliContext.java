@@ -21,6 +21,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -69,6 +70,7 @@ public final class CliContext implements AutoCloseable {
   private final CountDownLatch finished = new CountDownLatch(1);
   private final AtomicBoolean cancellationReported = new AtomicBoolean();
   private volatile boolean interrupted;
+  private volatile boolean asking;
   private volatile String interruptNotice = "Cancelling...";
   private volatile InterruptReport interruptReport =
       new InterruptReport("The operation was cancelled.", null);
@@ -318,10 +320,30 @@ public final class CliContext implements AutoCloseable {
    * @throws IllegalStateException when nobody can answer
    */
   public boolean ask(String question) {
+    return answer(question, () -> prompter.confirm(question));
+  }
+
+  /** Asks for one line of text; empty when the person gives none. Check {@link #canAsk} first. */
+  public String askText(String question) {
+    return answer(question, () -> prompter.read(question));
+  }
+
+  /**
+   * Waits for the person. After Ctrl+C the console may return as if the line were empty, and that
+   * is not an answer: the command ends instead.
+   */
+  private <T> T answer(String question, Supplier<T> asked) {
     if (!canAsk()) {
       throw new IllegalStateException("No one to ask: " + question);
     }
-    return prompter.confirm(question);
+    asking = true;
+    try {
+      T answer = asked.get();
+      checkInterrupted();
+      return answer;
+    } finally {
+      asking = false;
+    }
   }
 
   /**
@@ -416,12 +438,17 @@ public final class CliContext implements AutoCloseable {
     log.info("Interrupted (Ctrl+C or a stop signal): cancelling the command");
     output().notice(interruptNotice);
     interruptActions.forEach(CliContext::runQuietly);
-    if (await(grace)) {
-      return;
+    // A command that waits for an answer cannot stop on its own: nothing interrupts a read from the
+    // console, and there is no step to finish, so there is nothing to give time to.
+    boolean stuckInQuestion = asking;
+    if (!stuckInQuestion) {
+      if (await(grace)) {
+        return;
+      }
+      log.warn("The command did not stop within {} s; closing DocGen", grace.toSeconds());
     }
-    log.warn("The command did not stop within {} s; closing DocGen", grace.toSeconds());
     close();
-    if (!await(REPORT_WAIT)) {
+    if (stuckInQuestion || !await(REPORT_WAIT)) {
       reportCancelled();
     }
   }
