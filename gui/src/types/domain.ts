@@ -190,11 +190,45 @@ export const TaskSummarySchema = z.object({
   projectId: z.string(),
   projectName: z.string(),
   title: z.string(),
+  model: z.string().nullable().optional(),
   status: TaskStatusSchema,
   activeAgent: AgentRoleSchema.nullable(),
   updatedAt: z.string(),
 });
 export type TaskSummary = z.infer<typeof TaskSummarySchema>;
+
+/**
+ * Mirrors OpenAPI 0.5.0-draft `TaskCreate` (`POST /api/v1/tasks`, `additionalProperties: false`).
+ */
+export const CreateTaskInputSchema = z.object({
+  projectId: z.string().trim().min(1, 'Select a registered project.'),
+  request: z
+    .string()
+    .trim()
+    .min(1, 'Describe what the task should accomplish.')
+    .max(8000, 'Task request must be at most 8000 characters.'),
+  model: z
+    .string()
+    .trim()
+    .max(200, 'Model name must be at most 200 characters.')
+    .optional(),
+});
+export type CreateTaskInput = z.infer<typeof CreateTaskInputSchema>;
+
+/**
+ * Mirrors OpenAPI 0.5.0-draft `AgentActivity` (`GET /api/v1/tasks/{taskId}/activity`).
+ * `summary` and `tool` may contain model-generated untrusted text; always render as plain text.
+ */
+export const TaskAgentActivitySchema = z.object({
+  sequence: z.number().int().min(1),
+  agentId: z.string(),
+  kind: z.enum(['STARTED', 'FINISHED', 'TOOL']),
+  tool: z.string().nullable(),
+  outcome: z.enum(['SUCCEEDED', 'REFUSED', 'FAILED']).nullable(),
+  summary: z.string(),
+  at: z.string(),
+});
+export type TaskAgentActivity = z.infer<typeof TaskAgentActivitySchema>;
 
 export const TaskStepStatusSchema = z.enum([
   'PENDING',
@@ -511,18 +545,29 @@ export type ArchitectureComponent = z.infer<typeof ArchitectureComponentSchema>;
 
 export const ArchitectureModuleSchema = z.object({
   path: z.string(),
+  manifest: z.string().optional(),
+  name: z.string().optional(),
+  version: z.string().nullable().optional(),
+  ecosystem: z.string().optional(),
+  parent: z.string().nullable().optional(),
   layer: z.string(),
   description: z.string(),
   fileCount: z.number().nullable().optional(),
+  internalDependencies: z.array(z.string()).optional(),
+  externalDependencies: z.number().optional(),
+  partial: z.boolean().optional(),
+  error: z.string().nullable().optional(),
 });
 export type ArchitectureModule = z.infer<typeof ArchitectureModuleSchema>;
 
 export const ArchitectureDependencySchema = z.object({
   id: z.string(),
+  module: z.string().optional(),
   name: z.string(),
   version: z.string().nullable(),
   scope: z.string(),
   ecosystem: z.string(),
+  target: z.string().nullable().optional(),
 });
 export type ArchitectureDependency = z.infer<typeof ArchitectureDependencySchema>;
 
@@ -536,20 +581,104 @@ export const ArchitectureRelationshipSchema = z.object({
 });
 export type ArchitectureRelationship = z.infer<typeof ArchitectureRelationshipSchema>;
 
+export const ArchitectureLanguageSchema = z.object({
+  name: z.string(),
+  files: z.number().int().min(1),
+  bytes: z.number().int().min(0),
+});
+export type ArchitectureLanguage = z.infer<typeof ArchitectureLanguageSchema>;
+
+export const ArchitectureTechnologyEvidenceSchema = z.object({
+  name: z.string(),
+  evidence: z.array(z.string()),
+});
+export type ArchitectureTechnologyEvidence = z.infer<typeof ArchitectureTechnologyEvidenceSchema>;
+
+export const ArchitectureEntryPointSchema = z.object({
+  kind: z.enum(['MAIN', 'COMMAND', 'CONTAINER', 'WEB_PAGE']),
+  name: z.string(),
+  path: z.string(),
+  module: z.string().nullable(),
+});
+export type ArchitectureEntryPoint = z.infer<typeof ArchitectureEntryPointSchema>;
+
+export const ArchitectureDocumentIndexSchema = z.object({
+  kind: z.string(),
+  path: z.string(),
+  title: z.string().nullable(),
+});
+export type ArchitectureDocumentIndex = z.infer<typeof ArchitectureDocumentIndexSchema>;
+
+export const ArchitectureAiAnalysisSchema = z.object({
+  id: z.string(),
+  createdAt: z.string(),
+  model: z.string(),
+  summary: z.string(),
+  architecture: z.string(),
+  components: z.array(
+    z.object({
+      name: z.string(),
+      description: z.string(),
+      paths: z.array(z.string()),
+    }),
+  ),
+  observations: z.array(z.string()),
+});
+export type ArchitectureAiAnalysis = z.infer<typeof ArchitectureAiAnalysisSchema>;
+
 export const ProjectArchitectureViewSchema = z.object({
   projectId: z.string(),
   projectName: z.string(),
   analysisStatus: AnalysisStatusSchema,
   analyzedAt: z.string().nullable(),
+  stale: z.boolean().optional(),
+  truncated: z.boolean().optional(),
+  filesCount: z.number().int().min(0).optional(),
+  bytesCount: z.number().int().min(0).optional(),
   summary: z.string().nullable(),
   components: z.array(ArchitectureComponentSchema),
   modules: z.array(ArchitectureModuleSchema),
   dependencies: z.array(ArchitectureDependencySchema),
   relationships: z.array(ArchitectureRelationshipSchema),
   technologies: z.array(z.string()),
+  technologyDetails: z.array(ArchitectureTechnologyEvidenceSchema).optional(),
+  languages: z.array(ArchitectureLanguageSchema).optional(),
+  entryPoints: z.array(ArchitectureEntryPointSchema).optional(),
+  documentation: z.array(ArchitectureDocumentIndexSchema).optional(),
+  aiAnalysis: ArchitectureAiAnalysisSchema.nullable().optional(),
   structure: z.array(ProjectStructureNodeSchema),
 });
 export type ProjectArchitectureView = z.infer<typeof ProjectArchitectureViewSchema>;
+
+/**
+ * Mirrors OpenAPI 0.4.0-draft `Snippet` / `SnippetResult` (`GET /api/v1/projects/{projectId}/snippets`).
+ * `text` is untrusted repository code (secrets already replaced with `[REDACTED]` by Backend).
+ */
+export const CodeSnippetSchema = z.object({
+  path: z.string(),
+  startLine: z.number().int().min(1),
+  endLine: z.number().int().min(1),
+  language: z.string().nullable(),
+  label: z.string().nullable(),
+  text: z.string(),
+  tokens: z.number().int().min(1),
+  score: z.number(),
+});
+export type CodeSnippet = z.infer<typeof CodeSnippetSchema>;
+
+export const CodeSnippetSearchResultSchema = z.object({
+  terms: z.array(z.string()),
+  snippets: z.array(CodeSnippetSchema),
+  tokens: z.number().int().min(0),
+  partial: z.boolean(),
+});
+export type CodeSnippetSearchResult = z.infer<typeof CodeSnippetSearchResultSchema>;
+
+export interface CodeSnippetSearchParams {
+  query: string;
+  limit?: number;
+  maxTokens?: number;
+}
 
 export const DocumentKindSchema = z.enum([
   'README',
@@ -594,6 +723,26 @@ export interface DocumentFilterParams {
   query?: string;
 }
 
+export const MemorySyncReportSchema = z.object({
+  files: z.number().int().min(0),
+  added: z.number().int().min(0),
+  updated: z.number().int().min(0),
+  removed: z.number().int().min(0),
+  skipped: z.number().int().min(0),
+  truncated: z.boolean(),
+  syncedAt: z.string(),
+});
+export type MemorySyncReport = z.infer<typeof MemorySyncReportSchema>;
+
+export const MemoryNoteCountsSchema = z.object({
+  active: z.number().int().min(0),
+  proposed: z.number().int().min(0),
+  internal: z.number().int().min(0),
+  vault: z.number().int().min(0),
+  folders: z.number().int().min(0),
+});
+export type MemoryNoteCounts = z.infer<typeof MemoryNoteCountsSchema>;
+
 export const MemoryStatusSchema = z.object({
   operationalH2: z.object({
     status: z.enum(['HEALTHY', 'DEGRADED', 'UNAVAILABLE']),
@@ -606,6 +755,9 @@ export const MemoryStatusSchema = z.object({
     vaultPath: z.string().nullable(),
     indexStatus: z.enum(['IDLE', 'INDEXING', 'INDEXED', 'ERROR', 'DISCONNECTED']),
     noteCount: z.number().nullable(),
+    includedFolders: z.array(z.string()).optional(),
+    available: z.boolean().optional(),
+    syncedAt: z.string().nullable().optional(),
   }),
 });
 export type MemoryStatus = z.infer<typeof MemoryStatusSchema>;
@@ -618,23 +770,62 @@ export const MEMORY_SCOPES = ['GLOBAL', 'PROJECT'] as const;
 export const MemoryScopeSchema = z.enum(MEMORY_SCOPES);
 export type MemoryScope = z.infer<typeof MemoryScopeSchema>;
 
+export const MEMORY_NOTE_STORES = ['INTERNAL', 'VAULT', 'FOLDER'] as const;
+export const MemoryNoteStoreSchema = z.enum(MEMORY_NOTE_STORES);
+export type MemoryNoteStore = z.infer<typeof MemoryNoteStoreSchema>;
+
+export const MEMORY_NOTE_STATES = ['ACTIVE', 'PROPOSED'] as const;
+export const MemoryNoteStateSchema = z.enum(MEMORY_NOTE_STATES);
+export type MemoryNoteState = z.infer<typeof MemoryNoteStateSchema>;
+
+export const MEMORY_NOTE_ORIGINS = ['USER', 'AGENT', 'TASK', 'EXTERNAL'] as const;
+export const MemoryNoteOriginSchema = z.enum(MEMORY_NOTE_ORIGINS);
+export type MemoryNoteOrigin = z.infer<typeof MemoryNoteOriginSchema>;
+
+/**
+ * Official OpenAPI 0.3.0-draft `NoteCategory` enum (B5 Memory Engine).
+ */
 export const MEMORY_CATEGORIES = [
-  'TECHNICAL_DECISION',
-  'ARCHITECTURE',
+  'PREFERENCE',
+  'PRINCIPLE',
   'CONVENTION',
-  'TROUBLESHOOTING',
+  'OBJECTIVE',
+  'STACK',
+  'ARCHITECTURE',
   'CONTEXT',
-  'WORKFLOW',
+  'DECISION',
+  'PROGRESS',
+  'PROBLEM',
+  'SESSION',
+  'AGENT',
 ] as const;
 export const MemoryCategorySchema = z.enum(MEMORY_CATEGORIES);
 export type MemoryCategory = z.infer<typeof MemoryCategorySchema>;
+
+export const GLOBAL_ONLY_MEMORY_CATEGORIES: ReadonlySet<MemoryCategory> = new Set([
+  'PREFERENCE',
+  'PRINCIPLE',
+  'CONVENTION',
+  'AGENT',
+]);
+
+export const PROJECT_REQUIRED_MEMORY_CATEGORIES: ReadonlySet<MemoryCategory> = new Set([
+  'OBJECTIVE',
+  'STACK',
+  'ARCHITECTURE',
+  'CONTEXT',
+  'DECISION',
+]);
 
 export const MemoryEntrySummarySchema = z.object({
   id: z.string(),
   title: z.string(),
   source: MemorySourceSchema,
+  store: MemoryNoteStoreSchema.optional(),
+  state: MemoryNoteStateSchema.optional(),
+  origin: MemoryNoteOriginSchema.optional(),
   scope: MemoryScopeSchema,
-  category: MemoryCategorySchema,
+  category: MemoryCategorySchema.nullable(),
   projectId: z.string().nullable(),
   projectName: z.string().nullable(),
   summary: z.string(),
@@ -642,6 +833,12 @@ export const MemoryEntrySummarySchema = z.object({
   updatedAt: z.string(),
   writable: z.boolean().default(false),
   deletable: z.boolean().default(false),
+  managed: z.boolean().optional(),
+  editedOutside: z.boolean().optional(),
+  contentHash: z.string().optional(),
+  revisionOf: z.string().nullable().optional(),
+  taskId: z.string().nullable().optional(),
+  searchScore: z.number().nullable().optional(),
 });
 export type MemoryEntrySummary = z.infer<typeof MemoryEntrySummarySchema>;
 
@@ -657,7 +854,16 @@ export const MemoryHistoryItemSchema = z.object({
   id: z.string(),
   timestamp: z.string(),
   source: MemorySourceSchema,
-  action: z.enum(['RECORDED', 'UPDATED', 'DELETED', 'INDEXED', 'VAULT_CONNECTED', 'VAULT_DISCONNECTED']),
+  action: z.enum([
+    'RECORDED',
+    'UPDATED',
+    'DELETED',
+    'INDEXED',
+    'VAULT_CONNECTED',
+    'VAULT_DISCONNECTED',
+    'PROPOSAL_APPROVED',
+    'PROPOSAL_REJECTED',
+  ]),
   actor: z.string(),
   summary: z.string(),
 });
@@ -665,6 +871,8 @@ export type MemoryHistoryItem = z.infer<typeof MemoryHistoryItemSchema>;
 
 export const MemoryOverviewSchema = z.object({
   status: MemoryStatusSchema,
+  noteCounts: MemoryNoteCountsSchema.optional(),
+  lastSyncReport: MemorySyncReportSchema.nullable().optional(),
   categories: z.array(
     z.object({
       category: MemoryCategorySchema,
@@ -679,12 +887,54 @@ export interface MemoryFilterParams {
   source?: MemorySource | 'ALL';
   scope?: MemoryScope | 'ALL';
   category?: MemoryCategory | 'ALL';
+  state?: MemoryNoteState | 'ALL';
   projectId?: string | null;
   query?: string;
 }
 
 /**
- * Client-side pre-validation before sending an Obsidian vault path to the Backend.
+ * Mirrors OpenAPI 0.3.0-draft `NoteCreate` (`POST /api/v1/memory/notes`).
+ */
+export const CreateMemoryNoteInputSchema = z
+  .object({
+    category: MemoryCategorySchema,
+    projectId: z.string().nullable().optional(),
+    title: z
+      .string()
+      .trim()
+      .min(1, 'Note title is required.')
+      .max(200, 'Note title must be at most 200 characters.')
+      .refine(
+        (value) => !/[\r\n]/.test(value) && !hasDisallowedCommentCharacters(value),
+        'Note title must be a single line without control characters.',
+      ),
+    body: z
+      .string()
+      .trim()
+      .min(1, 'Note body is required.')
+      .max(100_000, 'Note body must be at most 100,000 characters.'),
+  })
+  .superRefine((data, ctx) => {
+    const hasProject = Boolean(data.projectId && data.projectId.trim().length > 0);
+    if (GLOBAL_ONLY_MEMORY_CATEGORIES.has(data.category) && hasProject) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['projectId'],
+        message: `${data.category} notes are global and must not be linked to a project.`,
+      });
+    }
+    if (PROJECT_REQUIRED_MEMORY_CATEGORIES.has(data.category) && !hasProject) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['projectId'],
+        message: `${data.category} notes require selecting a registered project.`,
+      });
+    }
+  });
+export type CreateMemoryNoteInput = z.infer<typeof CreateMemoryNoteInputSchema>;
+
+/**
+ * Client-side pre-validation before sending an Obsidian vault path to the Backend (`PUT /api/v1/memory/vault`).
  * Canonical filesystem checks and symlink policies remain strictly in the Backend.
  */
 export const ConnectObsidianVaultInputSchema = z.object({
@@ -692,6 +942,7 @@ export const ConnectObsidianVaultInputSchema = z.object({
     .string()
     .trim()
     .min(1, 'Vault directory path is required.')
+    .max(4096, 'Vault directory path is too long.')
     .refine(
       (value) => value.startsWith('/') || /^[A-Za-z]:[\\/]/.test(value),
       'Provide an absolute local path to the Obsidian vault directory.',
@@ -700,6 +951,11 @@ export const ConnectObsidianVaultInputSchema = z.object({
       (value) => !value.split(/[\\/]/).includes('..'),
       'Vault path cannot contain parent traversal segments ("..").',
     ),
+  includedFolders: z
+    .array(z.string().trim().min(1).max(500))
+    .max(20, 'At most 20 included folders are allowed.')
+    .optional(),
+  exportInternalNotes: z.boolean().optional(),
 });
 export type ConnectObsidianVaultInput = z.infer<typeof ConnectObsidianVaultInputSchema>;
 

@@ -5,7 +5,7 @@ const LIVE_ORIGIN = 'http://127.0.0.1:4175';
 const PROJECT_ID = '3f0c1f8e-2d4b-4c55-9a43-7f0b8f1d2a10';
 const TASK_ID = '9b2e4c11-5d0a-4f7e-8a3b-1c2d3e4f5a6b';
 
-test.describe('DocGen GUI strict live production bundle (OpenAPI 0.2.0-draft)', () => {
+test.describe('DocGen GUI strict live production bundle (OpenAPI 0.5.0-draft)', () => {
   test('never simulates data in production live mode and shows BackendUnavailableState when API is unreachable', async ({
     page,
   }) => {
@@ -19,7 +19,7 @@ test.describe('DocGen GUI strict live production bundle (OpenAPI 0.2.0-draft)', 
     await expect(page.getByRole('button', { name: /reconnect/i })).toBeVisible();
   });
 
-  test('exchanges #code=... for HttpOnly session cookie, strips hash, renders 0.2.0-draft Overview, and handles live SSE + End session', async ({
+  test('exchanges #code=... for HttpOnly session cookie, strips hash, renders 0.5.0-draft Overview, and handles live SSE + End session', async ({
     page,
   }) => {
     let taskState: 'WAITING_APPROVAL' | 'APPROVED' = 'WAITING_APPROVAL';
@@ -57,7 +57,7 @@ test.describe('DocGen GUI strict live production bundle (OpenAPI 0.2.0-draft)', 
           ],
           projects: 1,
           activeTasks: 1,
-          checkedAt: '2026-12-19T14:03:22Z',
+          checkedAt: '2026-12-22T14:03:22Z',
         }),
       });
     });
@@ -67,9 +67,20 @@ test.describe('DocGen GUI strict live production bundle (OpenAPI 0.2.0-draft)', 
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
-          application: '0.2.0',
-          apiContract: '0.2.0-draft',
+          application: '0.5.0',
+          apiContract: '0.5.0-draft',
           engineContract: '1',
+        }),
+      });
+    });
+
+    await page.route('**/api/v1/memory', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          vault: null,
+          notes: { active: 2, proposed: 0, internal: 2, vault: 0, folders: 0 },
         }),
       });
     });
@@ -104,6 +115,7 @@ test.describe('DocGen GUI strict live production bundle (OpenAPI 0.2.0-draft)', 
               id: TASK_ID,
               projectId: PROJECT_ID,
               request: 'Implement JWT authentication',
+              model: 'qwen2.5-coder:7b',
               state: taskState,
               pendingApproval:
                 taskState === 'WAITING_APPROVAL'
@@ -120,22 +132,33 @@ test.describe('DocGen GUI strict live production bundle (OpenAPI 0.2.0-draft)', 
       });
     });
 
-    // Per OpenAPI 0.2.0-draft (Backend B4), GET /agents is x-status: planned (404) until B7
+    // OpenAPI 0.5.0-draft (Backend B7.1): GET /agents returns orchestrator and planner
     await page.route('**/api/v1/agents', async (route) => {
       await route.fulfill({
-        status: 404,
-        contentType: 'application/problem+json',
-        body: JSON.stringify({
-          type: 'https://docgen.local/problems/not-found',
-          title: 'Not Found',
-          status: 404,
-          detail: 'Agents endpoint is planned for backend phase B7.',
-          code: 'NOT_FOUND',
-        }),
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify([
+          {
+            id: 'orchestrator',
+            name: 'Orchestrator',
+            description: 'Coordinates task phases across specialized agents.',
+            capabilities: ['COORDINATE_TASKS'],
+            status: 'IDLE',
+            currentTaskId: null,
+          },
+          {
+            id: 'planner',
+            name: 'Planner',
+            description: 'Turns a request into a plan with steps, risks and acceptance criteria.',
+            capabilities: ['PROPOSE_PLAN', 'READ_FILES', 'SEARCH_CODE', 'SEARCH_MEMORY'],
+            status: 'IDLE',
+            currentTaskId: null,
+          },
+        ]),
       });
     });
 
-    // Deliver a real named OpenAPI 0.2.0-draft SSE event (16-digit decimal ID + actor field)
+    // Deliver a real named OpenAPI 0.5.0-draft SSE event (16-digit decimal ID + actor field)
     let sseServed = false;
     await page.route('**/api/v1/events*', async (route) => {
       if (!sseServed) {
@@ -177,9 +200,9 @@ test.describe('DocGen GUI strict live production bundle (OpenAPI 0.2.0-draft)', 
     await expect(page.getByRole('heading', { name: 'Overview', level: 1 })).toBeVisible();
     await expect(page.getByRole('main')).toContainText('Implement JWT authentication');
     await expect(page.getByRole('main')).toContainText('APPROVED');
-    await expect(page.getByRole('main')).toContainText(
-      'Agent runtime arrives in Backend phase B7',
-    );
+    await expect(page.getByRole('main')).toContainText('Orchestrator');
+    await expect(page.getByRole('main')).toContainText('Planner');
+    await expect(page.getByRole('main')).toContainText('2 entries');
 
     // Launch code must be exchanged once, stripped from URL, and absent from browser storage
     expect(sessionPostedCode).toBe('8fQk2pX0bJt3Zr9wLmVn4A');

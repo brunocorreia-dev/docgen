@@ -1,12 +1,26 @@
 import { z } from 'zod';
 import {
   ApprovalKindSchema,
+  MEMORY_CATEGORIES,
+  MemoryCategorySchema,
+  MemoryNoteOriginSchema,
+  MemoryNoteStateSchema,
+  MemoryNoteStoreSchema,
   PendingApprovalSchema,
   RepositoryStatusSchema,
+  TaskAgentActivitySchema,
   TaskFailureSchema,
   TaskStatusSchema,
   hasDisallowedCommentCharacters,
   type AffectedFile,
+  type ArchitectureComponent,
+  type ArchitectureDependency,
+  type ArchitectureModule,
+  type ArchitectureRelationship,
+  type MemoryEntryDetail,
+  type MemoryEntrySummary,
+  type MemoryOverview,
+  type ProjectArchitectureView,
   type ProjectDetail,
   type ProjectSummary,
   type SystemHealth,
@@ -22,14 +36,18 @@ import {
 } from '@/types/domain';
 
 /**
- * Zod schemas and pure normalizers aligned to DocGen's local API contract (`0.2.0-draft`,
+ * Zod schemas and pure normalizers aligned to DocGen's local API contract (`0.5.0-draft`,
  * docs/api/openapi.yaml + docs/api/CHANGELOG.md + docs/api/frontend-integration.md).
+ *
+ * Covers B4 (System, Session, Projects, Tasks, Events), B5 (Memory), B6 (Architecture & Snippets),
+ * and B7.1 (POST /tasks, GET /agents, GET /tasks/{taskId}/activity).
  *
  * Unknown fields sent by future Backend versions are ignored by Zod's default strip behavior
  * per docs/api/api-conventions.md §1.
  */
 
 export const OPENAPI_TASK_ID_PREFIX_PATTERN = /^[0-9a-fA-F-]{1,36}$/;
+export const OPENAPI_SHA256_PATTERN = /^[0-9a-f]{64}$/;
 
 export const OpenApiHealthSchema = z.object({
   status: z.enum(['UP']),
@@ -106,6 +124,7 @@ export const OpenApiTaskSchema = z.object({
   id: z.string(),
   projectId: z.string(),
   request: z.string(),
+  model: z.string().nullable().optional(),
   state: TaskStatusSchema,
   pendingApproval: PendingApprovalSchema.nullable().optional(),
   progress: OpenApiTaskProgressSchema,
@@ -114,6 +133,14 @@ export const OpenApiTaskSchema = z.object({
   updatedAt: z.string(),
 });
 export type OpenApiTask = z.infer<typeof OpenApiTaskSchema>;
+
+export const OpenApiTaskCreateSchema = z
+  .object({
+    projectId: z.string().min(1),
+    request: z.string().trim().min(1).max(8000),
+    model: z.string().trim().min(1).max(200).optional(),
+  })
+  .strict();
 
 export const OpenApiTaskPageSchema = z.object({
   items: z.array(OpenApiTaskSchema),
@@ -129,6 +156,9 @@ export const OpenApiTaskTransitionSchema = z.object({
   at: z.string(),
 });
 export type OpenApiTaskTransition = z.infer<typeof OpenApiTaskTransitionSchema>;
+
+export const OpenApiAgentActivitySchema = TaskAgentActivitySchema;
+export type OpenApiAgentActivity = z.infer<typeof OpenApiAgentActivitySchema>;
 
 export const OpenApiPlanStepSchema = z.object({
   index: z.number().int().min(1),
@@ -167,6 +197,229 @@ export const OpenApiRejectionDecisionSchema = z.object({
     ),
 });
 
+// --- B5 Memory Engine (`0.3.0-draft`) ---
+
+export const OpenApiNoteSchema = z.object({
+  id: z.string(),
+  store: MemoryNoteStoreSchema,
+  state: MemoryNoteStateSchema,
+  category: MemoryCategorySchema.nullable(),
+  projectId: z.string().nullable(),
+  title: z.string(),
+  origin: MemoryNoteOriginSchema,
+  taskId: z.string().nullable(),
+  managed: z.boolean(),
+  editedOutside: z.boolean(),
+  path: z.string().nullable(),
+  contentHash: z.string(),
+  revisionOf: z.string().nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type OpenApiNote = z.infer<typeof OpenApiNoteSchema>;
+
+export const OpenApiNoteDetailSchema = OpenApiNoteSchema.extend({
+  body: z.string(),
+});
+export type OpenApiNoteDetail = z.infer<typeof OpenApiNoteDetailSchema>;
+
+export const OpenApiNotePageSchema = z.object({
+  items: z.array(OpenApiNoteSchema),
+  nextCursor: z.string().max(1024).nullable(),
+});
+export type OpenApiNotePage = z.infer<typeof OpenApiNotePageSchema>;
+
+export const OpenApiNoteCreateSchema = z
+  .object({
+    category: MemoryCategorySchema,
+    projectId: z.string().nullable().optional(),
+    title: z.string().trim().min(1).max(200),
+    body: z.string().min(1).max(100_000),
+  })
+  .strict();
+
+export const OpenApiNoteUpdateSchema = z
+  .object({
+    title: z.string().trim().min(1).max(200).optional(),
+    body: z.string().min(1).max(100_000).optional(),
+    baseHash: z.string().regex(OPENAPI_SHA256_PATTERN, 'baseHash must be a 64-char SHA-256 hex digest.'),
+  })
+  .strict()
+  .refine((val) => val.title !== undefined || val.body !== undefined, {
+    message: 'Either title or body must be provided.',
+  });
+
+export const OpenApiSearchHitSchema = z.object({
+  note: OpenApiNoteSchema,
+  score: z.number(),
+  snippet: z.string(),
+});
+export type OpenApiSearchHit = z.infer<typeof OpenApiSearchHitSchema>;
+
+export const OpenApiSearchResultSchema = z.object({
+  terms: z.array(z.string()),
+  hits: z.array(OpenApiSearchHitSchema),
+});
+export type OpenApiSearchResult = z.infer<typeof OpenApiSearchResultSchema>;
+
+export const OpenApiVaultSchema = z.object({
+  path: z.string(),
+  includedFolders: z.array(z.string()),
+  connectedAt: z.string(),
+  syncedAt: z.string().nullable(),
+  available: z.boolean(),
+});
+
+export const OpenApiNoteCountsSchema = z.object({
+  active: z.number().int().min(0),
+  proposed: z.number().int().min(0),
+  internal: z.number().int().min(0),
+  vault: z.number().int().min(0),
+  folders: z.number().int().min(0),
+});
+
+export const OpenApiMemoryStatusSchema = z.object({
+  vault: OpenApiVaultSchema.nullable(),
+  notes: OpenApiNoteCountsSchema,
+});
+export type OpenApiMemoryStatus = z.infer<typeof OpenApiMemoryStatusSchema>;
+
+export const OpenApiSyncReportSchema = z.object({
+  files: z.number().int().min(0),
+  added: z.number().int().min(0),
+  updated: z.number().int().min(0),
+  removed: z.number().int().min(0),
+  skipped: z.number().int().min(0),
+  truncated: z.boolean(),
+  syncedAt: z.string(),
+});
+export type OpenApiSyncReport = z.infer<typeof OpenApiSyncReportSchema>;
+
+export const OpenApiVaultConnectSchema = z
+  .object({
+    path: z.string().trim().min(1).max(4096),
+    includedFolders: z.array(z.string().trim().min(1).max(500)).max(20).optional(),
+    exportInternalNotes: z.boolean().optional(),
+  })
+  .strict();
+
+export const OpenApiVaultConnectedSchema = z.object({
+  status: OpenApiMemoryStatusSchema,
+  exported: z.number().int().min(0),
+  sync: OpenApiSyncReportSchema,
+});
+export type OpenApiVaultConnected = z.infer<typeof OpenApiVaultConnectedSchema>;
+
+// --- B6 Knowledge Engine / Architecture & Snippets (`0.4.0-draft`) ---
+
+export const OpenApiModuleSchema = z.object({
+  manifest: z.string(),
+  directory: z.string(),
+  ecosystem: z.enum(['MAVEN', 'GRADLE', 'NPM', 'PYTHON']),
+  name: z.string(),
+  version: z.string().nullable(),
+  parent: z.string().nullable(),
+  files: z.number().int().min(0),
+  internalDependencies: z.array(z.string()),
+  externalDependencies: z.number().int().min(0),
+  partial: z.boolean(),
+  error: z.string().nullable(),
+});
+export type OpenApiModule = z.infer<typeof OpenApiModuleSchema>;
+
+export const OpenApiEntryPointSchema = z.object({
+  kind: z.enum(['MAIN', 'COMMAND', 'CONTAINER', 'WEB_PAGE']),
+  name: z.string(),
+  path: z.string(),
+  module: z.string().nullable(),
+});
+
+export const OpenApiArchitectureDocumentSchema = z.object({
+  kind: z.string(),
+  path: z.string(),
+  title: z.string().nullable(),
+});
+
+export const OpenApiAnalysisSummarySchema = z.object({
+  id: z.string(),
+  createdAt: z.string(),
+  model: z.string(),
+  summary: z.string(),
+  architecture: z.string(),
+  components: z.array(
+    z.object({
+      name: z.string(),
+      description: z.string(),
+      paths: z.array(z.string()),
+    }),
+  ),
+  observations: z.array(z.string()),
+});
+
+export const OpenApiArchitectureSchema = z.object({
+  projectId: z.string(),
+  generatedAt: z.string(),
+  stale: z.boolean(),
+  truncated: z.boolean(),
+  files: z.number().int().min(0),
+  bytes: z.number().int().min(0),
+  modules: z.array(OpenApiModuleSchema),
+  languages: z.array(
+    z.object({
+      name: z.string(),
+      files: z.number().int().min(1),
+      bytes: z.number().int().min(0),
+    }),
+  ),
+  technologies: z.array(
+    z.object({
+      name: z.string(),
+      evidence: z.array(z.string()),
+    }),
+  ),
+  entryPoints: z.array(OpenApiEntryPointSchema),
+  documentation: z.array(OpenApiArchitectureDocumentSchema),
+  analysis: OpenApiAnalysisSummarySchema.nullable(),
+});
+export type OpenApiArchitecture = z.infer<typeof OpenApiArchitectureSchema>;
+
+export const OpenApiDependencySchema = z.object({
+  module: z.string(),
+  name: z.string(),
+  version: z.string().nullable(),
+  scope: z.string().nullable(),
+  target: z.string().nullable(),
+});
+export type OpenApiDependency = z.infer<typeof OpenApiDependencySchema>;
+
+export const OpenApiDependencyListSchema = z.object({
+  projectId: z.string(),
+  generatedAt: z.string(),
+  stale: z.boolean(),
+  truncated: z.boolean(),
+  dependencies: z.array(OpenApiDependencySchema),
+});
+export type OpenApiDependencyList = z.infer<typeof OpenApiDependencyListSchema>;
+
+export const OpenApiSnippetSchema = z.object({
+  path: z.string(),
+  startLine: z.number().int().min(1),
+  endLine: z.number().int().min(1),
+  language: z.string().nullable(),
+  label: z.string().nullable(),
+  text: z.string(),
+  tokens: z.number().int().min(1),
+  score: z.number(),
+});
+
+export const OpenApiSnippetResultSchema = z.object({
+  terms: z.array(z.string()),
+  snippets: z.array(OpenApiSnippetSchema),
+  tokens: z.number().int().min(0),
+  partial: z.boolean(),
+});
+export type OpenApiSnippetResult = z.infer<typeof OpenApiSnippetResultSchema>;
+
 const EXTENSION_STACK_LABELS: Record<string, string> = {
   java: 'Java',
   kt: 'Kotlin',
@@ -203,16 +456,17 @@ export function deriveTaskAllowedActions(
 }
 
 /**
- * Adapts OpenAPI 0.1.1-draft `GET /api/v1/system/status` (+ optional `/system/version`)
+ * Adapts OpenAPI 0.5.0-draft `GET /api/v1/system/status` (+ optional `/system/version` and `/memory`)
  * into the GUI's `SystemHealth` model.
  *
- * Respects CHANGELOG 0.1.1-draft:
+ * Respects CHANGELOG 0.1.1-draft / 0.3.0-draft:
  * - `DISABLED` components (e.g., optional Python engine or unconnected Obsidian vault) are NOT
  *   failures and never lower `overall` status.
  */
 export function normalizeOpenApiSystemStatus(
   status: OpenApiSystemStatus,
   version?: OpenApiVersionInfo | null,
+  memoryStatus?: OpenApiMemoryStatus | null,
 ): SystemHealth {
   const findComponent = (name: string) =>
     status.components.find((component) => component.name === name);
@@ -233,11 +487,29 @@ export function normalizeOpenApiSystemStatus(
   const h2Status: SystemHealth['memory']['operationalH2']['status'] =
     db?.state === 'UP' ? 'HEALTHY' : db?.state === 'DEGRADED' ? 'DEGRADED' : 'UNAVAILABLE';
 
-  const obsidianConnected = memory?.state === 'UP' || memory?.state === 'DEGRADED';
+  const obsidianConnected = memoryStatus
+    ? Boolean(memoryStatus.vault)
+    : memory?.state === 'UP' || memory?.state === 'DEGRADED';
+
+  const vaultIndexStatus: SystemHealth['memory']['obsidianVault']['indexStatus'] = memoryStatus
+    ? !memoryStatus.vault
+      ? 'DISCONNECTED'
+      : memoryStatus.vault.available
+        ? 'INDEXED'
+        : 'ERROR'
+    : memory?.state === 'UP'
+      ? 'INDEXED'
+      : memory?.state === 'DEGRADED'
+        ? 'ERROR'
+        : 'DISCONNECTED';
+
+  const vaultNoteCount = memoryStatus?.vault
+    ? memoryStatus.notes.vault + memoryStatus.notes.folders
+    : null;
 
   return {
     status: overallStatus,
-    backendVersion: version?.application ?? '0.2.0-draft',
+    backendVersion: version?.application ?? '0.5.0-draft',
     provider: {
       provider: 'ollama',
       status: providerState,
@@ -248,20 +520,18 @@ export function normalizeOpenApiSystemStatus(
     memory: {
       operationalH2: {
         status: h2Status,
-        entryCount: 0,
-        lastUpdatedAt: status.checkedAt,
+        entryCount: memoryStatus ? memoryStatus.notes.internal : 0,
+        lastUpdatedAt: memoryStatus?.vault?.syncedAt ?? status.checkedAt,
       },
       obsidianVault: {
         connected: obsidianConnected,
         optional: true,
-        vaultPath: null,
-        indexStatus:
-          memory?.state === 'UP'
-            ? 'INDEXED'
-            : memory?.state === 'DEGRADED'
-              ? 'ERROR'
-              : 'DISCONNECTED',
-        noteCount: null,
+        vaultPath: memoryStatus?.vault?.path ?? null,
+        indexStatus: vaultIndexStatus,
+        noteCount: vaultNoteCount,
+        includedFolders: memoryStatus?.vault?.includedFolders,
+        available: memoryStatus?.vault?.available,
+        syncedAt: memoryStatus?.vault?.syncedAt ?? null,
       },
     },
   };
@@ -361,6 +631,7 @@ export function normalizeOpenApiTaskSummary(
     projectId: task.projectId,
     projectName: projectNameLookup?.get(task.projectId) ?? task.projectId,
     title: task.request,
+    model: task.model ?? null,
     status: task.state,
     activeAgent: null,
     updatedAt: task.updatedAt,
@@ -433,10 +704,15 @@ export function normalizeOpenApiTaskDetail(
   }
   if (plan) {
     plan.risks.forEach((risk, idx) => {
+      // Per docs/api/frontend-integration.md §10, `[DocGen]`-prefixed risks are verified by Java,
+      // while other items were authored by the model.
+      const verifiedByBackend = risk.startsWith('[DocGen]');
       issues.push({
         id: `${task.id}-risk-${idx + 1}`,
-        severity: 'WARNING',
-        title: `Plan risk #${idx + 1}`,
+        severity: verifiedByBackend ? 'WARNING' : 'OBSERVATION',
+        title: verifiedByBackend
+          ? `DocGen-verified risk #${idx + 1}`
+          : `Model-noted risk #${idx + 1}`,
         description: risk,
         filePath: null,
       });
@@ -477,6 +753,7 @@ export function normalizeOpenApiTaskDetail(
     projectId: task.projectId,
     projectName: options?.projectName ?? task.projectId,
     title: task.request,
+    model: task.model ?? null,
     status: task.state,
     activeAgent: null,
     updatedAt: task.updatedAt,
@@ -516,5 +793,251 @@ export function normalizeOpenApiTaskDetail(
     approvals,
     history,
     allowedActions: deriveTaskAllowedActions(task.state, task.failure),
+  };
+}
+
+// --- B5 Memory Normalizers (`0.3.0-draft`) ---
+
+export function normalizeOpenApiMemoryOverview(
+  status: OpenApiMemoryStatus,
+  options?: {
+    notes?: OpenApiNote[];
+    lastSyncReport?: OpenApiSyncReport | null;
+  },
+): MemoryOverview {
+  const notes = options?.notes ?? [];
+  const countsByCategory = new Map<string, number>();
+  for (const note of notes) {
+    if (note.category) {
+      countsByCategory.set(note.category, (countsByCategory.get(note.category) ?? 0) + 1);
+    }
+  }
+
+  return {
+    status: {
+      operationalH2: {
+        status: 'HEALTHY',
+        entryCount: status.notes.internal,
+        lastUpdatedAt: status.vault?.syncedAt ?? null,
+      },
+      obsidianVault: {
+        connected: Boolean(status.vault),
+        optional: true,
+        vaultPath: status.vault?.path ?? null,
+        indexStatus: !status.vault
+          ? 'DISCONNECTED'
+          : status.vault.available
+            ? 'INDEXED'
+            : 'ERROR',
+        noteCount: status.vault ? status.notes.vault + status.notes.folders : null,
+        includedFolders: status.vault?.includedFolders ?? [],
+        available: status.vault?.available,
+        syncedAt: status.vault?.syncedAt ?? null,
+      },
+    },
+    noteCounts: status.notes,
+    lastSyncReport: options?.lastSyncReport ?? null,
+    categories: MEMORY_CATEGORIES.map((category) => ({
+      category,
+      count: countsByCategory.get(category) ?? 0,
+    })).filter((entry) => entry.count > 0),
+    history: [],
+  };
+}
+
+export function normalizeOpenApiNoteSummary(
+  note: OpenApiNote,
+  options?: {
+    projectNameLookup?: Map<string, string>;
+    snippet?: string;
+    score?: number | null;
+  },
+): MemoryEntrySummary {
+  const source: MemoryEntrySummary['source'] = note.store === 'INTERNAL' ? 'H2' : 'OBSIDIAN';
+  const tags: string[] = [];
+  if (note.state === 'PROPOSED') tags.push('PROPOSED');
+  if (note.editedOutside) tags.push('edited-in-obsidian');
+  if (note.revisionOf) tags.push(`revision-of:${note.revisionOf.slice(0, 8)}`);
+
+  return {
+    id: note.id,
+    title: note.title,
+    source,
+    store: note.store,
+    state: note.state,
+    origin: note.origin,
+    scope: note.projectId ? 'PROJECT' : 'GLOBAL',
+    category: note.category,
+    projectId: note.projectId,
+    projectName: note.projectId
+      ? (options?.projectNameLookup?.get(note.projectId) ?? note.projectId)
+      : null,
+    summary:
+      options?.snippet ??
+      (note.path
+        ? `${note.store === 'FOLDER' ? 'Read-only vault folder' : 'DocGen vault'} · ${note.path}`
+        : `Stored in DocGen encrypted H2 database (${note.origin.toLowerCase()})`),
+    tags,
+    updatedAt: note.updatedAt,
+    // Per OpenAPI 0.3.0-draft: only ACTIVE managed notes can be edited via PATCH;
+    // active notes are not deleted in this version (proposals use approve/reject).
+    writable: note.managed && note.state === 'ACTIVE',
+    deletable: false,
+    managed: note.managed,
+    editedOutside: note.editedOutside,
+    contentHash: note.contentHash,
+    revisionOf: note.revisionOf,
+    taskId: note.taskId,
+    searchScore: options?.score ?? null,
+  };
+}
+
+export function normalizeOpenApiNoteDetail(
+  note: OpenApiNoteDetail,
+  projectNameLookup?: Map<string, string>,
+): MemoryEntryDetail {
+  const summary = normalizeOpenApiNoteSummary(note, { projectNameLookup });
+  return {
+    ...summary,
+    content: note.body,
+    filePath: note.path,
+    recordedBy:
+      note.origin === 'USER'
+        ? 'Local User'
+        : note.origin === 'AGENT'
+          ? 'Memory Agent'
+          : note.origin === 'TASK'
+            ? 'Task Workflow'
+            : 'External Obsidian Vault',
+    createdAt: note.createdAt,
+  };
+}
+
+// --- B6 Architecture & Dependencies Normalizers (`0.4.0-draft`) ---
+
+export function normalizeOpenApiDependencies(
+  list: OpenApiDependencyList,
+  moduleEcosystemLookup?: Map<string, string>,
+): ArchitectureDependency[] {
+  return list.dependencies.map((dep, idx) => ({
+    id: `${dep.module}::${dep.name}::${dep.scope ?? 'default'}::${idx}`,
+    module: dep.module,
+    name: dep.name,
+    version: dep.version,
+    scope: dep.scope ?? 'default',
+    ecosystem: moduleEcosystemLookup?.get(dep.module) ?? (dep.target ? 'INTERNAL' : 'MANIFEST'),
+    target: dep.target,
+  }));
+}
+
+export function normalizeOpenApiArchitecture(
+  arch: OpenApiArchitecture,
+  options?: {
+    projectName?: string;
+    dependencies?: OpenApiDependencyList | null;
+  },
+): ProjectArchitectureView {
+  const moduleEcosystemLookup = new Map(arch.modules.map((m) => [m.manifest, m.ecosystem]));
+
+  // Map each B6 Module (manifest = node id) into both `components` (for interactive edge filtering)
+  // and `modules` (for full manifest/error/partial metadata).
+  const components: ArchitectureComponent[] = arch.modules.map((mod) => ({
+    id: mod.manifest,
+    name: mod.name,
+    kind: mod.ecosystem,
+    modulePath: mod.manifest,
+    responsibility: mod.error
+      ? `Manifest error: ${mod.error}`
+      : `${mod.directory === '.' ? 'Repository root' : mod.directory} · ${mod.files} file(s) · ${mod.externalDependencies} external dep(s)${mod.partial ? ' (partial)' : ''}`,
+    technologies: [
+      mod.ecosystem,
+      ...(mod.version ? [mod.version] : []),
+      ...(mod.partial ? ['PARTIAL'] : []),
+    ],
+  }));
+
+  const modules: ArchitectureModule[] = arch.modules.map((mod) => ({
+    path: mod.manifest,
+    manifest: mod.manifest,
+    name: mod.name,
+    version: mod.version,
+    ecosystem: mod.ecosystem,
+    parent: mod.parent,
+    layer: mod.ecosystem,
+    description: mod.error
+      ? `Unreadable manifest: ${mod.error}`
+      : `${mod.name}${mod.version ? ` (${mod.version})` : ''} · dir: ${mod.directory}`,
+    fileCount: mod.files,
+    internalDependencies: mod.internalDependencies,
+    externalDependencies: mod.externalDependencies,
+    partial: mod.partial,
+    error: mod.error,
+  }));
+
+  const relationships: ArchitectureRelationship[] = [];
+  for (const mod of arch.modules) {
+    if (mod.parent) {
+      relationships.push({
+        id: `parent::${mod.manifest}->${mod.parent}`,
+        fromComponentId: mod.manifest,
+        toComponentId: mod.parent,
+        kind: 'CHILD_OF',
+        protocol: mod.ecosystem,
+        description: `Module declared under parent manifest ${mod.parent}.`,
+      });
+    }
+    for (const targetManifest of mod.internalDependencies) {
+      relationships.push({
+        id: `dep::${mod.manifest}->${targetManifest}`,
+        fromComponentId: mod.manifest,
+        toComponentId: targetManifest,
+        kind: 'DEPENDS_ON',
+        protocol: mod.ecosystem,
+        description: `Internal dependency declared in ${mod.manifest}.`,
+      });
+    }
+  }
+
+  const dependencies = options?.dependencies
+    ? normalizeOpenApiDependencies(options.dependencies, moduleEcosystemLookup)
+    : [];
+
+  const structure = arch.documentation.map((doc) => ({
+    path: doc.path,
+    kind: 'FILE' as const,
+    summary: doc.title ? `${doc.kind} — ${doc.title}` : doc.kind,
+  }));
+
+  const hasDeterministicData =
+    arch.files > 0 ||
+    arch.modules.length > 0 ||
+    arch.languages.length > 0 ||
+    arch.technologies.length > 0 ||
+    arch.entryPoints.length > 0 ||
+    arch.documentation.length > 0;
+
+  return {
+    projectId: arch.projectId,
+    projectName: options?.projectName ?? arch.projectId,
+    analysisStatus: hasDeterministicData || arch.analysis ? 'ANALYZED' : 'NOT_ANALYZED',
+    analyzedAt: arch.generatedAt,
+    stale: arch.stale,
+    truncated: arch.truncated,
+    filesCount: arch.files,
+    bytesCount: arch.bytes,
+    summary:
+      arch.analysis?.summary ??
+      `Deterministic repository map: ${arch.files} readable file(s) across ${arch.modules.length} build module(s).`,
+    components,
+    modules,
+    dependencies,
+    relationships,
+    technologies: arch.technologies.map((tech) => tech.name),
+    technologyDetails: arch.technologies,
+    languages: arch.languages,
+    entryPoints: arch.entryPoints,
+    documentation: arch.documentation,
+    aiAnalysis: arch.analysis,
+    structure,
   };
 }

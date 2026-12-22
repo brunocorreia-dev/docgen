@@ -72,6 +72,7 @@ export function handleRealtimeEvent(queryClient: QueryClient, event: RealtimeEve
       void queryClient.invalidateQueries({ queryKey: ['overview'] });
       void queryClient.invalidateQueries({ queryKey: ['tasks'] });
       void queryClient.invalidateQueries({ queryKey: ['task'] });
+      void queryClient.invalidateQueries({ queryKey: ['task-activity'] });
       void queryClient.invalidateQueries({ queryKey: ['executions'] });
       void queryClient.invalidateQueries({ queryKey: ['execution'] });
       void queryClient.invalidateQueries({ queryKey: ['agents'] });
@@ -97,6 +98,7 @@ export function handleRealtimeEvent(queryClient: QueryClient, event: RealtimeEve
       }
       if (event.taskId) {
         void queryClient.invalidateQueries({ queryKey: ['task', event.taskId] });
+        void queryClient.invalidateQueries({ queryKey: ['task-activity', event.taskId] });
       }
       if (event.executionId) {
         void queryClient.invalidateQueries({ queryKey: ['execution', event.executionId] });
@@ -113,6 +115,7 @@ export function handleRealtimeEvent(queryClient: QueryClient, event: RealtimeEve
       void queryClient.invalidateQueries({ queryKey: ['agents'] });
       if (event.taskId) {
         void queryClient.invalidateQueries({ queryKey: ['task', event.taskId] });
+        void queryClient.invalidateQueries({ queryKey: ['task-activity', event.taskId] });
       }
       if (event.executionId) {
         void queryClient.invalidateQueries({ queryKey: ['execution', event.executionId] });
