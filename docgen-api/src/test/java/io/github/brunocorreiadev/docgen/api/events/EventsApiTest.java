@@ -31,8 +31,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * {@code GET /api/v1/events} against a real server, read the way a browser's EventSource reads it:
- * line by line while the stream stays open. No endpoint creates a task yet (B7), so the tests make
- * events through the Core's {@link TaskService}, which logs them in the same transaction.
+ * line by line while the stream stays open. The agents stay off, so the tests make events through
+ * the Core's {@link TaskService}, which logs them in the same transaction.
  */
 class EventsApiTest {
 

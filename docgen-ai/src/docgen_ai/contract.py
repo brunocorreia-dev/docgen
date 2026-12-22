@@ -365,7 +365,7 @@ class RequirementsReviewResult(_Model):
     findings: Annotated[list[ReviewFinding], Field(max_length=50)]
 
 
-# ---------- Agents (1.5) ----------
+# ---------- Agents (1.5, executor in 1.6) ----------
 
 
 MAX_TOOL_CALLS = 3
@@ -429,6 +429,64 @@ class PlannerStepResult(_Model):
     def _one_outcome(self) -> "PlannerStepResult":
         if bool(self.tool_calls) == (self.plan is not None):
             raise ValueError("answer with tool_calls or with a plan, exactly one of them")
+        return self
+
+
+class ExecutorStepRequest(_Model):
+    operation_id: UUID
+    model: ModelName
+    project_name: Annotated[str, Field(min_length=1, max_length=100)]
+    request: Annotated[str, Field(min_length=1, max_length=8000)]
+    step: ProposedStep
+    step_number: Annotated[int, Field(ge=1, le=50)]
+    total_steps: Annotated[int, Field(ge=1, le=50)]
+    feedback: Annotated[str, Field(min_length=1, max_length=4000)] | None = None
+    tools: Annotated[list[AgentTool], Field(max_length=20)] = []
+    context: Annotated[list[AgentContextItem], Field(max_length=200)] = []
+    steps_left: Annotated[int, Field(ge=1, le=50)]
+    context_window: ContextWindow = DEFAULT_CONTEXT_WINDOW
+    parameters: InferenceParameters | None = None
+
+
+class TextEdit(_Model):
+    find: Annotated[str, Field(min_length=1, max_length=50_000)]
+    replace: Annotated[str, Field(max_length=100_000)]
+
+
+class FileChange(_Model):
+    """One file of a change set. Only what its action uses may be set."""
+
+    action: Literal["create", "modify", "delete"]
+    path: Annotated[str, Field(min_length=1, max_length=400)]
+    content: Annotated[str, Field(max_length=200_000)] | None = None
+    edits: Annotated[list[TextEdit], Field(max_length=50)] = []
+
+    @model_validator(mode="after")
+    def _fields_of_the_action(self) -> "FileChange":
+        if (self.action == "create") != (self.content is not None):
+            raise ValueError("content goes with create, and only with it")
+        if (self.action == "modify") != bool(self.edits):
+            raise ValueError("edits go with modify, and only with it")
+        return self
+
+
+class ProposedChangeSet(_Model):
+    """The changes of one step of the plan. No change is an answer too: the summary says why."""
+
+    summary: ShortText
+    changes: Annotated[list[FileChange], Field(max_length=50)] = []
+
+
+class ExecutorStepResult(_Model):
+    """One step of the executor: tools to run before the next step, or the changes. Never both."""
+
+    tool_calls: Annotated[list[ToolCall], Field(max_length=MAX_TOOL_CALLS)] = []
+    change_set: ProposedChangeSet | None = None
+
+    @model_validator(mode="after")
+    def _one_outcome(self) -> "ExecutorStepResult":
+        if bool(self.tool_calls) == (self.change_set is not None):
+            raise ValueError("answer with tool_calls or with a change_set, exactly one of them")
         return self
 
 

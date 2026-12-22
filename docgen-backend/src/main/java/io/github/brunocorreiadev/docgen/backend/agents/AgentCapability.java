@@ -14,5 +14,9 @@ public enum AgentCapability {
   /** Searches the active notes of the memory. */
   SEARCH_MEMORY,
   /** Submits a plan, which then waits for the user's approval. */
-  PROPOSE_PLAN
+  PROPOSE_PLAN,
+  /** Proposes changes to files, which wait for the user's approval. Never writes one itself. */
+  PROPOSE_CHANGES,
+  /** Asks for a command the user declared, by its name. */
+  RUN_COMMANDS
 }

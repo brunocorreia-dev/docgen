@@ -39,6 +39,7 @@ Este documento continua a numeração do [registro de decisões](../arquitetura/
 | [D-45](#d-45) | Modelo de notas e escrita da memória | Catálogo no H2; categorias fixas; frontmatter restrito sem lib YAML; propostas no H2 | Não (detalha ADR 0016) | Fase B5 | **Decisão de implementação** (2026-12-21), revisável no PR |
 | [D-46](#d-46) | Mapa do projeto e recuperação de trechos | Mapa no Java, sem modelo; snapshot por projeto; índice de trechos em memória; orçamento em tokens | Não (detalha a arquitetura §8) | Fase B6 | **Decisão de implementação** (2026-12-22), revisável no PR |
 | [D-47](#d-47) | Laço dos agentes e Planner | Passo único e sem estado na engine; ferramentas só de leitura com um argumento; Orchestrator reage às decisões do usuário; contexto refeito, não guardado | Não (detalha D-37, D-38 e D-42) | Fase B7 | **Decisão de implementação (2026-12-22)** |
+| [D-48](#d-48) | Execução de um plano e comandos | Edições por trecho; uma aprovação por operação, remoção à parte; aplicação tudo ou nada; comandos declarados só pela CLI; replanejar como saída do conflito | Não (detalha D-35, D-36 e D-42) | Fase B7 | **Decisão de implementação (2026-12-22)** |
 
 ---
 
@@ -498,6 +499,96 @@ Este documento continua a numeração do [registro de decisões](../arquitetura/
   - Cada interface chamar o Orchestrator: quem esquecesse deixaria a tarefa parada em `PLANNING`.
 - **Situação:** decisão de implementação da B7 (2026-12-22), dentro das decisões aprovadas D-35 a D-38
   e D-42. Pode ser revista no PR da B7.1.
+
+### D-48
+**Execução de um plano: conjuntos de alterações, comandos e aprovações (B7.2)**
+
+- **Contexto:** D-35 e D-36 fixaram que o modelo só propõe, que toda escrita é aprovada como diff e que
+  só rodam comandos declarados pelo usuário. Faltava definir o formato de uma proposta, o que se
+  aprova de cada vez, o que acontece quando algo é recusado, falha ou muda no meio, e quem pode
+  declarar um comando.
+- **Decisões:**
+  1. **Aprovar o plano não o executa.** `docgen execute <tarefa>` (ou `POST /tasks/{id}/execute`) é
+     outra decisão do usuário. Ela exige que o projeto permita escrita, o que continua desligado por
+     padrão, e é recusada antes de começar se não permitir.
+  2. **O modelo edita trechos, não reescreve arquivos.** Uma alteração cria um arquivo (conteúdo
+     inteiro), modifica (pares `find`/`replace`, em que `find` aparece uma única vez) ou remove. O
+     modelo lê os arquivos com os segredos trocados por `[REDACTED]`: se devolvesse o arquivo
+     inteiro, gravaria esse texto no lugar do segredo real. Trechos também custam menos tokens e não
+     perdem o que o modelo não viu. Uma proposta que acrescenta `[REDACTED]` é recusada.
+  3. **A proposta é conferida pelo Java antes de chegar ao usuário:** caminho relativo e válido, fora
+     de `.git`, de arquivos sensíveis e do que o projeto ignora; arquivo existente para modificar e
+     ausente para criar; sem caracteres de controle nem de direção de texto, que fariam o diff
+     mostrar uma coisa e o arquivo conter outra. O que é recusado volta ao modelo com o motivo.
+  4. **Uma proposta por etapa do plano, uma aprovação por operação.** As operações são de três tipos:
+     `CHANGE_SET` (criar e modificar), `DELETION` (remover) e `COMMAND`. Remoções propostas junto com
+     alterações viram uma operação separada, pedida depois: é assim que a remoção tem a aprovação
+     específica que a D-36 exige, sem um campo que uma interface possa esquecer de mostrar. Cada
+     operação tem um número dentro da tarefa, e aprovar exige o número que o usuário viu.
+  5. **O Java avisa o que o modelo pode não dizer.** Cada conjunto traz avisos `[DocGen]`: arquivo que
+     não estava na etapa aprovada, manifesto de build, CI e migração de banco.
+  6. **Aplicar é tudo ou nada, e repetível.** Os hashes de todos os arquivos são conferidos antes da
+     primeira escrita; se um mudou, nada é escrito e a etapa é proposta de novo sobre o arquivo
+     atual. Se uma escrita falha no meio, as anteriores são desfeitas. O conjunto aprovado guarda o
+     conteúdo de antes e o de depois no banco cifrado; depois de uma queda, a retomada termina o que
+     foi aprovado em vez de perguntar de novo. As permissões do arquivo são mantidas.
+  7. **Recusar não é cancelar.** Um conjunto recusado volta ao Executor com o comentário, e ele propõe
+     outro. Uma remoção ou um comando recusado fica de fora, e a tarefa segue.
+  8. **Comandos: declarados por projeto e desligados até o usuário ligar.** Um comando tem id,
+     programa e argumentos (lista, sem shell), tempo-limite e duas marcas: *verificação* (roda depois
+     da última etapa) e *pré-aprovado* (não pergunta a cada vez). O modelo pede pelo id; qualquer
+     texto a mais é recusado. O mesmo comando roda uma vez por etapa.
+  9. **O ambiente do comando é uma lista do que passa,** não do que sai: `PATH`, idioma, pastas do
+     usuário e das ferramentas de build. Assim um `GITHUB_TOKEN` do terminal não chega ao comando.
+     Quem precisar de mais declara um script próprio.
+  10. **Só a CLI declara comandos.** Pela API, declarar, remover e ligar comandos exige o token do
+      servidor; a sessão do navegador pode ver, aprovar e recusar execuções. Uma sessão da GUI
+      roubada não pode, então, escolher o que roda no computador.
+  11. **As verificações são aprovadas antes de `VALIDATING`.** A máquina de estados não volta de
+      `VALIDATING` para `WAITING_APPROVAL`, e não precisa: as aprovações que faltam são pedidas ainda
+      em `EXECUTING`. Verificação que falha → `FAILED(VALIDATION_FAILED)`, retomável. A correção
+      automática é da B7.3, com o Debugger.
+  12. **`REVIEWING` sem revisor até a B7.3.** A tarefa passa pelo estado e o motivo gravado diz que não
+      houve revisão automática, só a aprovação de cada diff pelo usuário. Parar ali deixaria a tarefa
+      sem saída; pular o estado esconderia que o passo falta.
+  13. **Retomada.** Com etapas por fazer, vale a D-42: arquivo alterado por fora →
+      `RESUME_CONFLICT`. Com todas feitas, só faltam as verificações e nada mais será escrito: a
+      conferência é dispensada, porque corrigir um arquivo à mão depois de um teste falhar é o uso
+      normal. A saída para o conflito é **replanejar** (`task resume --replan`): a tarefa volta a
+      `PLANNING`, o estado atual do disco vira a nova base e o Planner recebe o que já foi feito.
+  14. **`--yes` não aprova operações,** como já não aprova planos. Sem pessoa para perguntar, o
+      comando sai com o código 6 e mostra como aprovar pelo número.
+- **Precisões da revisão do PR #59 (2026-12-22):** a revisão achou casos em que o código não seguia as
+  decisões acima. Elas continuam valendo, com estes detalhes:
+  - **A pré-aprovação vale enquanto o usuário a mantém** (itens 8 e 11). Se ele a retira, uma operação
+    que só tinha a pré-aprovação perde o valor e é pedida de novo, com pergunta. A aprovação dada pelo
+    número não depende da marca. Um tempo-limite reduzido vale para o que já estava aprovado; um
+    aumentado, não, porque ninguém o aprovou para aquela execução. As verificações que ainda não
+    rodaram são conferidas de novo antes de `VALIDATING`, de onde não se volta a perguntar.
+  - **Desfazer também pode falhar** (item 6), por exemplo no mesmo disco cheio que parou a escrita. O
+    DocGen confere no disco se cada arquivo voltou ao que era. Se algum não voltou, a tarefa falha com
+    `ROLLBACK_INCOMPLETE` e diz o nome dos arquivos, em vez de afirmar que nada foi escrito. A operação
+    continua aberta: a retomada termina a escrita ou a reversão, sem perguntar de novo.
+  - **As permissões de um arquivo removido são gravadas antes da primeira remoção** (item 6, migração
+    V12). Elas somem junto com o arquivo, e uma queda no meio fazia um script voltar sem a permissão de
+    execução. Isso vale para as permissões POSIX. Dono, ACL, atributos estendidos e datas não são
+    guardados: o arquivo volta como um arquivo novo do usuário, e no Windows herda as permissões da
+    pasta.
+  - **O token não basta para declarar comandos** (item 10). O proxy de desenvolvimento da GUI põe o
+    token em tudo o que a página envia, e por ali a página podia escolher o que roda no computador. O
+    servidor passou a recusar também o que vem de um navegador, reconhecido por cabeçalhos que uma
+    página não pode mudar. O proxy e o resto da API continuam como estavam.
+- **Risco aceito:** um comando de testes executa o código do projeto, inclusive o que o modelo escreveu
+  e o usuário aprovou no diff. Com um comando pré-aprovado, aprovar o diff é também aprovar que ele
+  rode. O DocGen não é um sandbox, e a documentação diz isso no lugar em que se declara o comando.
+- **Alternativas descartadas:**
+  - Arquivo inteiro na resposta do modelo: perde segredos e não cabe na janela de modelos locais.
+  - Diff unificado escrito pelo modelo: modelos pequenos erram os números de linha.
+  - Aprovar tudo de uma vez no fim: as etapas seguintes seriam escritas sobre arquivos que não existem.
+  - Lista de variáveis de ambiente a remover: sempre faltaria uma.
+- **Custo:** o banco guarda cópias dos arquivos alterados até a tarefa ser removida com o projeto.
+- **Situação:** decisão de implementação da B7.2 (2026-12-22), dentro das decisões aprovadas D-35, D-36
+  e D-42. Pode ser revista no PR da B7.2.
 
 ---
 

@@ -49,6 +49,7 @@ public class TaskService {
   private final ProjectService projects;
   private final AuthorizedWriter files;
   private final AuditService audit;
+  private final UnfinishedChanges unfinished;
 
   TaskService(
       TaskRepository tasks,
@@ -61,7 +62,8 @@ public class TaskService {
       TaskViews views,
       ProjectService projects,
       AuthorizedWriter files,
-      AuditService audit) {
+      AuditService audit,
+      UnfinishedChanges unfinished) {
     this.tasks = tasks;
     this.history = history;
     this.checkpoints = checkpoints;
@@ -73,6 +75,7 @@ public class TaskService {
     this.projects = projects;
     this.files = files;
     this.audit = audit;
+    this.unfinished = unfinished;
   }
 
   /** {@link #create(UUID, String, String)} for a task that names no model. */
@@ -196,7 +199,7 @@ public class TaskService {
   public TaskInfo approve(UUID id, ApprovalKind kind, int version) {
     Task task = loadForUpdate(id);
     Approval pending = pending(task, kind, version);
-    pending.decide(ApprovalState.APPROVED, Actor.USER, null, transitions.now());
+    transitions.decide(pending, ApprovalState.APPROVED, Actor.USER, null);
     TaskState next = kind == ApprovalKind.PLAN ? TaskState.APPROVED : TaskState.EXECUTING;
     transitions.move(task, next, Actor.USER, "approved " + kind + " v" + version);
     audit.record(
@@ -218,7 +221,7 @@ public class TaskService {
     TaskText.multiline(comment, MAX_COMMENT_LENGTH, "comment");
     Task task = loadForUpdate(id);
     Approval pending = pending(task, kind, version);
-    pending.decide(ApprovalState.REJECTED, Actor.USER, comment, transitions.now());
+    transitions.decide(pending, ApprovalState.REJECTED, Actor.USER, comment);
     TaskState next = kind == ApprovalKind.PLAN ? TaskState.PLANNING : TaskState.EXECUTING;
     transitions.move(task, next, Actor.USER, comment);
     audit.record(
@@ -227,6 +230,22 @@ public class TaskService {
         task.projectId(),
         id,
         Map.of("kind", kind.name(), "version", version));
+    return views.info(task);
+  }
+
+  /**
+   * Starts executing the approved plan, a decision of its own (D-48). The interfaces call {@code
+   * ExecutionService.start}, which also checks that the project allows writes and keeps the record
+   * of the execution.
+   */
+  @Transactional
+  public TaskInfo startExecution(UUID id) {
+    Task task = loadForUpdate(id);
+    if (task.state() != TaskState.APPROVED) {
+      throw TaskException.invalidState(id, task.state(), "only an approved plan is executed");
+    }
+    transitions.move(task, TaskState.EXECUTING, Actor.USER, "execution started");
+    audit.record(Actor.USER, "EXECUTION_STARTED", task.projectId(), id, Map.of());
     return views.info(task);
   }
 
@@ -242,7 +261,7 @@ public class TaskService {
       throw TaskException.invalidState(id, task.state(), "already final");
     }
     TaskState from = task.state();
-    withdrawPending(approvals, task, Actor.USER, transitions.now());
+    transitions.withdrawPending(task, Actor.USER);
     transitions.move(task, TaskState.CANCELLED, Actor.USER, "cancelled by the user");
     audit.record(Actor.USER, "TASK_CANCELLED", task.projectId(), id, Map.of("from", from.name()));
     return views.info(task);
@@ -253,7 +272,10 @@ public class TaskService {
    * count of its last checkpoint, or to {@code CREATED} if it has none. Every file the task touched
    * must still have the hash its checkpoints recorded; otherwise someone changed the repository
    * meanwhile and the call fails with {@code RESUME_CONFLICT}, listing the files, without changing
-   * the task.
+   * the task. {@link #replan} is the way out.
+   *
+   * <p>With every step done there is nothing left to write, only the verifications to run again:
+   * the user is expected to have changed files, to make them pass (D-48).
    */
   @Transactional
   public TaskInfo resume(UUID id) {
@@ -273,7 +295,8 @@ public class TaskService {
       completed = checkpoint.completedSteps();
       sequence = checkpoint.sequence();
     }
-    List<String> conflicts = changedFiles(task, touched);
+    boolean stepsLeft = task.totalSteps() == null || completed < task.totalSteps();
+    List<String> conflicts = stepsLeft ? changedFiles(task, touched) : List.of();
     if (!conflicts.isEmpty()) {
       throw new TaskException(
           Reason.RESUME_CONFLICT,
@@ -292,6 +315,59 @@ public class TaskService {
     return views.info(task);
   }
 
+  /**
+   * Takes a task that failed back to {@code PLANNING}, whatever happened to its files (D-48): what
+   * is on disk now is the new starting point, and the next plan is made from there. What the
+   * earlier steps wrote stays written.
+   */
+  @Transactional
+  public TaskInfo replan(UUID id) {
+    Task task = loadForUpdate(id);
+    if (task.state() != TaskState.FAILED || !Boolean.TRUE.equals(task.failureRecoverable())) {
+      throw TaskException.invalidState(id, task.state(), "only a recoverable failure is replanned");
+    }
+    if (plans.findTopByTaskIdOrderByVersionDesc(id).isEmpty()) {
+      throw new TaskException(Reason.PLAN_NOT_FOUND, "task " + id + " has no plan to replace");
+    }
+    List<TaskCheckpoint> all = checkpoints.findByTaskIdOrderBySequenceAsc(id);
+    Map<String, String> now = new LinkedHashMap<>();
+    if (all.stream().anyMatch(checkpoint -> !TaskJson.files(checkpoint.touchedFiles()).isEmpty())) {
+      Path root = repository(task);
+      List<String> unreadable = new ArrayList<>();
+      for (TaskCheckpoint checkpoint : all) {
+        for (String path : TaskJson.files(checkpoint.touchedFiles()).keySet()) {
+          try {
+            now.put(path, files.currentHash(root, path).orElse(null));
+          } catch (WriteRefusedException | UncheckedIOException e) {
+            unreadable.add(path);
+          }
+        }
+      }
+      if (!unreadable.isEmpty()) {
+        throw new TaskException(
+            Reason.RESUME_CONFLICT,
+            unreadable.size() + " file(s) cannot be read",
+            unreadable.stream().distinct().toList());
+      }
+    }
+    String failure = task.failureCode();
+    Instant at = transitions.now();
+    task.resumeTo(TaskState.PLANNING, 0, at);
+    checkpoints.save(
+        new TaskCheckpoint(
+            id,
+            all.isEmpty() ? 1 : all.getLast().sequence() + 1,
+            TaskState.PLANNING,
+            "replan",
+            0,
+            "{}",
+            TaskJson.write(now),
+            at));
+    transitions.resumed(task, Actor.USER, "planning again after " + failure);
+    audit.record(Actor.USER, "TASK_REPLANNED", task.projectId(), id, Map.of("failure", failure));
+    return views.info(task);
+  }
+
   Task load(UUID id) {
     Objects.requireNonNull(id, "id");
     return tasks.findById(id).orElseThrow(() -> TaskException.notFound(id));
@@ -301,13 +377,6 @@ public class TaskService {
   Task loadForUpdate(UUID id) {
     Objects.requireNonNull(id, "id");
     return tasks.findForUpdate(id).orElseThrow(() -> TaskException.notFound(id));
-  }
-
-  /** Withdraws the pending approval of {@code task}, if any (cancel and failure). */
-  static void withdrawPending(ApprovalRepository approvals, Task task, Actor actor, Instant now) {
-    approvals
-        .findByTaskIdAndState(task.id(), ApprovalState.PENDING)
-        .ifPresent(approval -> approval.decide(ApprovalState.WITHDRAWN, actor, null, now));
   }
 
   private Approval pending(Task task, ApprovalKind kind, int version) {
@@ -340,17 +409,16 @@ public class TaskService {
     if (touched.isEmpty()) {
       return List.of();
     }
-    OpenedProject opened = projects.open(task.projectId());
-    if (opened.repositoryStatus() != RepositoryStatus.AVAILABLE) {
-      throw new TaskException(
-          Reason.REPOSITORY_UNAVAILABLE, "repository is " + opened.repositoryStatus());
-    }
-    Path root = opened.project().repositoryPath();
+    Path root = repository(task);
+    Map<String, String> beingWritten = unfinished.of(task.id());
     List<String> conflicts = new ArrayList<>();
     for (Map.Entry<String, String> file : touched.entrySet()) {
       try {
-        Optional<String> now = files.currentHash(root, file.getKey());
-        if (!Objects.equals(now.orElse(null), file.getValue())) {
+        String now = files.currentHash(root, file.getKey()).orElse(null);
+        boolean own =
+            beingWritten.containsKey(file.getKey())
+                && Objects.equals(now, beingWritten.get(file.getKey()));
+        if (!own && !Objects.equals(now, file.getValue())) {
           conflicts.add(file.getKey());
         }
       } catch (WriteRefusedException | UncheckedIOException e) {
@@ -359,5 +427,14 @@ public class TaskService {
       }
     }
     return conflicts;
+  }
+
+  private Path repository(Task task) {
+    OpenedProject opened = projects.open(task.projectId());
+    if (opened.repositoryStatus() != RepositoryStatus.AVAILABLE) {
+      throw new TaskException(
+          Reason.REPOSITORY_UNAVAILABLE, "repository is " + opened.repositoryStatus());
+    }
+    return opened.project().repositoryPath();
   }
 }

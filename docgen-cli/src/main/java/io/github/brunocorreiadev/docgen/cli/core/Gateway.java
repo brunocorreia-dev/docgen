@@ -3,7 +3,11 @@ package io.github.brunocorreiadev.docgen.cli.core;
 import io.github.brunocorreiadev.docgen.api.model.AgentActivityView;
 import io.github.brunocorreiadev.docgen.api.model.AgentView;
 import io.github.brunocorreiadev.docgen.api.model.ArchitectureView;
+import io.github.brunocorreiadev.docgen.api.model.CommandDeclaration;
+import io.github.brunocorreiadev.docgen.api.model.CommandPolicyView;
 import io.github.brunocorreiadev.docgen.api.model.DependencyListView;
+import io.github.brunocorreiadev.docgen.api.model.ExecutionLogLineView;
+import io.github.brunocorreiadev.docgen.api.model.ExecutionView;
 import io.github.brunocorreiadev.docgen.api.model.InspectionView;
 import io.github.brunocorreiadev.docgen.api.model.MemoryStatusView;
 import io.github.brunocorreiadev.docgen.api.model.NoteCreate;
@@ -11,6 +15,8 @@ import io.github.brunocorreiadev.docgen.api.model.NoteDetailView;
 import io.github.brunocorreiadev.docgen.api.model.NotePageView;
 import io.github.brunocorreiadev.docgen.api.model.NoteUpdate;
 import io.github.brunocorreiadev.docgen.api.model.NoteView;
+import io.github.brunocorreiadev.docgen.api.model.OperationDetailView;
+import io.github.brunocorreiadev.docgen.api.model.OperationView;
 import io.github.brunocorreiadev.docgen.api.model.PlanView;
 import io.github.brunocorreiadev.docgen.api.model.ProjectView;
 import io.github.brunocorreiadev.docgen.api.model.SearchResultView;
@@ -53,6 +59,20 @@ public interface Gateway extends AutoCloseable {
   List<ProjectView> projects();
 
   ProjectView project(UUID id);
+
+  /** Lets DocGen write into the project's repository, or stops it; every write is still asked. */
+  ProjectView allowWrites(UUID projectId, boolean allowed);
+
+  /** The commands the project lets DocGen run, and whether they are on. */
+  CommandPolicyView commands(UUID projectId);
+
+  CommandPolicyView enableCommands(UUID projectId, boolean enabled);
+
+  /** Declares a command, or replaces the one with this name. */
+  CommandPolicyView.CommandView declareCommand(
+      UUID projectId, String name, CommandDeclaration declaration);
+
+  void removeCommand(UUID projectId, String name);
 
   InspectionView inspect(UUID projectId);
 
@@ -99,6 +119,28 @@ public interface Gateway extends AutoCloseable {
   TaskView cancel(UUID taskId);
 
   TaskView resume(UUID taskId);
+
+  /** A new plan, over the files as they are now, for a task that failed. */
+  TaskView replan(UUID taskId);
+
+  /** Starts the approved plan of a task; the agents go on in the background. */
+  ExecutionView execute(UUID taskId);
+
+  /** The executions of a task, oldest first. */
+  List<ExecutionView> executions(UUID taskId);
+
+  /** What an execution did after the line {@code after}, oldest first. */
+  List<ExecutionLogLineView> executionLog(UUID executionId, int after, int limit);
+
+  /** What the agents changed, ran or want to do on a task, oldest first; without the diffs. */
+  List<OperationView> operations(UUID taskId);
+
+  /** One operation with what the user reads before deciding: its diffs, or its command. */
+  OperationDetailView operation(UUID taskId, int number);
+
+  TaskView approveOperation(UUID taskId, int number);
+
+  TaskView rejectOperation(UUID taskId, int number, String comment);
 
   /** The vault and the note counts; a vault not scanned for a while is scanned first. */
   MemoryStatusView memoryStatus();

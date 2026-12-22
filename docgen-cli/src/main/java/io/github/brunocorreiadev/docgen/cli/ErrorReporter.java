@@ -2,9 +2,11 @@ package io.github.brunocorreiadev.docgen.cli;
 
 import io.github.brunocorreiadev.docgen.backend.agents.AgentException;
 import io.github.brunocorreiadev.docgen.backend.ai.ConfirmationRequiredException;
+import io.github.brunocorreiadev.docgen.backend.commands.CommandException;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ErrorCode;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineException;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineUnavailableException;
+import io.github.brunocorreiadev.docgen.backend.executions.ExecutionException;
 import io.github.brunocorreiadev.docgen.backend.files.RepositoryPathException;
 import io.github.brunocorreiadev.docgen.backend.knowledge.KnowledgeException;
 import io.github.brunocorreiadev.docgen.backend.memory.MemoryException;
@@ -102,6 +104,8 @@ final class ErrorReporter implements IExecutionExceptionHandler, IParameterExcep
       case MemoryException e -> memory(e);
       case KnowledgeException e -> knowledge(e);
       case AgentException e -> agent(e);
+      case ExecutionException e -> execution(e);
+      case CommandException e -> command(e);
       case RepositoryPathException e -> repositoryPath(e);
       case EngineUnavailableException e ->
           new Failure(
@@ -199,7 +203,7 @@ final class ErrorReporter implements IExecutionExceptionHandler, IParameterExcep
               ExitCodes.CONFLICT,
               "APPROVAL_OUTDATED",
               "That is not the version waiting for a decision: " + detail(e) + ".",
-              "Read the current plan with 'docgen plan show <task>' and use its version.");
+              AgentHints.APPROVAL_OUTDATED);
       case RESUME_CONFLICT ->
           new Failure(
               ExitCodes.CONFLICT,
@@ -207,7 +211,7 @@ final class ErrorReporter implements IExecutionExceptionHandler, IParameterExcep
               "Files changed since the task stopped, so it was not resumed: "
                   + conflictPaths(e.paths())
                   + ".",
-              "Restore those files and resume again, or cancel the task.");
+              AgentHints.RESUME_CONFLICT);
       case REPOSITORY_UNAVAILABLE ->
           new Failure(
               ExitCodes.CONFLICT,
@@ -235,6 +239,36 @@ final class ErrorReporter implements IExecutionExceptionHandler, IParameterExcep
               "VALIDATION_FAILED",
               "One or more fields are invalid: model is not a valid model name.",
               null);
+    };
+  }
+
+  private static Failure execution(ExecutionException e) {
+    return switch (e.reason()) {
+      case EXECUTION_NOT_FOUND ->
+          new Failure(ExitCodes.NOT_FOUND, "NOT_FOUND", "No such execution.", null);
+      case OPERATION_NOT_FOUND ->
+          new Failure(
+              ExitCodes.NOT_FOUND,
+              "NOT_FOUND",
+              "The task has no operation with this number.",
+              AgentHints.OPERATION_NOT_FOUND);
+      case WRITE_NOT_ALLOWED ->
+          new Failure(
+              ExitCodes.CONFLICT,
+              "WRITE_NOT_ALLOWED",
+              "The project does not allow DocGen to write into its repository.",
+              AgentHints.WRITE_NOT_ALLOWED);
+    };
+  }
+
+  private static Failure command(CommandException e) {
+    return switch (e.reason()) {
+      case COMMAND_NOT_FOUND ->
+          new Failure(
+              ExitCodes.NOT_FOUND, "NOT_FOUND", "No such command.", AgentHints.COMMAND_NOT_FOUND);
+      case INVALID_COMMAND, TOO_MANY_COMMANDS ->
+          new Failure(
+              ExitCodes.USAGE, "VALIDATION_FAILED", "Invalid input: " + e.detail() + ".", null);
     };
   }
 

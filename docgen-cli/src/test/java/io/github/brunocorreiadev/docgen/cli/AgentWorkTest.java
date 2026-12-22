@@ -22,6 +22,9 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -111,6 +114,62 @@ class AgentWorkTest {
     assertThat(there.exitCode()).as(there.err()).isZero();
     assertThat(withoutIds(there.out())).isEqualTo(withoutIds(here.out()));
     assertThat(withoutIds(there.err())).isEqualTo(withoutIds(here.err()));
+  }
+
+  /**
+   * The whole way with the real agents: request, plan, approval, a change read as a diff, a
+   * verification that runs. The person answers yes to the change and to the command.
+   */
+  @Test
+  void executesInProcessAndThroughAServerAlike() throws Exception {
+    engine(fakeProviderEngine());
+    Path java = Path.of(System.getProperty("java.home"), "bin", "java");
+    List<String> declare =
+        List.of(
+            "project", "command", "add", "check", "--verify", "--", java.toString(), "-version");
+    Result here;
+    try (InProcessCore core = InProcessCore.open(data())) {
+      AgentsByHand.project(core, repository);
+      assertThat(cli().sharedCore(core).run(declare.toArray(String[]::new)).exitCode()).isZero();
+      here = planAndExecute(() -> cli().sharedCore(core));
+    }
+    assertThat(Files.readString(repository.resolve("README.md")))
+        .isEqualTo("# Shop\n\nChanged by the fake provider.\n");
+    Files.writeString(repository.resolve("README.md"), "# Shop\n");
+    Result there;
+    try (ServerCore server = ServerCore.start(data(), 0)) {
+      there = planAndExecute(this::cli);
+    }
+
+    assertThat(here.exitCode()).as(here.err()).isZero();
+    assertThat(here.out())
+        .containsSubsequence(
+            "Operation 1 of task",
+            "+Changed by the fake provider.",
+            "Verification, after the last step",
+            "is COMPLETED",
+            "modify README.md (+2 -0)",
+            "run check (exit code 0");
+    assertThat(here.err()).contains("  read_file: README.md", "The command check");
+    assertThat(there.exitCode()).as(there.err()).isZero();
+    assertThat(withoutTimes(there.out())).isEqualTo(withoutTimes(here.out()));
+    assertThat(Files.readString(repository.resolve("README.md"))).contains("fake provider");
+  }
+
+  private static Result planAndExecute(Supplier<CliRunner> cli) {
+    assertThat(cli.get().run("project", "allow-writes").exitCode()).isZero();
+    assertThat(cli.get().run("project", "command", "enable").exitCode()).isZero();
+    Result plan = cli.get().run("plan", "Describe the shop", "--model", "fake-model");
+    assertThat(plan.exitCode()).as(plan.err()).isZero();
+    Matcher id = Pattern.compile("for task ([0-9a-f]{8})").matcher(plan.out());
+    assertThat(id.find()).isTrue();
+    Result approved = cli.get().run("plan", "approve", id.group(1), "--version", "1");
+    assertThat(approved.out()).contains("Next: docgen execute " + id.group(1));
+    return cli.get().terminal(true).run("execute", id.group(1));
+  }
+
+  private static String withoutTimes(String text) {
+    return withoutIds(text).replaceAll(" after [0-9.]+ s", "");
   }
 
   @Test

@@ -1,7 +1,7 @@
 package io.github.brunocorreiadev.docgen.backend.tasks;
 
 /** Where an approval request stands. Only one request of a task is {@code PENDING} at a time. */
-enum ApprovalState {
+public enum ApprovalState {
   PENDING,
   APPROVED,
   REJECTED,

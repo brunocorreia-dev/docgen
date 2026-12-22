@@ -6,7 +6,12 @@ import io.github.brunocorreiadev.docgen.api.model.AgentActivityView;
 import io.github.brunocorreiadev.docgen.api.model.AgentView;
 import io.github.brunocorreiadev.docgen.api.model.ApprovalDecision;
 import io.github.brunocorreiadev.docgen.api.model.ArchitectureView;
+import io.github.brunocorreiadev.docgen.api.model.CommandDeclaration;
+import io.github.brunocorreiadev.docgen.api.model.CommandPolicyUpdate;
+import io.github.brunocorreiadev.docgen.api.model.CommandPolicyView;
 import io.github.brunocorreiadev.docgen.api.model.DependencyListView;
+import io.github.brunocorreiadev.docgen.api.model.ExecutionLogLineView;
+import io.github.brunocorreiadev.docgen.api.model.ExecutionView;
 import io.github.brunocorreiadev.docgen.api.model.InspectionView;
 import io.github.brunocorreiadev.docgen.api.model.MemoryStatusView;
 import io.github.brunocorreiadev.docgen.api.model.NoteCreate;
@@ -14,9 +19,12 @@ import io.github.brunocorreiadev.docgen.api.model.NoteDetailView;
 import io.github.brunocorreiadev.docgen.api.model.NotePageView;
 import io.github.brunocorreiadev.docgen.api.model.NoteUpdate;
 import io.github.brunocorreiadev.docgen.api.model.NoteView;
+import io.github.brunocorreiadev.docgen.api.model.OperationDetailView;
+import io.github.brunocorreiadev.docgen.api.model.OperationView;
 import io.github.brunocorreiadev.docgen.api.model.PlanView;
 import io.github.brunocorreiadev.docgen.api.model.ProjectCreate;
 import io.github.brunocorreiadev.docgen.api.model.ProjectPageView;
+import io.github.brunocorreiadev.docgen.api.model.ProjectUpdate;
 import io.github.brunocorreiadev.docgen.api.model.ProjectView;
 import io.github.brunocorreiadev.docgen.api.model.RejectionDecision;
 import io.github.brunocorreiadev.docgen.api.model.SearchResultView;
@@ -31,7 +39,9 @@ import io.github.brunocorreiadev.docgen.api.model.VaultConnect;
 import io.github.brunocorreiadev.docgen.api.model.VaultConnectedView;
 import io.github.brunocorreiadev.docgen.api.model.VersionInfo;
 import io.github.brunocorreiadev.docgen.api.server.ServerDiscovery;
+import io.github.brunocorreiadev.docgen.backend.commands.CommandService;
 import io.github.brunocorreiadev.docgen.backend.memory.MemoryCategory;
+import io.github.brunocorreiadev.docgen.backend.tasks.ApprovalKind;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskState;
 import io.github.brunocorreiadev.docgen.cli.CliException;
 import io.github.brunocorreiadev.docgen.cli.ExitCodes;
@@ -169,6 +179,46 @@ public final class RemoteGateway implements Gateway {
   }
 
   @Override
+  public ProjectView allowWrites(UUID projectId, boolean allowed) {
+    return write(
+        "PATCH", "/projects/" + projectId, new ProjectUpdate(null, allowed), ProjectView.class);
+  }
+
+  @Override
+  public CommandPolicyView commands(UUID projectId) {
+    return get("/projects/" + projectId + "/commands", CommandPolicyView.class);
+  }
+
+  @Override
+  public CommandPolicyView enableCommands(UUID projectId, boolean enabled) {
+    return write(
+        "PATCH",
+        "/projects/" + projectId + "/commands",
+        new CommandPolicyUpdate(enabled),
+        CommandPolicyView.class);
+  }
+
+  @Override
+  public CommandPolicyView.CommandView declareCommand(
+      UUID projectId, String name, CommandDeclaration declaration) {
+    return write("PUT", command(projectId, name), declaration, CommandPolicyView.CommandView.class);
+  }
+
+  /** 204 No Content: there is nothing to read. */
+  @Override
+  public void removeCommand(UUID projectId, String name) {
+    write("DELETE", command(projectId, name), null, null);
+  }
+
+  /** The name becomes part of the path, so nothing but a valid name may get there. */
+  private static String command(UUID projectId, String name) {
+    if (!CommandService.isValidName(name)) {
+      throw new IllegalArgumentException("Not a command name");
+    }
+    return "/projects/" + projectId + "/commands/" + name;
+  }
+
+  @Override
   public InspectionView inspect(UUID projectId) {
     return get("/projects/" + projectId + "/inspection", InspectionView.class);
   }
@@ -247,15 +297,35 @@ public final class RemoteGateway implements Gateway {
 
   @Override
   public TaskView approvePlan(UUID taskId, int version) {
-    return post(
-        "/tasks/" + taskId + "/approve", new ApprovalDecision("PLAN", version), TaskView.class);
+    return approve(taskId, ApprovalKind.PLAN, version);
   }
 
   @Override
   public TaskView rejectPlan(UUID taskId, int version, String comment) {
+    return reject(taskId, ApprovalKind.PLAN, version, comment);
+  }
+
+  @Override
+  public TaskView approveOperation(UUID taskId, int number) {
+    return approve(taskId, ApprovalKind.OPERATION, number);
+  }
+
+  @Override
+  public TaskView rejectOperation(UUID taskId, int number, String comment) {
+    return reject(taskId, ApprovalKind.OPERATION, number, comment);
+  }
+
+  private TaskView approve(UUID taskId, ApprovalKind kind, int version) {
+    return post(
+        "/tasks/" + taskId + "/approve",
+        new ApprovalDecision(kind.name(), version),
+        TaskView.class);
+  }
+
+  private TaskView reject(UUID taskId, ApprovalKind kind, int version, String comment) {
     return post(
         "/tasks/" + taskId + "/reject",
-        new RejectionDecision("PLAN", version, comment),
+        new RejectionDecision(kind.name(), version, comment),
         TaskView.class);
   }
 
@@ -268,6 +338,43 @@ public final class RemoteGateway implements Gateway {
   @Override
   public TaskView resume(UUID taskId) {
     return post("/tasks/" + taskId + "/resume", null, TaskView.class);
+  }
+
+  @Override
+  public TaskView replan(UUID taskId) {
+    return post("/tasks/" + taskId + "/replan", null, TaskView.class);
+  }
+
+  @Override
+  public ExecutionView execute(UUID taskId) {
+    return post("/tasks/" + taskId + "/execute", null, ExecutionView.class);
+  }
+
+  @Override
+  public List<ExecutionView> executions(UUID taskId) {
+    return send(
+        request("/tasks/" + taskId + "/executions").GET().build(),
+        new TypeReference<List<ExecutionView>>() {});
+  }
+
+  @Override
+  public List<ExecutionLogLineView> executionLog(UUID executionId, int after, int limit) {
+    Query query = new Query().add("after", after).add("limit", limit);
+    return send(
+        request("/executions/" + executionId + "/log" + query).GET().build(),
+        new TypeReference<List<ExecutionLogLineView>>() {});
+  }
+
+  @Override
+  public List<OperationView> operations(UUID taskId) {
+    return send(
+        request("/tasks/" + taskId + "/operations").GET().build(),
+        new TypeReference<List<OperationView>>() {});
+  }
+
+  @Override
+  public OperationDetailView operation(UUID taskId, int number) {
+    return get("/tasks/" + taskId + "/operations/" + number, OperationDetailView.class);
   }
 
   @Override
@@ -510,13 +617,20 @@ public final class RemoteGateway implements Gateway {
           PROJECT_EXISTS,
           REPOSITORY_UNAVAILABLE,
           TASK_ACTIVE,
+          WRITE_NOT_ALLOWED,
           NOTE_EXISTS,
           NOTE_CONFLICT,
           NOTE_READ_ONLY,
           VAULT_NOT_CONNECTED,
           VAULT_UNAVAILABLE ->
           ExitCodes.CONFLICT;
-      case DEPENDENCY_UNAVAILABLE, RATE_LIMITED, UNAUTHENTICATED, FORBIDDEN_ORIGIN ->
+      // The CLI always sends the token and never looks like a browser, so TOKEN_REQUIRED means
+      // that it reached something else, or that a proxy in between changed the request.
+      case DEPENDENCY_UNAVAILABLE,
+          RATE_LIMITED,
+          UNAUTHENTICATED,
+          TOKEN_REQUIRED,
+          FORBIDDEN_ORIGIN ->
           ExitCodes.UNAVAILABLE;
       case METHOD_NOT_ALLOWED, NOT_ACCEPTABLE, UNSUPPORTED_MEDIA_TYPE, INTERNAL_ERROR ->
           ExitCodes.FAILURE;
@@ -556,13 +670,17 @@ public final class RemoteGateway implements Gateway {
       case "NOT_FOUND" ->
           path.endsWith("/plan")
               ? "Run 'docgen task show <task>' to see its state."
-              : task
-                  ? "Run 'docgen task list' to see the tasks."
-                  : "Run 'docgen project list' to see the registered projects.";
+              : path.contains("/operations/")
+                  ? AgentHints.OPERATION_NOT_FOUND
+                  : path.contains("/commands/")
+                      ? AgentHints.COMMAND_NOT_FOUND
+                      : task
+                          ? "Run 'docgen task list' to see the tasks."
+                          : "Run 'docgen project list' to see the registered projects.";
       case "INVALID_STATE" -> "Run 'docgen task show <task>' to see its state.";
-      case "APPROVAL_OUTDATED" ->
-          "Read the current plan with 'docgen plan show <task>' and use its version.";
-      case "RESUME_CONFLICT" -> "Restore those files and resume again, or cancel the task.";
+      case "APPROVAL_OUTDATED" -> AgentHints.APPROVAL_OUTDATED;
+      case "RESUME_CONFLICT" -> AgentHints.RESUME_CONFLICT;
+      case "WRITE_NOT_ALLOWED" -> AgentHints.WRITE_NOT_ALLOWED;
       case "REPOSITORY_UNAVAILABLE" ->
           "Put the repository back where it was registered and run the command again.";
       case "PROJECT_EXISTS" -> "Run 'docgen project list' to find it.";

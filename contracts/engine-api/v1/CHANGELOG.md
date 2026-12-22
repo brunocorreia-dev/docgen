@@ -1,5 +1,19 @@
 # Changelog — engine-api v1
 
+## 1.6 (2026-12-22)
+
+Versão MINOR da fase B7.2: só acrescenta; clientes da 1.0 a 1.5 continuam compatíveis.
+
+- Agentes: `POST /v1/agents/executor/step` executa **um** passo do Executor (D-36, D-48) sobre uma etapa
+  do plano aprovado. A resposta (`ExecutorStepResult`) traz de 1 a 3 chamadas de ferramenta **ou** um
+  conjunto de alterações (`ProposedChangeSet`), nunca os dois.
+- Uma alteração cria um arquivo (`content`), modifica (`edits`, pares `find`/`replace`) ou remove. A
+  modificação é por trecho porque o modelo lê os arquivos com os segredos trocados por `[REDACTED]`:
+  devolver o arquivo inteiro gravaria esse texto no lugar do segredo.
+- O conjunto é uma proposta: a engine não escreve, não confere caminhos e não sabe se foi aprovado.
+- Saída estruturada: quando a resposta do modelo quebra uma regra do contrato (por exemplo, `edits`
+  numa criação), o pedido de correção passa a dizer qual regra, e não só `value_error`.
+
 ## 1.5 (2026-12-22)
 
 Versão MINOR da fase B7.1: só acrescenta; clientes da 1.0 a 1.4 continuam compatíveis.

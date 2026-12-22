@@ -2,6 +2,11 @@ package io.github.brunocorreiadev.docgen.backend.agents;
 
 import io.github.brunocorreiadev.docgen.backend.ai.ProjectContext;
 import io.github.brunocorreiadev.docgen.backend.audit.Actor;
+import io.github.brunocorreiadev.docgen.backend.executions.ExecutionInfo;
+import io.github.brunocorreiadev.docgen.backend.executions.ExecutionService;
+import io.github.brunocorreiadev.docgen.backend.executions.OperationInfo;
+import io.github.brunocorreiadev.docgen.backend.executions.OperationStatus;
+import io.github.brunocorreiadev.docgen.backend.executions.StepInfo;
 import io.github.brunocorreiadev.docgen.backend.knowledge.KnowledgeException;
 import io.github.brunocorreiadev.docgen.backend.tasks.CheckpointDraft;
 import io.github.brunocorreiadev.docgen.backend.tasks.PlanDraft;
@@ -20,12 +25,14 @@ import io.github.brunocorreiadev.docgen.backend.workspace.RepositoryStatus;
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -36,9 +43,10 @@ import org.springframework.transaction.event.TransactionalEventListener;
  * Decides who works on a task next. Plain Java, no model (D-38).
  *
  * <p>It reacts to what the user decided, once that is committed (D-47): a task created, a plan
- * rejected or a task resumed is queued, a task cancelled is stopped. The API, the CLI and the GUI
- * therefore behave the same and none of them has to remember to call it. Tasks run one at a time,
- * in order, on one thread: there is one inference at a time anyway (D-24).
+ * rejected, an execution started, an operation decided or a task resumed is queued, a task
+ * cancelled is stopped. The API, the CLI and the GUI therefore behave the same and none of them has
+ * to remember to call it. Tasks run one at a time, in order, on one thread: there is one inference
+ * at a time anyway (D-24).
  */
 @Service
 public class Orchestrator implements AutoCloseable {
@@ -58,13 +66,12 @@ public class Orchestrator implements AutoCloseable {
   private final PlannerAgent planning;
   private final Toolbox toolbox;
   private final AgentRegistry registry;
-  private final AgentActivityLog activity;
+  private final AgentDesk desk;
+  private final ExecutionFlow execution;
+  private final ExecutionService executions;
   private final AgentProperties properties;
   private final AgentDefinition self;
   private final AgentDefinition planner;
-
-  /** What each agent works on now, by agent id. */
-  private final Map<String, UUID> working = new ConcurrentHashMap<>();
 
   // The queue, guarded by "queue".
   private final Deque<UUID> queue = new ArrayDeque<>();
@@ -81,7 +88,9 @@ public class Orchestrator implements AutoCloseable {
       PlannerAgent planning,
       Toolbox toolbox,
       AgentRegistry registry,
-      AgentActivityLog activity,
+      AgentDesk desk,
+      ExecutionFlow execution,
+      ExecutionService executions,
       AgentProperties properties,
       AgentDefinition orchestratorDefinition,
       AgentDefinition plannerDefinition) {
@@ -93,7 +102,9 @@ public class Orchestrator implements AutoCloseable {
     this.planning = planning;
     this.toolbox = toolbox;
     this.registry = registry;
-    this.activity = activity;
+    this.desk = desk;
+    this.execution = execution;
+    this.executions = executions;
     this.properties = properties;
     this.self = orchestratorDefinition;
     this.planner = plannerDefinition;
@@ -121,7 +132,7 @@ public class Orchestrator implements AutoCloseable {
   /** Every agent and the task it works on. */
   public List<AgentInfo> agents() {
     return registry.agents().stream()
-        .map(agent -> new AgentInfo(agent, working.get(agent.id())))
+        .map(agent -> new AgentInfo(agent, desk.taskOf(agent)))
         .toList();
   }
 
@@ -153,10 +164,10 @@ public class Orchestrator implements AutoCloseable {
       return;
     }
     switch (event.to()) {
-      case CREATED, ANALYZING, PLANNING -> enqueue(event.taskId());
+      case CREATED, ANALYZING, PLANNING, EXECUTING -> enqueue(event.taskId());
       case CANCELLED -> stop(event.taskId());
       default -> {
-        // Approved plans wait: nothing executes them yet.
+        // An approved plan waits until the user starts its execution (D-48).
       }
     }
   }
@@ -212,7 +223,7 @@ public class Orchestrator implements AutoCloseable {
         // One task must never end the thread the next ones need.
         log.error("The Orchestrator could not finish task {}", run.taskId(), e);
       } finally {
-        working.clear();
+        desk.clear();
       }
     }
   }
@@ -241,28 +252,36 @@ public class Orchestrator implements AutoCloseable {
     }
   }
 
-  /** From wherever the task is to a plan waiting for approval. */
+  /** From wherever the task is to the next thing the user decides, or to its end. */
   private void advance(AgentRun run) {
     UUID id = run.taskId();
     TaskInfo task = tasks.get(id);
     if (task.state() == TaskState.CREATED) {
       task = workflow.advance(id, TaskState.ANALYZING, "the Orchestrator started");
     }
+    if (task.state() == TaskState.EXECUTING) {
+      desk.sit(self, id);
+      TaskInfo approved = task;
+      execution.run(run, task, project(task), () -> model(approved));
+      return;
+    }
     if (task.state() != TaskState.ANALYZING && task.state() != TaskState.PLANNING) {
       return; // Decided again while it waited its turn.
     }
-    working.put(self.id(), id);
+    desk.sit(self, id);
     ProjectInfo project = project(task);
     String model = model(task);
     Optional<PlanRejection> rejection = tasks.rejection(id);
 
     TaskInfo gathering = task;
     TaskContext context =
-        doing(
+        desk.doing(
             id,
             self,
             "Gathering what the task needs",
-            () -> contexts.build(gathering, rejection.orElse(null), registry.toolsOf(planner)));
+            () ->
+                contexts.build(
+                    gathering, rejection.orElse(null), done(id), registry.toolsOf(planner)));
     run.check();
     if (task.state() == TaskState.ANALYZING) {
       task = workflow.advance(id, TaskState.PLANNING, "context gathered");
@@ -271,8 +290,7 @@ public class Orchestrator implements AutoCloseable {
     workflow.checkpoint(id, new CheckpointDraft("context", 0, context.references(), Map.of()));
 
     TaskInfo planned = task;
-    working.put(planner.id(), id);
-    doing(
+    desk.doing(
         id,
         planner,
         rejection.isPresent() ? "Planning again" : "Planning",
@@ -294,30 +312,29 @@ public class Orchestrator implements AutoCloseable {
         });
   }
 
-  private interface Work<T> {
-    T run();
-  }
-
-  /** Runs a piece of an agent's work between its two activity lines, whatever its end. */
-  private <T> T doing(UUID taskId, AgentDefinition agent, String what, Work<T> work) {
-    activity.started(taskId, agent, what);
-    String end = "stopped";
-    try {
-      T result = work.run();
-      end = "done";
-      return result;
-    } catch (AgentFailure e) {
-      end = "failed (" + e.code() + ")";
-      throw e;
-    } finally {
-      working.remove(agent.id(), taskId);
-      try {
-        activity.finished(taskId, agent, what + ": " + end);
-      } catch (RuntimeException e) {
-        // The project, and the task with it, may be gone after a cancellation.
-        log.debug("Could not record the end of {} on task {}", agent.id(), taskId, e);
+  /** What earlier executions of the task left on disk, for a new plan; null when nothing. */
+  private String done(UUID id) {
+    StringBuilder text = new StringBuilder();
+    Map<UUID, ExecutionInfo> byId = new LinkedHashMap<>();
+    executions.list(id).forEach(execution -> byId.put(execution.id(), execution));
+    for (OperationInfo operation : executions.operations(id)) {
+      if (operation.status() != OperationStatus.DONE || operation.files().isEmpty()) {
+        continue;
       }
+      String step =
+          byId.get(operation.executionId()).steps().stream()
+              .filter(candidate -> Objects.equals(candidate.index(), operation.stepIndex()))
+              .map(StepInfo::title)
+              .findFirst()
+              .orElse("");
+      text.append("- ").append(step).append(": ");
+      text.append(
+          operation.files().stream()
+              .map(file -> file.action().name().toLowerCase(Locale.ROOT) + " " + file.path())
+              .collect(Collectors.joining(", ")));
+      text.append('\n');
     }
+    return text.isEmpty() ? null : text.toString();
   }
 
   private ProjectInfo project(TaskInfo task) {
@@ -348,7 +365,10 @@ public class Orchestrator implements AutoCloseable {
     end(id, code, message);
   }
 
-  /** Every failure here is recoverable: agents only read until the plan is approved. */
+  /**
+   * Every failure here is recoverable: planning only reads, and an execution records each write
+   * before and after it.
+   */
   private void end(UUID id, String code, String message) {
     try {
       workflow.fail(id, code, message, true, Actor.SYSTEM);

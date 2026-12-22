@@ -3,7 +3,11 @@ package io.github.brunocorreiadev.docgen.cli.core;
 import io.github.brunocorreiadev.docgen.api.model.AgentActivityView;
 import io.github.brunocorreiadev.docgen.api.model.AgentView;
 import io.github.brunocorreiadev.docgen.api.model.ArchitectureView;
+import io.github.brunocorreiadev.docgen.api.model.CommandDeclaration;
+import io.github.brunocorreiadev.docgen.api.model.CommandPolicyView;
 import io.github.brunocorreiadev.docgen.api.model.DependencyListView;
+import io.github.brunocorreiadev.docgen.api.model.ExecutionLogLineView;
+import io.github.brunocorreiadev.docgen.api.model.ExecutionView;
 import io.github.brunocorreiadev.docgen.api.model.InspectionView;
 import io.github.brunocorreiadev.docgen.api.model.MemoryStatusView;
 import io.github.brunocorreiadev.docgen.api.model.NoteCreate;
@@ -11,6 +15,8 @@ import io.github.brunocorreiadev.docgen.api.model.NoteDetailView;
 import io.github.brunocorreiadev.docgen.api.model.NotePageView;
 import io.github.brunocorreiadev.docgen.api.model.NoteUpdate;
 import io.github.brunocorreiadev.docgen.api.model.NoteView;
+import io.github.brunocorreiadev.docgen.api.model.OperationDetailView;
+import io.github.brunocorreiadev.docgen.api.model.OperationView;
 import io.github.brunocorreiadev.docgen.api.model.PlanView;
 import io.github.brunocorreiadev.docgen.api.model.ProjectView;
 import io.github.brunocorreiadev.docgen.api.model.SearchResultView;
@@ -25,6 +31,8 @@ import io.github.brunocorreiadev.docgen.api.model.VaultConnect;
 import io.github.brunocorreiadev.docgen.api.model.VaultConnectedView;
 import io.github.brunocorreiadev.docgen.backend.agents.AgentActivityLog;
 import io.github.brunocorreiadev.docgen.backend.agents.Orchestrator;
+import io.github.brunocorreiadev.docgen.backend.commands.CommandService;
+import io.github.brunocorreiadev.docgen.backend.executions.ExecutionService;
 import io.github.brunocorreiadev.docgen.backend.knowledge.ArchitectureService;
 import io.github.brunocorreiadev.docgen.backend.knowledge.SnippetQuery;
 import io.github.brunocorreiadev.docgen.backend.knowledge.SnippetService;
@@ -90,6 +98,33 @@ public final class LocalGateway implements Gateway {
   @Override
   public ProjectView project(UUID id) {
     return ProjectView.of(core.service(ProjectService.class).open(id).project());
+  }
+
+  @Override
+  public ProjectView allowWrites(UUID projectId, boolean allowed) {
+    return ProjectView.of(
+        core.service(ProjectService.class).setRepositoryWriteAllowed(projectId, allowed));
+  }
+
+  @Override
+  public CommandPolicyView commands(UUID projectId) {
+    return CommandPolicyView.of(commands().policy(projectId));
+  }
+
+  @Override
+  public CommandPolicyView enableCommands(UUID projectId, boolean enabled) {
+    return CommandPolicyView.of(commands().setEnabled(projectId, enabled));
+  }
+
+  @Override
+  public CommandPolicyView.CommandView declareCommand(
+      UUID projectId, String name, CommandDeclaration declaration) {
+    return CommandPolicyView.CommandView.of(commands().declare(projectId, declaration.draft(name)));
+  }
+
+  @Override
+  public void removeCommand(UUID projectId, String name) {
+    commands().remove(projectId, name);
   }
 
   @Override
@@ -193,6 +228,49 @@ public final class LocalGateway implements Gateway {
   }
 
   @Override
+  public TaskView replan(UUID taskId) {
+    return TaskView.of(tasks().replan(taskId));
+  }
+
+  @Override
+  public ExecutionView execute(UUID taskId) {
+    return ExecutionView.of(executions().start(taskId));
+  }
+
+  @Override
+  public List<ExecutionView> executions(UUID taskId) {
+    return executions().list(taskId).stream().map(ExecutionView::of).toList();
+  }
+
+  @Override
+  public List<ExecutionLogLineView> executionLog(UUID executionId, int after, int limit) {
+    return executions().log(executionId, after, limit).stream()
+        .map(ExecutionLogLineView::of)
+        .toList();
+  }
+
+  @Override
+  public List<OperationView> operations(UUID taskId) {
+    return executions().operations(taskId).stream().map(OperationView::of).toList();
+  }
+
+  @Override
+  public OperationDetailView operation(UUID taskId, int number) {
+    return OperationDetailView.of(
+        executions().operation(taskId, number), executions().changes(taskId, number));
+  }
+
+  @Override
+  public TaskView approveOperation(UUID taskId, int number) {
+    return TaskView.of(tasks().approve(taskId, ApprovalKind.OPERATION, number));
+  }
+
+  @Override
+  public TaskView rejectOperation(UUID taskId, int number, String comment) {
+    return TaskView.of(tasks().reject(taskId, ApprovalKind.OPERATION, number, comment));
+  }
+
+  @Override
   public MemoryStatusView memoryStatus() {
     return MemoryStatusView.of(memory().status());
   }
@@ -282,6 +360,14 @@ public final class LocalGateway implements Gateway {
 
   private TaskService tasks() {
     return core.service(TaskService.class);
+  }
+
+  private ExecutionService executions() {
+    return core.service(ExecutionService.class);
+  }
+
+  private CommandService commands() {
+    return core.service(CommandService.class);
   }
 
   private MemoryService memory() {

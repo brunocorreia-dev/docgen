@@ -12,8 +12,13 @@ import io.github.brunocorreiadev.docgen.api.model.AgentActivityView;
 import io.github.brunocorreiadev.docgen.api.model.AgentView;
 import io.github.brunocorreiadev.docgen.api.model.ApprovalDecision;
 import io.github.brunocorreiadev.docgen.api.model.ArchitectureView;
+import io.github.brunocorreiadev.docgen.api.model.CommandDeclaration;
+import io.github.brunocorreiadev.docgen.api.model.CommandPolicyUpdate;
+import io.github.brunocorreiadev.docgen.api.model.CommandPolicyView;
 import io.github.brunocorreiadev.docgen.api.model.DependencyListView;
 import io.github.brunocorreiadev.docgen.api.model.EventView;
+import io.github.brunocorreiadev.docgen.api.model.ExecutionLogLineView;
+import io.github.brunocorreiadev.docgen.api.model.ExecutionView;
 import io.github.brunocorreiadev.docgen.api.model.InspectionView;
 import io.github.brunocorreiadev.docgen.api.model.MemoryStatusView;
 import io.github.brunocorreiadev.docgen.api.model.NoteCreate;
@@ -21,6 +26,8 @@ import io.github.brunocorreiadev.docgen.api.model.NoteDetailView;
 import io.github.brunocorreiadev.docgen.api.model.NotePageView;
 import io.github.brunocorreiadev.docgen.api.model.NoteUpdate;
 import io.github.brunocorreiadev.docgen.api.model.NoteView;
+import io.github.brunocorreiadev.docgen.api.model.OperationDetailView;
+import io.github.brunocorreiadev.docgen.api.model.OperationView;
 import io.github.brunocorreiadev.docgen.api.model.PlanView;
 import io.github.brunocorreiadev.docgen.api.model.ProjectCreate;
 import io.github.brunocorreiadev.docgen.api.model.ProjectPageView;
@@ -46,16 +53,26 @@ import io.github.brunocorreiadev.docgen.backend.agents.AgentDefinition;
 import io.github.brunocorreiadev.docgen.backend.agents.AgentRegistry;
 import io.github.brunocorreiadev.docgen.backend.agents.ToolOutcome;
 import io.github.brunocorreiadev.docgen.backend.audit.Actor;
+import io.github.brunocorreiadev.docgen.backend.commands.CommandInfo;
+import io.github.brunocorreiadev.docgen.backend.commands.CommandService;
 import io.github.brunocorreiadev.docgen.backend.events.EventLog;
+import io.github.brunocorreiadev.docgen.backend.executions.ChangeAction;
+import io.github.brunocorreiadev.docgen.backend.executions.ChangeDraft;
+import io.github.brunocorreiadev.docgen.backend.executions.ChangePreparer;
+import io.github.brunocorreiadev.docgen.backend.executions.ChangeSetRunner;
+import io.github.brunocorreiadev.docgen.backend.executions.CommandRunner;
+import io.github.brunocorreiadev.docgen.backend.executions.ExecutionWorkflow;
 import io.github.brunocorreiadev.docgen.backend.memory.MemoryCategory;
 import io.github.brunocorreiadev.docgen.backend.memory.MemoryService;
 import io.github.brunocorreiadev.docgen.backend.memory.NoteContent;
 import io.github.brunocorreiadev.docgen.backend.memory.NoteDetail;
+import io.github.brunocorreiadev.docgen.backend.tasks.ApprovalKind;
 import io.github.brunocorreiadev.docgen.backend.tasks.CheckpointDraft;
 import io.github.brunocorreiadev.docgen.backend.tasks.PlanDraft;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskService;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskState;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskWorkflow;
+import io.github.brunocorreiadev.docgen.backend.workspace.ProjectInfo;
 import io.github.brunocorreiadev.docgen.backend.workspace.ProjectService;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -143,6 +160,15 @@ class ContractConformanceTest {
           Map.entry("Dependency", DependencyListView.DependencyView.class),
           Map.entry("SnippetResult", SnippetResultView.class),
           Map.entry("Snippet", SnippetResultView.SnippetView.class),
+          Map.entry("Execution", ExecutionView.class),
+          Map.entry("ExecutionStep", ExecutionView.StepView.class),
+          Map.entry("ExecutionLogLine", ExecutionLogLineView.class),
+          Map.entry("Operation", OperationView.class),
+          Map.entry("OperationDetail", OperationDetailView.class),
+          Map.entry("CommandPolicy", CommandPolicyView.class),
+          Map.entry("CommandPolicyUpdate", CommandPolicyUpdate.class),
+          Map.entry("Command", CommandPolicyView.CommandView.class),
+          Map.entry("CommandDeclaration", CommandDeclaration.class),
           Map.entry("Event", EventView.class));
 
   private static final Pattern REF = Pattern.compile("#/components/schemas/(\\w+)");
@@ -241,6 +267,7 @@ class ContractConformanceTest {
       system();
       UUID project = projects();
       tasks(project);
+      executions(project);
       memory(project);
       knowledge(project);
       events();
@@ -332,7 +359,7 @@ class ContractConformanceTest {
       call("POST", "/tasks/{taskId}/approve", 400, "{\"kind\":\"PLAN\",\"version\":1.5}", task);
       call("POST", "/tasks/{taskId}/approve", 200, "{\"kind\":\"PLAN\",\"version\":2}", task);
 
-      workflow.advance(task, TaskState.EXECUTING, "executing");
+      tasks.startExecution(task);
       workflow.checkpoint(task, new CheckpointDraft("step-1", 1, null, Map.of()));
       workflow.fail(task, TaskWorkflow.INTERRUPTED, "the server stopped", true, Actor.SYSTEM);
       call("GET", "/tasks/{taskId}", 200, null, task); // with its failure
@@ -345,6 +372,109 @@ class ContractConformanceTest {
 
       UUID fresh = tasks.create(project, "no plan yet").id();
       call("GET", "/tasks/{taskId}/plan", 404, null, fresh);
+    }
+
+    private void executions(UUID project) throws IOException {
+      String commands = "/projects/{projectId}/commands";
+      String declaration = "{\"line\":[\"no-such-program\",\"test\"],\"verification\":true}";
+      call("GET", commands, 200, null, project);
+      call("GET", commands, 404, null, UUID.randomUUID());
+      call("PUT", commands + "/{name}", 200, declaration, project, "test");
+      call("PUT", commands + "/{name}", 400, "{\"line\":[]}", project, "test");
+      call("PUT", commands + "/{name}", 400, declaration, project, "Not-Valid");
+      call("PUT", commands + "/{name}", 404, declaration, UUID.randomUUID(), "test");
+      call("PATCH", commands, 200, "{\"enabled\":true}", project);
+      call("PATCH", commands, 400, "{}", project);
+      asSession("PUT", commands + "/{name}", declaration, project, "test");
+      asSession("PATCH", commands, "{\"enabled\":true}", project);
+      asSession("DELETE", commands + "/{name}", null, project, "test");
+
+      UUID task = tasks.create(project, "Change a file").id();
+      call("POST", "/tasks/{taskId}/replan", 409, null, task);
+      workflow.advance(task, TaskState.ANALYZING, "analysing");
+      workflow.advance(task, TaskState.PLANNING, "planning");
+      workflow.submitPlan(task, plan());
+      call("POST", "/tasks/{taskId}/execute", 409, null, task); // the plan is not approved
+      tasks.approve(task, ApprovalKind.PLAN, 1);
+      call("POST", "/tasks/{taskId}/execute", 409, null, task); // the project allows no writes
+      server.bean(ProjectService.class).setRepositoryWriteAllowed(project, true);
+      call("POST", "/tasks/{taskId}/execute", 404, null, UUID.randomUUID());
+      UUID execution = id(call("POST", "/tasks/{taskId}/execute", 201, null, task));
+
+      // What the agents would do, with a real change set and a real (missing) program.
+      ExecutionWorkflow agents = server.bean(ExecutionWorkflow.class);
+      ProjectInfo info = server.bean(ProjectService.class).open(project).project();
+      agents.startStep(task, 1);
+      agents.propose(
+          task,
+          1,
+          server
+              .bean(ChangePreparer.class)
+              .prepare(
+                  info,
+                  List.of(),
+                  new ChangeDraft(
+                      "Adds a file",
+                      List.of(
+                          new ChangeDraft.File(
+                              ChangeAction.CREATE, "src/New.java", "class New {}\n", List.of())))));
+      agents.ask(task, 1);
+      call("GET", "/tasks/{taskId}", 200, null, task);
+      call("GET", "/tasks/{taskId}/operations/{number}", 200, null, task, 1);
+      call("POST", "/tasks/{taskId}/approve", 200, "{\"kind\":\"OPERATION\",\"version\":1}", task);
+      server.bean(ChangeSetRunner.class).run(info, task, 1);
+      CommandInfo command =
+          server.bean(CommandService.class).policy(project).allowed("test").orElseThrow();
+      int number = agents.proposeCommand(task, 1, command);
+      agents.ask(task, number);
+      tasks.approve(task, ApprovalKind.OPERATION, number);
+      server.bean(CommandRunner.class).run(info, task, number, stop -> {});
+      agents.finishStep(task, 1);
+      call("GET", "/tasks/{taskId}/operations", 200, null, task);
+      call("GET", "/tasks/{taskId}/operations", 404, null, UUID.randomUUID());
+      call("GET", "/tasks/{taskId}/operations/{number}", 200, null, task, number);
+      call("GET", "/tasks/{taskId}/operations/{number}", 404, null, task, 99);
+      call("GET", "/tasks/{taskId}/operations/{number}", 400, null, task, "one");
+      call("GET", "/tasks/{taskId}/executions", 200, null, task);
+      call("GET", "/tasks/{taskId}/executions", 404, null, UUID.randomUUID());
+      call("GET", "/executions/{executionId}", 200, null, execution);
+      call("GET", "/executions/{executionId}", 404, null, UUID.randomUUID());
+      call("GET", "/executions/{executionId}/log", 200, null, execution);
+      call("GET", "/executions/{executionId}/log?limit=501", 400, null, execution);
+      call("GET", "/executions/{executionId}/log", 404, null, UUID.randomUUID());
+
+      workflow.fail(task, TaskWorkflow.INTERRUPTED, "the server stopped", true, Actor.SYSTEM);
+      call("POST", "/tasks/{taskId}/replan", 200, null, task);
+      call("POST", "/tasks/{taskId}/replan", 404, null, UUID.randomUUID());
+      tasks.cancel(task);
+      call("DELETE", commands + "/{name}", 204, null, project, "test");
+      call("DELETE", commands + "/{name}", 404, null, project, "test");
+    }
+
+    /** A browser session may not choose what runs on the computer (T-51). */
+    private void asSession(String method, String path, String body, Object... ids)
+        throws IOException {
+      String target = path;
+      for (Object id : ids) {
+        target = target.replaceFirst("\\{\\w+}", id.toString());
+      }
+      RawHttp request =
+          RawHttp.to(server.port())
+              .header("Cookie", "docgen_session=" + session())
+              .header("Origin", "http://127.0.0.1:" + server.port())
+              .request(method, Contract.PREFIX + target);
+      if (body != null) {
+        request.json(body);
+      }
+      Response response = request.send();
+      assertThat(response.status()).as("%s %s: %s", method, target, response.body()).isEqualTo(403);
+      assertThat(JSON.readTree(response.body()).get("code").asString()).isEqualTo("TOKEN_REQUIRED");
+      answer(method, path, 403, response);
+    }
+
+    private String session() {
+      ApiCredentials credentials = server.bean(ApiCredentials.class);
+      return credentials.redeemLaunchCode(credentials.issueLaunchCode()).orElseThrow();
     }
 
     private void events() throws Exception {

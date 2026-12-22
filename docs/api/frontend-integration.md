@@ -3,7 +3,7 @@
 | Campo | Valor |
 |---|---|
 | Documento | Como a GUI Web consome a API local |
-| Status | **Rascunho** (contrato `0.5.0-draft`) |
+| Status | **Rascunho** (contrato `0.6.0-draft`) |
 | Data | 2026-12-22 |
 | Público | Responsável pelo Frontend (Antigravity) |
 | Relacionados | [openapi.yaml](openapi.yaml), [Convenções](api-conventions.md), [Changelog do contrato](CHANGELOG.md), [Arquitetura de destino](../architecture/target-architecture.md) |
@@ -12,14 +12,15 @@
 
 | Parte | Estado |
 |---|---|
-| Contrato `openapi.yaml` (System, Projects, Tasks, Agents, Events, Memory, Architecture) | **Rascunho** publicado; pode mudar até ser marcado como estável |
-| Servidor `docgen serve` | **Implementado (B4 a B7.1).** Serve System, Session, Projects, Tasks, Agents, Events (SSE), Memory e Architecture em `http://127.0.0.1:7311` |
-| Agents | **Primeira entrega (B7.1).** Orchestrator e Planner: `GET /agents` e `GET /tasks/{taskId}/activity` (seção 10). Executor, Reviewer, Debugger, Documenter e Memory Agent chegam na B7.2 e na B7.3 |
+| Contrato `openapi.yaml` (System, Projects, Tasks, Executions, Agents, Events, Memory, Architecture) | **Rascunho** publicado; pode mudar até ser marcado como estável |
+| Servidor `docgen serve` | **Implementado (B4 a B7.2).** Serve System, Session, Projects, Tasks, Executions, Agents, Events (SSE), Memory e Architecture em `http://127.0.0.1:7311` |
+| Agents | **Orchestrator, Planner e Executor (B7.2):** `GET /agents` e `GET /tasks/{taskId}/activity` (seção 10). Reviewer, Debugger, Documenter e Memory Agent chegam na B7.3 |
+| Executions | **Implementado (B7.2).** Executar um plano, decidir sobre cada alteração e acompanhar (seção 11) |
 | `docgen ui` (abre o navegador com o código de sessão) e a GUI servida pelo Java | Ainda não implementado (B9). Até lá, use a sessão de desenvolvimento da seção 2.1 |
-| Regras das tarefas (estados, aprovação, cancelamento, retomada) | Implementadas no Core (B3) e servidas pelos endpoints de Tasks com os mesmos códigos de erro. `POST /tasks` cria a tarefa e os agentes a levam até um plano (B7.1). Um plano aprovado ainda não é executado: fica em `APPROVED` até a B7.2 |
+| Regras das tarefas (estados, aprovação, cancelamento, retomada) | Implementadas no Core (B3) e servidas pelos endpoints de Tasks com os mesmos códigos de erro. `POST /tasks` cria a tarefa e os agentes a levam até um plano (B7.1). Um plano aprovado fica em `APPROVED` até alguém chamar `POST /tasks/{taskId}/execute` (B7.2) |
 | Memory | **Implementado (B5).** Estado, vault, busca, notas e propostas (seção 8). Ainda sem eventos SSE: eles chegam na B7.3 |
 | Architecture | **Implementado (B6).** Mapa do projeto, dependências e busca de trechos (seção 9). A análise com IA ainda só é iniciada por `docgen analyze` |
-| Executions, Models | Ainda não estão no contrato; entram nas fases B7.2 e B8 |
+| Models | Ainda não está no contrato; entra na fase B8 |
 
 Os testes de conformidade do backend conferem cada resposta do servidor contra o `openapi.yaml`.
 Os exemplos do contrato continuam servindo de dados de mock para os testes da GUI.
@@ -77,6 +78,11 @@ Condições para usar essa saída:
 - Ela não existe no build de produção. O fluxo da seção 1 continua sendo o da GUI entregue.
 - O servidor não registra o token em log, e o proxy também não deve registrar.
 
+**O token do proxy não dá mais poder que a sessão real:** declarar, remover e ligar comandos do projeto
+responde `403 TOKEN_REQUIRED` também por aqui (seção 11). O servidor reconhece o navegador por `Origin`
+e pelos cabeçalhos `Sec-Fetch-*`, que uma página não consegue mudar. Por isso o proxy **não pode
+removê-los**: reescrever `Origin`, como a seção 2 pede, está certo.
+
 Com o token, `POST /api/v1/session` não é necessário. O `EventSource` passa pelo proxy e recebe o
 mesmo cabeçalho.
 
@@ -98,9 +104,11 @@ mesmo cabeçalho.
 | `UNAUTHENTICATED` | Pede para abrir de novo com `docgen ui` |
 | `VALIDATION_FAILED` | Marca os campos de `errors[]` |
 | `INVALID_STATE` | Recarrega a tarefa: o estado mudou por outra via (CLI, evento perdido) |
-| `APPROVAL_OUTDATED` | Recarrega o plano e pede uma nova aprovação |
-| `RESUME_CONFLICT` | Mostra o `detail` (os arquivos que mudaram). A tarefa continua `FAILED`; a saída é restaurar os arquivos ou cancelar |
+| `APPROVAL_OUTDATED` | Recarrega o plano ou a operação e pede uma nova aprovação |
+| `RESUME_CONFLICT` | Mostra o `detail` (os arquivos que mudaram). A tarefa continua `FAILED`; a saída é restaurar os arquivos e chamar `resume`, ou chamar `replan` |
 | `MODEL_NOT_CHOSEN` | Pede um modelo e repete `POST /tasks` com `model` |
+| `WRITE_NOT_ALLOWED` | Explica que o projeto não permite escrita e oferece ligar (`PATCH /projects/{projectId}` com `repositoryWriteAllowed`) |
+| `TOKEN_REQUIRED` | Mostra o comando da CLI: a ação não existe na GUI |
 | `DEPENDENCY_UNAVAILABLE` | Mostra qual componente está fora (`GET /system/status`) |
 | `RATE_LIMITED` | Espera o `Retry-After` |
 | `NOTE_EXISTS` | Já existe nota com a mesma categoria, projeto e título: oferece abrir a existente (o id está no `detail`) |
@@ -147,9 +155,8 @@ Todo evento tem `id`, `type`, `timestamp`, `taskId`, `executionId` e `payload`, 
 `taskId` e `executionId` vêm `null` quando não se aplicam. Os payloads abaixo são o **mínimo
 garantido**; podem ganhar campos.
 
-**Emitidos hoje:** `stream.reset`, `task.created`, `task.state_changed`, `task.failed`,
-`task.completed`, `agent.activity` e `tool.result`. Os de etapas e de execução chegam com o Executor
-(B7.2); trate-os desde já, mas não espere recebê-los antes disso.
+**Emitidos hoje:** todos os da tabela. `executionId` vem preenchido nos eventos de uma execução
+(`task.step_started`, `task.step_completed`, `task.progress` e `execution.log`).
 
 | `type` | Quando | `payload` |
 |---|---|---|
@@ -175,16 +182,18 @@ Para a GUI:
 
 | Estado | Ações disponíveis |
 |---|---|
-| `WAITING_APPROVAL` | `approve` e `reject`, com o `kind` de `pendingApproval` e a `version` **do plano que o usuário leu** (`Plan.version`), nunca uma versão que ele não viu |
+| `WAITING_APPROVAL` | `approve` e `reject`, com o `kind` de `pendingApproval` e a `version` **do que o usuário leu** (`Plan.version` ou `Operation.number`), nunca uma versão que ele não viu |
+| `APPROVED` | `execute` |
 | Qualquer estado não final | `cancel` |
-| `FAILED` com `failure.recoverable = true` | `resume` |
+| `FAILED` com `failure.recoverable = true` | `resume`; `replan`, se já houve um plano |
 | `COMPLETED`, `CANCELLED`, `FAILED` sem recuperação | Nenhuma |
 
 Não decida transições no cliente: chame a ação e use a resposta (ou `409 INVALID_STATE`).
 
 - `cancel` responde `202` com a tarefa já em `CANCELLED`. O agente pode levar um instante para parar
   e ainda aparecer `BUSY` em `GET /agents`; nada que ele faça depois muda a tarefa.
-- `resume` devolve a tarefa no estado do último checkpoint (ou `CREATED`), não em `EXECUTING`.
+- `resume` devolve a tarefa no estado do último checkpoint: `CREATED` ou `PLANNING` antes de executar,
+  `EXECUTING` depois. Não presuma qual: use a resposta.
 - Uma tarefa que estava trabalhando, ou esperando a vez, quando o DocGen fechou aparece como `FAILED` com
   `failure.code = INTERRUPTED` e `recoverable = true`. Nada é retomado sozinho: mostre a ação
   `resume`.
@@ -218,7 +227,7 @@ usuário são lidas sem nunca serem mudadas.
 - **Busca.** `GET /memory/search?q=...` acha só notas ativas, pelas palavras. `snippet` e `body` são
   texto do usuário ou do modelo: **dados não confiáveis**, exiba como texto, nunca como HTML ou
   Markdown renderizado sem sanitização.
-- **Atualização da tela.** Até a B7 não há eventos `memory.*`: depois de cada ação, leia de novo o
+- **Atualização da tela.** Até a B7.3 não há eventos `memory.*`: depois de cada ação, leia de novo o
   que mudou.
 
 ## 9. Arquitetura do projeto
@@ -269,3 +278,44 @@ Criar uma tarefa põe os agentes para trabalhar; não há outra chamada para "in
   Os códigos mais comuns estão no [CHANGELOG](CHANGELOG.md), na versão `0.5.0-draft`.
 - **Riscos.** Os itens de `Plan.risks` que começam com `[DocGen]` foram conferidos pelo Java. Os outros
   foram escritos pelo modelo e podem estar errados ou faltando.
+
+## 11. Execução
+
+Aprovar o plano não muda nada no projeto. Executar é outra decisão, e cada coisa que o Executor quer
+fazer é mais uma.
+
+1. Com a tarefa em `APPROVED`, chame `POST /tasks/{taskId}/execute`. Se vier `409 WRITE_NOT_ALLOWED`,
+   explique que o projeto não permite escrita e ofereça ligar.
+2. Quando a tarefa entrar em `WAITING_APPROVAL` com `pendingApproval.kind = OPERATION`, leia
+   `GET /tasks/{taskId}/operations/{version}` e mostre o que está sendo pedido.
+3. Decida com `approve` ou `reject`, com `kind: OPERATION` e o número da operação lida.
+4. Repita até `COMPLETED` ou `FAILED`.
+
+- **Tipos de operação.** `CHANGE_SET` cria e modifica arquivos. `DELETION` só remove e é sempre pedida
+  à parte: deixe claro que apaga. `COMMAND` roda um comando declarado: mostre `command.line` inteiro.
+- **O que mostrar.** `diffs` está na ordem de `files`, em formato unificado. `warnings` são avisos do
+  DocGen e devem ficar junto do diff. `summary` foi escrito pelo modelo e pode não corresponder à
+  alteração: o que vale é o diff.
+- **Dado não confiável e sensível.** Diffs, saídas e resumos são texto: nunca HTML. O diff mostra o
+  arquivo como ele é, com segredos se houver: não registre em log nem guarde no navegador.
+- **Recusar.** Um `CHANGE_SET` recusado volta ao Executor com o comentário e chega outro, com número
+  novo. Uma `DELETION` ou um `COMMAND` recusado fica de fora e a tarefa segue. Para parar tudo, use
+  `cancel`.
+- **`OUTDATED`.** Um arquivo mudou entre a aprovação e a escrita, ou o comando mudou: outra declaração,
+  comandos desligados ou pré-aprovação retirada. Nada foi feito, `comment` diz o motivo, e o que ainda
+  for necessário é pedido de novo com outro número.
+- **Reversão incompleta.** `failure.code = ROLLBACK_INCOMPLETE` é a única falha de escrita que deixa
+  arquivos mudados. Mostre `failure.message` inteira, com destaque: ela diz quais são. `resume` termina
+  a escrita e `replan` parte do que está no disco. Se a tarefa foi cancelada no meio, não há `failure`:
+  a lista fica em `comment` da operação, que termina em `FAILED`.
+- **`comment`.** Só são palavras do usuário quando `status` é `REJECTED`; nos outros casos quem fala é o
+  DocGen.
+- **Verificações.** Comandos com `verification: true` rodam depois da última etapa; a operação tem
+  `stepIndex: null`. Se um falhar, a tarefa vai para `FAILED` com `VALIDATION_FAILED`: o usuário
+  corrige o arquivo e chama `resume`, que só repete as verificações.
+- **Sem revisão automática.** O Reviewer chega na B7.3. Até lá a tarefa passa por `REVIEWING` sem
+  parar, e o motivo da transição diz isso. Não mostre "revisado".
+- **Comandos do projeto.** `GET /projects/{projectId}/commands` serve para mostrar. Declarar, remover e
+  ligar só pela CLI (`403 TOKEN_REQUIRED` para qualquer navegador): não faça tela para isso.
+- **Acompanhar.** Use os eventos da seção 5.1 como aviso e leia de novo `GET /executions/{executionId}`.
+  O log completo está em `GET /executions/{executionId}/log`, com `after` como na atividade.

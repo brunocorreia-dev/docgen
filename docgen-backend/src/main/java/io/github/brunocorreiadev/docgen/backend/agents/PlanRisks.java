@@ -3,12 +3,12 @@ package io.github.brunocorreiadev.docgen.backend.agents;
 import io.github.brunocorreiadev.docgen.backend.files.ExcludedEntry;
 import io.github.brunocorreiadev.docgen.backend.files.Inventory;
 import io.github.brunocorreiadev.docgen.backend.files.InventoryEntry;
+import io.github.brunocorreiadev.docgen.backend.files.NotableFiles;
 import io.github.brunocorreiadev.docgen.backend.files.SensitiveFiles;
 import io.github.brunocorreiadev.docgen.backend.tasks.PlanDraft;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Set;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
@@ -24,26 +24,6 @@ final class PlanRisks {
   private static final int MANY_STEPS = 12;
   private static final int MANY_FILES = 25;
   private static final int MAX_NAMED = 8;
-
-  private static final Set<String> BUILD_FILES =
-      Set.of(
-          "pom.xml",
-          "build.gradle",
-          "build.gradle.kts",
-          "settings.gradle",
-          "settings.gradle.kts",
-          "package.json",
-          "package-lock.json",
-          "pnpm-lock.yaml",
-          "yarn.lock",
-          "pyproject.toml",
-          "requirements.txt",
-          "uv.lock",
-          "poetry.lock",
-          "go.mod",
-          "cargo.toml",
-          "dockerfile",
-          "makefile");
 
   private PlanRisks() {}
 
@@ -64,17 +44,17 @@ final class PlanRisks {
     add(
         risks,
         files,
-        file -> BUILD_FILES.contains(name(file)),
+        NotableFiles::isBuild,
         "Changes how the project is built or what it depends on: ");
     add(
         risks,
         files,
-        PlanRisks::pipeline,
+        NotableFiles::isPipeline,
         "Changes the CI pipeline, which runs with the repository's permissions: ");
     add(
         risks,
         files,
-        PlanRisks::migration,
+        NotableFiles::isMigration,
         "Changes a database migration. One that already ran must not be edited: ");
     if (!inventory.truncated()) {
       add(
@@ -117,35 +97,5 @@ final class PlanRisks {
       }
     }
     return false;
-  }
-
-  private static boolean pipeline(String file) {
-    String path = file.toLowerCase(Locale.ROOT);
-    return path.startsWith(".github/workflows/")
-        || path.startsWith(".circleci/")
-        || path.equals(".gitlab-ci.yml")
-        || path.equals("azure-pipelines.yml")
-        || path.equals("jenkinsfile");
-  }
-
-  /** Flyway, Alembic, Django, Rails and Prisma: a folder with a telling name, or V1__name.sql. */
-  private static boolean migration(String file) {
-    String path = "/" + file.toLowerCase(Locale.ROOT);
-    if (path.contains("/migration/")
-        || path.contains("/migrations/")
-        || path.contains("/migrate/")
-        || path.contains("/alembic/versions/")) {
-      return true;
-    }
-    String name = name(file);
-    return name.length() > 1
-        && name.charAt(0) == 'v'
-        && Character.isDigit(name.charAt(1))
-        && name.contains("__")
-        && name.endsWith(".sql");
-  }
-
-  private static String name(String file) {
-    return file.substring(file.lastIndexOf('/') + 1).toLowerCase(Locale.ROOT);
   }
 }

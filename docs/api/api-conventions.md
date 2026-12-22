@@ -49,8 +49,9 @@ para todos os endpoints, para que nenhum precise repeti-las.
 | Requisição inválida | `400` `VALIDATION_FAILED` |
 | Sem token, cookie ou código válido | `401` `UNAUTHENTICATED` |
 | `Host` ou `Origin` recusados | `403` `FORBIDDEN_ORIGIN` |
+| Ação reservada à CLI, pedida por um navegador (com a sessão ou com o token do proxy de desenvolvimento) | `403` `TOKEN_REQUIRED` |
 | Recurso inexistente | `404` `NOT_FOUND` |
-| Conflito com o estado atual | `409` (`INVALID_STATE`, `APPROVAL_OUTDATED`, `RESUME_CONFLICT`, `PROJECT_EXISTS`, `REPOSITORY_UNAVAILABLE`, `TASK_ACTIVE`, `MODEL_NOT_CHOSEN`, `NOTE_EXISTS`, `NOTE_CONFLICT`, `NOTE_READ_ONLY`, `VAULT_NOT_CONNECTED`, `VAULT_UNAVAILABLE`) |
+| Conflito com o estado atual | `409` (`INVALID_STATE`, `APPROVAL_OUTDATED`, `RESUME_CONFLICT`, `PROJECT_EXISTS`, `REPOSITORY_UNAVAILABLE`, `TASK_ACTIVE`, `MODEL_NOT_CHOSEN`, `WRITE_NOT_ALLOWED`, `NOTE_EXISTS`, `NOTE_CONFLICT`, `NOTE_READ_ONLY`, `VAULT_NOT_CONNECTED`, `VAULT_UNAVAILABLE`) |
 | Corpo grande demais | `413` `PAYLOAD_TOO_LARGE` |
 | Muitas requisições | `429` `RATE_LIMITED`, com `Retry-After` |
 | Dependência indisponível (engine, Ollama) | `503` `DEPENDENCY_UNAVAILABLE` |

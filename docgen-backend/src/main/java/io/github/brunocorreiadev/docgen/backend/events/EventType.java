@@ -4,8 +4,7 @@ package io.github.brunocorreiadev.docgen.backend.events;
  * The event types the Core stores, by their wire name in the contract ({@code EventType}).
  *
  * <p>{@code stream.reset} is not here: the API sends it to one client when replay is impossible,
- * and it is never stored. The step, progress, agent, tool and log events arrive with the agents in
- * B7; until then nothing emits them.
+ * and it is never stored.
  */
 public enum EventType {
   TASK_CREATED("task.created"),

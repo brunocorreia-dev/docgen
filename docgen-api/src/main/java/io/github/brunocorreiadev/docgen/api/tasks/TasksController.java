@@ -141,4 +141,10 @@ class TasksController {
   TaskView resume(@PathVariable UUID taskId) {
     return TaskView.of(tasks.resume(taskId));
   }
+
+  /** The way out of a RESUME_CONFLICT: a new plan, made from the files as they are now. */
+  @PostMapping("/{taskId}/replan")
+  TaskView replan(@PathVariable UUID taskId) {
+    return TaskView.of(tasks.replan(taskId));
+  }
 }

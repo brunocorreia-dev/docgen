@@ -96,6 +96,11 @@ public class EventLog {
    * @throws IllegalStateException outside a read-write transaction
    */
   public void append(EventType type, UUID taskId, Map<String, ?> payload) {
+    append(type, taskId, null, payload);
+  }
+
+  /** {@link #append(EventType, UUID, Map)} for an event of an execution. */
+  public void append(EventType type, UUID taskId, UUID executionId, Map<String, ?> payload) {
     Objects.requireNonNull(type, "type");
     Objects.requireNonNull(payload, "payload");
     if (!TransactionSynchronizationManager.isActualTransactionActive()
@@ -108,7 +113,8 @@ public class EventLog {
     if (json.length() > MAX_PAYLOAD_LENGTH) {
       throw new IllegalArgumentException("Event payload longer than " + MAX_PAYLOAD_LENGTH);
     }
-    currentBatch().add(new DomainEvent(type.wireName(), clock.instant(), taskId, null, json));
+    currentBatch()
+        .add(new DomainEvent(type.wireName(), clock.instant(), taskId, executionId, json));
   }
 
   /** Id of the newest committed event; 0 when nothing was ever logged. */

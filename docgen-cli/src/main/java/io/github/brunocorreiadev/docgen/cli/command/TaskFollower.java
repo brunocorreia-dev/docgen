@@ -1,10 +1,16 @@
 package io.github.brunocorreiadev.docgen.cli.command;
 
 import io.github.brunocorreiadev.docgen.api.model.AgentActivityView;
+import io.github.brunocorreiadev.docgen.api.model.ExecutionLogLineView;
+import io.github.brunocorreiadev.docgen.api.model.ExecutionView;
+import io.github.brunocorreiadev.docgen.api.model.OperationDetailView;
+import io.github.brunocorreiadev.docgen.api.model.OperationView;
+import io.github.brunocorreiadev.docgen.api.model.TaskTransitionView;
 import io.github.brunocorreiadev.docgen.api.model.TaskView;
 import io.github.brunocorreiadev.docgen.backend.agents.AgentActivityLog;
 import io.github.brunocorreiadev.docgen.backend.agents.Orchestrator;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineProcessManager;
+import io.github.brunocorreiadev.docgen.backend.executions.ExecutionService;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskState;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskWorkflow;
 import io.github.brunocorreiadev.docgen.cli.CliContext;
@@ -12,7 +18,11 @@ import io.github.brunocorreiadev.docgen.cli.CliException;
 import io.github.brunocorreiadev.docgen.cli.ExitCodes;
 import io.github.brunocorreiadev.docgen.cli.core.Gateway;
 import io.github.brunocorreiadev.docgen.cli.output.Output;
+import io.github.brunocorreiadev.docgen.cli.output.Output.Style;
 import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
@@ -30,9 +40,18 @@ import java.util.UUID;
  */
 final class TaskFollower {
 
-  /** Where the agents work today. An approved plan waits for the user until it can be executed. */
+  /** Where the agents work. An approved plan waits for the user to run {@code docgen execute}. */
   private static final Set<TaskState> WORKING =
-      EnumSet.of(TaskState.CREATED, TaskState.ANALYZING, TaskState.PLANNING);
+      EnumSet.of(
+          TaskState.CREATED,
+          TaskState.ANALYZING,
+          TaskState.PLANNING,
+          TaskState.EXECUTING,
+          TaskState.VALIDATING,
+          TaskState.REVIEWING);
+
+  /** The agent whose work the execution's log already tells, step by step. */
+  private static final String EXECUTOR = "executor";
 
   private static final Duration LOCAL_PAUSE = Duration.ofMillis(250);
   private static final Duration SERVER_PAUSE = Duration.ofMillis(500);
@@ -47,6 +66,11 @@ final class TaskFollower {
 
   /** The last activity line shown, or skipped because it is older than this command. */
   private int seen;
+
+  /** The execution followed, or null while the task has none; and its last log line shown. */
+  private UUID execution;
+
+  private int logged;
 
   /** Whether the agents were seen working, or about to. */
   private boolean worked;
@@ -72,19 +96,85 @@ final class TaskFollower {
    */
   static TaskFollower fromNow(CliContext context, TaskView task) {
     TaskFollower follower = new TaskFollower(context, task);
-    follower.read(line -> {});
+    List<ExecutionView> executions = follower.gateway.executions(follower.taskId);
+    if (!executions.isEmpty()) {
+      follower.execution = UUID.fromString(executions.getLast().id());
+    }
+    follower.read();
     return follower;
   }
 
+  /** The execution that was just started: its log is shown from the first line. */
+  void executing(ExecutionView started) {
+    execution = UUID.fromString(started.id());
+    logged = 0;
+  }
+
   /**
-   * Follows the task until the agents stop, then reports where it stands: the plan to decide on, or
-   * why there is none. JSON output has the task, also when it failed: the failure is part of it.
+   * Follows the task until the agents stop, then reports where it stands: the plan to decide on,
+   * the end of its execution, or why it stopped. Whoever is at the terminal is asked about each
+   * operation on the way. JSON output has the task, also when it failed: the failure is part of it.
    *
    * @return the exit code of a task that stopped where it should
-   * @throws CliException when it failed or was cancelled
+   * @throws CliException when it failed, was cancelled, or waits for a decision nobody gave
    */
   int run() {
     TaskView task = follow();
+    while (TaskFormats.awaitsOperation(task)) {
+      decide(task);
+      task = follow();
+    }
+    return report(task);
+  }
+
+  /**
+   * Shows the operation the task waits for and asks about it. The answer goes with the number of
+   * what was shown, so the Core refuses it if something replaced the operation meanwhile.
+   */
+  private void decide(TaskView task) {
+    Output output = context.output();
+    if (output.json()) {
+      output.json(task);
+      throw undecided(task.pendingApproval().version());
+    }
+    OperationDetailView operation = gateway.operation(taskId, task.pendingApproval().version());
+    output.line();
+    OperationFormats.print(output, operation);
+    if (!context.canAsk()) {
+      throw undecided(operation.number());
+    }
+    context.interruptReport(
+        "Task " + id + " waits for your decision on operation " + operation.number() + ".",
+        "Go on with 'docgen execute " + id + "'.");
+    output.line();
+    if (context.ask(OperationFormats.question(operation))) {
+      gateway.approveOperation(taskId, operation.number());
+      return;
+    }
+    String comment = context.askText("Why not, or what instead? (empty to decide later)");
+    if (comment.isBlank()) {
+      throw undecided(operation.number());
+    }
+    gateway.rejectOperation(taskId, operation.number(), comment);
+  }
+
+  /** {@code --yes} does not answer either: an operation is approved by who read it (D-48). */
+  private CliException undecided(int number) {
+    String reference = id + " " + number;
+    return new CliException(
+        ExitCodes.APPROVAL_REQUIRED,
+        "APPROVAL_REQUIRED",
+        "Task " + id + " waits for your decision on operation " + number + ".",
+        "Read it with 'docgen operation show "
+            + reference
+            + "', then run 'docgen operation approve "
+            + reference
+            + "' or 'docgen operation reject "
+            + reference
+            + " --comment \"<why>\"'.");
+  }
+
+  private int report(TaskView task) {
     Output output = context.output();
     if (output.json()) {
       output.json(task);
@@ -103,6 +193,8 @@ final class TaskFollower {
           output.line();
           if (TaskFormats.awaitsPlan(task)) {
             PlanCommand.showPending(output, task, gateway.plan(taskId));
+          } else if (task.state().equals(TaskState.COMPLETED.name())) {
+            completed(output);
           } else {
             output.line("Task " + id + " is " + TaskFormats.state(task) + ".");
           }
@@ -110,6 +202,25 @@ final class TaskFollower {
       }
     }
     return ExitCodes.OK;
+  }
+
+  /** What the execution did, and who checked it: nobody but the user, until there is a reviewer. */
+  private void completed(Output output) {
+    output.line(Style.GREEN, "Task " + id + " is COMPLETED.");
+    TaskTransitionView last = gateway.transitions(taskId).getLast();
+    if (last.reason() != null) {
+      output.line(last.reason());
+    }
+    List<OperationView> operations = gateway.operations(taskId);
+    if (operations.isEmpty()) {
+      return;
+    }
+    output.line();
+    OperationFormats.table(output, operations);
+    if (operations.stream().anyMatch(OperationFormats::changedFiles)) {
+      output.line();
+      output.line("The changes are in the project's files. DocGen does not commit them.");
+    }
   }
 
   private TaskView follow() {
@@ -122,7 +233,7 @@ final class TaskFollower {
       while (true) {
         // The state first: what the agents did before it changed is then already in the log.
         TaskView task = gateway.task(taskId);
-        read(this::show);
+        read().forEach(line -> say(line.text()));
         if (!WORKING.contains(TaskState.valueOf(task.state()))) {
           if (task.failure() != null && task.failure().code().equals(TaskWorkflow.INTERRUPTED)) {
             context.checkInterrupted();
@@ -170,38 +281,55 @@ final class TaskFollower {
     }
   }
 
-  private interface Reader {
-    void line(AgentActivityView line);
-  }
+  /** A line for the user, from either of the two records of what happens. */
+  private record Line(Instant at, String text) {}
 
-  /** Reads the activity after the last line seen, to its end. */
-  private void read(Reader reader) {
+  /**
+   * Reads what is new, to its end, in the order it happened: the execution's log says what is done
+   * to the project, and the agents' activity what they look at meanwhile.
+   */
+  private List<Line> read() {
+    List<Line> lines = new ArrayList<>();
+    if (execution != null) {
+      List<ExecutionLogLineView> page;
+      do {
+        page = gateway.executionLog(execution, logged, ExecutionService.MAX_LOG_LIMIT);
+        for (ExecutionLogLineView line : page) {
+          lines.add(new Line(Instant.parse(line.at()), line.message()));
+          logged = line.sequence();
+        }
+      } while (page.size() == ExecutionService.MAX_LOG_LIMIT);
+    }
     List<AgentActivityView> page;
     do {
       page = gateway.activity(taskId, seen, AgentActivityLog.MAX_LIMIT);
       for (AgentActivityView line : page) {
-        reader.line(line);
+        String text = text(line);
+        if (text != null) {
+          lines.add(new Line(Instant.parse(line.at()), text));
+        }
         seen = line.sequence();
       }
     } while (page.size() == AgentActivityLog.MAX_LIMIT);
+    lines.sort(Comparator.comparing(Line::at)); // Stable: at the same instant, the log goes first.
+    return lines;
   }
 
-  private void show(AgentActivityView line) {
-    switch (line.kind()) {
-      case "STARTED" -> say(line.summary() + "...");
+  /** A line of activity for the user, or null when something else already says it. */
+  private static String text(AgentActivityView line) {
+    return switch (line.kind()) {
+      case "STARTED" -> line.agentId().equals(EXECUTOR) ? null : line.summary() + "...";
       case "TOOL" ->
-          say(
-              "  "
-                  + line.tool()
-                  + ": "
-                  + line.summary()
-                  + (line.outcome().equals("SUCCEEDED")
-                      ? ""
-                      : " (" + line.outcome().toLowerCase(Locale.ROOT) + ")"));
-      default -> {
-        // FINISHED: the next line, or the result of the command, already says so.
-      }
-    }
+          "  "
+              + line.tool()
+              + ": "
+              + line.summary()
+              + (line.outcome().equals("SUCCEEDED")
+                  ? ""
+                  : " (" + line.outcome().toLowerCase(Locale.ROOT) + ")");
+      // FINISHED: the next line, or the result of the command, already says so.
+      default -> null;
+    };
   }
 
   private void breakSilence(TaskView task) {
@@ -242,7 +370,7 @@ final class TaskFollower {
           case "ENGINE_UNAVAILABLE", "PROVIDER_UNAVAILABLE", "TIMEOUT" -> ExitCodes.UNAVAILABLE;
           case "MODEL_NOT_FOUND" -> ExitCodes.NOT_FOUND;
           case "MODEL_NOT_CHOSEN" -> ExitCodes.USAGE;
-          case "REPOSITORY_UNAVAILABLE" -> ExitCodes.CONFLICT;
+          case "REPOSITORY_UNAVAILABLE", "WRITE_NOT_ALLOWED" -> ExitCodes.CONFLICT;
           default -> ExitCodes.FAILURE;
         };
     String resume = "'docgen task resume " + id + "'.";
@@ -254,6 +382,20 @@ final class TaskFollower {
               "Pull the model with 'ollama pull " + task.model() + "', then run " + resume;
           case "REPOSITORY_UNAVAILABLE" ->
               "Put the repository back where it was registered, then run " + resume;
+          case "VALIDATION_FAILED" ->
+              "Read its output with 'docgen operation list "
+                  + id
+                  + "' and 'docgen operation show "
+                  + id
+                  + " <number>', fix the files, then run "
+                  + resume;
+          case "WRITE_NOT_ALLOWED" ->
+              "Allow it with 'docgen project allow-writes <project>', then run " + resume;
+          case "ROLLBACK_INCOMPLETE" ->
+              "Those files are not as they were before. Solve what stopped the write (disk space,"
+                  + " permissions, a file in use) and finish it with "
+                  + resume
+                  + " To give it up, restore them yourself and add --replan to that command.";
           case "CONTEXT_TOO_SMALL" ->
               "Ask for less in a new task: this one does not fit the model.";
           default -> "Try again with " + resume;

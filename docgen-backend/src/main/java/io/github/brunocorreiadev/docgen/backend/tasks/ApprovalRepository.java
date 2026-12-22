@@ -15,5 +15,6 @@ interface ApprovalRepository extends JpaRepository<Approval, UUID> {
   Optional<Approval> findByTaskIdAndKindAndSubjectVersionAndState(
       UUID taskId, ApprovalKind kind, int subjectVersion, ApprovalState state);
 
-  long countByTaskIdAndKind(UUID taskId, ApprovalKind kind);
+  boolean existsByTaskIdAndKindAndSubjectVersionGreaterThanEqual(
+      UUID taskId, ApprovalKind kind, int subjectVersion);
 }

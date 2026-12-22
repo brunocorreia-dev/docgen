@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from docgen_ai.contract import PlannerStepRequest
-from docgen_ai.pipelines import context, planner
+from docgen_ai.pipelines import agent_step, context, planner
 from docgen_ai.providers.fake import FakeProvider
 
 STEP = "/v1/agents/planner/step"
@@ -159,7 +159,9 @@ def test_the_size_of_a_step_follows_the_formula_of_the_contract() -> None:
     )
 
     # 10/4→3, 5/4→2, "read_file"+"Reads a file." = 22/4→6, 9/4→3, 41/4→11, plus 24 for the item.
-    assert planner.needed_tokens(request) == 3 + 2 + 6 + 3 + 11 + 24
+    assert (
+        agent_step.needed_tokens(request, planner.fixed_texts(request)) == 3 + 2 + 6 + 3 + 11 + 24
+    )
 
 
 def test_the_boundaries_of_an_item_fit_what_the_formula_reserves() -> None:
@@ -167,9 +169,9 @@ def test_the_boundaries_of_an_item_fit_what_the_formula_reserves() -> None:
         body(context=[{"kind": "tool_result", "title": "t", "content": ""}])
     ).context[0]
 
-    rendered = planner.render_item(item, context.new_marker()) + "\n\n"
+    rendered = agent_step.render_item(item, context.new_marker()) + "\n\n"
 
-    assert context.estimate_tokens(rendered) <= planner.ITEM_TOKENS
+    assert context.estimate_tokens(rendered) <= agent_step.ITEM_TOKENS
 
 
 def test_the_fake_provider_goes_through_the_tool_loop_once(client: TestClient) -> None:

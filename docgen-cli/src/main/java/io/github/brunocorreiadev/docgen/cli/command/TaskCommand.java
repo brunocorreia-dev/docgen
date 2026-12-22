@@ -306,14 +306,20 @@ public final class TaskCommand implements Callable<Integer> {
       name = "resume",
       description = {
         "Go on with a task that was interrupted or failed for a cause that can be fixed.",
-        "Waits while the agents work and shows the plan they make.",
+        "Waits while the agents work, until there is something to decide.",
         "Files the task changed before stopping are checked first; if any changed since, the task"
-            + " stays as it is and the files are listed."
+            + " stays as it is and the files are listed. --replan makes a new plan over them."
       })
   static final class Resume implements Callable<Integer> {
 
     @Parameters(paramLabel = "<task>", description = TASK_DESCRIPTION)
     String reference;
+
+    @Option(
+        names = "--replan",
+        description =
+            "Plan again, over the files as they are now, instead of going on with the same plan.")
+    boolean replan;
 
     private final CliContext context;
 
@@ -326,7 +332,8 @@ public final class TaskCommand implements Callable<Integer> {
       Gateway gateway = context.gateway();
       TaskView task = new TaskResolver(gateway).resolve(reference);
       TaskFollower follower = TaskFollower.fromNow(context, task);
-      TaskView resumed = gateway.resume(UUID.fromString(task.id()));
+      UUID id = UUID.fromString(task.id());
+      TaskView resumed = replan ? gateway.replan(id) : gateway.resume(id);
       Output output = context.output();
       if (!output.json()) {
         output.line(

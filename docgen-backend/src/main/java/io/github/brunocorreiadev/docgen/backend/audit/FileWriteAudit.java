@@ -33,16 +33,20 @@ class FileWriteAudit {
     String action =
         switch (written.kind()) {
           case REPOSITORY -> "FILE_WRITTEN";
+          case REPOSITORY_DELETION -> "FILE_DELETED";
           case EXPORT -> "FILE_EXPORTED";
           case VAULT -> "MEMORY_FILE_WRITTEN";
         };
-    // A repository write or an export follows the user's confirmation (D-36); the Executor's
-    // writes in B7 will name their task and the AGENT actor. A vault note is written by the memory
-    // on behalf of whoever changed the note, which the memory's own record names (USER or AGENT):
-    // this record only says that the file was written.
-    Actor actor = written.kind() == FileWritten.Kind.VAULT ? Actor.SYSTEM : Actor.USER;
+    // A write with a task is the Executor's: the approval that allowed it is a record of its own
+    // (APPROVAL_GRANTED, by the user). Without one, the user confirmed this very write. A vault
+    // note is written by the memory on behalf of whoever changed the note, which the memory's own
+    // record names (USER or AGENT): this record only says that the file was written.
+    Actor actor =
+        written.kind() == FileWritten.Kind.VAULT
+            ? Actor.SYSTEM
+            : written.taskId() != null ? Actor.AGENT : Actor.USER;
     try {
-      audit.recordCompleted(actor, action, written.projectId(), null, detail);
+      audit.recordCompleted(actor, action, written.projectId(), written.taskId(), detail);
     } catch (RuntimeException e) {
       // The file is written whatever happens here. Failing the caller would invite a second,
       // duplicate write, so the missing record is reported in the log instead.

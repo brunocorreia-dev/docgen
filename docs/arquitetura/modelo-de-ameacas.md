@@ -89,9 +89,9 @@ flowchart LR
 A engine é **semiconfiável**: é código do DocGen, mas processa conteúdo não confiável e
 saídas de modelo. Por isso ela não recebe acesso ao disco do usuário nem ao banco.
 
-As fronteiras B7 a B10 vêm da transformação CLI-first (2026-12-19). Seus controles ainda **não estão
-implementados**: cada ameaça da seção 5.5 indica a tarefa do
-[roadmap do backend](../implementation/backend-roadmap.md) que entrega o controle e o teste.
+As fronteiras B7 a B10 vêm da transformação CLI-first (2026-12-19). Cada ameaça da seção 5.5 indica a
+tarefa do [roadmap do backend](../implementation/backend-roadmap.md) que entrega o controle e o teste.
+Os controles de B9 e B10 entraram na B7.2, e a seção 7.1 os confere um a um.
 
 ## 5. Ameaças, controles e testes
 
@@ -128,7 +128,7 @@ informação, **D** negação de serviço, **E** elevação de privilégio.
 | T-14 | E, T | Prompt injection no repositório induz o modelo a "agir" | Modelo sem capacidade de ação: nenhuma rota escreve, executa ou acessa rede; ferramentas de chat só pós-MVP com lista permitida e confirmação no Java | EP11-T02 | R-10 |
 | T-15 | I | Injection faz o modelo incluir dados em URL de imagem/link que, ao ser renderizada, exfiltra o conteúdo | Visualizador não carrega recurso remoto (D-13) | EP09-T04 | R-10, R-25 |
 | T-16 | T | Saída do modelo inválida ou manipulada é tratada como dado confiável | Esquema + validação Pydantic + validação no Java; nova tentativa limitada; erro explícito | EP04-T08 | R-02 |
-| T-17 | E | Comando sugerido pela IA ou código do repositório é executado | Nenhuma rota de execução; proibição de `subprocess`/`eval`/`exec` verificada por varredura; manifestos analisados apenas estaticamente. **Revisto pelo [ADR 0015](../adr/0015-execucao-de-comandos-permitidos.md):** a engine continua sem execução; no Java, só comandos declarados pelo usuário (T-39 a T-42) | Varredura do critério de validação do ADR 0004; EP06-T02; EP11-T02; B7-T5 | R-22 |
+| T-17 | E | Comando sugerido pela IA ou código do repositório é executado | Nenhuma rota de execução; proibição de `subprocess`/`eval`/`exec` verificada por varredura; manifestos analisados apenas estaticamente. **Revisto pelo [ADR 0015](../adr/0015-execucao-de-comandos-permitidos.md):** a engine continua sem execução; no Java, só comandos declarados pelo usuário (T-39 a T-42, T-51 e T-52) | Varredura do critério de validação do ADR 0004; EP06-T02; EP11-T02; B7-T5 | R-22 |
 | T-18 | I | Ollama configurado para endereço remoto envia dados para fora | Endereço do Ollama restrito a loopback (D-23) | EP04-T04 | R-25 |
 | T-19 | D | Anexo malformado ou bomba de descompressão trava a extração (pós-MVP) | Limites de tamanho e tempo; extração isolada por arquivo | EP-15 | R-23 |
 | T-20 | R | Usuário não consegue saber de onde veio um resultado | Resultado registra modelo, parâmetros, versão do prompt e lista de arquivos do contexto | EP06-T04, EP07-T02 | R-02 |
@@ -170,6 +170,10 @@ informação, **D** negação de serviço, **E** elevação de privilégio.
 | T-46 | T | Retomada depois de uma queda repete escritas ou comandos | Checkpoint por etapa; retomada só explícita, depois de conferir hashes (ADR 0013) | B3-T4 | — |
 | T-47 | D, E | Manifesto hostil (entidades XML, XML ou TOML profundo, milhares de módulos, curingas que explodem) trava o DocGen ou o faz ler outro arquivo | Manifesto lido só como dado, com parser, sem DTD nem entidades e sem executar o build; limites de módulos, dependências e curingas; um manifesto inválido vira um módulo com `error` | B6-T1 | — |
 | T-48 | I | A busca de trechos entrega um arquivo ignorado ou sensível, ou serve para adivinhar um segredo por tentativa | Só arquivos que o guardião libera; segredos trocados no arquivo inteiro antes de cortar e indexar; o índice guarda termos e linhas, não o código, e só em memória | B6-T4 | R-11 |
+| T-49 | T | O modelo grava `[REDACTED]` no lugar de um segredo que ele não viu | Modificações só por trecho sobre o arquivo real; proposta que acrescenta o marcador é recusada (D-48) | B7-T4 | — |
+| T-50 | S, T | O diff mostra uma coisa e o arquivo contém outra (caracteres de direção de texto, invisíveis ou de controle) | Proposta com esses caracteres novos é recusada; a CLI escapa o que imprime; avisos `[DocGen]` calculados pelo Java | B7-T4 | — |
+| T-51 | E | Sessão da GUI roubada, ou script numa página atrás do proxy de desenvolvimento, declara um comando e o executa | Declarar, remover e ligar comandos exige o token do servidor e recusa o que vem de um navegador, mesmo com o token (D-48) | B7-T5 | R-M4 |
+| T-52 | E, I | Um comando aprovado executa código escrito pelo modelo ou lê credenciais do terminal | Cada alteração é aprovada como diff antes de qualquer comando; ambiente montado por lista do que passa; execução desligada por padrão. O DocGen não é um sandbox (seção 6) | B7-T4, B7-T5 | R-M4 |
 
 ## 6. Riscos aceitos e limitações conhecidas
 
@@ -184,6 +188,7 @@ informação, **D** negação de serviço, **E** elevação de privilégio.
 | Novo pedido de acesso ao Keychain a cada atualização no macOS (T-28) | Sem assinatura (D-22), cada versão é outro aplicativo para o macOS, que pede de novo autorização para ler o item. Negar impede a partida até o usuário autorizar. |
 | A pasta de dados não abre em outro computador (T-28) | O item do cofre (ou o DPAPI) fica no sistema de origem. Perder o item, reinstalar o sistema ou apagar o chaveiro torna os dados irrecuperáveis. Exportação protegida por senha é trabalho futuro (ADR 0009). |
 | Cifra sem integridade autenticada (T-26) | O AES-XTS do H2 não autentica os blocos; adulterar o arquivo sem a chave corrompe dados, mas não produz conteúdo escolhido (ADR 0008). |
+| Comando declarado roda com os privilégios do usuário (T-52) | O DocGen não é um sandbox. Um comando de testes executa o código do projeto, inclusive o que o modelo escreveu e o usuário aprovou; com um comando pré-aprovado, aprovar o diff é também aprovar que ele rode (D-48). |
 | Loopback sem TLS | Ler o tráfego de loopback exige rodar como o usuário, o que está fora do escopo (seção 1); o token autentica cada chamada (ADR 0008). |
 
 ## 7. Conferência da Fase 07 (2026-12-11)
@@ -211,7 +216,7 @@ Os testes Java ficam em `docgen-backend/src/test` e `docgen-desktop/src/test`; o
 | T-14 | Coberto (risco aceito, seção 6) | Conteúdo emoldurado como dado com marcador aleatório; nenhuma rota age por conta do modelo; resposta vira rascunho revisado | `test_prompt_injection.py` (análise, documentos e chat), `test_pipelines.py::test_file_contents_are_framed_as_untrusted_data`, `test_context.py` |
 | T-15 | Coberto | Visualizador sem `WebView`, sem imagens, sem abrir links | `MarkdownParserTest`, `ForbiddenUiCallsTest` |
 | T-16 | Coberto | Esquema enviado ao modelo, validação Pydantic com campos extras recusados, nova tentativa limitada, validação no Java | `test_generation.py`, `test_pipelines.py::test_invalid_model_output_ends_with_output_invalid`, `EngineClientTest` |
-| T-17 | Coberto (ampliado na F07) | Nenhuma rota de execução; `subprocess`/`eval`/`exec` proibidos na engine; no Java, só o gerenciador da engine inicia processo, sem shell | `test_forbidden_calls.py`, `NoProcessExecutionTest`, `ForbiddenUiCallsTest` |
+| T-17 | Coberto (ampliado na F07) | Nenhuma rota de execução; `subprocess`/`eval`/`exec` proibidos na engine; no Java, só o gerenciador da engine e o `CommandProcess` (comando declarado pelo usuário, T-39 a T-42) iniciam processo, sem shell | `test_forbidden_calls.py`, `NoProcessExecutionTest`, `ForbiddenUiCallsTest` |
 | T-18 | Coberto | Endereço do Ollama restrito a loopback; variáveis de proxy ignoradas | `test_runtime.py::test_an_ollama_address_outside_loopback_is_refused`, `test_ollama_provider.py::test_refuses_anything_but_loopback_http`, `test_ignores_proxy_variables` |
 | T-19 | Fora do escopo do MVP | Anexos são pós-MVP (EP-15) | — |
 | T-20 | Coberto | Relatórios e versões de documento guardam modelo, parâmetros, versão do prompt e arquivos do contexto | `AnalysisServiceTest`, `DocumentServiceTest`, `EngineAiPipelinesTest` |
@@ -234,6 +239,23 @@ Achados da auditoria, todos corrigidos no PR #21:
   literalmente no código; viraram escapes, e `NoHiddenCharactersInSourcesTest` recusa novos
   (ataque "Trojan Source", CVE-2021-42574).
 - **T-25:** a confirmação de download não dizia de onde o modelo viria.
+
+### 7.1. Conferência da B7.2 (2026-12-22)
+
+Alterações de arquivos e comandos declarados. Os testes ficam em `docgen-backend/src/test`.
+
+| ID | Situação | Controle conferido | Testes |
+|---|---|---|---|
+| T-39 | Coberto | A ferramenta `run_command` só aceita o nome exato de um comando declarado e ligado; nome desconhecido ou texto a mais não roda; sem comandos ligados, a ferramenta não existe para o modelo e a chamada é recusada e auditada | `ExecutionAgentsTest.onlyTheNameOfADeclaredCommandRunsAndOnlyOncePerStep`, `withCommandsOffTheToolDoesNotExistAndACallToItIsAudited` |
+| T-40 | Coberto | A declaração só existe no banco do DocGen e só `CommandService` a escreve, com o usuário como autor na auditoria; nada é lido do repositório | `CommandServiceTest.nothingIsAllowedUntilTheUserTurnsItOn` |
+| T-41 | Coberto | Prazo por comando; o processo e seus filhos recebem um pedido de término e depois são mortos; só os últimos 64 KB da saída ficam na memória; entrada fechada, para uma pergunta não travar | `CommandProcessTest` (prazo com filho, parada, saída longa, filho que segura a saída, comando que pergunta) |
+| T-42 | Coberto (melhor esforço, seção 6) | `SecretRedactor` e `SensitiveDataMasker` antes de guardar; depois de um corte, a saída recomeça numa linha inteira; um argumento com cara de segredo é recusado na declaração | `CommandProcessTest.aLongOutputKeepsItsEndAndSecretsAreMasked`, `CommandServiceTest.refusesNamesLinesAndTimeoutsThatAreNotValid` |
+| T-43 | Coberto | `ChangePreparer` recusa caminho fora da raiz, em `.git`, sensível ou ignorado antes de o usuário ver o diff, e `AuthorizedWriter` confere de novo em cada escrita, sem seguir links | `ChangeSetTest`, `AuthorizedWriterTest` |
+| T-44 | Coberto | Hash de todos os arquivos conferido antes da primeira escrita; uma divergência não grava nada e a etapa é proposta de novo; uma escrita que falha desfaz as anteriores, e o que não pôde ser desfeito é dito pelo nome (`ROLLBACK_INCOMPLETE`) | `ChangeSetTest`, `ExecutionFlowTest.rejectedOrOutdatedChangesAreProposedAgainAndTakeTheirDeletionWithThem`, `ChangeApplierFailureTest` |
+| T-49 | Coberto | Edição por trecho sobre o arquivo real; proposta que acrescenta o marcador é recusada | `ChangeSetTest` |
+| T-50 | Coberto | Caractere invisível, de controle ou de direção de texto novo é recusado; o diff mostra mudança só de fim de linha | `ChangeSetTest`, `UnifiedDiffTest` |
+| T-51 | Coberto | Declarar, remover e ligar comandos responde `403 TOKEN_REQUIRED` a uma sessão, antes de qualquer consulta. O proxy de desenvolvimento da GUI também tem o token: por isso uma requisição com `Origin` ou `Sec-Fetch-*`, que a página não pode tirar, é recusada mesmo com ele. Não cobre um processo do próprio usuário que leia `server.json` (seção 1) nem um proxy alterado para remover esses cabeçalhos | `ExecutionsApiTest` (`aSessionReadsTheCommandsButCannotChangeThem`, `theTokenIsNotEnoughForAPageBehindTheDevelopmentProxy`), `ContractConformanceTest` |
+| T-52 | Coberto no que é possível (risco aceito, seção 6) | Execução desligada até o usuário ligar; ambiente por lista do que passa; a aprovação perde o valor se a declaração mudar, se os comandos forem desligados ou se a pré-aprovação que a sustentava for retirada; um tempo-limite reduzido vale para o que já estava aprovado | `CommandProcessTest.onlyVariablesABuildNeedsArePassedOn`, `ExecutionFlowTest` (`anApprovalIsVoidWhenTheDeclarationChangedOrCommandsWereTurnedOff`, `aWithdrawnPreapprovalNoLongerLetsItsOperationRun`, `whatChangedWhileAVerificationWaitedIsAskedAgainBeforeAnyOfThemRuns`), `ExecutionAgentsTest.aPreapprovalWithdrawnWhileTheModelWorksMakesTheCommandAsk` |
 
 ## 8. Manutenção deste documento
 

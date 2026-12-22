@@ -4,6 +4,55 @@ Formato: cada versão lista o motivo, os endpoints afetados e se a mudança é c
 ([convenções §1](api-conventions.md#1-versão-e-compatibilidade)). Toda entrada é avisada ao
 responsável pelo Frontend antes do merge.
 
+## 0.6.0-draft — 2026-12-22 (fase B7, segunda entrega)
+
+Vale a partir da mesclagem da `backend` na `main` (PR da B7.2). **Compatível:** acrescenta operações,
+schemas e dois códigos de erro. Nenhum campo que já existia mudou de formato.
+
+**Motivo:** a B7.2 implementa o Executor (D-48). Um plano aprovado passa a poder ser executado: cada
+alteração de arquivo, remoção e comando espera a aprovação do usuário antes de acontecer.
+
+**Operações novas (todas `x-status: draft`):**
+
+| Operação | O que faz |
+|---|---|
+| `POST /tasks/{taskId}/execute` | Começa a executar o plano aprovado (`201`, com `Location` e a `Execution`). Aprovar o plano não o executa |
+| `GET /tasks/{taskId}/executions` | Execuções da tarefa. Só há mais de uma depois de replanejar |
+| `GET /executions/{executionId}` e `/log` | A execução com suas etapas, e o log dela (`after` e `limit`, de 1 a 500) |
+| `GET /tasks/{taskId}/operations` | O que os agentes mudaram, rodaram ou querem fazer (`Operation`), sem os diffs |
+| `GET /tasks/{taskId}/operations/{number}` | Uma operação com os diffs dos arquivos ou a saída do comando (`OperationDetail`): é o que o usuário lê antes de decidir |
+| `POST /tasks/{taskId}/replan` | Novo plano para uma tarefa que falhou. É a saída para `RESUME_CONFLICT` |
+| `GET /projects/{projectId}/commands` | Comandos que o projeto deixa o DocGen rodar (`CommandPolicy`) |
+| `PATCH /projects/{projectId}/commands`, `PUT` e `DELETE .../commands/{name}` | Ligar, declarar e remover comandos. **Só pela CLI, com o token do servidor** |
+
+**O que muda no que já existia:**
+
+| Operação | O que muda |
+|---|---|
+| `POST /tasks/{taskId}/approve` e `/reject` | `kind: OPERATION` passa a acontecer. `version` é o **número da operação**. Recusar um `CHANGE_SET` faz o Executor propor outro com o comentário; recusar uma `DELETION` ou um `COMMAND` deixa aquilo de fora e a tarefa segue |
+| `POST /tasks/{taskId}/resume` | Com todas as etapas feitas, só faltam as verificações: arquivos alterados não causam mais `RESUME_CONFLICT` |
+| `GET /agents` | Aparece o agente `executor`, com as capacidades novas `PROPOSE_CHANGES` e `RUN_COMMANDS` |
+| `GET /events` | Passam a ser emitidos `task.step_started`, `task.step_completed`, `task.progress` e `execution.log`, com os payloads já combinados e `executionId` preenchido |
+
+**Pontos que o cliente precisa saber:**
+
+- Novo código `409 WRITE_NOT_ALLOWED`: o projeto não permite escrita (`repositoryWriteAllowed`). Nada
+  começa.
+- Novo código `403 TOKEN_REQUIRED`: o navegador não pode declarar, remover nem ligar comandos, nem com
+  o token que o proxy de desenvolvimento acrescenta. É intencional (D-48): uma sessão roubada ou um
+  script na página não podem escolher o que roda no computador. O proxy precisa manter `Origin` e
+  `Sec-Fetch-*` na requisição; ele já faz isso. **Não
+  faça tela para isso**; mostre os comandos e o comando da CLI que os altera.
+- Novos valores de `failure.code`: `VALIDATION_FAILED` (um comando de verificação falhou; não é o
+  código HTTP de mesmo nome), `WRITE_FAILED`, `WRITE_NOT_ALLOWED` e outros motivos de escrita recusada.
+  Todos com `recoverable: true`.
+- `ROLLBACK_INCOMPLETE` é outro valor novo de `failure.code`, também recuperável: uma escrita parou no
+  meio e nem todos os arquivos voltaram ao que eram. `message` diz quais. **Não mostre como "nada foi
+  alterado"**. `Operation.comment` guarda a lista completa, também quando a tarefa foi cancelada.
+- `OperationDetail.diffs` mostra o arquivo como ele é, **com segredos, se houver**: o usuário precisa
+  ver o que aprova. Não registre em log nem guarde.
+- `summary` é texto do modelo; `warnings` são avisos do próprio DocGen e devem aparecer junto do diff.
+
 ## 0.5.0-draft — 2026-12-22 (fase B7, primeira entrega)
 
 Vale a partir da mesclagem da `backend` na `main` (PR da B7.1). **Compatível:** acrescenta operações,

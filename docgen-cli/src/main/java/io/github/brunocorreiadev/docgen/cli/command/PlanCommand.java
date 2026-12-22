@@ -24,7 +24,7 @@ import picocli.CommandLine.Spec;
  * {@code docgen plan}: ask for a plan, read it, then approve or reject it.
  *
  * <p>{@code docgen plan "<request>"} creates a task and waits for its plan. Planning only reads the
- * project; nothing is changed before a plan is approved, and no plan is executed yet.
+ * project; nothing is changed before a plan is approved and {@code docgen execute} is run.
  *
  * <p>The approval is the gate between planning and any change to the repository (D-35), so it is
  * tied to the version the user read: {@code --version N} names it, or the command shows the plan
@@ -216,6 +216,7 @@ public final class PlanCommand implements Callable<Integer> {
                 + " is "
                 + after.state()
                 + ".");
+        output.line("Next: docgen execute " + id);
       }
       return ExitCodes.OK;
     }

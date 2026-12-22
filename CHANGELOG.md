@@ -18,8 +18,14 @@ o Java e a engine tem o seu próprio registro em
   `plan reject`.
 - Agentes: `docgen plan "<pedido>"` cria uma tarefa, e o Planner lê o projeto e propõe um plano com
   etapas, riscos e critérios de aceitação, que espera a sua aprovação. `agent list` e `agent status`
-  mostram os agentes ([guia](docs/cli/README.md#12-pedir-um-plano-docgen-plan-pedido)). Por enquanto
-  eles só leem: um plano aprovado ainda não é executado.
+  mostram os agentes ([guia](docs/cli/README.md#12-pedir-um-plano-docgen-plan-pedido)).
+- Execução de planos: `docgen execute` segue o plano aprovado e mostra cada alteração como um diff.
+  Nada é escrito sem o seu "sim", apagar um arquivo é uma pergunta à parte, e `docgen operation` decide
+  pelo número. O projeto precisa permitir escrita com `docgen project allow-writes`
+  ([guia](docs/cli/README.md#13-executar-um-plano-docgen-execute)).
+- Comandos do projeto: `docgen project command` declara o que o DocGen pode rodar, por exemplo os
+  testes depois de cada plano. Desligados por padrão. Um comando roda com as permissões do usuário: o
+  DocGen não é um sandbox ([guia](docs/cli/README.md#14-comandos-do-projeto-docgen-project-command)).
 - `docgen architecture`, o mapa de módulos, dependências e tecnologias do projeto, e
   `docgen project search`, a busca de trechos do código, os dois sem usar modelo
   ([guia](docs/cli/README.md#11-arquitetura-e-busca-no-projeto)).

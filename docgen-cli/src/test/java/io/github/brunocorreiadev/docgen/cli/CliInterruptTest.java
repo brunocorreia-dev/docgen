@@ -112,6 +112,37 @@ class CliInterruptTest {
   }
 
   @Test
+  void ctrlCAtAQuestionEndsAtOnceAndIsNotAnAnswer() throws Exception {
+    CountDownLatch asked = new CountDownLatch(1);
+    CountDownLatch released = new CountDownLatch(1);
+    CliContext context =
+        new CliRunner(workingDirectory)
+            .core(dataDirectory -> core)
+            .terminal(question -> {
+              asked.countDown();
+              try {
+                released.await(); // The console: nothing but the person ends this read.
+              } catch (InterruptedException e) {
+                throw new IllegalStateException(e);
+              }
+              return true;
+            })
+            .context(new PrintWriter(new StringWriter()), new PrintWriter(err));
+    context.core();
+    CompletableFuture<Boolean> answer = CompletableFuture.supplyAsync(() -> context.ask("Sure?"));
+    assertThat(asked.await(5, TimeUnit.SECONDS)).isTrue();
+
+    long start = System.nanoTime();
+    context.interrupt(GRACE);
+
+    assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(GRACE);
+    assertThat(core.closed).isEqualTo(1);
+    assertThat(err.toString()).contains("cancelled");
+    released.countDown();
+    assertThat(answer).failsWithin(Duration.ofSeconds(5));
+  }
+
+  @Test
   void noCoreIsOpenedAfterCtrlC() {
     AtomicInteger opened = new AtomicInteger();
     CliContext context =

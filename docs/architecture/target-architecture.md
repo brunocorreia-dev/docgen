@@ -230,8 +230,9 @@ Regras (implementadas em código, como o `OperationState` da v0.1):
 - `docgen task resume <id>` (e `POST /api/v1/tasks/{id}/resume`) volta ao estado e à contagem de
   etapas do último checkpoint, ou a `CREATED` se não houver nenhum. Antes, confere o hash de cada
   arquivo tocado (vale o hash mais recente de cada arquivo). Se algum mudou, a retomada é recusada
-  com `RESUME_CONFLICT`, a lista dos arquivos e a tarefa intacta; restaurar os arquivos ou cancelar
-  são as saídas hoje; o replanejamento a partir do conflito entra na B7.2, com o Executor.
+  com `RESUME_CONFLICT`, a lista dos arquivos e a tarefa intacta. As saídas são restaurar os arquivos,
+  cancelar ou replanejar (`task resume --replan`, desde a B7.2): a tarefa volta a `PLANNING`, e o plano
+  novo parte dos arquivos como estão.
 - A retomada é uma volta a um checkpoint, não uma transição da tabela acima: o histórico registra
   `FAILED → <estado do checkpoint>` com o ator `USER`.
 
@@ -276,7 +277,7 @@ Regras (implementadas em código, como o `OperationState` da v0.1):
 - Atividades de agente e chamadas de ferramenta são gravadas (`agent_activity`, V9) e publicadas como
   eventos (`agent.activity`, `tool.result`).
 
-### 6.4. O que existe hoje (B7.1)
+### 6.4. O que existe hoje (B7.2)
 
 | Parte | Como funciona |
 |---|---|
@@ -284,9 +285,17 @@ Regras (implementadas em código, como o `OperationState` da v0.1):
 | Planner | Até 8 passos. Cada passo é uma chamada à engine (`POST /v1/agents/planner/step`), que devolve de 1 a 3 pedidos de ferramenta **ou** o plano. Um plano inválido volta ao modelo com o motivo |
 | Ferramentas | `list_files`, `read_file`, `search_code`, `search_memory`: um argumento de texto cada, só leitura, sobre o inventário do guardião. Um pedido fora da lista é recusado, auditado (`TOOL_REFUSED`) e devolvido ao modelo como aviso |
 | Riscos | O Java acrescenta os que consegue conferir sozinho, marcados com `[DocGen]` |
-| Interfaces | `POST /tasks`, `GET /agents`, `GET /tasks/{taskId}/activity`; `docgen plan "<pedido>"`, `docgen agent list/status` |
+| Executor | Uma etapa do plano por vez. Devolve pedidos de ferramenta **ou** alterações: criar, trocar um trecho que existe no arquivo, apagar. O Java confere e calcula o diff antes de o usuário ver; o que não passa volta ao modelo com o motivo |
+| Operações | Pacote `executions` (V10). Cada operação (`CHANGE_SET`, `DELETION` ou `COMMAND`) tem um número por tarefa e uma aprovação própria. A escrita confere o hash de cada arquivo, é tudo ou nada e pode ser repetida depois de uma queda |
+| Comandos | Pacote `commands` (V11): declarados por projeto, desligados por padrão, sem shell, com tempo limite, ambiente filtrado e saída limitada e mascarada. O modelo só escolhe pelo nome. Os de verificação rodam em `VALIDATING`, depois da última etapa |
+| Interfaces | `POST /tasks`, `GET /agents`, `GET /tasks/{taskId}/activity`, `POST /tasks/{taskId}/execute` e os endpoints de Executions; `docgen plan "<pedido>"`, `docgen agent list/status`, `docgen execute`, `docgen operation`, `docgen project command` |
 
-Um plano aprovado para em `APPROVED`: quem o executa chega na B7.2.
+As regras de detalhe estão na [D-48](architecture-decisions.md#d-48). Enquanto o Reviewer não existe
+(B7.3), `REVIEWING` passa direto a `COMPLETED`, com o motivo no histórico: quem revisa é o usuário, a
+cada aprovação.
+
+**Limite aceito:** o DocGen não é um sandbox. Um comando declarado roda código do projeto com as
+permissões do usuário, inclusive o código que um agente propôs e o usuário aprovou.
 
 ## 7. Memory Engine
 

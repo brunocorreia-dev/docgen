@@ -352,11 +352,22 @@ A fase sai em três entregas, um PR cada, separadas pelo risco do que cada uma p
 | B7-T3 | **Feito.** `docgen plan "<pedido>"`, em processo e pelo servidor; plano recusado é refeito com o comentário |
 | B7-T7 | **Parte da B7.1 feita.** `agent list/status`, `POST /tasks`, `GET /agents`, `GET /tasks/{taskId}/activity` e os eventos `agent.activity` e `tool.result` (contrato `0.5.0-draft`) |
 
-**Falta na fase:** as entregas B7.2 e B7.3 da tabela acima, e os itens herdados: análise iniciada pelo
-servidor, replanejamento depois de um `RESUME_CONFLICT`, aprovação de operações pela CLI, eventos
-`memory.*`, notas com origem `TASK` e a procura por notas parecidas antes de criar uma.
+#### Estado da B7.2 (2026-12-22)
 
-**Não medido:** a qualidade dos planos com um modelo real. Os testes usam a engine de verdade com o
+| Tarefa | Estado |
+|---|---|
+| B7-T2 | **Feito para o Executor.** Etapas, aprovações, verificações, retomada e replanejamento (`task resume --replan`) |
+| B7-T4 | **Feito.** `docgen execute` e `docgen operation`: diff antes da escrita, uma aprovação por operação, remoção à parte, escrita tudo ou nada (contrato da engine 1.6) |
+| B7-T5 | **Feito.** `docgen project command`: comandos declarados por projeto, desligados por padrão, sem shell, com auditoria |
+| B7-T7 | **Feito.** Endpoints de execuções, operações e comandos (contrato `0.6.0-draft`) |
+
+Decisões de detalhe: [D-48](../architecture/architecture-decisions.md#d-48). Controles conferidos um a
+um: [modelo de ameaças, seção 7.1](../arquitetura/modelo-de-ameacas.md).
+
+**Falta na fase:** a entrega B7.3 da tabela acima, e os itens herdados: análise iniciada pelo servidor,
+eventos `memory.*`, notas com origem `TASK` e a procura por notas parecidas antes de criar uma.
+
+**Não medido:** a qualidade dos planos e das alterações com um modelo real. Os testes usam a engine de verdade com o
 provedor falso; a avaliação com modelos do Ollama é da B8.
 
 **Testes:** fluxos completos com `FakeProvider` roteirizado, incluindo saídas inválidas, pedidos de

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: DocGen local API
-  version: 0.5.0-draft
+  version: 0.6.0-draft
   summary: Local REST API of the DocGen core, consumed by the Web GUI and by the CLI in client mode.
   description: |
     Source of truth for the communication between the DocGen backend and its frontends
@@ -44,6 +44,8 @@ tags:
     description: Registered local repositories.
   - name: Tasks
     description: Engineering tasks driven by the task state machine.
+  - name: Executions
+    description: Carrying out an approved plan, with each change and command approved by the user.
   - name: Agents
     description: Specialised agents and their current activity.
   - name: Events
@@ -356,6 +358,130 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+
+  /projects/{projectId}/commands:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    get:
+      tags: [Projects]
+      operationId: getProjectCommands
+      summary: The commands the project lets DocGen run
+      description: |
+        An agent can only name one of these, and each run waits for the user unless it is
+        `preapproved`. DocGen is not a sandbox: a command runs with the user's own privileges, and a
+        test command runs the project's code, including what an agent wrote and the user approved.
+      x-status: draft
+      responses:
+        "200":
+          description: The commands, by name, and whether they may run.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommandPolicy"
+              example:
+                enabled: true
+                commands:
+                  - name: test
+                    line: [./mvnw, -q, test]
+                    timeoutSeconds: 600
+                    verification: true
+                    preapproved: false
+                    updatedAt: "2026-12-22T14:58:31.090Z"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      tags: [Projects]
+      operationId: updateProjectCommands
+      summary: Let the project's commands run, or stop them all
+      description: |
+        **Only from the CLI**, with the server token: a request that comes from a browser answers
+        `403 TOKEN_REQUIRED`, even when a proxy adds the token to it. Off until the user turns it on; turning it off keeps the declarations.
+      x-status: draft
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CommandPolicyUpdate"
+            example:
+              enabled: true
+      responses:
+        "200":
+          description: The commands after the change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommandPolicy"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/TokenRequired"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /projects/{projectId}/commands/{name}:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: "^[a-z][a-z0-9-]{0,39}$"
+    put:
+      tags: [Projects]
+      operationId: declareProjectCommand
+      summary: Declare a command, or replace the one with this name
+      description: |
+        **Only from the CLI**, with the server token: a request that comes from a browser answers
+        `403 TOKEN_REQUIRED`, even when a proxy adds the token to it. A project has at most 10 commands. An argument that looks like a secret
+        is refused, because the command is stored and shown.
+      x-status: draft
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CommandDeclaration"
+            example:
+              line: [./mvnw, -q, test]
+              verification: true
+      responses:
+        "200":
+          description: The command as declared.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Command"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/TokenRequired"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      tags: [Projects]
+      operationId: removeProjectCommand
+      summary: Remove a command
+      description: |
+        **Only from the CLI**, with the server token: a request that comes from a browser answers
+        `403 TOKEN_REQUIRED`, even when a proxy adds the token to it.
+      x-status: draft
+      responses:
+        "204":
+          description: Removed.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/TokenRequired"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /projects/{projectId}/architecture:
     parameters:
@@ -836,7 +962,7 @@ paths:
       summary: Approve what the task is waiting for
       description: |
         Valid only in `WAITING_APPROVAL`. `version` must be the version shown to the user; if the
-        plan or change set changed since, the call fails with `409 APPROVAL_OUTDATED`.
+        plan or operation changed since, the call fails with `409 APPROVAL_OUTDATED`.
         An approved plan moves the task to `APPROVED`; an approved operation moves it back to
         `EXECUTING`, which carries on with that operation.
       x-status: draft
@@ -874,8 +1000,9 @@ paths:
       summary: Reject a plan or an operation, with a comment
       description: |
         A rejected plan sends the task back to `PLANNING` with the comment as input. A rejected
-        operation sends it back to `EXECUTING`, which carries on without that operation. Rejecting
-        a version that is not the one waiting fails with `409 APPROVAL_OUTDATED`.
+        operation sends it back to `EXECUTING`: a rejected `CHANGE_SET` is proposed again with the
+        comment as input, while a rejected `DELETION` or `COMMAND` is left out and the task carries
+        on without it. Rejecting a version that is not the one waiting fails with `409 APPROVAL_OUTDATED`.
       x-status: draft
       requestBody:
         required: true
@@ -936,7 +1063,9 @@ paths:
       description: |
         Valid only for `FAILED` tasks with `failure.recoverable = true`. Files touched before the
         interruption are checked by hash first; a mismatch fails with `409 RESUME_CONFLICT`, names
-        the changed files in `detail`, and leaves the task as it was. Otherwise the task returns to the
+        the changed files in `detail`, and leaves the task as it was (`replan` is the way out). When
+        every step is done and only the verifications are left, files may have changed: fixing one
+        by hand and resuming is the way to go on after `VALIDATION_FAILED`. Otherwise the task returns to the
         state and step count of its last checkpoint, or to `CREATED` when it has none. Nothing is
         resumed automatically: a task found working, or not started, at startup becomes `FAILED`
         with code `INTERRUPTED` and waits for this call. The agents then go on in the background.
@@ -954,6 +1083,284 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+
+  /tasks/{taskId}/replan:
+    parameters:
+      - $ref: "#/components/parameters/TaskId"
+    post:
+      tags: [Tasks]
+      operationId: replanTask
+      summary: Make a new plan for a task that failed
+      description: |
+        The way out of `409 RESUME_CONFLICT`, when the user changed files the task had written. Valid
+        for a `FAILED` task with `failure.recoverable = true` that already has a plan. The task goes
+        back to `PLANNING`: what is on disk now is the new starting point, and what the earlier
+        steps wrote stays written. The new plan waits for approval as any other.
+      x-status: draft
+      responses:
+        "200":
+          description: The task, in `PLANNING`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Task"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /tasks/{taskId}/execute:
+    parameters:
+      - $ref: "#/components/parameters/TaskId"
+    post:
+      tags: [Executions]
+      operationId: executeTask
+      summary: Carry out the approved plan of a task
+      description: |
+        Valid only in `APPROVED`: approving a plan does not execute it, this call does. The answer
+        does not wait. The Executor works on one step of the plan at a time, and everything it wants
+        to change or run stops the task in `WAITING_APPROVAL`, with `pendingApproval.kind =
+        OPERATION` and the operation's number in `version`. After the last step the project's
+        verification commands run, and the task ends in `COMPLETED` or `FAILED`.
+
+        `409 WRITE_NOT_ALLOWED` when the project does not let DocGen write into its repository
+        (`Project.repositoryWriteAllowed`). Nothing starts in that case.
+      x-status: draft
+      responses:
+        "201":
+          description: The execution, just started.
+          headers:
+            Location:
+              description: URL of the execution.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Execution"
+              example:
+                id: 5a1d7c3e-8b2f-4e6a-9c0d-1f2e3d4c5b6a
+                taskId: 9b2e4c11-5d0a-4f7e-8a3b-1c2d3e4f5a6b
+                number: 1
+                planVersion: 2
+                state: RUNNING
+                steps:
+                  - index: 1
+                    title: Add the login filter
+                    state: PENDING
+                    summary: null
+                    startedAt: null
+                    finishedAt: null
+                startedAt: "2026-12-22T15:02:10.114Z"
+                finishedAt: null
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /tasks/{taskId}/executions:
+    parameters:
+      - $ref: "#/components/parameters/TaskId"
+    get:
+      tags: [Executions]
+      operationId: listTaskExecutions
+      summary: Executions of a task
+      description: One for each `execute`, so more than one only after a replan. Resuming continues the same one.
+      x-status: draft
+      responses:
+        "200":
+          description: Executions, oldest first.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Execution"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /tasks/{taskId}/operations:
+    parameters:
+      - $ref: "#/components/parameters/TaskId"
+    get:
+      tags: [Executions]
+      operationId: listTaskOperations
+      summary: What the agents changed, ran or want to, on a task
+      description: Without the diffs and the output of commands, which `getTaskOperation` has.
+      x-status: draft
+      responses:
+        "200":
+          description: Operations, by number.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Operation"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /tasks/{taskId}/operations/{number}:
+    parameters:
+      - $ref: "#/components/parameters/TaskId"
+      - name: number
+        in: path
+        required: true
+        description: The operation's number, as in `pendingApproval.version`.
+        schema:
+          type: integer
+          minimum: 1
+    get:
+      tags: [Executions]
+      operationId: getTaskOperation
+      summary: One operation, with its diffs or its output
+      description: |
+        What the user reads before deciding. Approve or reject it with `POST /tasks/{taskId}/approve`
+        or `/reject`, with `kind = OPERATION` and this `number` as `version`.
+      x-status: draft
+      responses:
+        "200":
+          description: The operation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OperationDetail"
+              examples:
+                changes:
+                  value:
+                    id: 0c9b8a7d-6e5f-4a3b-8c2d-1e0f9a8b7c6d
+                    taskId: 9b2e4c11-5d0a-4f7e-8a3b-1c2d3e4f5a6b
+                    executionId: 5a1d7c3e-8b2f-4e6a-9c0d-1f2e3d4c5b6a
+                    number: 1
+                    stepIndex: 1
+                    kind: CHANGE_SET
+                    status: WAITING_APPROVAL
+                    summary: Checks the token before the request reaches the controllers.
+                    warnings:
+                      - Changes a file the plan did not name, src/App.java
+                    files:
+                      - action: MODIFY
+                        path: src/App.java
+                        added: 1
+                        removed: 1
+                    command: null
+                    comment: null
+                    createdAt: "2026-12-22T15:03:44.870Z"
+                    decidedAt: null
+                    finishedAt: null
+                    diffs:
+                      - path: src/App.java
+                        diff: "@@ -1,1 +1,1 @@\n-old line\n+new line\n"
+                    output: null
+                    outputCut: false
+                command:
+                  value:
+                    id: 7d6c5b4a-3f2e-4d1c-9b0a-8f7e6d5c4b3a
+                    taskId: 9b2e4c11-5d0a-4f7e-8a3b-1c2d3e4f5a6b
+                    executionId: 5a1d7c3e-8b2f-4e6a-9c0d-1f2e3d4c5b6a
+                    number: 2
+                    stepIndex: null
+                    kind: COMMAND
+                    status: DONE
+                    summary: Verification test
+                    warnings: []
+                    files: []
+                    command:
+                      name: test
+                      line: [./mvnw, -q, test]
+                      timeoutSeconds: 600
+                      preapproved: false
+                      outcome: EXITED
+                      exitCode: 0
+                      durationMillis: 48211
+                    comment: null
+                    createdAt: "2026-12-22T15:05:02.003Z"
+                    decidedAt: "2026-12-22T15:05:20.451Z"
+                    finishedAt: "2026-12-22T15:06:08.662Z"
+                    diffs: []
+                    output: "Tests run: 42, Failures: 0\n"
+                    outputCut: false
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /executions/{executionId}:
+    parameters:
+      - $ref: "#/components/parameters/ExecutionId"
+    get:
+      tags: [Executions]
+      operationId: getExecution
+      summary: Get one execution, with its steps
+      x-status: draft
+      responses:
+        "200":
+          description: The execution.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Execution"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /executions/{executionId}/log:
+    parameters:
+      - $ref: "#/components/parameters/ExecutionId"
+    get:
+      tags: [Executions]
+      operationId: getExecutionLog
+      summary: Log of an execution
+      description: |
+        The lines the events `execution.log` tell live, kept for as long as the task. To read on,
+        pass the last `sequence` received in `after`; an empty list means there is nothing newer.
+      x-status: draft
+      parameters:
+        - name: after
+          in: query
+          description: Only lines with a greater `sequence`.
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 100
+      responses:
+        "200":
+          description: Lines, oldest first.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ExecutionLogLine"
+              example:
+                - sequence: 1
+                  level: INFO
+                  message: Execution 1 of plan version 2 started
+                  at: "2026-12-22T15:02:10.114Z"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
 
   /agents:
     get:
@@ -1490,8 +1897,7 @@ paths:
         server stops; the browser's `EventSource` reconnects by itself, with `Last-Event-ID`.
         A client holds at most 4 streams at a time.
 
-        The types sent today are `task.created`, `task.state_changed`, `task.failed`,
-        `task.completed` and `stream.reset`; the others arrive with the agents (backend phase B7).
+        Every type of `EventType` is sent today.
         Payloads: `docs/api/frontend-integration.md`, section 5.
       x-status: draft
       parameters:
@@ -1577,6 +1983,13 @@ components:
       schema:
         type: string
         format: uuid
+    ExecutionId:
+      name: executionId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
     NoteId:
       name: noteId
       in: path
@@ -1647,6 +2060,22 @@ components:
         application/problem+json:
           schema:
             $ref: "#/components/schemas/Problem"
+    TokenRequired:
+      description: |
+        Only the CLI, with the server token, may do this (`code` TOKEN_REQUIRED). A request with
+        `Origin` or a `Sec-Fetch-*` header comes from a browser and is refused whatever it presents.
+        Also a rejected `Host` or `Origin` (`code` FORBIDDEN_ORIGIN).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            type: https://docgen.local/problems/token-required
+            title: Not allowed from a browser session
+            status: 403
+            detail: Only the docgen command line may change this.
+            code: TOKEN_REQUIRED
+            traceId: 5b7d9f1a3c5e7a9b
     NotFound:
       description: The resource does not exist (`code` NOT_FOUND).
       content:
@@ -1657,7 +2086,7 @@ components:
       description: |
         The request conflicts with the current state. Codes: `INVALID_STATE` (transition not allowed),
         `APPROVAL_OUTDATED`, `RESUME_CONFLICT`, `PROJECT_EXISTS`, `REPOSITORY_UNAVAILABLE`, `TASK_ACTIVE`,
-        `MODEL_NOT_CHOSEN`,
+        `MODEL_NOT_CHOSEN`, `WRITE_NOT_ALLOWED`,
         and for the memory `NOTE_EXISTS`, `NOTE_CONFLICT`, `NOTE_READ_ONLY`, `VAULT_NOT_CONNECTED`,
         `VAULT_UNAVAILABLE`.
       content:
@@ -2260,7 +2689,7 @@ components:
         version:
           type: integer
           minimum: 1
-          description: Version of the plan or change set awaiting approval.
+          description: Version of the plan, or number of the operation, awaiting approval.
         requestedAt:
           type: string
           format: date-time
@@ -2273,8 +2702,11 @@ components:
           type: string
           description: |
             Stable code, e.g. `INTERRUPTED`, `ENGINE_UNAVAILABLE`, `PROVIDER_UNAVAILABLE`,
-            `MODEL_NOT_FOUND`, `CONTEXT_TOO_SMALL`, `STEP_LIMIT`, `OUTPUT_INVALID`. New values may
-            appear: treat an unknown one as a general failure and show `message`.
+            `MODEL_NOT_FOUND`, `CONTEXT_TOO_SMALL`, `STEP_LIMIT`, `OUTPUT_INVALID`, and while
+            executing `VALIDATION_FAILED` (a verification command failed), `WRITE_NOT_ALLOWED`,
+            `WRITE_FAILED` (what had been written was put back) and `ROLLBACK_INCOMPLETE` (it was
+            not: `message` names the files that are still changed). New values may appear: treat an
+            unknown one as a general failure and show `message`.
         message:
           type: string
         recoverable:
@@ -2434,7 +2866,7 @@ components:
           type: integer
           minimum: 1
           description: |
-            The version the user read. A number with a fraction (`1.5`) is refused, not rounded.
+            The version of the plan, or the number of the operation, the user read. A number with a fraction (`1.5`) is refused, not rounded.
 
     RejectionDecision:
       type: object
@@ -2454,6 +2886,327 @@ components:
             Not blank. Line breaks and tabs are kept; other control characters and invisible
             format characters (such as bidi overrides) are refused with `400 VALIDATION_FAILED`.
 
+    Execution:
+      type: object
+      description: One run of an approved plan. While it waits for the user it is still `RUNNING`.
+      required: [id, taskId, number, planVersion, state, steps, startedAt, finishedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        taskId:
+          type: string
+          format: uuid
+        number:
+          type: integer
+          minimum: 1
+          description: Order within the task.
+        planVersion:
+          type: integer
+          minimum: 1
+        state:
+          type: string
+          enum: [RUNNING, SUCCEEDED, FAILED, CANCELLED]
+        steps:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExecutionStep"
+        startedAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: [string, "null"]
+          format: date-time
+
+    ExecutionStep:
+      type: object
+      required: [index, title, state, summary, startedAt, finishedAt]
+      properties:
+        index:
+          type: integer
+          minimum: 1
+          description: Position in the plan (`PlanStep.index`).
+        title:
+          type: string
+        state:
+          type: string
+          enum: [PENDING, RUNNING, SUCCEEDED, FAILED, SKIPPED]
+        summary:
+          type: [string, "null"]
+          description: What the Executor said it did. Written by the model; show it as text.
+        startedAt:
+          type: [string, "null"]
+          format: date-time
+        finishedAt:
+          type: [string, "null"]
+          format: date-time
+
+    ExecutionLogLine:
+      type: object
+      required: [sequence, level, message, at]
+      properties:
+        sequence:
+          type: integer
+          minimum: 1
+        level:
+          type: string
+          enum: [INFO, WARN, ERROR]
+        message:
+          type: string
+        at:
+          type: string
+          format: date-time
+
+    OperationKind:
+      type: string
+      description: |
+        `CHANGE_SET` creates and modifies files, `DELETION` deletes files (always a question of its
+        own), `COMMAND` runs a command the user declared.
+      enum: [CHANGE_SET, DELETION, COMMAND]
+
+    OperationStatus:
+      type: string
+      description: |
+        `PROPOSED` waits its turn to be asked; `WAITING_APPROVAL` is the one in
+        `Task.pendingApproval`; `APPROVED` and `RUNNING` are being carried out. The rest are final:
+        `DONE` (a command that ran is `DONE` whatever its exit code), `REJECTED`, `WITHDRAWN` (the
+        task stopped, or a new proposal replaced it), `OUTDATED` (a file or the
+        command changed first, or its pre-approval was withdrawn, so it was not carried out) and
+        `FAILED`.
+      enum:
+        - PROPOSED
+        - WAITING_APPROVAL
+        - APPROVED
+        - RUNNING
+        - DONE
+        - REJECTED
+        - WITHDRAWN
+        - OUTDATED
+        - FAILED
+
+    OperationFile:
+      type: object
+      required: [action, path, added, removed]
+      properties:
+        action:
+          type: string
+          enum: [CREATE, MODIFY, DELETE]
+        path:
+          type: string
+          description: Repository-relative, with `/`.
+        added:
+          type: integer
+          minimum: 0
+          description: Lines added.
+        removed:
+          type: integer
+          minimum: 0
+          description: Lines removed.
+
+    OperationCommand:
+      type: object
+      description: The command as it was declared when it was proposed, and how it ended.
+      required: [name, line, timeoutSeconds, preapproved, outcome, exitCode, durationMillis]
+      properties:
+        name:
+          type: string
+        line:
+          type: array
+          description: The program and its arguments, one by one. No shell reads them.
+          items:
+            type: string
+        timeoutSeconds:
+          type: integer
+          minimum: 1
+          description: |
+            The limit it runs with: the one it was proposed with, or a lower one the user declared
+            before it started.
+        preapproved:
+          type: boolean
+          description: Whether it ran without asking.
+        outcome:
+          description: Null until it has run.
+          enum: [EXITED, TIMED_OUT, STOPPED, NOT_STARTED, null]
+        exitCode:
+          type: [integer, "null"]
+          description: Only for `EXITED`.
+        durationMillis:
+          type: [integer, "null"]
+          minimum: 0
+
+    Operation:
+      type: object
+      required:
+        - id
+        - taskId
+        - executionId
+        - number
+        - stepIndex
+        - kind
+        - status
+        - summary
+        - warnings
+        - files
+        - command
+        - comment
+        - createdAt
+        - decidedAt
+        - finishedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        taskId:
+          type: string
+          format: uuid
+        executionId:
+          type: string
+          format: uuid
+        number:
+          type: integer
+          minimum: 1
+          description: Order within the task; what an approval names in `version`.
+        stepIndex:
+          type: [integer, "null"]
+          minimum: 1
+          description: Null for a verification, which runs after the last step.
+        kind:
+          $ref: "#/components/schemas/OperationKind"
+        status:
+          $ref: "#/components/schemas/OperationStatus"
+        summary:
+          type: [string, "null"]
+          description: What the Executor says it is. Written by the model; show it as text.
+        warnings:
+          type: array
+          description: What DocGen itself noticed, such as a file the plan did not name. Show them.
+          items:
+            type: string
+        files:
+          type: array
+          description: Empty for a command.
+          items:
+            $ref: "#/components/schemas/OperationFile"
+        command:
+          oneOf:
+            - $ref: "#/components/schemas/OperationCommand"
+            - type: "null"
+        comment:
+          type: [string, "null"]
+          description: |
+            The user's words when `status` is `REJECTED`; otherwise what DocGen says happened to it.
+            On a `RUNNING` operation of a failed task, the files that could not be put back.
+        createdAt:
+          type: string
+          format: date-time
+        decidedAt:
+          type: [string, "null"]
+          format: date-time
+        finishedAt:
+          type: [string, "null"]
+          format: date-time
+
+    OperationDetail:
+      description: |
+        An operation with what the user reads to decide. The diffs show the files as they are on
+        disk, secrets included: do not log or store them. Diffs and output are untrusted text.
+      allOf:
+        - $ref: "#/components/schemas/Operation"
+        - type: object
+          required: [diffs, output, outputCut]
+          properties:
+            diffs:
+              type: array
+              description: One for each of `files`, in the same order.
+              items:
+                $ref: "#/components/schemas/FileDiff"
+            output:
+              type: [string, "null"]
+              description: The end of what the command printed, with secrets masked.
+            outputCut:
+              type: boolean
+              description: Whether the start of the output was left out.
+
+    FileDiff:
+      type: object
+      required: [path, diff]
+      properties:
+        path:
+          type: string
+        diff:
+          type: string
+          description: |
+            Unified format (`@@` hunks with 3 lines of context), without the two header lines. Empty
+            when the text does not change, as for a new empty file.
+
+    CommandPolicy:
+      type: object
+      required: [enabled, commands]
+      properties:
+        enabled:
+          type: boolean
+          description: Whether any of them may run. Off until the user turns it on.
+        commands:
+          type: array
+          items:
+            $ref: "#/components/schemas/Command"
+
+    CommandPolicyUpdate:
+      type: object
+      required: [enabled]
+      additionalProperties: false
+      properties:
+        enabled:
+          type: boolean
+
+    Command:
+      type: object
+      required: [name, line, timeoutSeconds, verification, preapproved, updatedAt]
+      properties:
+        name:
+          type: string
+        line:
+          type: array
+          description: The program and its arguments, one by one. No shell reads them.
+          items:
+            type: string
+        timeoutSeconds:
+          type: integer
+          minimum: 1
+        verification:
+          type: boolean
+          description: Whether it runs after the last step of an execution, which fails if it fails.
+        preapproved:
+          type: boolean
+          description: Whether it runs without asking each time.
+        updatedAt:
+          type: string
+          format: date-time
+
+    CommandDeclaration:
+      type: object
+      required: [line]
+      additionalProperties: false
+      properties:
+        line:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            type: string
+            maxLength: 1000
+        timeoutSeconds:
+          type: integer
+          minimum: 1
+          maximum: 3600
+          default: 600
+        verification:
+          type: boolean
+          default: false
+        preapproved:
+          type: boolean
+          default: false
+
     Agent:
       type: object
       required: [id, name, description, capabilities, status]
@@ -2468,8 +3221,9 @@ components:
         capabilities:
           type: array
           description: |
-            What the agent may do, in alphabetical order: `COORDINATE_TASKS`, `PROPOSE_PLAN`,
-            `READ_FILES`, `SEARCH_CODE`, `SEARCH_MEMORY`. New values may appear.
+            What the agent may do, in alphabetical order: `COORDINATE_TASKS`, `PROPOSE_CHANGES`,
+            `PROPOSE_PLAN`, `READ_FILES`, `RUN_COMMANDS`, `SEARCH_CODE`, `SEARCH_MEMORY`. New values
+            may appear.
           items:
             type: string
         status:
@@ -2856,7 +3610,7 @@ components:
       type: object
       description: |
         The `data` of an SSE message. Every property is present; `taskId` and `executionId` are
-        null when they do not apply (`executionId` stays null until the Executor, phase B7).
+        null when they do not apply: `executionId` is set in the events of an execution.
       required: [id, type, timestamp, taskId, executionId, payload]
       properties:
         id:

@@ -58,7 +58,7 @@ class TaskEventRecorderTest {
     workflow.advance(task, TaskState.PLANNING, null);
     workflow.submitPlan(task, plan());
     tasks.approve(task, ApprovalKind.PLAN, 1);
-    workflow.advance(task, TaskState.EXECUTING, null);
+    tasks.startExecution(task);
     workflow.advance(task, TaskState.VALIDATING, null);
     workflow.advance(task, TaskState.REVIEWING, null);
     workflow.advance(task, TaskState.COMPLETED, "Endpoint added and tested");

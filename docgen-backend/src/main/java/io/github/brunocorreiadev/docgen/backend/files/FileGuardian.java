@@ -75,11 +75,27 @@ public class FileGuardian {
   /** Files and exclusions of the project's repository, sorted by path. */
   public Inventory inventory(ProjectInfo project) {
     ThreadGuard.requireNotUiThread("repository inventory");
+    return RepositoryInventory.take(project.repositoryPath(), limits, rules(project));
+  }
+
+  /**
+   * Why an agent may not touch the file at {@code path}, whether it exists or not (T-43): what the
+   * inventory would leave out, an agent may not create, change or delete either. Empty when nothing
+   * is in the way.
+   *
+   * @param path a safe relative path ({@link AuthorizedWriter#isValidRelativePath}), with '/'
+   */
+  public Optional<ExclusionReason> exclusionOf(ProjectInfo project, String path) {
+    ThreadGuard.requireNotUiThread("repository rules");
+    return Optional.ofNullable(
+        RepositoryInventory.exclusionOf(project.repositoryPath(), limits, rules(project), path));
+  }
+
+  private IgnoreRules rules(ProjectInfo project) {
     boolean respectGitignore =
         Boolean.parseBoolean(settings.get(project.id(), Settings.FILES_RESPECT_GITIGNORE));
-    String projectRules = settings.get(project.id(), Settings.FILES_EXCLUDE_PATTERNS);
-    return RepositoryInventory.take(
-        project.repositoryPath(), limits, new IgnoreRules(respectGitignore, projectRules));
+    return new IgnoreRules(
+        respectGitignore, settings.get(project.id(), Settings.FILES_EXCLUDE_PATTERNS));
   }
 
   /** Reads the project's allowed files into a package for the engine. */

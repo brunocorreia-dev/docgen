@@ -257,7 +257,7 @@ class TasksApiTest {
     UUID project = server.bean(ProjectService.class).create(null, repository.toString()).id();
     UUID task = waitingForPlan(project);
     tasks.approve(task, ApprovalKind.PLAN, 1);
-    workflow.advance(task, TaskState.EXECUTING, "executing");
+    tasks.startExecution(task);
     Files.writeString(repository.resolve("Health.java"), "class Health {}");
     workflow.checkpoint(
         task,
@@ -351,7 +351,7 @@ class TasksApiTest {
         });
     assertThat(ok(get("/api/v1/agents"), 200))
         .extracting(agent -> agent.get("id").asString() + " " + agent.get("status").asString())
-        .containsExactly("orchestrator IDLE", "planner IDLE");
+        .containsExactly("orchestrator IDLE", "planner IDLE", "executor IDLE");
   }
 
   private UUID waitingForPlan(UUID project) {

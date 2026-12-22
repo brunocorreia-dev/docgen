@@ -274,7 +274,7 @@ acesso a tudo que o DocGen tem).
 | Escrita apenas em diretórios autorizados; escrita atômica; arquivo substituído guardado como versão (ADR 0010); verificação de hash para não sobrescrever alteração concorrente | Java `files` + `documents` |
 | Token interno, loopback, validação de `Host` | Java `engine` + Python `api` |
 | Respostas estruturadas validadas por esquema | Python `validation` + Java ao receber |
-| Nenhuma execução de comandos sugeridos pela IA; ferramentas do chat apenas via lista permitida no Java com confirmação | Java |
+| Nenhuma execução de comandos sugeridos pela IA; só comandos declarados pelo usuário, pelo nome, sem shell e com aprovação (ADR 0015) | Java `commands` |
 | Logs sem token e sem conteúdo integral de arquivos | Java e Python |
 | Teste automatizado de "sem tráfego de saída" fora do download de modelos | Testes |
 
