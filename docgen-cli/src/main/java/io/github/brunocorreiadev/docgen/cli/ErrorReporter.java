@@ -5,11 +5,14 @@ import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ErrorCode;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineException;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineUnavailableException;
 import io.github.brunocorreiadev.docgen.backend.files.RepositoryPathException;
+import io.github.brunocorreiadev.docgen.backend.memory.MemoryException;
 import io.github.brunocorreiadev.docgen.backend.persistence.DatabaseKeyException;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskException;
 import io.github.brunocorreiadev.docgen.backend.workspace.WorkspaceException;
+import io.github.brunocorreiadev.docgen.cli.core.MemoryHints;
 import io.github.brunocorreiadev.docgen.cli.output.Output;
 import java.io.PrintWriter;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import org.slf4j.Logger;
@@ -43,6 +46,15 @@ final class ErrorReporter implements IExecutionExceptionHandler, IParameterExcep
   public int handleParseException(ParameterException ex, String[] args) {
     CommandLine command = ex.getCommandLine();
     Output output = context.output();
+    if (UndecodedArguments.in(Arrays.asList(args))) {
+      // Whatever Picocli found wrong (a path it cannot convert, say) follows from this.
+      output.error(
+          "VALIDATION_FAILED",
+          UndecodedArguments.MESSAGE,
+          UndecodedArguments.HINT,
+          ExitCodes.USAGE);
+      return ExitCodes.USAGE;
+    }
     String hint = "Run '" + command.getCommandSpec().qualifiedName() + " --help' for the usage.";
     if (ex instanceof UnmatchedArgumentException unmatched
         && !unmatched.getSuggestions().isEmpty()) {
@@ -84,6 +96,7 @@ final class ErrorReporter implements IExecutionExceptionHandler, IParameterExcep
       case CliException e -> new Failure(e.exitCode(), e.code(), e.getMessage(), e.hint());
       case WorkspaceException e -> workspace(e);
       case TaskException e -> task(e);
+      case MemoryException e -> memory(e);
       case RepositoryPathException e -> repositoryPath(e);
       case EngineUnavailableException e ->
           new Failure(
@@ -199,6 +212,88 @@ final class ErrorReporter implements IExecutionExceptionHandler, IParameterExcep
       case INVALID_INPUT ->
           new Failure(
               ExitCodes.USAGE, "VALIDATION_FAILED", "Invalid input: " + detail(e) + ".", null);
+    };
+  }
+
+  /**
+   * Memory refusals use the API's codes and sentences (the API's {@code CoreProblemHandler}) and
+   * the hints of {@link MemoryHints}, so a script reads the same answer in process and through
+   * {@code docgen serve}; {@code ClientModeTest} compares the two.
+   */
+  private static Failure memory(MemoryException e) {
+    return switch (e.reason()) {
+      case NOTE_NOT_FOUND ->
+          new Failure(
+              ExitCodes.NOT_FOUND, "NOT_FOUND", "No such note.", MemoryHints.NOTE_NOT_FOUND);
+      case INVALID_INPUT ->
+          new Failure(
+              ExitCodes.USAGE, "VALIDATION_FAILED", "Invalid input: " + detail(e) + ".", null);
+      case NOTE_EXISTS ->
+          new Failure(
+              ExitCodes.CONFLICT,
+              "NOTE_EXISTS",
+              "A note with this category, project and title exists: "
+                  + e.noteIds().stream().map(Object::toString).findFirst().orElse("unknown")
+                  + ".",
+              MemoryHints.NOTE_EXISTS);
+      case NOTE_CONFLICT ->
+          new Failure(
+              ExitCodes.CONFLICT,
+              "NOTE_CONFLICT",
+              "Not applied: " + detail(e) + ". Read the note again before changing it.",
+              MemoryHints.NOTE_CONFLICT);
+      case NOTE_READ_ONLY ->
+          new Failure(
+              ExitCodes.CONFLICT,
+              "NOTE_READ_ONLY",
+              "DocGen does not change this note: " + detail(e) + ".",
+              MemoryHints.NOTE_READ_ONLY);
+      case INVALID_STATE ->
+          new Failure(
+              ExitCodes.CONFLICT, "INVALID_STATE", "Not allowed now: " + detail(e) + ".", null);
+      case VAULT_NOT_CONNECTED ->
+          new Failure(
+              ExitCodes.CONFLICT,
+              "VAULT_NOT_CONNECTED",
+              "No vault is connected.",
+              MemoryHints.VAULT_NOT_CONNECTED);
+      case VAULT_UNAVAILABLE ->
+          new Failure(
+              ExitCodes.CONFLICT,
+              "VAULT_UNAVAILABLE",
+              "The vault cannot be used now: " + detail(e) + ".",
+              MemoryHints.VAULT_UNAVAILABLE);
+      case INVALID_VAULT_PATH -> invalidVaultPath(e);
+    };
+  }
+
+  /**
+   * The API answers a refused vault path with a field error, and the CLI client prints it as
+   * "detail: field message."; in process the same sentence is built here.
+   */
+  private static Failure invalidVaultPath(MemoryException e) {
+    String field = e.field() == MemoryException.Field.INCLUDED_FOLDERS ? "includedFolders" : "path";
+    String message =
+        e.getCause() instanceof RepositoryPathException refused ? pathMessage(refused) : detail(e);
+    return new Failure(
+        ExitCodes.USAGE,
+        "VALIDATION_FAILED",
+        "One or more fields are invalid: " + field + " " + message + ".",
+        MemoryHints.INVALID_VAULT_PATH);
+  }
+
+  /** The API's wording of a refused path as a field error (its {@code CoreProblemHandler}). */
+  private static String pathMessage(RepositoryPathException e) {
+    return switch (e.problem()) {
+      case EMPTY -> "must not be empty";
+      case INVALID -> "is not a valid path";
+      case RELATIVE -> "must be absolute";
+      case PARENT_SEGMENT -> "must not contain '..'";
+      case NOT_FOUND -> "must be an existing directory";
+      case NOT_A_DIRECTORY -> "must be a directory";
+      case NOT_READABLE -> "must be a readable directory";
+      case SENSITIVE_LOCATION -> "must not be a system or personal folder";
+      case OVERLAPS_DATA_DIRECTORY -> "must not contain or be inside the DocGen data directory";
     };
   }
 

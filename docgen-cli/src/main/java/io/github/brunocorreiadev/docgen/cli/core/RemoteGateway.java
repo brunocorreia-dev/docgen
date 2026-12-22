@@ -4,17 +4,28 @@ import io.github.brunocorreiadev.docgen.api.error.ErrorCode;
 import io.github.brunocorreiadev.docgen.api.error.Problem;
 import io.github.brunocorreiadev.docgen.api.model.ApprovalDecision;
 import io.github.brunocorreiadev.docgen.api.model.InspectionView;
+import io.github.brunocorreiadev.docgen.api.model.MemoryStatusView;
+import io.github.brunocorreiadev.docgen.api.model.NoteCreate;
+import io.github.brunocorreiadev.docgen.api.model.NoteDetailView;
+import io.github.brunocorreiadev.docgen.api.model.NotePageView;
+import io.github.brunocorreiadev.docgen.api.model.NoteUpdate;
+import io.github.brunocorreiadev.docgen.api.model.NoteView;
 import io.github.brunocorreiadev.docgen.api.model.PlanView;
 import io.github.brunocorreiadev.docgen.api.model.ProjectCreate;
 import io.github.brunocorreiadev.docgen.api.model.ProjectPageView;
 import io.github.brunocorreiadev.docgen.api.model.ProjectView;
 import io.github.brunocorreiadev.docgen.api.model.RejectionDecision;
+import io.github.brunocorreiadev.docgen.api.model.SearchResultView;
 import io.github.brunocorreiadev.docgen.api.model.StatusView;
+import io.github.brunocorreiadev.docgen.api.model.SyncReportView;
 import io.github.brunocorreiadev.docgen.api.model.TaskPageView;
 import io.github.brunocorreiadev.docgen.api.model.TaskTransitionView;
 import io.github.brunocorreiadev.docgen.api.model.TaskView;
+import io.github.brunocorreiadev.docgen.api.model.VaultConnect;
+import io.github.brunocorreiadev.docgen.api.model.VaultConnectedView;
 import io.github.brunocorreiadev.docgen.api.model.VersionInfo;
 import io.github.brunocorreiadev.docgen.api.server.ServerDiscovery;
+import io.github.brunocorreiadev.docgen.backend.memory.MemoryCategory;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskState;
 import io.github.brunocorreiadev.docgen.cli.CliException;
 import io.github.brunocorreiadev.docgen.cli.ExitCodes;
@@ -219,6 +230,82 @@ public final class RemoteGateway implements Gateway {
   }
 
   @Override
+  public MemoryStatusView memoryStatus() {
+    return get("/memory", MemoryStatusView.class);
+  }
+
+  @Override
+  public VaultConnectedView connectVault(VaultConnect request) {
+    return write("PUT", "/memory/vault", request, VaultConnectedView.class);
+  }
+
+  @Override
+  public MemoryStatusView disconnectVault() {
+    return write("DELETE", "/memory/vault", null, MemoryStatusView.class);
+  }
+
+  @Override
+  public SyncReportView syncVault() {
+    return post("/memory/vault/sync", null, SyncReportView.class);
+  }
+
+  @Override
+  public SearchResultView searchMemory(
+      String text, UUID projectId, MemoryCategory category, int limit) {
+    Query query =
+        new Query()
+            .add("q", text)
+            .add("projectId", projectId)
+            .add("category", category)
+            .add("limit", limit);
+    return get("/memory/search" + query, SearchResultView.class);
+  }
+
+  @Override
+  public NotePageView notes(NoteFilter filter) {
+    Query query =
+        new Query()
+            .add("limit", filter.limit())
+            .add("projectId", filter.projectId())
+            .add("category", filter.category())
+            .add("state", filter.state())
+            .add("cursor", filter.cursor());
+    return get("/memory/notes" + query, NotePageView.class);
+  }
+
+  @Override
+  public List<NoteView> notesByIdPrefix(String prefix, int limit) {
+    Query query = new Query().add("idPrefix", prefix).add("limit", limit);
+    return get("/memory/notes" + query, NotePageView.class).items();
+  }
+
+  @Override
+  public NoteDetailView note(UUID id) {
+    return get("/memory/notes/" + id, NoteDetailView.class);
+  }
+
+  @Override
+  public NoteDetailView createNote(NoteCreate request) {
+    return post("/memory/notes", request, NoteDetailView.class);
+  }
+
+  @Override
+  public NoteDetailView updateNote(UUID id, NoteUpdate request) {
+    return write("PATCH", "/memory/notes/" + id, request, NoteDetailView.class);
+  }
+
+  @Override
+  public NoteDetailView approveNote(UUID id) {
+    return post("/memory/notes/" + id + "/approve", null, NoteDetailView.class);
+  }
+
+  /** 204 No Content: there is nothing to read. */
+  @Override
+  public void rejectNote(UUID id) {
+    write("POST", "/memory/notes/" + id + "/reject", null, null);
+  }
+
+  @Override
   public StatusView status() {
     return get("/system/status", StatusView.class);
   }
@@ -246,6 +333,14 @@ public final class RemoteGateway implements Gateway {
   }
 
   private <T> T post(String path, Object body, Class<T> type) {
+    return write("POST", path, body, type);
+  }
+
+  /**
+   * A request that changes something. A null {@code body} sends none; a null {@code type} expects
+   * none (204) and returns null.
+   */
+  private <T> T write(String method, String path, Object body, Class<T> type) {
     HttpRequest.BodyPublisher publisher;
     HttpRequest.Builder builder = request(path);
     if (body == null) {
@@ -254,7 +349,8 @@ public final class RemoteGateway implements Gateway {
       builder.header("Content-Type", "application/json");
       publisher = HttpRequest.BodyPublishers.ofByteArray(JSON.writeValueAsBytes(body));
     }
-    return send(builder.POST(publisher).build(), JSON.getTypeFactory().constructType(type));
+    JavaType answer = type == null ? null : JSON.getTypeFactory().constructType(type);
+    return send(builder.method(method, publisher).build(), answer);
   }
 
   private HttpRequest.Builder request(String path) {
@@ -279,6 +375,9 @@ public final class RemoteGateway implements Gateway {
     }
     int status = response.statusCode();
     if (status >= 200 && status < 300) {
+      if (type == null) {
+        return null;
+      }
       try {
         return JSON.readValue(response.body(), type);
       } catch (JacksonException e) {
@@ -369,7 +468,12 @@ public final class RemoteGateway implements Gateway {
           RESUME_CONFLICT,
           PROJECT_EXISTS,
           REPOSITORY_UNAVAILABLE,
-          TASK_ACTIVE ->
+          TASK_ACTIVE,
+          NOTE_EXISTS,
+          NOTE_CONFLICT,
+          NOTE_READ_ONLY,
+          VAULT_NOT_CONNECTED,
+          VAULT_UNAVAILABLE ->
           ExitCodes.CONFLICT;
       case DEPENDENCY_UNAVAILABLE, RATE_LIMITED, UNAUTHENTICATED, FORBIDDEN_ORIGIN ->
           ExitCodes.UNAVAILABLE;
@@ -403,6 +507,9 @@ public final class RemoteGateway implements Gateway {
 
   /** The same advice the CLI gives in process; the resource comes from the path asked for. */
   private static String hint(String code, String path, Problem problem) {
+    if (path.startsWith(API + "/memory")) {
+      return memoryHint(code, path, problem);
+    }
     boolean task = path.startsWith(API + "/tasks");
     return switch (code) {
       case "NOT_FOUND" ->
@@ -419,6 +526,13 @@ public final class RemoteGateway implements Gateway {
           "Put the repository back where it was registered and run the command again.";
       case "PROJECT_EXISTS" -> "Run 'docgen project list' to find it.";
       case "TASK_ACTIVE" -> "Cancel it with 'docgen task cancel <task>' first.";
+      default -> serverHint(code, problem);
+    };
+  }
+
+  /** Hints about the server itself, whatever the resource. */
+  private static String serverHint(String code, Problem problem) {
+    return switch (code) {
       case "RATE_LIMITED" -> "Wait a few seconds and run the command again.";
       case "DEPENDENCY_UNAVAILABLE" -> "Run 'docgen status' to see why.";
       case "UNAUTHENTICATED" ->
@@ -428,6 +542,30 @@ public final class RemoteGateway implements Gateway {
               ? "The server's log has the details under trace id " + problem.traceId() + "."
               : "The server's log has the details.";
       default -> null;
+    };
+  }
+
+  /**
+   * The hints of {@code ErrorReporter} for a {@code MemoryException}. A 404 on a note's path is
+   * about the note; on {@code /memory/notes} or {@code /memory/search} it can only be about the
+   * project the request named. {@code INVALID_STATE} gets no hint: its detail already says what to
+   * do ("disconnect it first", "this note is not a proposal").
+   */
+  private static String memoryHint(String code, String path, Problem problem) {
+    return switch (code) {
+      case "NOT_FOUND" ->
+          path.startsWith(API + "/memory/notes/")
+              ? MemoryHints.NOTE_NOT_FOUND
+              : "Run 'docgen project list' to see the registered projects.";
+      case "VALIDATION_FAILED" ->
+          path.equals(API + "/memory/vault") ? MemoryHints.INVALID_VAULT_PATH : null;
+      case "NOTE_EXISTS" -> MemoryHints.NOTE_EXISTS;
+      case "NOTE_CONFLICT" -> MemoryHints.NOTE_CONFLICT;
+      case "NOTE_READ_ONLY" -> MemoryHints.NOTE_READ_ONLY;
+      case "VAULT_NOT_CONNECTED" -> MemoryHints.VAULT_NOT_CONNECTED;
+      case "VAULT_UNAVAILABLE" -> MemoryHints.VAULT_UNAVAILABLE;
+      case "INVALID_STATE" -> null;
+      default -> serverHint(code, problem);
     };
   }
 

@@ -10,6 +10,7 @@ import tools.jackson.core.SerializableString;
 import tools.jackson.core.io.CharacterEscapes;
 import tools.jackson.core.io.SerializedString;
 import tools.jackson.core.json.JsonFactory;
+import tools.jackson.core.json.JsonWriteFeature;
 import tools.jackson.databind.SerializationFeature;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -32,6 +33,14 @@ public final class Output {
           .enable(SerializationFeature.INDENT_OUTPUT)
           .build();
 
+  /**
+   * The same documents in ASCII only, for an output that is not UTF-8 (a Linux process without a
+   * locale, a Windows console code page). Text there loses what it cannot show, as any program's
+   * does; a script reading JSON must get every character, so these go out as escapes.
+   */
+  private static final JsonMapper ASCII_JSON =
+      JSON.rebuild().enable(JsonWriteFeature.ESCAPE_NON_ASCII).build();
+
   private static final String RESET = "\u001B[0m";
 
   /** Text styles the CLI uses; each maps to one ANSI sequence. */
@@ -53,12 +62,21 @@ public final class Output {
   private final PrintWriter err;
   private final boolean json;
   private final boolean color;
+  private final JsonMapper mapper;
 
   public Output(PrintWriter out, PrintWriter err, boolean json, boolean color) {
+    this(out, err, json, color, false);
+  }
+
+  /**
+   * @param asciiJson whether JSON keeps to ASCII, because the streams cannot carry all of Unicode
+   */
+  public Output(PrintWriter out, PrintWriter err, boolean json, boolean color, boolean asciiJson) {
     this.out = Objects.requireNonNull(out, "out");
     this.err = Objects.requireNonNull(err, "err");
     this.json = json;
     this.color = color;
+    this.mapper = asciiJson ? ASCII_JSON : JSON;
   }
 
   /** Whether the user asked for {@code --output json}. */
@@ -68,7 +86,7 @@ public final class Output {
 
   /** Writes the value as one JSON document on standard output. */
   public void json(Object value) {
-    out.println(JSON.writeValueAsString(value));
+    out.println(mapper.writeValueAsString(value));
     out.flush();
   }
 
@@ -79,7 +97,7 @@ public final class Output {
    */
   public void jsonLine(Object value) {
     out.println(
-        JSON.writer().without(SerializationFeature.INDENT_OUTPUT).writeValueAsString(value));
+        mapper.writer().without(SerializationFeature.INDENT_OUTPUT).writeValueAsString(value));
     out.flush();
   }
 
@@ -186,7 +204,7 @@ public final class Output {
       error.put("message", message);
       error.put("hint", hint);
       error.put("exitCode", exitCode);
-      err.println(JSON.writeValueAsString(Map.of("error", error)));
+      err.println(mapper.writeValueAsString(Map.of("error", error)));
     } else {
       err.println(style(Style.RED, "error: ") + safe(message));
       if (hint != null) {

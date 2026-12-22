@@ -13,12 +13,15 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 import tools.jackson.databind.JsonNode;
@@ -38,6 +41,9 @@ class DocGenCliProcessTest {
 
   @TempDir Path dataDirectory;
   @TempDir Path workspace;
+
+  /** Variables the next runs of docgen get on top of the test's own. */
+  private final Map<String, String> environment = new HashMap<>();
 
   record Run(int exitCode, String out, String err) {}
 
@@ -67,6 +73,7 @@ class DocGenCliProcessTest {
     command.addAll(List.of(args));
     ProcessBuilder builder = new ProcessBuilder(command);
     builder.environment().put(CliContext.DATA_DIR_ENV, dataDirectory.toString());
+    builder.environment().putAll(environment);
     Process process = builder.start();
     process.getOutputStream().close();
     return process;
@@ -111,6 +118,40 @@ class DocGenCliProcessTest {
     JsonNode page = JSON.readTree(run.out());
     assertThat(page.get("items")).isEmpty();
     assertThat(dataDirectory.resolve("logs").resolve("docgen.log")).isNotEmptyFile();
+  }
+
+  /**
+   * Linux with no locale, as in many containers and cron jobs: the JVM can then neither read an
+   * accented argument nor name an accented file. DocGen refuses what it would damage, keeps the
+   * notes it read before, and its JSON still carries every character.
+   */
+  @Test
+  @EnabledOnOs(OS.LINUX)
+  void withoutAUtf8LocaleNothingIsDamagedAndTheVaultIsOnlyOutOfReach() throws Exception {
+    Path vault = Files.createDirectories(workspace.resolve("vault"));
+    Files.createDirectories(vault.resolve("Estudos"));
+    Files.writeString(vault.resolve("Estudos/Autenticação.md"), "Sessão com cookie.\n");
+    Run connected =
+        docgen("memory", "connect", vault.toString(), "--include-folder", "Estudos", "-o", "json");
+    assertThat(connected.exitCode()).as(connected.err()).isZero();
+
+    environment.put("LC_ALL", "C");
+    Run added =
+        docgen(
+            "memory", "add", "--category", "PRINCIPLE", "--title", "Decisão", "--body", "Curta.");
+    Run synced = docgen("memory", "sync");
+    Run found = docgen("memory", "search", "cookie", "-o", "json");
+
+    assertThat(added.exitCode()).isEqualTo(ExitCodes.USAGE);
+    assertThat(added.err()).contains("LC_ALL=C.UTF-8");
+    assertThat(synced.exitCode()).isEqualTo(ExitCodes.CONFLICT);
+    assertThat(synced.err()).contains("The vault cannot be used now", "LC_ALL=C.UTF-8");
+    assertThat(found.exitCode()).as(found.err()).isZero();
+    assertThat(found.out()).matches("\\p{ASCII}+");
+    JsonNode hits = JSON.readTree(found.out()).get("hits");
+    assertThat(hits).hasSize(1);
+    assertThat(hits.get(0).get("note").get("title").asString()).isEqualTo("Autenticação");
+    assertThat(hits.get(0).get("snippet").asString()).isEqualTo("Sessão com cookie.");
   }
 
   /**

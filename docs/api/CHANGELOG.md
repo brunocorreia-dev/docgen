@@ -4,6 +4,69 @@ Formato: cada versão lista o motivo, os endpoints afetados e se a mudança é c
 ([convenções §1](api-conventions.md#1-versão-e-compatibilidade)). Toda entrada é avisada ao
 responsável pelo Frontend antes do merge.
 
+## 0.3.0-draft — 2026-12-21 (fase B5)
+
+Vale a partir da mesclagem da `backend` na `main` (PR da B5). **Compatível:** só acrescenta
+operações, schemas e códigos de erro, e muda descrições. Nada que já existia mudou de formato.
+
+**Motivo:** a fase B5 implementa o Memory Engine (D-38 a D-41, D-45): notas no banco ou num vault
+do Obsidian, busca lexical e escrita controlada, com propostas dos agentes esperando aprovação.
+
+**Novas operações (tag `Memory`, todas `x-status: draft`):**
+
+| Operação | O que faz |
+|---|---|
+| `GET /memory` | Estado: o vault conectado (ou `null`) e a contagem de notas (`MemoryStatus`) |
+| `PUT /memory/vault` | Conecta um vault, ou muda as pastas lidas do vault conectado (`VaultConnect` → `VaultConnected`) |
+| `DELETE /memory/vault` | Desconecta o vault; nenhum arquivo é apagado (`MemoryStatus`) |
+| `POST /memory/vault/sync` | Lê o vault de novo (`SyncReport`) |
+| `GET /memory/search` | Busca lexical (BM25) nas notas ativas: `q` (1 a 500 caracteres), `projectId`, `category`, `limit` (1 a 50, padrão 10) |
+| `GET /memory/notes` | Lista paginada, a mudança mais recente primeiro: `projectId`, `category`, `state`, `idPrefix`, `limit` (1 a 100, padrão 20), `cursor` |
+| `POST /memory/notes` | Cria uma nota do usuário, ativa na hora (`NoteCreate` → `201` `NoteDetail`) |
+| `GET /memory/notes/{noteId}` | Uma nota com o texto (`NoteDetail`) |
+| `PATCH /memory/notes/{noteId}` | Muda título ou texto contra a versão lida: `baseHash` é obrigatório (`NoteUpdate`) |
+| `POST /memory/notes/{noteId}/approve` | Aprova uma proposta de um agente; uma revisão é aplicada à nota que ela revisa |
+| `POST /memory/notes/{noteId}/reject` | Recusa e apaga uma proposta (`204`) |
+
+**Pontos que o cliente precisa saber:**
+
+- `Note.contentHash` é o SHA-256 do **texto** da nota, sem o título. Mande-o como `baseHash` no
+  `PATCH`; se o texto mudou desde a leitura (no Obsidian, por outro cliente), a resposta é
+  `409 NOTE_CONFLICT` e nada muda. Duas mudanças só de título ao mesmo tempo não são detectadas.
+- `idPrefix` em `GET /memory/notes` acha uma nota pelo começo do id, sem diferença entre maiúsculas
+  e minúsculas, como o parâmetro de mesmo nome em `GET /tasks`.
+- Uma nota lida de uma pasta do vault fora de `DocGen/` tem `managed: false` e `category: null`
+  quando o arquivo não tem o cabeçalho do DocGen. O `PATCH` nela responde `409 NOTE_READ_ONLY`.
+- Propostas (`state: PROPOSED`) não aparecem na busca. Uma proposta de mudança tem `revisionOf` com o
+  id da nota que ela muda.
+
+**Novos códigos de erro, todos `409`:** `NOTE_EXISTS` (mesma categoria, projeto e título de outra
+nota), `NOTE_CONFLICT`, `NOTE_READ_ONLY`, `VAULT_NOT_CONNECTED` e `VAULT_UNAVAILABLE` (o
+vault não pode ser usado agora; o `detail` diz o motivo). Um caminho de vault recusado é `400 VALIDATION_FAILED`, com o campo
+`path` ou `includedFolders`. O vault indisponível é `409`, não `503`: ver
+[convenções §3](api-conventions.md#3-métodos-e-códigos-http).
+
+**Mudanças de descrição em operações que já existiam:**
+
+- `DELETE /projects/{projectId}`: também apaga as notas do projeto no catálogo da memória. Os
+  arquivos do vault ficam; a próxima leitura do vault os lista de novo, sem projeto.
+- `GET /system/status`: o componente `memory` deixa de ser sempre `DISABLED`. Sem vault, continua
+  `DISABLED` ("No vault connected; notes are stored in the local database."), o que não é falha e
+  não baixa o estado geral. Com vault, é `UP`; com o vault inacessível, `DEGRADED`. O schema não
+  mudou.
+- Resposta `Conflict`: lista os cinco códigos novos.
+
+**Sem mudança no contrato:** os records Java dos corpos de `PATCH /projects/{projectId}` e
+`PATCH /memory/notes/{noteId}` geravam um campo `empty` a mais e `null` nos campos ausentes, que o
+servidor recusa. Foi corrigido antes de algum comando da CLI usar esses corpos, e o Frontend não é
+afetado. O teste de conformidade agora confere também os corpos de requisição.
+
+**Ainda não:** mudanças na memória não geram eventos SSE. Os eventos `memory.*` entram na B7, com o
+Memory Agent; até lá, a GUI atualiza a memória lendo de novo depois de cada ação.
+
+**Para o Frontend:** gerar de novo o cliente TypeScript; incluir os cinco códigos novos no
+tratamento de `409`; tratar `memory: DISABLED` como estado normal, não como alerta.
+
 ## 0.2.0-draft — 2026-12-21 (fase B4)
 
 Vale a partir da mesclagem da `backend` na `main` (PR da B4).

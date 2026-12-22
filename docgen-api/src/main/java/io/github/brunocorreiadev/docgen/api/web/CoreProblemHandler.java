@@ -5,6 +5,7 @@ import io.github.brunocorreiadev.docgen.api.error.Problem;
 import io.github.brunocorreiadev.docgen.api.error.Problem.FieldError;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineUnavailableException;
 import io.github.brunocorreiadev.docgen.backend.files.RepositoryPathException;
+import io.github.brunocorreiadev.docgen.backend.memory.MemoryException;
 import io.github.brunocorreiadev.docgen.backend.persistence.DatabaseKeyException;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskException;
 import io.github.brunocorreiadev.docgen.backend.workspace.WorkspaceException;
@@ -90,26 +91,81 @@ class CoreProblemHandler {
     };
   }
 
-  /** Only project registration takes a path, so the field is always {@code path}. */
-  @ExceptionHandler(RepositoryPathException.class)
-  ResponseEntity<Problem> repositoryPath(RepositoryPathException e, HttpServletRequest request) {
+  @ExceptionHandler(MemoryException.class)
+  ResponseEntity<Problem> memory(MemoryException e, HttpServletRequest request) {
+    return switch (e.reason()) {
+      case NOTE_NOT_FOUND -> problem(ErrorCode.NOT_FOUND, "No such note.", request);
+      case INVALID_INPUT ->
+          problem(ErrorCode.VALIDATION_FAILED, "Invalid input: " + detail(e) + ".", request);
+      // The existing note's id is in the detail: the client can open it instead of a copy.
+      case NOTE_EXISTS ->
+          problem(
+              ErrorCode.NOTE_EXISTS,
+              "A note with this category, project and title exists: "
+                  + e.noteIds().stream().map(Object::toString).findFirst().orElse("unknown")
+                  + ".",
+              request);
+      case NOTE_CONFLICT ->
+          problem(
+              ErrorCode.NOTE_CONFLICT,
+              "Not applied: " + detail(e) + ". Read the note again before changing it.",
+              request);
+      case NOTE_READ_ONLY ->
+          problem(
+              ErrorCode.NOTE_READ_ONLY,
+              "DocGen does not change this note: " + detail(e) + ".",
+              request);
+      case INVALID_STATE ->
+          problem(ErrorCode.INVALID_STATE, "Not allowed now: " + detail(e) + ".", request);
+      case VAULT_NOT_CONNECTED ->
+          problem(ErrorCode.VAULT_NOT_CONNECTED, "No vault is connected.", request);
+      case VAULT_UNAVAILABLE ->
+          problem(
+              ErrorCode.VAULT_UNAVAILABLE,
+              "The vault cannot be used now: " + detail(e) + ".",
+              request);
+      case INVALID_VAULT_PATH -> invalidVaultPath(e, request);
+    };
+  }
+
+  /**
+   * A refused vault path is worded as a refused repository path; a refused included folder keeps
+   * the Core's detail, which names the folder the user sent.
+   */
+  private static ResponseEntity<Problem> invalidVaultPath(
+      MemoryException e, HttpServletRequest request) {
+    String field = e.field() == MemoryException.Field.INCLUDED_FOLDERS ? "includedFolders" : "path";
     String message =
-        switch (e.problem()) {
-          case EMPTY -> "must not be empty";
-          case INVALID -> "is not a valid path";
-          case RELATIVE -> "must be absolute";
-          case PARENT_SEGMENT -> "must not contain '..'";
-          case NOT_FOUND -> "must be an existing directory";
-          case NOT_A_DIRECTORY -> "must be a directory";
-          case NOT_READABLE -> "must be a readable directory";
-          case SENSITIVE_LOCATION -> "must not be a system or personal folder";
-          case OVERLAPS_DATA_DIRECTORY -> "must not contain or be inside the DocGen data directory";
-        };
+        e.getCause() instanceof RepositoryPathException refused ? pathMessage(refused) : detail(e);
     return ProblemExceptionHandler.problem(
         ErrorCode.VALIDATION_FAILED,
         "One or more fields are invalid.",
-        List.of(new FieldError("path", message)),
+        List.of(new FieldError(field, message)),
         request);
+  }
+
+  /** Only project registration takes a path, so the field is always {@code path}. */
+  @ExceptionHandler(RepositoryPathException.class)
+  ResponseEntity<Problem> repositoryPath(RepositoryPathException e, HttpServletRequest request) {
+    return ProblemExceptionHandler.problem(
+        ErrorCode.VALIDATION_FAILED,
+        "One or more fields are invalid.",
+        List.of(new FieldError("path", pathMessage(e))),
+        request);
+  }
+
+  private static String pathMessage(RepositoryPathException e) {
+    return switch (e.problem()) {
+      case EMPTY -> "must not be empty";
+      case INVALID -> "is not a valid path";
+      case RELATIVE -> "must be absolute";
+      case PARENT_SEGMENT -> "must not contain '..'";
+      case NOT_FOUND -> "must be an existing directory";
+      case NOT_A_DIRECTORY -> "must be a directory";
+      case NOT_READABLE -> "must be a readable directory";
+      case SENSITIVE_LOCATION -> "must not be a system or personal folder";
+      case OVERLAPS_DATA_DIRECTORY -> "must not contain or be inside the DocGen data directory";
+    };
   }
 
   @ExceptionHandler(EngineUnavailableException.class)

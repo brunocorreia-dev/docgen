@@ -1,12 +1,26 @@
 package io.github.brunocorreiadev.docgen.cli.core;
 
 import io.github.brunocorreiadev.docgen.api.model.InspectionView;
+import io.github.brunocorreiadev.docgen.api.model.MemoryStatusView;
+import io.github.brunocorreiadev.docgen.api.model.NoteCreate;
+import io.github.brunocorreiadev.docgen.api.model.NoteDetailView;
+import io.github.brunocorreiadev.docgen.api.model.NotePageView;
+import io.github.brunocorreiadev.docgen.api.model.NoteUpdate;
+import io.github.brunocorreiadev.docgen.api.model.NoteView;
 import io.github.brunocorreiadev.docgen.api.model.PlanView;
 import io.github.brunocorreiadev.docgen.api.model.ProjectView;
+import io.github.brunocorreiadev.docgen.api.model.SearchResultView;
 import io.github.brunocorreiadev.docgen.api.model.StatusView;
+import io.github.brunocorreiadev.docgen.api.model.SyncReportView;
 import io.github.brunocorreiadev.docgen.api.model.TaskPageView;
 import io.github.brunocorreiadev.docgen.api.model.TaskTransitionView;
 import io.github.brunocorreiadev.docgen.api.model.TaskView;
+import io.github.brunocorreiadev.docgen.api.model.VaultConnect;
+import io.github.brunocorreiadev.docgen.api.model.VaultConnectedView;
+import io.github.brunocorreiadev.docgen.backend.memory.MemoryCategory;
+import io.github.brunocorreiadev.docgen.backend.memory.MemorySearch;
+import io.github.brunocorreiadev.docgen.backend.memory.MemoryService;
+import io.github.brunocorreiadev.docgen.backend.memory.NoteQuery;
 import io.github.brunocorreiadev.docgen.backend.system.SystemStatusService;
 import io.github.brunocorreiadev.docgen.backend.tasks.ApprovalKind;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskQuery;
@@ -131,6 +145,80 @@ public final class LocalGateway implements Gateway {
   }
 
   @Override
+  public MemoryStatusView memoryStatus() {
+    return MemoryStatusView.of(memory().status());
+  }
+
+  @Override
+  public VaultConnectedView connectVault(VaultConnect request) {
+    return VaultConnectedView.of(memory().connect(request.connection()));
+  }
+
+  @Override
+  public MemoryStatusView disconnectVault() {
+    return MemoryStatusView.of(memory().disconnect());
+  }
+
+  @Override
+  public SyncReportView syncVault() {
+    return SyncReportView.of(memory().sync());
+  }
+
+  @Override
+  public SearchResultView searchMemory(
+      String text, UUID projectId, MemoryCategory category, int limit) {
+    return SearchResultView.of(memory().search(new MemorySearch(text, projectId, category, limit)));
+  }
+
+  @Override
+  public NotePageView notes(NoteFilter filter) {
+    return NotePageView.of(
+        memory()
+            .list(
+                new NoteQuery(
+                    filter.projectId(),
+                    filter.category(),
+                    filter.state(),
+                    null,
+                    filter.limit(),
+                    filter.cursor())));
+  }
+
+  @Override
+  public List<NoteView> notesByIdPrefix(String prefix, int limit) {
+    return memory().findByIdPrefix(prefix, limit).stream().map(NoteView::of).toList();
+  }
+
+  @Override
+  public NoteDetailView note(UUID id) {
+    return NoteDetailView.of(memory().get(id));
+  }
+
+  /**
+   * The request DTOs carry the API's Bean Validation, which does not run here; the Core checks the
+   * same limits (and the commands check the formats the Core cannot tell apart, such as a hash).
+   */
+  @Override
+  public NoteDetailView createNote(NoteCreate request) {
+    return NoteDetailView.of(memory().create(request.content()));
+  }
+
+  @Override
+  public NoteDetailView updateNote(UUID id, NoteUpdate request) {
+    return NoteDetailView.of(memory().update(id, request.change()));
+  }
+
+  @Override
+  public NoteDetailView approveNote(UUID id) {
+    return NoteDetailView.of(memory().approve(id));
+  }
+
+  @Override
+  public void rejectNote(UUID id) {
+    memory().reject(id);
+  }
+
+  @Override
   public StatusView status() {
     return StatusView.of(core.service(SystemStatusService.class).status());
   }
@@ -146,5 +234,9 @@ public final class LocalGateway implements Gateway {
 
   private TaskService tasks() {
     return core.service(TaskService.class);
+  }
+
+  private MemoryService memory() {
+    return core.service(MemoryService.class);
   }
 }

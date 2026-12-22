@@ -2,6 +2,7 @@ package io.github.brunocorreiadev.docgen.cli;
 
 import io.github.brunocorreiadev.docgen.cli.command.AnalyzeCommand;
 import io.github.brunocorreiadev.docgen.cli.command.InitCommand;
+import io.github.brunocorreiadev.docgen.cli.command.MemoryCommand;
 import io.github.brunocorreiadev.docgen.cli.command.PlanCommand;
 import io.github.brunocorreiadev.docgen.cli.command.ProjectCommand;
 import io.github.brunocorreiadev.docgen.cli.command.ServeCommand;
@@ -37,6 +38,7 @@ import picocli.CommandLine.Spec;
       AnalyzeCommand.class,
       TaskCommand.class,
       PlanCommand.class,
+      MemoryCommand.class,
       StatusCommand.class,
       ServeCommand.class,
       HelpCommand.class

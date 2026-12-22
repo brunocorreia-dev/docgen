@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.github.brunocorreiadev.docgen.backend.BackendContext;
 import io.github.brunocorreiadev.docgen.backend.ai.AiTestBackend;
 import io.github.brunocorreiadev.docgen.backend.engine.TestEngines;
+import io.github.brunocorreiadev.docgen.backend.memory.MemoryService;
+import io.github.brunocorreiadev.docgen.backend.memory.VaultConnection;
 import io.github.brunocorreiadev.docgen.backend.persistence.KeyProtection;
 import io.github.brunocorreiadev.docgen.backend.system.ComponentStatus.Component;
 import io.github.brunocorreiadev.docgen.backend.system.ComponentStatus.State;
@@ -36,7 +38,12 @@ class SystemStatusServiceTest {
           .isEqualTo(vaultBySystem ? State.UP : State.DEGRADED);
       assertThat(status.component(Component.ENGINE).state()).isEqualTo(State.DISABLED);
       assertThat(status.component(Component.MODEL_PROVIDER).state()).isEqualTo(State.DISABLED);
-      assertThat(status.component(Component.MEMORY).state()).isEqualTo(State.DISABLED);
+      assertThat(status.component(Component.MEMORY))
+          .isEqualTo(
+              new ComponentStatus(
+                  Component.MEMORY,
+                  State.DISABLED,
+                  "No vault connected; notes are stored in the local database."));
       assertThat(status.overall()).isEqualTo(vaultBySystem ? Overall.UP : Overall.DEGRADED);
       assertThat(status.projects()).isZero();
       assertThat(status.activeTasks()).isZero();
@@ -99,6 +106,27 @@ class SystemStatusServiceTest {
       assertThat(status.component(Component.ENGINE).detail()).startsWith("version ");
       assertThat(status.component(Component.MODEL_PROVIDER).state()).isEqualTo(State.UP);
       assertThat(status.component(Component.MODEL_PROVIDER).detail()).isNotBlank();
+    }
+  }
+
+  @Test
+  void aConnectedVaultIsUpAndAnUnreachableOneIsDegraded() throws Exception {
+    try (BackendContext backend = BackendContext.start(temp.resolve("data"))) {
+      Path vault = Files.createDirectories(temp.resolve("vault"));
+      backend
+          .bean(MemoryService.class)
+          .connect(new VaultConnection(vault.toString(), List.of(), false));
+      SystemStatusService service = backend.bean(SystemStatusService.class);
+
+      assertThat(service.status().component(Component.MEMORY))
+          .isEqualTo(new ComponentStatus(Component.MEMORY, State.UP, null));
+
+      // An unplugged disk: the memory still answers from its catalog, so it is not DOWN.
+      Files.move(vault, temp.resolve("away"));
+      SystemStatus status = service.status();
+      assertThat(status.component(Component.MEMORY).state()).isEqualTo(State.DEGRADED);
+      assertThat(status.component(Component.MEMORY).detail()).contains("cannot be reached");
+      assertThat(status.overall()).isEqualTo(Overall.DEGRADED);
     }
   }
 

@@ -254,6 +254,39 @@ interfaces.
 **Testes:** vault temporário real (sem Obsidian), symlinks e caminhos fora do namespace, nota editada
 pelo usuário, nomes Unicode e caminhos do Windows, busca com ranking esperado.
 
+**Situação em 2026-12-21:** o modelo das notas, o frontmatter e a escrita controlada estão na
+[D-45](../architecture/architecture-decisions.md#d-45).
+
+| Tarefa | Situação |
+|---|---|
+| B5-T1 | **Feito.** Migração V7 (`memory_source`, `memory_note`, `memory_index_term`), SPI `MemoryProvider` e provedor interno. A memória funciona sem vault |
+| B5-T2 | **Feito.** Vault por `connect`, `disconnect` e `sync`; escrita só em `DocGen/`, atômica e contra o hash da última versão lida; as propriedades que o usuário pôs no frontmatter sobrevivem; pastas fora de `DocGen/` só por opt-in e só leitura. Um vault inacessível não derruba a busca, que responde com a última leitura |
+| B5-T3 | **Feito.** BM25 no H2, sem diferença de acento e maiúscula. A leitura do vault é incremental, por tamanho e data de modificação e depois por hash |
+| B5-T4 | **Feito.** 11 operações em `/api/v1/memory` (contrato `0.3.0-draft`) e 11 comandos `docgen memory`, com a mesma resposta em processo e pelo servidor. O `status` do sistema mostra a memória |
+| B5-T5 | **Feito, sem uso ainda.** Propostas, aprovação, recusa e categorias automáticas estão prontas e testadas, mas nenhum agente escreve na memória antes da B7 |
+
+Fica para depois:
+
+- a busca de notas parecidas antes de criar, prevista na arquitetura §7.3: hoje só o título igual na
+  mesma categoria e projeto é recusado. Entra na B7, com o Memory Agent, que é quem cria notas sem o
+  usuário olhar a lista antes;
+- o hash de versão cobre só o texto da nota: duas mudanças de título ao mesmo tempo não são
+  detectadas, e vale a última. Cobrir o título muda o significado de `contentHash` no contrato, então
+  precisa ser combinado com o Frontend;
+- eventos `memory.*` no SSE e a origem `TASK` das notas (B7);
+- apagar notas, que precisa de um fluxo de confirmação próprio (D-45, item 8);
+- a memória no contexto dos modelos (B7).
+
+Testes: 476 no backend, 189 na API e 176 na CLI, sem falhas. Os 5 ignorados no backend são os
+mesmos da B3. O vault dos testes é uma pasta real, com links simbólicos, arquivos mudados por fora,
+nomes com acento e nomes reservados do Windows. O Obsidian em si não foi usado em nenhum teste.
+
+Rodar o jar da CLI à mão, num contêiner sem locale, mostrou três falhas que os testes não
+pegavam, corrigidas na B5: um texto com acento passado como argumento era gravado trocado, sem aviso;
+`-o json` perdia os caracteres que o terminal não representa; e um único arquivo com acento no vault
+derrubava todos os comandos de memória. Agora há um teste que roda a CLI num processo real sem locale,
+e os testes no Linux rodam em UTF-8.
+
 ### B6 — Knowledge Engine
 
 | Tarefa | Entrega |
@@ -309,7 +342,7 @@ no meio da execução e retomada.
 | `docgen analyze` | B2 | `AnalysisService` |
 | `docgen task list/show/history/cancel/resume` | B3 | `OperationState` e `InterruptedOperationsRecovery` (modelo) |
 | `docgen plan show/approve/reject` | B3 | — |
-| `docgen memory status/connect/search` | B5 | — |
+| `docgen memory status/connect/disconnect/sync/search/list/show/add/edit/approve/reject` | B5 | — |
 | `docgen architecture` | B6 | `AnalysisService` + snapshot novo |
 | `docgen plan "<pedido>"` | B7 | — |
 | `docgen execute/review/debug <id>` | B7 | `AuthorizedWriter`, `DocumentService` |

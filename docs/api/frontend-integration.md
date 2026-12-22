@@ -3,7 +3,7 @@
 | Campo | Valor |
 |---|---|
 | Documento | Como a GUI Web consome a API local |
-| Status | **Rascunho** (contrato `0.2.0-draft`) |
+| Status | **Rascunho** (contrato `0.3.0-draft`) |
 | Data | 2026-12-21 |
 | Público | Responsável pelo Frontend (Antigravity) |
 | Relacionados | [openapi.yaml](openapi.yaml), [Convenções](api-conventions.md), [Changelog do contrato](CHANGELOG.md), [Arquitetura de destino](../architecture/target-architecture.md) |
@@ -12,12 +12,13 @@
 
 | Parte | Estado |
 |---|---|
-| Contrato `openapi.yaml` (System, Projects, Tasks, Agents, Events) | **Rascunho** publicado; pode mudar até ser marcado como estável |
-| Servidor `docgen serve` | **Implementado (B4).** Serve System, Session, Projects, Tasks e Events (SSE) em `http://127.0.0.1:7311` |
+| Contrato `openapi.yaml` (System, Projects, Tasks, Agents, Events, Memory) | **Rascunho** publicado; pode mudar até ser marcado como estável |
+| Servidor `docgen serve` | **Implementado (B4, B5).** Serve System, Session, Projects, Tasks, Events (SSE) e Memory em `http://127.0.0.1:7311` |
 | Agents | Está no contrato como `x-status: planned`: `GET /agents` responde `404` até os agentes existirem (B7) |
 | `docgen ui` (abre o navegador com o código de sessão) e a GUI servida pelo Java | Ainda não implementado (B9). Até lá, use a sessão de desenvolvimento da seção 2.1 |
 | Regras das tarefas (estados, aprovação, cancelamento, retomada) | Implementadas no Core (B3) e servidas pelos endpoints de Tasks com os mesmos códigos de erro. Nenhuma tarefa é criada por pedido antes da B7: `POST /tasks` está como `x-status: planned` e responde `405` |
-| Memory, Architecture, Executions, Models | Ainda não estão no contrato; entram nas fases B5 a B8 |
+| Memory | **Implementado (B5).** Estado, vault, busca, notas e propostas (seção 8). Ainda sem eventos SSE: eles chegam na B7 |
+| Architecture, Executions, Models | Ainda não estão no contrato; entram nas fases B6 a B8 |
 
 Os testes de conformidade do backend conferem cada resposta do servidor contra o `openapi.yaml`.
 Os exemplos do contrato continuam servindo de dados de mock para os testes da GUI.
@@ -100,6 +101,11 @@ mesmo cabeçalho.
 | `RESUME_CONFLICT` | Mostra o `detail` (os arquivos que mudaram). A tarefa continua `FAILED`; a saída é restaurar os arquivos ou cancelar |
 | `DEPENDENCY_UNAVAILABLE` | Mostra qual componente está fora (`GET /system/status`) |
 | `RATE_LIMITED` | Espera o `Retry-After` |
+| `NOTE_EXISTS` | Já existe nota com a mesma categoria, projeto e título: oferece abrir a existente (o id está no `detail`) |
+| `NOTE_CONFLICT` | O texto da nota mudou desde a leitura: recarrega a nota e mostra a versão nova antes de deixar salvar de novo |
+| `NOTE_READ_ONLY` | A nota é do usuário, fora de `DocGen/` no vault: desabilita a edição dela |
+| `VAULT_NOT_CONNECTED` | Oferece conectar um vault |
+| `VAULT_UNAVAILABLE` | Mostra que o vault não pode ser usado agora e o motivo, que vem no `detail`; a busca continua funcionando com a última leitura |
 
 ## 5. Eventos em tempo real (SSE)
 
@@ -188,3 +194,28 @@ Não decida transições no cliente: chame a ação e use a resposta (ou `409 IN
 2. O [CHANGELOG](CHANGELOG.md) diz o motivo, os endpoints afetados e se a mudança é compatível.
 3. Os exemplos do contrato são atualizados junto.
 4. O responsável pelo Frontend é avisado antes do merge.
+
+## 8. Memória
+
+A memória funciona sem vault: as notas ficam no banco do DocGen. Com um vault do Obsidian
+conectado, as notas do DocGen viram arquivos em `DocGen/` no vault, e as pastas incluídas pelo
+usuário são lidas sem nunca serem mudadas.
+
+- **Estado.** `GET /memory` diz se há vault (`vault: null` quando não há), se a pasta está
+  acessível (`vault.available`) e quantas notas há (`notes.active`, `notes.proposed` e onde ficam).
+  `memory: DISABLED` em `GET /system/status` é o estado normal sem vault, não um alerta.
+- **Editar sem perder mudança.** Leia a nota com `GET /memory/notes/{noteId}` e mande o
+  `contentHash` lido como `baseHash` no `PATCH`. Se o usuário mudou a nota no Obsidian nesse meio
+  tempo, a resposta é `409 NOTE_CONFLICT` e nada muda. O hash cobre só o texto, não o título.
+- **Só leitura.** Uma nota com `managed: false` não pode ser editada pelo DocGen; o `PATCH` nela
+  responde `409 NOTE_READ_ONLY`. `editedOutside: true` diz que o usuário mudou no Obsidian uma nota
+  que o DocGen escreveu: ela continua editável.
+- **Propostas.** O que um agente escreve chega como `state: PROPOSED` e espera o usuário decidir com
+  `POST .../approve` ou `POST .../reject` (este apaga a proposta). `GET /memory/notes?state=PROPOSED`
+  lista as pendentes. Uma proposta com `revisionOf` muda a nota indicada; ao ser aprovada, quem fica é
+  a nota original, com o texto novo.
+- **Busca.** `GET /memory/search?q=...` acha só notas ativas, pelas palavras. `snippet` e `body` são
+  texto do usuário ou do modelo: **dados não confiáveis**, exiba como texto, nunca como HTML ou
+  Markdown renderizado sem sanitização.
+- **Atualização da tela.** Até a B7 não há eventos `memory.*`: depois de cada ação, leia de novo o
+  que mudou.

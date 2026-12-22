@@ -10,22 +10,36 @@ import io.github.brunocorreiadev.docgen.api.TestServer;
 import io.github.brunocorreiadev.docgen.api.model.ApprovalDecision;
 import io.github.brunocorreiadev.docgen.api.model.EventView;
 import io.github.brunocorreiadev.docgen.api.model.InspectionView;
+import io.github.brunocorreiadev.docgen.api.model.MemoryStatusView;
+import io.github.brunocorreiadev.docgen.api.model.NoteCreate;
+import io.github.brunocorreiadev.docgen.api.model.NoteDetailView;
+import io.github.brunocorreiadev.docgen.api.model.NotePageView;
+import io.github.brunocorreiadev.docgen.api.model.NoteUpdate;
+import io.github.brunocorreiadev.docgen.api.model.NoteView;
 import io.github.brunocorreiadev.docgen.api.model.PlanView;
 import io.github.brunocorreiadev.docgen.api.model.ProjectCreate;
 import io.github.brunocorreiadev.docgen.api.model.ProjectPageView;
 import io.github.brunocorreiadev.docgen.api.model.ProjectUpdate;
 import io.github.brunocorreiadev.docgen.api.model.ProjectView;
 import io.github.brunocorreiadev.docgen.api.model.RejectionDecision;
+import io.github.brunocorreiadev.docgen.api.model.SearchResultView;
 import io.github.brunocorreiadev.docgen.api.model.StatusView;
+import io.github.brunocorreiadev.docgen.api.model.SyncReportView;
 import io.github.brunocorreiadev.docgen.api.model.TaskPageView;
 import io.github.brunocorreiadev.docgen.api.model.TaskTransitionView;
 import io.github.brunocorreiadev.docgen.api.model.TaskView;
+import io.github.brunocorreiadev.docgen.api.model.VaultConnect;
+import io.github.brunocorreiadev.docgen.api.model.VaultConnectedView;
 import io.github.brunocorreiadev.docgen.api.model.VersionInfo;
 import io.github.brunocorreiadev.docgen.api.security.ApiCredentials;
 import io.github.brunocorreiadev.docgen.api.system.ApiVersion;
 import io.github.brunocorreiadev.docgen.api.system.Health;
 import io.github.brunocorreiadev.docgen.backend.audit.Actor;
 import io.github.brunocorreiadev.docgen.backend.events.EventLog;
+import io.github.brunocorreiadev.docgen.backend.memory.MemoryCategory;
+import io.github.brunocorreiadev.docgen.backend.memory.MemoryService;
+import io.github.brunocorreiadev.docgen.backend.memory.NoteContent;
+import io.github.brunocorreiadev.docgen.backend.memory.NoteDetail;
 import io.github.brunocorreiadev.docgen.backend.tasks.CheckpointDraft;
 import io.github.brunocorreiadev.docgen.backend.tasks.PlanDraft;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskService;
@@ -93,6 +107,19 @@ class ContractConformanceTest {
           Map.entry("Plan", PlanView.class),
           Map.entry("ApprovalDecision", ApprovalDecision.class),
           Map.entry("RejectionDecision", RejectionDecision.class),
+          Map.entry("Note", NoteView.class),
+          Map.entry("NoteDetail", NoteDetailView.class),
+          Map.entry("NotePage", NotePageView.class),
+          Map.entry("NoteCreate", NoteCreate.class),
+          Map.entry("NoteUpdate", NoteUpdate.class),
+          Map.entry("SearchResult", SearchResultView.class),
+          Map.entry("SearchHit", SearchResultView.SearchHitView.class),
+          Map.entry("MemoryStatus", MemoryStatusView.class),
+          Map.entry("Vault", MemoryStatusView.VaultView.class),
+          Map.entry("NoteCounts", MemoryStatusView.NoteCountsView.class),
+          Map.entry("VaultConnect", VaultConnect.class),
+          Map.entry("VaultConnected", VaultConnectedView.class),
+          Map.entry("SyncReport", SyncReportView.class),
           Map.entry("Event", EventView.class));
 
   private static final Pattern REF = Pattern.compile("#/components/schemas/(\\w+)");
@@ -191,6 +218,7 @@ class ContractConformanceTest {
       system();
       UUID project = projects();
       tasks(project);
+      memory(project);
       events();
     }
 
@@ -398,6 +426,66 @@ class ContractConformanceTest {
           .forEach(problems::add);
     }
 
+    private void memory(UUID project) throws IOException {
+      // Without a vault: the notes are kept in the database, and there is nothing to sync or drop.
+      call("GET", "/memory", 200, null);
+      call("POST", "/memory/vault/sync", 409, null);
+      call("DELETE", "/memory/vault", 409, null);
+
+      Path vault = Files.createDirectories(temp.resolve("vault"));
+      Path other = Files.createDirectories(temp.resolve("other-vault"));
+      call("PUT", "/memory/vault", 400, "{\"path\":\"relative/vault\"}");
+      call("PUT", "/memory/vault", 400, vaultBody(vault, "\"../outside\""));
+      call("PUT", "/memory/vault", 200, vaultBody(vault, null));
+      call("PUT", "/memory/vault", 409, vaultBody(other, null)); // another vault is connected
+
+      String decision = noteBody("DECISION", project, "Keep H2", "Embedded, no server to run.");
+      JsonNode created = call("POST", "/memory/notes", 201, decision);
+      UUID note = id(created);
+      call("POST", "/memory/notes", 409, decision);
+      call("POST", "/memory/notes", 400, noteBody("NOPE", project, "Bad category", "x"));
+      call("POST", "/memory/notes", 400, noteBody("DECISION", null, "No project", "x"));
+      call("POST", "/memory/notes", 404, noteBody("DECISION", UUID.randomUUID(), "Lost", "x"));
+
+      call("GET", "/memory/notes", 200, null);
+      call(
+          "GET",
+          "/memory/notes?projectId=" + project + "&category=DECISION&state=ACTIVE",
+          200,
+          null);
+      call("GET", "/memory/notes?idPrefix=" + note.toString().substring(0, 8), 200, null);
+      call("GET", "/memory/notes?limit=0", 400, null);
+      call("GET", "/memory/notes?idPrefix=zz", 400, null);
+      call("GET", "/memory/notes/{noteId}", 200, null, note);
+      call("GET", "/memory/notes/{noteId}", 404, null, UUID.randomUUID());
+
+      String read = created.get("contentHash").asString();
+      String change = "{\"body\":\"Embedded and encrypted.\",\"baseHash\":\"" + read + "\"}";
+      call("PATCH", "/memory/notes/{noteId}", 200, change, note);
+      call("PATCH", "/memory/notes/{noteId}", 409, change, note); // read before the change
+      call("PATCH", "/memory/notes/{noteId}", 400, "{\"baseHash\":\"" + read + "\"}", note);
+      call("PATCH", "/memory/notes/{noteId}", 404, change, UUID.randomUUID());
+
+      call("GET", "/memory/search?q=encrypted&projectId=" + project, 200, null);
+      call("GET", "/memory/search", 400, null);
+      call("GET", "/memory/search?q=h2&limit=51", 400, null);
+
+      // Proposals come from agents (B7 drives them through tasks); the user decides on them here.
+      MemoryService memory = server.bean(MemoryService.class);
+      UUID approved = proposal(memory, project, "Cache the inspection").info().id();
+      UUID rejected = proposal(memory, project, "Drop the audit log").info().id();
+      call("POST", "/memory/notes/{noteId}/approve", 200, null, approved);
+      call("POST", "/memory/notes/{noteId}/approve", 409, null, approved); // now a note
+      call("POST", "/memory/notes/{noteId}/approve", 404, null, UUID.randomUUID());
+      call("POST", "/memory/notes/{noteId}/reject", 204, null, rejected);
+      call("POST", "/memory/notes/{noteId}/reject", 404, null, rejected); // a rejection deletes it
+      call("POST", "/memory/notes/{noteId}/reject", 409, null, note);
+
+      call("POST", "/memory/vault/sync", 200, null);
+      call("GET", "/memory", 200, null);
+      call("DELETE", "/memory/vault", 200, null);
+    }
+
     private String newProjectBody() throws IOException {
       return "{\"path\":" + JSON.writeValueAsString(newRepository().toString()) + "}";
     }
@@ -405,6 +493,29 @@ class ContractConformanceTest {
     private Path newRepository() throws IOException {
       return Files.createDirectories(temp.resolve("repos").resolve("r" + repositories++));
     }
+  }
+
+  private static String vaultBody(Path vault, String includedFolder) {
+    String folders = includedFolder == null ? "" : ",\"includedFolders\":[" + includedFolder + "]";
+    return "{\"path\":" + JSON.writeValueAsString(vault.toString()) + folders + "}";
+  }
+
+  private static String noteBody(String category, UUID project, String title, String body) {
+    String projectId = project == null ? "" : ",\"projectId\":\"" + project + "\"";
+    return "{\"category\":\""
+        + category
+        + "\""
+        + projectId
+        + ",\"title\":"
+        + JSON.writeValueAsString(title)
+        + ",\"body\":"
+        + JSON.writeValueAsString(body)
+        + "}";
+  }
+
+  private static NoteDetail proposal(MemoryService memory, UUID project, String title) {
+    return memory.agentWrite(
+        new NoteContent(MemoryCategory.DECISION, project, title, "Proposed by an agent."), null);
   }
 
   private static PlanDraft plan() {
@@ -419,8 +530,7 @@ class ContractConformanceTest {
   }
 
   /** One example of the contract and the schema it is declared with. */
-  private record Example(
-      String where, String mediaType, JsonNode schema, JsonNode value, boolean request) {}
+  private record Example(String where, String mediaType, JsonNode schema, JsonNode value) {}
 
   /** The examples of the request bodies and responses, shared responses included. */
   private static List<Example> examples() {
@@ -435,7 +545,7 @@ class ContractConformanceTest {
                 .forEach(operation -> {
                   String where = operation.getKey().toUpperCase(Locale.ROOT) + " " + path.getKey();
                   JsonNode request = operation.getValue().path("requestBody");
-                  collect(where + " request", request.path("content"), true, examples);
+                  collect(where + " request", request.path("content"), examples);
                   operation
                       .getValue()
                       .path("responses")
@@ -444,7 +554,6 @@ class ContractConformanceTest {
                           collect(
                               where + " " + response.getKey(),
                               CONTRACT.resolve(response.getValue()).path("content"),
-                              false,
                               examples));
                 }));
     CONTRACT
@@ -455,20 +564,18 @@ class ContractConformanceTest {
             collect(
                 "components/responses/" + response.getKey(),
                 response.getValue().path("content"),
-                false,
                 examples));
     return examples;
   }
 
-  private static void collect(
-      String where, JsonNode content, boolean request, List<Example> examples) {
+  private static void collect(String where, JsonNode content, List<Example> examples) {
     content
         .properties()
         .forEach(media -> {
           JsonNode schema = media.getValue().get("schema");
           JsonNode single = media.getValue().get("example");
           if (single != null) {
-            examples.add(new Example(where, media.getKey(), schema, single, request));
+            examples.add(new Example(where, media.getKey(), schema, single));
           }
           media
               .getValue()
@@ -480,8 +587,7 @@ class ContractConformanceTest {
                           where + " (" + named.getKey() + ")",
                           media.getKey(),
                           schema,
-                          CONTRACT.resolve(named.getValue()).get("value"),
-                          request)));
+                          CONTRACT.resolve(named.getValue()).get("value"))));
         });
   }
 
@@ -499,8 +605,10 @@ class ContractConformanceTest {
   }
 
   /**
-   * Reads an example into its DTO, failing on any field the DTO lacks. A response DTO must also
-   * write it back in a form the schema accepts: the server sends what the DTO writes.
+   * Reads an example into its DTO, failing on any field the DTO lacks, then writes it back and
+   * checks that against the schema. A response DTO is what the server sends; a request DTO is what
+   * the CLI sends in client mode, and the server refuses a field the schema does not name (a getter
+   * such as {@code isEmpty()} would otherwise reach the wire as {@code "empty"}).
    */
   private static List<String> readsInto(Example example, Class<?> type) {
     List<String> failures = new ArrayList<>();
@@ -523,15 +631,13 @@ class ContractConformanceTest {
                 + e.getMessage());
         continue;
       }
-      if (!example.request()) {
-        JsonNode written = JSON.valueToTree(read);
-        Schema schema =
-            example.schema().has("$ref")
-                ? CONTRACT.schema(example.schema())
-                : CONTRACT.schema(example.schema().get("items"));
-        check(example.where() + " written back by " + type.getSimpleName(), schema, written)
-            .forEach(failures::add);
-      }
+      JsonNode written = JSON.valueToTree(read);
+      Schema schema =
+          example.schema().has("$ref")
+              ? CONTRACT.schema(example.schema())
+              : CONTRACT.schema(example.schema().get("items"));
+      check(example.where() + " written back by " + type.getSimpleName(), schema, written)
+          .forEach(failures::add);
     }
     return failures;
   }

@@ -13,12 +13,21 @@ o Java e a engine tem o seu próprio registro em
 - Linha de comando `docgen`, com `init`, `status`, `project add`, `project list`,
   `project inspect` e `analyze`, saída em texto ou JSON, códigos de saída estáveis e cancelamento
   com `Ctrl+C` ([guia da CLI](docs/cli/README.md)).
+- Tarefas persistentes, com máquina de estados, histórico e aprovação de plano: `task list`,
+  `task show`, `task history`, `task cancel`, `task resume` e `plan show`, `plan approve`,
+  `plan reject`. Nenhum comando cria tarefas ainda.
+- Servidor local `docgen serve`, só em `127.0.0.1`, com a API REST em `/api/v1`
+  ([contrato](docs/api/openapi.yaml)) e eventos em tempo real. Com ele rodando, a CLI manda o
+  trabalho para ele.
+- Memória: `docgen memory` guarda preferências, convenções, decisões e contexto dos projetos no banco
+  ou num vault do Obsidian, com busca por palavras. O DocGen só escreve na pasta `DocGen/` do vault,
+  e o que um agente propuser espera aprovação ([guia](docs/cli/README.md#10-memória-docgen-memory)).
 - O instalador traz a CLI como um segundo lançador, `docgen-cli`. Um link `docgen` no `PATH` dá o
   comando curto no Linux e no macOS. No Windows, o comando `docgen` no `PATH` ainda não existe.
 
 ### Limitações conhecidas
 
-- Os comandos que abrem o banco levam de 4 a 5 segundos para começar
+- Os comandos que abrem o banco levam de 6 a 7 segundos; com `docgen serve` rodando, cerca de 1
   ([D-44](docs/architecture/architecture-decisions.md#d-44)).
 - A CLI e o aplicativo desktop não usam a mesma pasta de dados ao mesmo tempo: o segundo a abrir
   recebe um aviso de que o DocGen já está em uso.

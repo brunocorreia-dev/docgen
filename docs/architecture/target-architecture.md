@@ -281,7 +281,7 @@ Regras (implementadas em código, como o `OperationState` da v0.1):
 | Provedor | Uso | Observação |
 |---|---|---|
 | `MarkdownVaultProvider` | Primeiro provedor; vault Obsidian conectado | Lê e escreve Markdown no namespace `<vault>/DocGen/`; não depende do Obsidian estar aberto. |
-| Memória interna | Sem vault conectado [D-39] | Mesmas notas guardadas no H2 cifrado; exportáveis ao conectar um vault. |
+| Memória interna | Sem vault conectado [D-39] | Mesmas notas guardadas no H2 cifrado; vão para o vault ao conectar só se o usuário pedir [D-45]. |
 
 A memória operacional (tarefas, sessões, execuções) tem como fonte da verdade o **H2**; as notas
 em `Sessions/` são relatórios derivados, legíveis por humanos.
@@ -297,7 +297,7 @@ em `Sessions/` são relatórios derivados, legíveis por humanos.
     └── Sessions/      progresso, tarefas, problemas (relatórios)
 ```
 
-Cada nota escrita pelo DocGen tem frontmatter YAML com `docgen_id`, `category`, `project`,
+Cada nota escrita pelo DocGen tem frontmatter YAML com `docgen_id`, `title`, `category`, `project`,
 `source` (agente, tarefa, usuário), `created`, `updated`, `docgen_hash` e `docgen_managed: true`.
 
 ### 7.3. Regras
@@ -305,14 +305,20 @@ Cada nota escrita pelo DocGen tem frontmatter YAML com `docgen_id`, `category`, 
 | Regra | Implementação |
 |---|---|
 | Não modificar notas arbitrárias | Escrita só dentro de `<vault>/DocGen/`, com o mesmo controle de caminho do guardião (real path, contenção, sem symlinks). |
-| Preservar edições do usuário | Antes de atualizar, compara o hash atual com `docgen_hash`; se o usuário editou, o DocGen não sobrescreve: registra conflito e propõe revisão. |
+| Preservar edições do usuário | Toda escrita compara o arquivo com a última versão que o DocGen leu ou gravou; se ele mudou, a escrita é recusada (`NOTE_CONFLICT`). A mudança de um agente numa nota que o usuário editou vira proposta de revisão [D-45]. |
 | Identificar origem e data | Frontmatter obrigatório; validado ao escrever. |
-| Evitar duplicações | Chave natural por categoria/projeto/título normalizado + busca de similares (lexical) antes de criar. |
+| Evitar duplicações | Chave natural por categoria/projeto/título normalizado (`NOTE_EXISTS`). A busca de notas parecidas antes de criar fica para o Memory Agent (B7). |
 | Escrita controlada | Notas propostas por agentes ficam pendentes até aprovação, exceto categorias configuradas como automáticas (ex.: relatório de sessão). |
 | Busca | Índice lexical (BM25) no H2 [D-41], atualizado por mtime/hash; embeddings ficam fora até haver justificativa medida. |
 | Desconectar | Remove a configuração e o índice; as notas permanecem no vault. |
 | Escopo de leitura | Só o namespace `DocGen/` por padrão; pastas adicionais apenas por opt-in, somente leitura [D-40]. |
-| Dados não confiáveis | Conteúdo de memória vai ao modelo como dado (mensagem de usuário delimitada), nunca como instrução de sistema — mesma regra do `chat-v2`. |
+| Dados não confiáveis | Conteúdo de memória vai ao modelo como dado (mensagem de usuário delimitada), nunca como instrução de sistema — mesma regra do `chat-v2`. A memória ainda não chega a nenhum modelo: isso começa na B7. |
+
+### 7.4. Situação
+
+Implementado na B5 (2026-12-21): catálogo e provedores, vault, busca lexical, escrita controlada, API
+`/api/v1/memory` e comandos `docgen memory`. O que falta está no
+[roadmap](../implementation/backend-roadmap.md#b5--memory-engine).
 
 ## 8. Knowledge Engine
 

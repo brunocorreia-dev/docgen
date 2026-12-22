@@ -68,6 +68,21 @@ class OutputTest {
   }
 
   @Test
+  void jsonKeepsEveryCharacterOnAnOutputThatIsNotUtf8() {
+    Output ascii = new Output(new PrintWriter(out), new PrintWriter(err), true, false, true);
+    String value = "autenticação — 👩\u200D💻 \u001B[2J";
+
+    ascii.json(Map.of("name", value));
+    ascii.error("NOT_FOUND", value, null, 3);
+
+    assertThat(out.toString() + err).matches("\\p{ASCII}+").doesNotContain("\u001B");
+    JsonMapper parser = JsonMapper.builder().build();
+    assertThat(parser.readTree(out.toString()).get("name").asString()).isEqualTo(value);
+    assertThat(parser.readTree(err.toString()).get("error").get("message").asString())
+        .isEqualTo(value);
+  }
+
+  @Test
   void stylesApplyOnlyWithColors() {
     assertThat(text(false).style(Style.RED, "x")).isEqualTo("x");
     assertThat(text(true).style(Style.RED, "x")).isEqualTo("\u001B[31mx\u001B[0m");

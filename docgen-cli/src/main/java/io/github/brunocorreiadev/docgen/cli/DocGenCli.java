@@ -3,6 +3,7 @@ package io.github.brunocorreiadev.docgen.cli;
 import java.io.OutputStreamWriter;
 import java.io.PrintStream;
 import java.io.PrintWriter;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import org.slf4j.LoggerFactory;
 
@@ -25,7 +26,8 @@ public final class DocGenCli {
     silenceLoggingUntilTheCoreStarts();
     PrintWriter out = writer(System.out);
     PrintWriter err = writer(System.err);
-    CliContext context = CliContext.system(out, err);
+    boolean unicode = isUtf8(System.out) && isUtf8(System.err);
+    CliContext context = CliContext.system(out, err, !unicode);
     // Ctrl+C (SIGINT, or CTRL_C_EVENT on Windows) runs the shutdown hooks and then exits with 130;
     // SIGTERM does the same and exits with 143. A process started in the background by a script
     // ignores SIGINT (POSIX), and the JVM keeps it ignored: there, only SIGTERM stops it cleanly.
@@ -55,6 +57,10 @@ public final class DocGenCli {
     } finally {
       System.clearProperty(LOGBACK_CONFIGURATION_PROPERTY);
     }
+  }
+
+  private static boolean isUtf8(PrintStream stream) {
+    return StandardCharsets.UTF_8.equals(stream.charset());
   }
 
   /** Writes in the console's own charset (Windows consoles are not always UTF-8). */

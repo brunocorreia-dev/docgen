@@ -1,12 +1,24 @@
 package io.github.brunocorreiadev.docgen.cli.core;
 
 import io.github.brunocorreiadev.docgen.api.model.InspectionView;
+import io.github.brunocorreiadev.docgen.api.model.MemoryStatusView;
+import io.github.brunocorreiadev.docgen.api.model.NoteCreate;
+import io.github.brunocorreiadev.docgen.api.model.NoteDetailView;
+import io.github.brunocorreiadev.docgen.api.model.NotePageView;
+import io.github.brunocorreiadev.docgen.api.model.NoteUpdate;
+import io.github.brunocorreiadev.docgen.api.model.NoteView;
 import io.github.brunocorreiadev.docgen.api.model.PlanView;
 import io.github.brunocorreiadev.docgen.api.model.ProjectView;
+import io.github.brunocorreiadev.docgen.api.model.SearchResultView;
 import io.github.brunocorreiadev.docgen.api.model.StatusView;
+import io.github.brunocorreiadev.docgen.api.model.SyncReportView;
 import io.github.brunocorreiadev.docgen.api.model.TaskPageView;
 import io.github.brunocorreiadev.docgen.api.model.TaskTransitionView;
 import io.github.brunocorreiadev.docgen.api.model.TaskView;
+import io.github.brunocorreiadev.docgen.api.model.VaultConnect;
+import io.github.brunocorreiadev.docgen.api.model.VaultConnectedView;
+import io.github.brunocorreiadev.docgen.backend.memory.MemoryCategory;
+import io.github.brunocorreiadev.docgen.backend.memory.NoteState;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskState;
 import java.util.List;
 import java.util.Optional;
@@ -60,6 +72,41 @@ public interface Gateway extends AutoCloseable {
 
   TaskView resume(UUID taskId);
 
+  /** The vault and the note counts; a vault not scanned for a while is scanned first. */
+  MemoryStatusView memoryStatus();
+
+  /** Connects a vault, or changes the included folders of the connected one. */
+  VaultConnectedView connectVault(VaultConnect request);
+
+  /** DocGen forgets the vault; its files stay. */
+  MemoryStatusView disconnectVault();
+
+  /** Scans the vault now. */
+  SyncReportView syncVault();
+
+  /** Active notes by their words, best first; {@code projectId} adds the global notes. */
+  SearchResultView searchMemory(String text, UUID projectId, MemoryCategory category, int limit);
+
+  /** One page of notes, newest change first. */
+  NotePageView notes(NoteFilter filter);
+
+  /** Up to {@code limit} notes, proposals included, whose id starts with {@code prefix}. */
+  List<NoteView> notesByIdPrefix(String prefix, int limit);
+
+  NoteDetailView note(UUID id);
+
+  /** A note written by the user. */
+  NoteDetailView createNote(NoteCreate request);
+
+  /** A change by the user, against the version named by the request's {@code baseHash}. */
+  NoteDetailView updateNote(UUID id, NoteUpdate request);
+
+  /** Approves a proposal; the answer is the note that is now active. */
+  NoteDetailView approveNote(UUID id);
+
+  /** Rejects a proposal, which is deleted. */
+  void rejectNote(UUID id);
+
   /** The status report, as it stands: the gateway starts nothing to check it. */
   StatusView status();
 
@@ -91,4 +138,13 @@ public interface Gateway extends AutoCloseable {
       states = states == null ? Set.of() : Set.copyOf(states);
     }
   }
+
+  /**
+   * The filter and the page of {@code docgen memory list}, as the query parameters of {@code GET
+   * /memory/notes}. Every filter is exact, and null means "any".
+   *
+   * @param cursor the {@code nextCursor} of the previous page, or null for the first
+   */
+  record NoteFilter(
+      UUID projectId, MemoryCategory category, NoteState state, int limit, String cursor) {}
 }

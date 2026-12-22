@@ -3,7 +3,7 @@
 | Campo | Valor |
 |---|---|
 | Documento | Decisões propostas para o backend CLI-first |
-| Status | **Decidido** — D-28 a D-43 aprovadas pelo autor em 2026-12-19, sem alterações. D-44 aceita como recomendada em 2026-12-19 |
+| Status | **Decidido** — D-28 a D-43 aprovadas pelo autor em 2026-12-19, sem alterações. D-44 aceita como recomendada em 2026-12-19. D-45 é decisão de implementação da B5 (2026-12-21) |
 | Data | 2026-12-19 |
 | Relacionados | [Arquitetura de destino](target-architecture.md), [Decisões pendentes da v0.1](../arquitetura/decisoes-pendentes.md), [ADRs](../adr/README.md), [Plano de migração](../implementation/migration-plan.md) |
 
@@ -36,6 +36,7 @@ Este documento continua a numeração do [registro de decisões](../arquitetura/
 | [D-42](#d-42) | Recuperação de tarefas | Checkpoint por etapa; retomada explícita | Não (estende EP02-T07) | Fase B3 | **Decidida (2026-12-19)** — ADR 0013 |
 | [D-43](#d-43) | Distribuição da CLI | `jpackage` com lançador `docgen` no `PATH`; medir partida | Não | Fase B2 | **Decidida (2026-12-19)** — ADR 0011 |
 | [D-44](#d-44) | Tempo de partida da CLI | Aceitar ~4–5 s na B2; reaproveitar o servidor local (D-30) na B4; medir de novo | Não | Nada agora; B4 | **Aceita** (2026-12-19) |
+| [D-45](#d-45) | Modelo de notas e escrita da memória | Catálogo no H2; categorias fixas; frontmatter restrito sem lib YAML; propostas no H2 | Não (detalha ADR 0016) | Fase B5 | **Decisão de implementação** (2026-12-21), revisável no PR |
 
 ---
 
@@ -313,6 +314,71 @@ Este documento continua a numeração do [registro de decisões](../arquitetura/
     variação do contêiner.
   - A recomendação continua: reavaliar as opções 2 e 3 só se a partida sem servidor atrapalhar o
     uso real.
+
+### D-45
+**Modelo de notas e escrita da memória (B5)**
+
+- **Contexto:** as decisões D-38 a D-41 fixaram onde a memória fica e como é buscada. Faltava
+  definir, para implementar a B5, o modelo das notas, o formato do frontmatter e o fluxo da escrita
+  controlada.
+- **Decisões:**
+  1. **Um catálogo só, no H2.** Toda nota tem uma linha em `memory_note`, onde quer que o conteúdo
+     esteja: `INTERNAL` (corpo no H2), `VAULT` (arquivo em `<vault>/DocGen/`) ou `FOLDER` (pasta do
+     vault incluída por opt-in, só leitura, D-40). O H2 guarda também uma cópia do corpo das notas do
+     vault, cifrada como o resto do banco, para que a busca e os trechos não leiam o disco. O arquivo
+     continua sendo a fonte da verdade: a sincronização relê o que mudou, primeiro por tamanho e
+     data de modificação, depois por hash.
+  2. **Categorias fixas, cada uma com sua pasta:**
+
+     | Grupo do pedido | Categorias | Pasta no vault | Projeto |
+     |---|---|---|---|
+     | Global | `PREFERENCE`, `PRINCIPLE`, `CONVENTION` | `Global/` | não |
+     | Projeto | `OBJECTIVE`, `STACK`, `ARCHITECTURE`, `CONTEXT` | `Projects/<pasta>/` | sim |
+     | Decisões | `DECISION` (ADR, justificativa, consequências) | `Projects/<pasta>/Decisions/` | sim |
+     | Operacional | `PROGRESS`, `PROBLEM`, `SESSION` | `Sessions/` | opcional |
+     | Agentes | `AGENT` | `Agents/` | não |
+
+     Uma nota que o próprio usuário escreveu dentro de `DocGen/`, sem o frontmatter do DocGen, entra
+     na busca sem categoria e nunca é reescrita.
+  3. **Frontmatter com parser próprio e restrito.** Sem biblioteca YAML: o DocGen lê só chaves de
+     primeiro nível com valor escalar (simples ou entre aspas) e guarda as demais linhas como
+     texto, devolvendo-as intactas ao reescrever a nota (as `tags` do Obsidian sobrevivem). Nada é
+     interpretado como tipo, âncora ou referência. `docgen_hash` é o SHA-256 do corpo, sem o
+     frontmatter e com fim de linha normalizado para `\n`.
+  4. **Dois estados: `ACTIVE` e `PROPOSED`.** Uma proposta é uma nota nova ou uma revisão de nota
+     existente (`revision_of`). Ela fica só no H2 até ser aprovada e não entra na busca. Rejeitar
+     apaga a proposta, e a auditoria registra o fato.
+  5. **Quem escreve sem aprovação.** O usuário, pela CLI ou pela API, sempre informando o hash da
+     versão que viu (`baseHash`): se o arquivo mudou depois disso, a escrita é recusada. Agentes só
+     escrevem direto nas categorias automáticas (`docgen.memory.automatic-categories`, padrão
+     `SESSION`), e nunca sobre uma nota que o usuário editou fora do DocGen: nesse caso a mudança vira
+     proposta de revisão.
+  6. **Pasta do projeto no vault:** o slug do nome do projeto (ASCII, minúsculas, hífens). Se dois
+     projetos registrados tiverem o mesmo slug, os dois ganham um sufixo com os 8 primeiros
+     caracteres do id. Uma nota gerenciada identifica o projeto pelo campo `project` (UUID) do
+     frontmatter; uma nota do usuário numa pasta de projeto herda o projeto da pasta.
+  7. **Filtro de projeto:** na busca, `projectId` inclui as notas globais, que valem para todo
+     projeto. Na listagem, o filtro é exato.
+  8. **Sem remoção de notas na B5.** Apagar um arquivo do vault é uma operação destrutiva sobre dados
+     do usuário e precisa de um fluxo de confirmação próprio.
+  9. **Exportar ao conectar só com consentimento explícito** (`--export-notes` na CLI,
+     `exportInternalNotes` na API). O ADR 0016 diz que conectar um vault exporta as notas; como o
+     vault não é cifrado pelo DocGen (D-39), a cópia das notas do banco cifrado para ele acontece na
+     conexão só quando o usuário pede. Sem o pedido, as notas internas continuam no H2 e na busca.
+  10. **Sem locale UTF-8, o vault fica indisponível.** No Linux a JVM escreve nomes de arquivo no
+     charset do locale. Num processo sem locale, cada nome com acento pareceria outro arquivo, e uma
+     leitura do vault apagaria do catálogo as notas e as propostas ligadas a elas. O vault inteiro
+     responde `VAULT_UNAVAILABLE` com a solução (`LC_ALL=C.UTF-8`), mesmo que hoje só tenha nomes
+     ASCII: funcionar até aparecer o primeiro acento seria pior.
+- **Alternativas descartadas:**
+  - SnakeYAML: seria uma dependência direta nova e traria tipos e âncoras do YAML para um dado não
+    confiável.
+  - Guardar só metadados e ler o arquivo a cada busca: mais lento e sujeito a corrida com o
+    Obsidian.
+  - Propostas como arquivos no vault: o vault não é cifrado pelo DocGen, e o Obsidian mostraria
+    rascunhos não aprovados.
+- **Situação:** decisão de implementação da B5 (2026-12-21), dentro das decisões aprovadas D-38 a
+  D-41. Pode ser revista no PR da B5.
 
 ---
 

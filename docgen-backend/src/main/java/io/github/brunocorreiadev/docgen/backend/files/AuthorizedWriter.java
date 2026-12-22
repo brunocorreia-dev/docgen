@@ -14,6 +14,7 @@ import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -217,6 +218,57 @@ public class AuthorizedWriter {
     WriteResult result = write(real, fileName, content, expectedSha256);
     events.publishEvent(FileWritten.export(result.path(), result.sha256(), bytes(content)));
     return result;
+  }
+
+  /**
+   * Writes a note of the memory into the {@code DocGen/} namespace of the connected vault (target
+   * architecture, section 7.3). There is no confirmation per write: the memory decides which writes
+   * the user authorized (D-45), and this method enforces where they may land. The same rules as for
+   * a repository hold: relative target, no link on the way, the hash of the file DocGen last saw
+   * (or none for a new file), atomic replacement. Missing folders under the namespace are created,
+   * one at a time and never through a link.
+   *
+   * @param namespace real path of {@code <vault>/DocGen}, the only tree this method writes into
+   * @param relativePath the note's path inside the namespace, '/'-separated
+   * @param expectedSha256 hash of the file as DocGen last read or wrote it, or {@code null} if the
+   *     file must not exist yet
+   */
+  public WriteResult writeToVault(
+      Path namespace, String relativePath, String content, String expectedSha256) {
+    ThreadGuard.requireNotUiThread("write vault note");
+    if (!namespace.isAbsolute()
+        || Files.isSymbolicLink(namespace)
+        || !Files.isDirectory(namespace, LinkOption.NOFOLLOW_LINKS)) {
+      throw new WriteRefusedException(Problem.NO_PARENT_DIRECTORY, "vault namespace");
+    }
+    Path target = resolve(namespace, relativePath);
+    createDirectories(namespace, target.getParent(), relativePath);
+    WriteResult result = write(namespace, relativePath, content, expectedSha256);
+    events.publishEvent(FileWritten.toVault(result.path(), result.sha256(), bytes(content)));
+    return result;
+  }
+
+  /** Creates the folders between {@code root} and {@code directory}, refusing any link. */
+  private static void createDirectories(Path root, Path directory, String relativePath) {
+    Path current = root;
+    for (Path element : root.relativize(directory)) {
+      current = current.resolve(element);
+      if (Files.isSymbolicLink(current)) {
+        throw new WriteRefusedException(Problem.SYMBOLIC_LINK, relativePath);
+      }
+      if (!Files.exists(current, LinkOption.NOFOLLOW_LINKS)) {
+        try {
+          Files.createDirectory(current);
+        } catch (FileAlreadyExistsException e) {
+          // Created in the meantime; checked below like any existing folder.
+        } catch (IOException e) {
+          throw new UncheckedIOException("Could not create a folder for " + relativePath, e);
+        }
+      }
+      if (!Files.isDirectory(current, LinkOption.NOFOLLOW_LINKS)) {
+        throw new WriteRefusedException(Problem.NO_PARENT_DIRECTORY, relativePath);
+      }
+    }
   }
 
   private static long bytes(String content) {
