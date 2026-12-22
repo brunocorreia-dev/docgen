@@ -144,4 +144,30 @@ describe('Tasks and Task Details feature', () => {
     expect(screen.getByText('Include SSE stream.reset recovery in step 3')).toBeInTheDocument();
     expect(screen.getByText('REJECTED')).toBeInTheDocument();
   });
+
+  it('creates a new task via POST /tasks dialog and renders persisted Agent Activity on Task Details', async () => {
+    const user = userEvent.setup();
+    renderTasksApp('/tasks');
+
+    const main = screen.getByRole('main');
+    await user.click(await within(main).findByRole('button', { name: /new task/i }));
+
+    await user.type(
+      screen.getByLabelText(/task request/i),
+      'Document BM25 search index behavior',
+    );
+    await user.type(screen.getByLabelText(/local model/i), 'qwen2.5-coder:7b');
+    await user.click(screen.getByRole('button', { name: /^create task$/i }));
+
+    expect(
+      await within(main).findByRole('heading', {
+        name: /document bm25 search index behavior/i,
+        level: 1,
+      }),
+    ).toBeInTheDocument();
+    expect(within(main).getByText('model: qwen2.5-coder:7b')).toBeInTheDocument();
+    expect(
+      await within(main).findByRole('list', { name: /task agent activity log/i }),
+    ).toBeInTheDocument();
+  });
 });

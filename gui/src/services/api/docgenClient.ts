@@ -1,14 +1,13 @@
 import { z } from 'zod';
 import {
   AGENT_ROLES,
+  CreateMemoryNoteInputSchema,
+  CreateTaskInputSchema,
   DocumentDetailSchema,
   DocumentSummarySchema,
   ExecutionDetailSchema,
   ExecutionSummarySchema,
   MEMORY_CATEGORIES,
-  MemoryEntryDetailSchema,
-  MemoryEntrySummarySchema,
-  MemoryOverviewSchema,
   ModelProviderDetailSchema,
   OpenApiAgentItemSchema,
   ProjectArchitectureViewSchema,
@@ -23,7 +22,12 @@ import {
   type AgentDetail,
   type AgentRole,
   type AgentRuntimeState,
+  type ArchitectureDependency,
+  type CodeSnippetSearchParams,
+  type CodeSnippetSearchResult,
   type ConnectObsidianVaultInput,
+  type CreateMemoryNoteInput,
+  type CreateTaskInput,
   type DataMode,
   type DocumentDetail,
   type DocumentFilterParams,
@@ -37,6 +41,7 @@ import {
   type MemoryHistoryItem,
   type MemoryOverview,
   type MemoryStatus,
+  type MemorySyncReport,
   type ModelProviderDetail,
   type OpenApiAgentItem,
   type OverviewSnapshot,
@@ -49,6 +54,7 @@ import {
   type ReviewSummary,
   type SettingsSnapshot,
   type TaskActionInput,
+  type TaskAgentActivity,
   type TaskDetail,
   type TaskFilterParams,
   type TaskRejectionInput,
@@ -74,22 +80,42 @@ import { ApiError, isApiError } from './errors';
 import { HttpClient } from './httpClient';
 import {
   OPENAPI_TASK_ID_PREFIX_PATTERN,
+  OpenApiAgentActivitySchema,
   OpenApiApprovalDecisionSchema,
+  OpenApiArchitectureSchema,
+  OpenApiDependencyListSchema,
+  OpenApiMemoryStatusSchema,
+  OpenApiNoteCreateSchema,
+  OpenApiNoteDetailSchema,
+  OpenApiNotePageSchema,
+  OpenApiNoteUpdateSchema,
   OpenApiPlanSchema,
   OpenApiProjectInspectionSchema,
   OpenApiProjectPageSchema,
   OpenApiProjectSchema,
   OpenApiRejectionDecisionSchema,
+  OpenApiSearchResultSchema,
+  OpenApiSnippetResultSchema,
+  OpenApiSyncReportSchema,
   OpenApiSystemStatusSchema,
+  OpenApiTaskCreateSchema,
   OpenApiTaskPageSchema,
   OpenApiTaskSchema,
   OpenApiTaskTransitionSchema,
+  OpenApiVaultConnectSchema,
+  OpenApiVaultConnectedSchema,
   OpenApiVersionInfoSchema,
+  normalizeOpenApiArchitecture,
+  normalizeOpenApiDependencies,
+  normalizeOpenApiMemoryOverview,
+  normalizeOpenApiNoteDetail,
+  normalizeOpenApiNoteSummary,
   normalizeOpenApiProjectDetail,
   normalizeOpenApiProjectSummary,
   normalizeOpenApiSystemStatus,
   normalizeOpenApiTaskDetail,
   normalizeOpenApiTaskSummary,
+  type OpenApiMemoryStatus,
   type OpenApiPlan,
   type OpenApiProjectInspection,
   type OpenApiTaskTransition,
@@ -114,7 +140,13 @@ export interface DocGenApiClient {
   updateProject(projectId: string, input: UpdateProjectInput): Promise<DataEnvelope<ProjectDetail>>;
   removeProject(projectId: string): Promise<void>;
   listTasks(filters?: TaskFilterParams, signal?: AbortSignal): Promise<DataEnvelope<TaskSummary[]>>;
+  createTask(input: CreateTaskInput): Promise<DataEnvelope<TaskDetail>>;
   getTask(taskId: string, signal?: AbortSignal): Promise<DataEnvelope<TaskDetail>>;
+  listTaskActivity(
+    taskId: string,
+    options?: { after?: number; limit?: number },
+    signal?: AbortSignal,
+  ): Promise<DataEnvelope<TaskAgentActivity[]>>;
   approveTask(taskId: string, input?: TaskActionInput): Promise<DataEnvelope<TaskDetail>>;
   rejectTask(taskId: string, input: TaskRejectionInput): Promise<DataEnvelope<TaskDetail>>;
   cancelTask(taskId: string, input?: TaskActionInput): Promise<DataEnvelope<TaskDetail>>;
@@ -133,7 +165,18 @@ export interface DocGenApiClient {
   getProjectArchitecture(
     projectId: string,
     signal?: AbortSignal,
+    options?: { refresh?: boolean },
   ): Promise<DataEnvelope<ProjectArchitectureView>>;
+  getProjectDependencies(
+    projectId: string,
+    moduleManifest?: string | null,
+    signal?: AbortSignal,
+  ): Promise<DataEnvelope<ArchitectureDependency[]>>;
+  searchProjectSnippets(
+    projectId: string,
+    params: CodeSnippetSearchParams,
+    signal?: AbortSignal,
+  ): Promise<DataEnvelope<CodeSnippetSearchResult>>;
   listDocuments(
     filters?: DocumentFilterParams,
     signal?: AbortSignal,
@@ -145,12 +188,16 @@ export interface DocGenApiClient {
     signal?: AbortSignal,
   ): Promise<DataEnvelope<MemoryEntrySummary[]>>;
   getMemoryEntry(entryId: string, signal?: AbortSignal): Promise<DataEnvelope<MemoryEntryDetail>>;
+  createMemoryNote(input: CreateMemoryNoteInput): Promise<DataEnvelope<MemoryEntryDetail>>;
   connectObsidianVault(input: ConnectObsidianVaultInput): Promise<DataEnvelope<MemoryOverview>>;
   disconnectObsidianVault(): Promise<DataEnvelope<MemoryOverview>>;
+  syncObsidianVault(): Promise<DataEnvelope<MemorySyncReport>>;
   updateMemoryEntry(
     entryId: string,
-    input: { content: string },
+    input: { content?: string; title?: string; baseHash?: string },
   ): Promise<DataEnvelope<MemoryEntryDetail>>;
+  approveMemoryNote(noteId: string): Promise<DataEnvelope<MemoryEntryDetail>>;
+  rejectMemoryNote(noteId: string): Promise<void>;
   deleteMemoryEntry(entryId: string): Promise<void>;
   listModelProviders(signal?: AbortSignal): Promise<DataEnvelope<ModelProviderDetail[]>>;
   selectModel(providerId: string, modelName: string): Promise<DataEnvelope<ModelProviderDetail>>;
@@ -261,10 +308,9 @@ class HttpDocGenClient implements DocGenApiClient {
   }
 
   /**
-   * Composes the Overview workspace directly from OpenAPI 0.2.0-draft endpoints
-   * (`GET /system/status`, `/system/version`, `/projects`, `/tasks`, and `/agents` when available).
-   * Per CHANGELOG 0.2.0-draft, `GET /agents` is `x-status: planned` (`404`) until Backend phase B7,
-   * so a `404 NOT_FOUND` on `/agents` resolves cleanly to an empty list without failing Overview.
+   * Composes the Overview workspace directly from OpenAPI 0.5.0-draft endpoints
+   * (`GET /system/status`, `/system/version`, `/projects`, `/tasks`, `/agents`, and `/memory`).
+   * Tolerates `404 NOT_FOUND` on `/agents` or `/memory` for older B4 servers without failing Overview.
    */
   async getOverview(signal?: AbortSignal): Promise<DataEnvelope<OverviewSnapshot>> {
     const systemStatus = await this.http.request('/api/v1/system/status', {
@@ -273,23 +319,36 @@ class HttpDocGenClient implements DocGenApiClient {
       schema: OpenApiSystemStatusSchema,
     });
 
-    const [versionResult, projectsEnvelope, tasksEnvelope, agentsEnvelope] = await Promise.all([
-      this.http
-        .request<OpenApiVersionInfo>('/api/v1/system/version', {
-          method: 'GET',
-          signal,
-          schema: OpenApiVersionInfoSchema,
-        })
-        .catch(() => null),
-      this.listProjects(signal),
-      this.listTasks(undefined, signal),
-      this.listAgents(signal).catch((error: unknown) => {
-        if (isApiError(error) && error.kind === 'NOT_FOUND') {
-          return { data: [] as AgentDetail[], source: 'live' as const };
-        }
-        throw error;
-      }),
-    ]);
+    const [versionResult, projectsEnvelope, tasksEnvelope, agentsEnvelope, memoryStatus] =
+      await Promise.all([
+        this.http
+          .request<OpenApiVersionInfo>('/api/v1/system/version', {
+            method: 'GET',
+            signal,
+            schema: OpenApiVersionInfoSchema,
+          })
+          .catch(() => null),
+        this.listProjects(signal),
+        this.listTasks(undefined, signal),
+        this.listAgents(signal).catch((error: unknown) => {
+          if (isApiError(error) && error.kind === 'NOT_FOUND') {
+            return { data: [] as AgentDetail[], source: 'live' as const };
+          }
+          throw error;
+        }),
+        this.http
+          .request<OpenApiMemoryStatus>('/api/v1/memory', {
+            method: 'GET',
+            signal,
+            schema: OpenApiMemoryStatusSchema,
+          })
+          .catch((error: unknown) => {
+            if (isApiError(error) && error.kind === 'NOT_FOUND') {
+              return null;
+            }
+            return null;
+          }),
+      ]);
 
     const projectNames = new Map(projectsEnvelope.data.map((project) => [project.id, project.name]));
     const recentTasks = tasksEnvelope.data.map((task) => ({
@@ -299,7 +358,7 @@ class HttpDocGenClient implements DocGenApiClient {
 
     return {
       data: {
-        health: normalizeOpenApiSystemStatus(systemStatus, versionResult),
+        health: normalizeOpenApiSystemStatus(systemStatus, versionResult, memoryStatus),
         projects: projectsEnvelope.data,
         recentTasks,
         activeExecutions: [],
@@ -458,6 +517,23 @@ class HttpDocGenClient implements DocGenApiClient {
     return { data: tasks, source: 'live', nextCursor };
   }
 
+  async createTask(input: CreateTaskInput): Promise<DataEnvelope<TaskDetail>> {
+    // OpenAPI 0.5.0-draft `TaskCreate` (`POST /api/v1/tasks`, `additionalProperties: false`).
+    const validated = CreateTaskInputSchema.parse(input);
+    const body = OpenApiTaskCreateSchema.parse({
+      projectId: validated.projectId,
+      request: validated.request,
+      ...(validated.model?.trim() ? { model: validated.model.trim() } : {}),
+    });
+    const raw = await this.http.request('/api/v1/tasks', {
+      method: 'POST',
+      body,
+      schema: TaskSingleResponseSchema,
+    });
+    const detail = 'allowedActions' in raw ? raw : normalizeOpenApiTaskDetail(raw);
+    return { data: detail, source: 'live' };
+  }
+
   async getTask(taskId: string, signal?: AbortSignal): Promise<DataEnvelope<TaskDetail>> {
     const encodedId = encodeURIComponent(taskId);
     const raw = await this.http.request(`/api/v1/tasks/${encodedId}`, {
@@ -497,6 +573,30 @@ class HttpDocGenClient implements DocGenApiClient {
       data: normalizeOpenApiTaskDetail(raw, { plan, transitions }),
       source: 'live',
     };
+  }
+
+  async listTaskActivity(
+    taskId: string,
+    options?: { after?: number; limit?: number },
+    signal?: AbortSignal,
+  ): Promise<DataEnvelope<TaskAgentActivity[]>> {
+    const params = new URLSearchParams();
+    if (options?.after !== undefined && options.after > 0) {
+      params.set('after', String(options.after));
+    }
+    if (options?.limit !== undefined) {
+      params.set('limit', String(options.limit));
+    }
+    const querySuffix = params.toString() ? `?${params.toString()}` : '';
+    const data = await this.http.request<TaskAgentActivity[]>(
+      `/api/v1/tasks/${encodeURIComponent(taskId)}/activity${querySuffix}`,
+      {
+        method: 'GET',
+        signal,
+        schema: z.array(OpenApiAgentActivitySchema),
+      },
+    );
+    return { data, source: 'live' };
   }
 
   async approveTask(taskId: string, input?: TaskActionInput): Promise<DataEnvelope<TaskDetail>> {
@@ -630,13 +730,90 @@ class HttpDocGenClient implements DocGenApiClient {
   async getProjectArchitecture(
     projectId: string,
     signal?: AbortSignal,
+    options?: { refresh?: boolean },
   ): Promise<DataEnvelope<ProjectArchitectureView>> {
-    const data = await this.http.request<ProjectArchitectureView>(
-      `/api/v1/projects/${encodeURIComponent(projectId)}/architecture`,
+    const encodedId = encodeURIComponent(projectId);
+    const refreshSuffix = options?.refresh ? '?refresh=true' : '';
+    const ArchitectureResponseSchema = z.union([
+      ProjectArchitectureViewSchema,
+      OpenApiArchitectureSchema,
+    ]);
+    const raw = await this.http.request(
+      `/api/v1/projects/${encodedId}/architecture${refreshSuffix}`,
       {
         method: 'GET',
         signal,
-        schema: ProjectArchitectureViewSchema,
+        schema: ArchitectureResponseSchema,
+      },
+    );
+
+    if ('analysisStatus' in raw) {
+      return { data: raw, source: 'live' };
+    }
+
+    // Fetch project name + full manifest dependencies in parallel (best-effort so map still renders).
+    const [projectName, dependencies] = await Promise.all([
+      this.http
+        .request(`/api/v1/projects/${encodedId}`, {
+          method: 'GET',
+          signal,
+          schema: OpenApiProjectSchema,
+        })
+        .then((proj) => proj.name)
+        .catch(() => projectId),
+      this.http
+        .request(`/api/v1/projects/${encodedId}/architecture/dependencies`, {
+          method: 'GET',
+          signal,
+          schema: OpenApiDependencyListSchema,
+        })
+        .catch(() => null),
+    ]);
+
+    return {
+      data: normalizeOpenApiArchitecture(raw, { projectName, dependencies }),
+      source: 'live',
+    };
+  }
+
+  async getProjectDependencies(
+    projectId: string,
+    moduleManifest?: string | null,
+    signal?: AbortSignal,
+  ): Promise<DataEnvelope<ArchitectureDependency[]>> {
+    const encodedId = encodeURIComponent(projectId);
+    const querySuffix = moduleManifest ? `?module=${encodeURIComponent(moduleManifest)}` : '';
+    const list = await this.http.request(
+      `/api/v1/projects/${encodedId}/architecture/dependencies${querySuffix}`,
+      {
+        method: 'GET',
+        signal,
+        schema: OpenApiDependencyListSchema,
+      },
+    );
+    return {
+      data: normalizeOpenApiDependencies(list),
+      source: 'live',
+    };
+  }
+
+  async searchProjectSnippets(
+    projectId: string,
+    params: CodeSnippetSearchParams,
+    signal?: AbortSignal,
+  ): Promise<DataEnvelope<CodeSnippetSearchResult>> {
+    const encodedId = encodeURIComponent(projectId);
+    const search = new URLSearchParams();
+    search.set('q', params.query.trim());
+    if (params.limit !== undefined) search.set('limit', String(params.limit));
+    if (params.maxTokens !== undefined) search.set('maxTokens', String(params.maxTokens));
+
+    const data = await this.http.request<CodeSnippetSearchResult>(
+      `/api/v1/projects/${encodedId}/snippets?${search.toString()}`,
+      {
+        method: 'GET',
+        signal,
+        schema: OpenApiSnippetResultSchema,
       },
     );
     return { data, source: 'live' };
@@ -676,91 +853,270 @@ class HttpDocGenClient implements DocGenApiClient {
   }
 
   async getMemoryOverview(signal?: AbortSignal): Promise<DataEnvelope<MemoryOverview>> {
-    const data = await this.http.request<MemoryOverview>('/api/v1/memory/status', {
+    const status = await this.http.request('/api/v1/memory', {
       method: 'GET',
       signal,
-      schema: MemoryOverviewSchema,
+      schema: OpenApiMemoryStatusSchema,
     });
-    return { data, source: 'live' };
+    return {
+      data: normalizeOpenApiMemoryOverview(status),
+      source: 'live',
+    };
   }
 
   async listMemoryEntries(
     filters?: MemoryFilterParams,
     signal?: AbortSignal,
   ): Promise<DataEnvelope<MemoryEntrySummary[]>> {
-    const params = new URLSearchParams();
-    if (filters?.source && filters.source !== 'ALL') params.set('source', filters.source);
-    if (filters?.scope && filters.scope !== 'ALL') params.set('scope', filters.scope);
-    if (filters?.category && filters.category !== 'ALL') params.set('category', filters.category);
-    if (filters?.projectId) params.set('projectId', filters.projectId);
-    if (filters?.query?.trim()) params.set('q', filters.query.trim());
+    const trimmedQuery = filters?.query?.trim() ?? '';
+    const isIdPrefix =
+      trimmedQuery.length >= 4 &&
+      /[0-9-]/.test(trimmedQuery) &&
+      OPENAPI_TASK_ID_PREFIX_PATTERN.test(trimmedQuery);
 
-    const querySuffix = params.toString() ? `?${params.toString()}` : '';
-    const data = await this.http.request<MemoryEntrySummary[]>(
-      `/api/v1/memory/entries${querySuffix}`,
-      {
+    // Per OpenAPI 0.3.0-draft: `GET /memory/search` performs BM25 lexical search over ACTIVE notes
+    // (including global notes when projectId is set), while `GET /memory/notes` lists paginated notes
+    // including `state=PROPOSED` and short hex `idPrefix` lookups.
+    const useSearch = Boolean(trimmedQuery) && !isIdPrefix && filters?.state !== 'PROPOSED';
+
+    let entries: MemoryEntrySummary[] = [];
+    let nextCursor: string | null = null;
+
+    if (useSearch) {
+      const params = new URLSearchParams();
+      params.set('q', trimmedQuery);
+      if (filters?.projectId && filters.scope !== 'GLOBAL') {
+        params.set('projectId', filters.projectId);
+      }
+      if (filters?.category && filters.category !== 'ALL') {
+        params.set('category', filters.category);
+      }
+      params.set('limit', '50');
+
+      const result = await this.http.request(`/api/v1/memory/search?${params.toString()}`, {
         method: 'GET',
         signal,
-        schema: z.array(MemoryEntrySummarySchema),
-      },
-    );
-    return { data, source: 'live' };
+        schema: OpenApiSearchResultSchema,
+      });
+      entries = result.hits.map((hit) =>
+        normalizeOpenApiNoteSummary(hit.note, {
+          snippet: hit.snippet,
+          score: hit.score,
+        }),
+      );
+    } else {
+      const buildNotesParams = (projectIdOverride?: string | null) => {
+        const params = new URLSearchParams();
+        params.set('limit', '100');
+        if (projectIdOverride) {
+          params.set('projectId', projectIdOverride);
+        }
+        if (filters?.category && filters.category !== 'ALL') {
+          params.set('category', filters.category);
+        }
+        if (filters?.state && filters.state !== 'ALL') {
+          params.set('state', filters.state);
+        }
+        if (isIdPrefix) {
+          params.set('idPrefix', trimmedQuery);
+        }
+        return params.toString();
+      };
+
+      // Per OpenAPI 0.3.0-draft, `GET /memory/notes?projectId=...` is exact and omits global notes.
+      // When the UI scope is `ALL` ("GLOBAL + PROJECT") with an active project selected, merge
+      // that project's notes with global notes (`projectId === null`) so global conventions/notes
+      // remain visible alongside project-scoped notes (matching `GET /memory/search` semantics).
+      if (filters?.projectId && (!filters.scope || filters.scope === 'ALL')) {
+        const [projectPage, allPage] = await Promise.all([
+          this.http.request(`/api/v1/memory/notes?${buildNotesParams(filters.projectId)}`, {
+            method: 'GET',
+            signal,
+            schema: OpenApiNotePageSchema,
+          }),
+          this.http.request(`/api/v1/memory/notes?${buildNotesParams(null)}`, {
+            method: 'GET',
+            signal,
+            schema: OpenApiNotePageSchema,
+          }),
+        ]);
+        nextCursor = projectPage.nextCursor ?? allPage.nextCursor;
+        const merged = new Map<string, MemoryEntrySummary>();
+        for (const note of projectPage.items) {
+          merged.set(note.id, normalizeOpenApiNoteSummary(note));
+        }
+        for (const note of allPage.items) {
+          if (note.projectId === null && !merged.has(note.id)) {
+            merged.set(note.id, normalizeOpenApiNoteSummary(note));
+          }
+        }
+        entries = Array.from(merged.values()).sort((a, b) =>
+          b.updatedAt.localeCompare(a.updatedAt),
+        );
+      } else {
+        const projectParam =
+          filters?.scope === 'GLOBAL' ? null : (filters?.projectId ?? null);
+        const page = await this.http.request(
+          `/api/v1/memory/notes?${buildNotesParams(projectParam)}`,
+          {
+            method: 'GET',
+            signal,
+            schema: OpenApiNotePageSchema,
+          },
+        );
+        nextCursor = page.nextCursor;
+        entries = page.items.map((note) => normalizeOpenApiNoteSummary(note));
+      }
+    }
+
+    // Apply client-side source/scope narrowing and proposal text match when not natively supported.
+    if (filters?.source && filters.source !== 'ALL') {
+      entries = entries.filter((entry) => entry.source === filters.source);
+    }
+    if (filters?.scope && filters.scope !== 'ALL') {
+      entries = entries.filter((entry) => entry.scope === filters.scope);
+    }
+    if (!useSearch && trimmedQuery && !isIdPrefix) {
+      const lowered = trimmedQuery.toLowerCase();
+      entries = entries.filter(
+        (entry) =>
+          entry.title.toLowerCase().includes(lowered) ||
+          entry.summary.toLowerCase().includes(lowered),
+      );
+    }
+
+    return { data: entries, source: 'live', nextCursor };
   }
 
   async getMemoryEntry(
     entryId: string,
     signal?: AbortSignal,
   ): Promise<DataEnvelope<MemoryEntryDetail>> {
-    const data = await this.http.request<MemoryEntryDetail>(
-      `/api/v1/memory/entries/${encodeURIComponent(entryId)}`,
-      {
-        method: 'GET',
-        signal,
-        schema: MemoryEntryDetailSchema,
-      },
-    );
-    return { data, source: 'live' };
+    const note = await this.http.request(`/api/v1/memory/notes/${encodeURIComponent(entryId)}`, {
+      method: 'GET',
+      signal,
+      schema: OpenApiNoteDetailSchema,
+    });
+    return {
+      data: normalizeOpenApiNoteDetail(note),
+      source: 'live',
+    };
+  }
+
+  async createMemoryNote(input: CreateMemoryNoteInput): Promise<DataEnvelope<MemoryEntryDetail>> {
+    const validated = CreateMemoryNoteInputSchema.parse(input);
+    const body = OpenApiNoteCreateSchema.parse({
+      category: validated.category,
+      projectId: validated.projectId ?? null,
+      title: validated.title,
+      body: validated.body,
+    });
+    const note = await this.http.request('/api/v1/memory/notes', {
+      method: 'POST',
+      body,
+      schema: OpenApiNoteDetailSchema,
+    });
+    return {
+      data: normalizeOpenApiNoteDetail(note),
+      source: 'live',
+    };
   }
 
   async connectObsidianVault(
     input: ConnectObsidianVaultInput,
   ): Promise<DataEnvelope<MemoryOverview>> {
-    const data = await this.http.request<MemoryOverview>('/api/v1/memory/obsidian/connect', {
-      method: 'POST',
-      body: input,
-      schema: MemoryOverviewSchema,
+    // OpenAPI 0.3.0-draft `PUT /api/v1/memory/vault` (`VaultConnect`, `additionalProperties: false`).
+    const body = OpenApiVaultConnectSchema.parse({
+      path: input.vaultPath.trim(),
+      ...(input.includedFolders ? { includedFolders: input.includedFolders } : {}),
+      ...(input.exportInternalNotes !== undefined
+        ? { exportInternalNotes: input.exportInternalNotes }
+        : {}),
     });
-    return { data, source: 'live' };
+    const connected = await this.http.request('/api/v1/memory/vault', {
+      method: 'PUT',
+      body,
+      schema: OpenApiVaultConnectedSchema,
+    });
+    return {
+      data: normalizeOpenApiMemoryOverview(connected.status, {
+        lastSyncReport: connected.sync,
+      }),
+      source: 'live',
+    };
   }
 
   async disconnectObsidianVault(): Promise<DataEnvelope<MemoryOverview>> {
-    const data = await this.http.request<MemoryOverview>('/api/v1/memory/obsidian/disconnect', {
-      method: 'POST',
-      body: { confirmed: true },
-      schema: MemoryOverviewSchema,
+    const status = await this.http.request('/api/v1/memory/vault', {
+      method: 'DELETE',
+      schema: OpenApiMemoryStatusSchema,
     });
-    return { data, source: 'live' };
+    return {
+      data: normalizeOpenApiMemoryOverview(status),
+      source: 'live',
+    };
+  }
+
+  async syncObsidianVault(): Promise<DataEnvelope<MemorySyncReport>> {
+    const report = await this.http.request('/api/v1/memory/vault/sync', {
+      method: 'POST',
+      schema: OpenApiSyncReportSchema,
+    });
+    return { data: report, source: 'live' };
   }
 
   async updateMemoryEntry(
     entryId: string,
-    input: { content: string },
+    input: { content?: string; title?: string; baseHash?: string },
   ): Promise<DataEnvelope<MemoryEntryDetail>> {
-    const data = await this.http.request<MemoryEntryDetail>(
-      `/api/v1/memory/entries/${encodeURIComponent(entryId)}`,
+    if (!input.baseHash) {
+      throw new ApiError({
+        kind: 'VALIDATION_ERROR',
+        status: 400,
+        code: 'VALIDATION_FAILED',
+        message: 'Reload the note before saving: missing contentHash (baseHash).',
+        retryable: false,
+      });
+    }
+    const body = OpenApiNoteUpdateSchema.parse({
+      ...(input.title !== undefined ? { title: input.title } : {}),
+      ...(input.content !== undefined ? { body: input.content } : {}),
+      baseHash: input.baseHash,
+    });
+    const note = await this.http.request(`/api/v1/memory/notes/${encodeURIComponent(entryId)}`, {
+      method: 'PATCH',
+      body,
+      schema: OpenApiNoteDetailSchema,
+    });
+    return {
+      data: normalizeOpenApiNoteDetail(note),
+      source: 'live',
+    };
+  }
+
+  async approveMemoryNote(noteId: string): Promise<DataEnvelope<MemoryEntryDetail>> {
+    const note = await this.http.request(
+      `/api/v1/memory/notes/${encodeURIComponent(noteId)}/approve`,
       {
-        method: 'PATCH',
-        body: input,
-        schema: MemoryEntryDetailSchema,
+        method: 'POST',
+        schema: OpenApiNoteDetailSchema,
       },
     );
-    return { data, source: 'live' };
+    return {
+      data: normalizeOpenApiNoteDetail(note),
+      source: 'live',
+    };
+  }
+
+  async rejectMemoryNote(noteId: string): Promise<void> {
+    await this.http.request<void>(`/api/v1/memory/notes/${encodeURIComponent(noteId)}/reject`, {
+      method: 'POST',
+    });
   }
 
   async deleteMemoryEntry(entryId: string): Promise<void> {
-    await this.http.request<void>(`/api/v1/memory/entries/${encodeURIComponent(entryId)}`, {
-      method: 'DELETE',
-    });
+    // OpenAPI 0.3.0-draft rejects proposals via POST /reject; active notes are not deleted in this version.
+    await this.rejectMemoryNote(entryId);
   }
 
   async listModelProviders(signal?: AbortSignal): Promise<DataEnvelope<ModelProviderDetail[]>> {
@@ -1048,6 +1404,64 @@ class DemoDocGenClient implements DocGenApiClient {
     return { data: items, source: 'demo' };
   }
 
+  async createTask(input: CreateTaskInput): Promise<DataEnvelope<TaskDetail>> {
+    const validated = CreateTaskInputSchema.parse(input);
+    const project = this.projects.get(validated.projectId);
+    if (!project) {
+      throw new ApiError({
+        kind: 'NOT_FOUND',
+        status: 404,
+        code: 'NOT_FOUND',
+        message: `Project "${validated.projectId}" was not found.`,
+        retryable: false,
+      });
+    }
+
+    const now = new Date().toISOString();
+    const id = `TSK-DEMO-${Date.now()}`;
+    const created: TaskDetail = {
+      id,
+      projectId: project.id,
+      projectName: project.name,
+      title: validated.request,
+      model: validated.model?.trim() || 'qwen2.5-coder:14b',
+      status: 'CREATED',
+      activeAgent: null,
+      updatedAt: now,
+      objective: validated.request,
+      context: 'Created in demo mode (not persisted to Backend).',
+      createdAt: now,
+      pendingApproval: null,
+      failure: null,
+      plan: null,
+      acceptanceCriteria: [],
+      steps: [],
+      involvedAgents: ['Orchestrator', 'Planner'],
+      affectedFiles: [],
+      results: [],
+      issues: [],
+      approvals: [],
+      history: [
+        {
+          id: `HIS-DEMO-${Date.now()}`,
+          timestamp: now,
+          actor: 'USER',
+          fromStatus: null,
+          toStatus: 'CREATED',
+          summary: 'Task created in demo mode.',
+        },
+      ],
+      allowedActions: {
+        canApprove: false,
+        canReject: false,
+        canCancel: true,
+        canResume: false,
+      },
+    };
+    this.tasks.set(id, created);
+    return { data: structuredClone(created), source: 'demo' };
+  }
+
   async getTask(taskId: string): Promise<DataEnvelope<TaskDetail>> {
     const task = this.tasks.get(taskId);
     if (!task) {
@@ -1060,6 +1474,63 @@ class DemoDocGenClient implements DocGenApiClient {
       });
     }
     return { data: structuredClone(task), source: 'demo' };
+  }
+
+  async listTaskActivity(
+    taskId: string,
+    options?: { after?: number; limit?: number },
+  ): Promise<DataEnvelope<TaskAgentActivity[]>> {
+    const task = this.tasks.get(taskId);
+    if (!task) {
+      throw new ApiError({
+        kind: 'NOT_FOUND',
+        status: 404,
+        code: 'NOT_FOUND',
+        message: `Task "${taskId}" was not found.`,
+        retryable: false,
+      });
+    }
+
+    const base: TaskAgentActivity[] = [
+      {
+        sequence: 1,
+        agentId: 'orchestrator',
+        kind: 'STARTED',
+        tool: null,
+        outcome: null,
+        summary: 'Queued task for Planner',
+        at: task.createdAt,
+      },
+      ...(task.plan
+        ? [
+            {
+              sequence: 2,
+              agentId: 'planner',
+              kind: 'TOOL' as const,
+              tool: 'search_code',
+              outcome: 'SUCCEEDED' as const,
+              summary: `Inspected ${task.affectedFiles.length} candidate file(s) for plan v${task.plan.version ?? 1}`,
+              at: task.plan.generatedAt,
+            },
+            {
+              sequence: 3,
+              agentId: 'planner',
+              kind: 'FINISHED' as const,
+              tool: null,
+              outcome: null,
+              summary: `Proposed plan v${task.plan.version ?? 1} with ${task.steps.length} step(s)`,
+              at: task.plan.generatedAt,
+            },
+          ]
+        : []),
+    ];
+
+    const after = options?.after ?? 0;
+    const limit = options?.limit ?? 100;
+    return {
+      data: base.filter((row) => row.sequence > after).slice(0, limit),
+      source: 'demo',
+    };
   }
 
   async createSession(): Promise<void> {
@@ -1182,6 +1653,78 @@ class DemoDocGenClient implements DocGenApiClient {
     return { data: structuredClone(architecture), source: 'demo' };
   }
 
+  async getProjectDependencies(
+    projectId: string,
+    moduleManifest?: string | null,
+  ): Promise<DataEnvelope<ArchitectureDependency[]>> {
+    const architecture = this.architectures.get(projectId);
+    if (!architecture) {
+      throw new ApiError({
+        kind: 'NOT_FOUND',
+        status: 404,
+        code: 'NOT_FOUND',
+        message: `Project "${projectId}" was not found.`,
+        retryable: false,
+      });
+    }
+    const items = moduleManifest
+      ? architecture.dependencies.filter((dep) => dep.module === moduleManifest)
+      : architecture.dependencies;
+    return { data: structuredClone(items), source: 'demo' };
+  }
+
+  async searchProjectSnippets(
+    projectId: string,
+    params: CodeSnippetSearchParams,
+  ): Promise<DataEnvelope<CodeSnippetSearchResult>> {
+    const project = this.projects.get(projectId);
+    if (!project) {
+      throw new ApiError({
+        kind: 'NOT_FOUND',
+        status: 404,
+        code: 'NOT_FOUND',
+        message: `Project "${projectId}" was not found.`,
+        retryable: false,
+      });
+    }
+    const terms = params.query
+      .trim()
+      .toLowerCase()
+      .split(/\s+/)
+      .filter(Boolean);
+    const architecture = this.architectures.get(projectId);
+    const matchingDocs = Array.from(this.documents.values())
+      .filter((doc) => doc.projectId === projectId)
+      .filter((doc) =>
+        terms.some(
+          (term) =>
+            doc.title.toLowerCase().includes(term) ||
+            doc.path.toLowerCase().includes(term) ||
+            doc.content.toLowerCase().includes(term),
+        ),
+      );
+    const snippets = matchingDocs.slice(0, params.limit ?? 10).map((doc, idx) => ({
+      path: doc.path,
+      startLine: 1,
+      endLine: Math.min(20, doc.content.split('\n').length),
+      language: 'Markdown',
+      label: doc.title,
+      text: doc.content.slice(0, 600),
+      tokens: Math.max(1, Math.ceil(Math.min(600, doc.content.length) / 4)),
+      score: Number((5.2 - idx * 0.4).toFixed(2)),
+    }));
+    const tokens = snippets.reduce((acc, s) => acc + s.tokens, 0);
+    return {
+      data: {
+        terms,
+        snippets: architecture?.analysisStatus === 'NOT_ANALYZED' ? [] : snippets,
+        tokens,
+        partial: false,
+      },
+      source: 'demo',
+    };
+  }
+
   async listDocuments(filters?: DocumentFilterParams): Promise<DataEnvelope<DocumentSummary[]>> {
     const query = filters?.query?.trim().toLowerCase() ?? '';
     const items = Array.from(this.documents.values())
@@ -1238,6 +1781,12 @@ class DemoDocGenClient implements DocGenApiClient {
       )
       .filter(
         (entry) =>
+          !filters?.state ||
+          filters.state === 'ALL' ||
+          (entry.state ?? 'ACTIVE') === filters.state,
+      )
+      .filter(
+        (entry) =>
           !filters?.projectId || entry.scope === 'GLOBAL' || entry.projectId === filters.projectId,
       )
       .filter(
@@ -1267,6 +1816,48 @@ class DemoDocGenClient implements DocGenApiClient {
     return { data: structuredClone(entry), source: 'demo' };
   }
 
+  async createMemoryNote(input: CreateMemoryNoteInput): Promise<DataEnvelope<MemoryEntryDetail>> {
+    const validated = CreateMemoryNoteInputSchema.parse(input);
+    const project = validated.projectId ? this.projects.get(validated.projectId) : null;
+    const now = new Date().toISOString();
+    const id = `MEM-DEMO-${Date.now()}`;
+    const inVault = this.memoryStatus.obsidianVault.connected;
+    const created: MemoryEntryDetail = {
+      id,
+      title: validated.title,
+      source: inVault ? 'OBSIDIAN' : 'H2',
+      store: inVault ? 'VAULT' : 'INTERNAL',
+      state: 'ACTIVE',
+      origin: 'USER',
+      scope: validated.projectId ? 'PROJECT' : 'GLOBAL',
+      category: validated.category,
+      projectId: validated.projectId ?? null,
+      projectName: project?.name ?? null,
+      summary: validated.body.slice(0, 140),
+      tags: [],
+      createdAt: now,
+      updatedAt: now,
+      recordedBy: 'Local User (Demo)',
+      filePath: inVault ? `DocGen/${validated.title}.md` : null,
+      managed: true,
+      editedOutside: false,
+      contentHash: '0'.repeat(64),
+      writable: true,
+      deletable: false,
+      content: validated.body,
+    };
+    this.memoryEntries.set(id, created);
+    this.memoryHistory.unshift({
+      id: `MH-DEMO-${Date.now()}`,
+      timestamp: now,
+      source: created.source,
+      action: 'RECORDED',
+      actor: 'Local User (Demo)',
+      summary: `Created ${validated.category} note "${validated.title}".`,
+    });
+    return { data: structuredClone(created), source: 'demo' };
+  }
+
   async connectObsidianVault(
     input: ConnectObsidianVaultInput,
   ): Promise<DataEnvelope<MemoryOverview>> {
@@ -1274,6 +1865,7 @@ class DemoDocGenClient implements DocGenApiClient {
     const obsidianCount = Array.from(this.memoryEntries.values()).filter(
       (entry) => entry.source === 'OBSIDIAN',
     ).length;
+    const now = new Date().toISOString();
 
     this.memoryStatus = {
       ...this.memoryStatus,
@@ -1283,19 +1875,36 @@ class DemoDocGenClient implements DocGenApiClient {
         vaultPath: normalizedPath,
         indexStatus: 'INDEXED',
         noteCount: obsidianCount,
+        includedFolders: input.includedFolders ?? [],
+        available: true,
+        syncedAt: now,
       },
     };
 
     this.memoryHistory.unshift({
       id: `MH-DEMO-${Date.now()}`,
-      timestamp: new Date().toISOString(),
+      timestamp: now,
       source: 'OBSIDIAN',
       action: 'VAULT_CONNECTED',
       actor: 'Local Engineer (Demo)',
       summary: `Connected optional Obsidian vault at ${normalizedPath} (${obsidianCount} Markdown note indexed).`,
     });
 
-    return { data: this.buildMemoryOverview(), source: 'demo' };
+    return {
+      data: {
+        ...this.buildMemoryOverview(),
+        lastSyncReport: {
+          files: obsidianCount,
+          added: obsidianCount,
+          updated: 0,
+          removed: 0,
+          skipped: 0,
+          truncated: false,
+          syncedAt: now,
+        },
+      },
+      source: 'demo',
+    };
   }
 
   async disconnectObsidianVault(): Promise<DataEnvelope<MemoryOverview>> {
@@ -1308,6 +1917,9 @@ class DemoDocGenClient implements DocGenApiClient {
         vaultPath: null,
         indexStatus: 'DISCONNECTED',
         noteCount: null,
+        includedFolders: [],
+        available: undefined,
+        syncedAt: null,
       },
     };
 
@@ -1325,9 +1937,44 @@ class DemoDocGenClient implements DocGenApiClient {
     return { data: this.buildMemoryOverview(), source: 'demo' };
   }
 
+  async syncObsidianVault(): Promise<DataEnvelope<MemorySyncReport>> {
+    if (!this.memoryStatus.obsidianVault.connected) {
+      throw new ApiError({
+        kind: 'CONFLICT',
+        status: 409,
+        code: 'VAULT_NOT_CONNECTED',
+        message: 'No Obsidian vault is currently connected.',
+        retryable: false,
+      });
+    }
+    const now = new Date().toISOString();
+    const obsidianCount = Array.from(this.memoryEntries.values()).filter(
+      (entry) => entry.source === 'OBSIDIAN',
+    ).length;
+    this.memoryStatus = {
+      ...this.memoryStatus,
+      obsidianVault: {
+        ...this.memoryStatus.obsidianVault,
+        syncedAt: now,
+      },
+    };
+    return {
+      data: {
+        files: obsidianCount,
+        added: 0,
+        updated: 0,
+        removed: 0,
+        skipped: 0,
+        truncated: false,
+        syncedAt: now,
+      },
+      source: 'demo',
+    };
+  }
+
   async updateMemoryEntry(
     entryId: string,
-    input: { content: string },
+    input: { content?: string; title?: string; baseHash?: string },
   ): Promise<DataEnvelope<MemoryEntryDetail>> {
     const entry = this.memoryEntries.get(entryId);
     if (!entry) {
@@ -1341,9 +1988,9 @@ class DemoDocGenClient implements DocGenApiClient {
     }
     if (!entry.writable) {
       throw new ApiError({
-        kind: 'PERMISSION_DENIED',
-        status: 403,
-        code: 'MEMORY_READ_ONLY',
+        kind: 'CONFLICT',
+        status: 409,
+        code: 'NOTE_READ_ONLY',
         message: 'The Backend does not authorize editing this memory entry.',
         retryable: false,
       });
@@ -1352,7 +1999,8 @@ class DemoDocGenClient implements DocGenApiClient {
     const now = new Date().toISOString();
     const updated: MemoryEntryDetail = {
       ...entry,
-      content: input.content,
+      title: input.title?.trim() || entry.title,
+      content: input.content ?? entry.content,
       updatedAt: now,
     };
     this.memoryEntries.set(entryId, updated);
@@ -1362,9 +2010,71 @@ class DemoDocGenClient implements DocGenApiClient {
       source: entry.source,
       action: 'UPDATED',
       actor: 'Local Engineer (Demo)',
-      summary: `Updated memory entry "${entry.title}".`,
+      summary: `Updated memory entry "${updated.title}".`,
     });
     return { data: structuredClone(updated), source: 'demo' };
+  }
+
+  async approveMemoryNote(noteId: string): Promise<DataEnvelope<MemoryEntryDetail>> {
+    const entry = this.memoryEntries.get(noteId);
+    if (!entry) {
+      throw new ApiError({
+        kind: 'NOT_FOUND',
+        status: 404,
+        code: 'NOT_FOUND',
+        message: `Memory note "${noteId}" was not found.`,
+        retryable: false,
+      });
+    }
+    if (entry.state !== 'PROPOSED') {
+      throw new ApiError({
+        kind: 'CONFLICT',
+        status: 409,
+        code: 'INVALID_STATE',
+        message: 'Only proposed notes can be approved.',
+        retryable: false,
+      });
+    }
+    const now = new Date().toISOString();
+    const approved: MemoryEntryDetail = {
+      ...entry,
+      state: 'ACTIVE',
+      writable: true,
+      tags: entry.tags.filter((tag) => tag !== 'PROPOSED'),
+      updatedAt: now,
+    };
+    this.memoryEntries.set(noteId, approved);
+    this.memoryHistory.unshift({
+      id: `MH-DEMO-${Date.now()}`,
+      timestamp: now,
+      source: approved.source,
+      action: 'PROPOSAL_APPROVED',
+      actor: 'Local User (Demo)',
+      summary: `Approved proposed note "${approved.title}".`,
+    });
+    return { data: structuredClone(approved), source: 'demo' };
+  }
+
+  async rejectMemoryNote(noteId: string): Promise<void> {
+    const entry = this.memoryEntries.get(noteId);
+    if (!entry) {
+      throw new ApiError({
+        kind: 'NOT_FOUND',
+        status: 404,
+        code: 'NOT_FOUND',
+        message: `Memory note "${noteId}" was not found.`,
+        retryable: false,
+      });
+    }
+    this.memoryEntries.delete(noteId);
+    this.memoryHistory.unshift({
+      id: `MH-DEMO-${Date.now()}`,
+      timestamp: new Date().toISOString(),
+      source: entry.source,
+      action: 'PROPOSAL_REJECTED',
+      actor: 'Local User (Demo)',
+      summary: `Rejected proposed note "${entry.title}".`,
+    });
   }
 
   async deleteMemoryEntry(entryId: string): Promise<void> {
@@ -1510,15 +2220,30 @@ class DemoDocGenClient implements DocGenApiClient {
     const active = this.getActiveMemoryEntries();
     const counts = new Map<string, number>();
     for (const entry of active) {
-      counts.set(entry.category, (counts.get(entry.category) ?? 0) + 1);
+      if (entry.category) {
+        counts.set(entry.category, (counts.get(entry.category) ?? 0) + 1);
+      }
     }
+
+    const activeCount = active.filter((e) => (e.state ?? 'ACTIVE') === 'ACTIVE').length;
+    const proposedCount = active.filter((e) => e.state === 'PROPOSED').length;
+    const internalCount = active.filter((e) => (e.store ?? (e.source === 'H2' ? 'INTERNAL' : 'VAULT')) === 'INTERNAL').length;
+    const vaultCount = active.filter((e) => e.store === 'VAULT').length;
+    const folderCount = active.filter((e) => e.store === 'FOLDER').length;
 
     return {
       status: this.buildMemoryStatus(),
+      noteCounts: {
+        active: activeCount,
+        proposed: proposedCount,
+        internal: internalCount,
+        vault: vaultCount,
+        folders: folderCount,
+      },
       categories: MEMORY_CATEGORIES.map((category) => ({
         category,
         count: counts.get(category) ?? 0,
-      })),
+      })).filter((entry) => entry.count > 0),
       history: structuredClone(this.memoryHistory),
     };
   }
@@ -1639,6 +2364,7 @@ function toTaskSummary(detail: TaskDetail): TaskSummary {
     projectId: detail.projectId,
     projectName: detail.projectName,
     title: detail.title,
+    model: detail.model ?? null,
     status: detail.status,
     activeAgent: detail.activeAgent,
     updatedAt: detail.updatedAt,
@@ -1697,6 +2423,9 @@ function toMemoryEntrySummary(detail: MemoryEntryDetail): MemoryEntrySummary {
     id: detail.id,
     title: detail.title,
     source: detail.source,
+    store: detail.store,
+    state: detail.state,
+    origin: detail.origin,
     scope: detail.scope,
     category: detail.category,
     projectId: detail.projectId,
@@ -1706,6 +2435,12 @@ function toMemoryEntrySummary(detail: MemoryEntryDetail): MemoryEntrySummary {
     updatedAt: detail.updatedAt,
     writable: detail.writable,
     deletable: detail.deletable,
+    managed: detail.managed,
+    editedOutside: detail.editedOutside,
+    contentHash: detail.contentHash,
+    revisionOf: detail.revisionOf,
+    taskId: detail.taskId,
+    searchScore: detail.searchScore,
   };
 }
 

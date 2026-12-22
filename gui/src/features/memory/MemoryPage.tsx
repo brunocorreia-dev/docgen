@@ -1,7 +1,9 @@
 import {
   BookMarked,
+  Check,
   Database,
   Edit3,
+  FilePlus2,
   FolderSync,
   Globe,
   History,
@@ -10,6 +12,7 @@ import {
   RefreshCw,
   Save,
   Search,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
@@ -30,11 +33,14 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Input } from '@/components/ui/Input';
 import { Panel } from '@/components/ui/Panel';
 import {
+  useApproveMemoryNote,
   useDeleteMemoryEntry,
   useDisconnectObsidianVault,
   useMemoryEntries,
   useMemoryEntryDetail,
   useMemoryOverview,
+  useRejectMemoryNote,
+  useSyncObsidianVault,
   useUpdateMemoryEntry,
 } from '@/hooks/useMemory';
 import { useProjects } from '@/hooks/useProjects';
@@ -43,13 +49,17 @@ import { isApiError } from '@/services/api/errors';
 import {
   MEMORY_CATEGORIES,
   MemoryCategorySchema,
+  MemoryNoteStateSchema,
   MemoryScopeSchema,
   MemorySourceSchema,
   type MemoryCategory,
+  type MemoryNoteState,
   type MemoryScope,
   type MemorySource,
+  type MemorySyncReport,
 } from '@/types/domain';
 import { ConnectVaultDialog } from './ConnectVaultDialog';
+import { CreateNoteDialog } from './CreateNoteDialog';
 
 function parseSource(raw: string | null): MemorySource | 'ALL' {
   if (!raw) return 'ALL';
@@ -69,6 +79,12 @@ function parseCategory(raw: string | null): MemoryCategory | 'ALL' {
   return parsed.success ? parsed.data : 'ALL';
 }
 
+function parseState(raw: string | null): MemoryNoteState | 'ALL' {
+  if (!raw) return 'ALL';
+  const parsed = MemoryNoteStateSchema.safeParse(raw);
+  return parsed.success ? parsed.data : 'ALL';
+}
+
 function MemorySourceBadge({ source }: { source: MemorySource }) {
   return source === 'H2' ? (
     <Badge tone="info" mono>
@@ -83,9 +99,9 @@ function MemorySourceBadge({ source }: { source: MemorySource }) {
 
 /**
  * Persistent Memory workspace (/memory).
- * Clearly distinguishes authoritative operational H2 memory from external Markdown notes
- * in an optional Obsidian vault. Edit and delete actions are rendered strictly when the
- * Backend advertises `writable` / `deletable` on the selected entry.
+ * Aligned to OpenAPI 0.3.0-draft (B5 Memory Engine): clearly distinguishes authoritative H2
+ * operational memory from optional external Obsidian Markdown vault notes, supports creating notes,
+ * BM25 search, optimistic baseHash editing, vault sync, and approving/rejecting agent proposals.
  */
 export function MemoryPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -97,6 +113,7 @@ export function MemoryPage() {
   const sourceFilter = parseSource(searchParams.get('source'));
   const scopeFilter = parseScope(searchParams.get('scope'));
   const categoryFilter = parseCategory(searchParams.get('category'));
+  const stateFilter = parseState(searchParams.get('state'));
   const urlProjectId = searchParams.get('projectId');
   const effectiveProjectId = urlProjectId ?? activeProjectId ?? null;
   const [searchInput, setSearchInput] = useState(searchParams.get('q') ?? '');
@@ -105,6 +122,7 @@ export function MemoryPage() {
     source: sourceFilter,
     scope: scopeFilter,
     category: categoryFilter,
+    state: stateFilter,
     projectId: scopeFilter === 'GLOBAL' ? null : effectiveProjectId,
     query: searchInput,
   });
@@ -116,13 +134,20 @@ export function MemoryPage() {
   const detailQuery = useMemoryEntryDetail(activeEntryId);
 
   const [connectOpen, setConnectOpen] = useState(false);
+  const [createNoteOpen, setCreateNoteOpen] = useState(false);
   const [disconnectOpen, setDisconnectOpen] = useState(false);
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
+  const [rejectTargetId, setRejectTargetId] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
+  const [draftTitle, setDraftTitle] = useState('');
   const [draftContent, setDraftContent] = useState('');
+  const [syncReport, setSyncReport] = useState<MemorySyncReport | null>(null);
 
   const disconnectMutation = useDisconnectObsidianVault();
+  const syncMutation = useSyncObsidianVault();
   const updateMutation = useUpdateMemoryEntry();
+  const approveMutation = useApproveMemoryNote();
+  const rejectMutation = useRejectMemoryNote();
   const deleteMutation = useDeleteMemoryEntry();
 
   function updateParam(key: string, value: string | null) {
@@ -185,6 +210,8 @@ export function MemoryPage() {
 
   const overview = overviewQuery.data.data;
   const { operationalH2, obsidianVault } = overview.status;
+  const latestSyncReport = syncReport ?? overview.lastSyncReport ?? null;
+  const proposedCount = overview.noteCounts?.proposed ?? 0;
   const projects = projectsQuery.data?.data ?? [];
   const selectedDetail = detailQuery.data?.data ?? null;
 
@@ -192,16 +219,44 @@ export function MemoryPage() {
     sourceFilter !== 'ALL' ||
     scopeFilter !== 'ALL' ||
     categoryFilter !== 'ALL' ||
+    stateFilter !== 'ALL' ||
     Boolean(urlProjectId) ||
     Boolean(searchInput.trim());
 
   async function handleSaveEdit() {
     if (!selectedDetail) return;
     try {
-      await updateMutation.mutateAsync({ entryId: selectedDetail.id, content: draftContent });
+      const titleChanged = draftTitle.trim() && draftTitle.trim() !== selectedDetail.title;
+      await updateMutation.mutateAsync({
+        entryId: selectedDetail.id,
+        title: titleChanged ? draftTitle.trim() : undefined,
+        content: draftContent,
+        baseHash: selectedDetail.contentHash,
+      });
       setEditing(false);
     } catch {
-      // Mutation error rendered inline below.
+      // Mutation error rendered inline below (including 409 NOTE_CONFLICT reload prompt).
+    }
+  }
+
+  async function handleApproveProposal() {
+    if (!selectedDetail) return;
+    try {
+      const envelope = await approveMutation.mutateAsync(selectedDetail.id);
+      setSelectedEntryId(envelope.data.id);
+    } catch {
+      // Error rendered inline below.
+    }
+  }
+
+  async function handleConfirmRejectProposal() {
+    if (!rejectTargetId) return;
+    try {
+      await rejectMutation.mutateAsync(rejectTargetId);
+      setRejectTargetId(null);
+      setSelectedEntryId(null);
+    } catch {
+      setRejectTargetId(null);
     }
   }
 
@@ -220,9 +275,19 @@ export function MemoryPage() {
   async function handleConfirmDisconnect() {
     try {
       await disconnectMutation.mutateAsync();
+      setSyncReport(null);
       setDisconnectOpen(false);
     } catch {
       setDisconnectOpen(false);
+    }
+  }
+
+  async function handleSyncVault() {
+    try {
+      const result = await syncMutation.mutateAsync();
+      setSyncReport(result.data);
+    } catch {
+      // Error surfaced inline in vault panel.
     }
   }
 
@@ -232,21 +297,37 @@ export function MemoryPage() {
         title="Memory"
         description="Operational H2 knowledge store and optional Obsidian Markdown vault integration."
         actions={
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => {
-              void overviewQuery.refetch();
-              void entriesQuery.refetch();
-            }}
-            disabled={overviewQuery.isFetching || entriesQuery.isFetching}
-          >
-            <RefreshCw
-              aria-hidden="true"
-              className={`h-3.5 w-3.5 ${overviewQuery.isFetching ? 'animate-spin' : ''}`}
-            />
-            Refresh
-          </Button>
+          <>
+            {proposedCount > 0 && stateFilter !== 'PROPOSED' && (
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => updateParam('state', 'PROPOSED')}
+              >
+                <Sparkles aria-hidden="true" className="h-3.5 w-3.5 text-[var(--dg-warning)]" />
+                {proposedCount} Proposed
+              </Button>
+            )}
+            <Button size="sm" variant="primary" onClick={() => setCreateNoteOpen(true)}>
+              <FilePlus2 aria-hidden="true" className="h-3.5 w-3.5" />
+              New Note
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => {
+                void overviewQuery.refetch();
+                void entriesQuery.refetch();
+              }}
+              disabled={overviewQuery.isFetching || entriesQuery.isFetching}
+            >
+              <RefreshCw
+                aria-hidden="true"
+                className={`h-3.5 w-3.5 ${overviewQuery.isFetching ? 'animate-spin' : ''}`}
+              />
+              Refresh
+            </Button>
+          </>
         }
       />
 
@@ -276,6 +357,15 @@ export function MemoryPage() {
               Stores authoritative task decisions, troubleshooting notes, and project context
               encrypted at rest inside DocGen&apos;s local data directory.
             </p>
+            {overview.noteCounts && (
+              <div className="flex flex-wrap gap-2 font-mono text-[11px] text-[var(--dg-text-muted)]">
+                <span>active: {overview.noteCounts.active}</span>
+                <span>·</span>
+                <span>proposed: {overview.noteCounts.proposed}</span>
+                <span>·</span>
+                <span>internal: {overview.noteCounts.internal}</span>
+              </div>
+            )}
             <div className="font-mono text-[11px] text-[var(--dg-text-muted)]">
               Last updated: {formatShortTimestamp(operationalH2.lastUpdatedAt)}
             </div>
@@ -291,22 +381,49 @@ export function MemoryPage() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
                 <MemorySourceBadge source="OBSIDIAN" />
-                <Badge tone={obsidianVault.connected ? 'success' : 'neutral'} mono>
-                  {obsidianVault.connected ? 'CONNECTED' : 'DISCONNECTED'}
+                <Badge
+                  tone={
+                    !obsidianVault.connected
+                      ? 'neutral'
+                      : obsidianVault.available === false
+                        ? 'warning'
+                        : 'success'
+                  }
+                  mono
+                >
+                  {!obsidianVault.connected
+                    ? 'DISCONNECTED'
+                    : obsidianVault.available === false
+                      ? 'UNAVAILABLE'
+                      : 'CONNECTED'}
                 </Badge>
                 <Badge tone="neutral" mono>
                   index: {obsidianVault.indexStatus}
                 </Badge>
               </div>
               {obsidianVault.connected ? (
-                <Button
-                  size="sm"
-                  variant="danger"
-                  onClick={() => setDisconnectOpen(true)}
-                >
-                  <Link2Off aria-hidden="true" className="h-3.5 w-3.5" />
-                  Disconnect Vault
-                </Button>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => void handleSyncVault()}
+                    disabled={syncMutation.isPending}
+                  >
+                    <RefreshCw
+                      aria-hidden="true"
+                      className={`h-3.5 w-3.5 ${syncMutation.isPending ? 'animate-spin' : ''}`}
+                    />
+                    Sync Vault
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    onClick={() => setDisconnectOpen(true)}
+                  >
+                    <Link2Off aria-hidden="true" className="h-3.5 w-3.5" />
+                    Disconnect Vault
+                  </Button>
+                </div>
               ) : (
                 <Button size="sm" variant="primary" onClick={() => setConnectOpen(true)}>
                   <FolderSync aria-hidden="true" className="h-3.5 w-3.5" />
@@ -315,14 +432,35 @@ export function MemoryPage() {
               )}
             </div>
 
+            {syncMutation.isError && (
+              <ErrorState title="Vault sync failed" error={syncMutation.error} />
+            )}
+
             {obsidianVault.connected ? (
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 <p className="font-mono text-[11px] text-[var(--dg-text-primary)]">
                   Vault path: {obsidianVault.vaultPath}
                 </p>
                 <p className="font-mono text-[11px] text-[var(--dg-text-muted)]">
                   Indexed Markdown notes: {obsidianVault.noteCount ?? 0}
+                  {overview.noteCounts
+                    ? ` (${overview.noteCounts.vault} in DocGen/ · ${overview.noteCounts.folders} in read-only folders)`
+                    : ''}
                 </p>
+                {obsidianVault.includedFolders && obsidianVault.includedFolders.length > 0 && (
+                  <p className="font-mono text-[11px] text-[var(--dg-text-muted)]">
+                    Read-only folders: {obsidianVault.includedFolders.join(', ')}
+                  </p>
+                )}
+                {latestSyncReport && (
+                  <p className="font-mono text-[11px] text-[var(--dg-text-secondary)]">
+                    Last sync ({formatShortTimestamp(latestSyncReport.syncedAt)}):{' '}
+                    {latestSyncReport.files} files · +{latestSyncReport.added} added ·{' '}
+                    {latestSyncReport.updated} updated · {latestSyncReport.removed} removed
+                    {latestSyncReport.skipped > 0 ? ` · ${latestSyncReport.skipped} skipped` : ''}
+                    {latestSyncReport.truncated ? ' [truncated]' : ''}
+                  </p>
+                )}
               </div>
             ) : (
               <p className="text-[var(--dg-text-secondary)]">
@@ -334,7 +472,7 @@ export function MemoryPage() {
         </Panel>
       </div>
 
-      {/* Category quick filters (highlighting Technical Decisions) */}
+      {/* Category quick filters */}
       <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Memory categories">
         <Button
           size="sm"
@@ -448,7 +586,7 @@ export function MemoryPage() {
           </select>
         </div>
 
-        <div className="w-full sm:w-48">
+        <div className="w-full sm:w-44">
           <label
             htmlFor="memory-category-select"
             className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--dg-text-muted)]"
@@ -471,6 +609,26 @@ export function MemoryPage() {
           </select>
         </div>
 
+        <div className="w-full sm:w-36">
+          <label
+            htmlFor="memory-state-select"
+            className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--dg-text-muted)]"
+          >
+            Note State
+          </label>
+          <select
+            id="memory-state-select"
+            aria-label="Filter by memory note state"
+            value={stateFilter}
+            onChange={(event) => updateParam('state', event.target.value)}
+            className="h-8 w-full rounded-[var(--dg-radius-md)] border border-[var(--dg-border-default)] bg-[var(--dg-bg-canvas)] px-2 font-mono text-[12px] text-[var(--dg-text-primary)]"
+          >
+            <option value="ALL">ALL STATES</option>
+            <option value="ACTIVE">ACTIVE</option>
+            <option value="PROPOSED">PROPOSED</option>
+          </select>
+        </div>
+
         {hasActiveFilter && (
           <Button size="md" variant="ghost" onClick={clearFilters}>
             <X aria-hidden="true" className="h-3.5 w-3.5" />
@@ -486,14 +644,21 @@ export function MemoryPage() {
           description={
             sourceFilter === 'OBSIDIAN' && !obsidianVault.connected
               ? 'No Obsidian vault is currently connected. Connect an optional vault above or switch to H2 operational memory.'
-              : 'Adjust search or category filters to browse recorded decisions and notes.'
+              : stateFilter === 'PROPOSED'
+                ? 'No agent note proposals are waiting for approval.'
+                : 'Adjust search or category filters to browse recorded decisions and notes, or create a new note.'
           }
           action={
             hasActiveFilter ? (
               <Button size="sm" variant="secondary" onClick={clearFilters}>
                 Reset filters
               </Button>
-            ) : undefined
+            ) : (
+              <Button size="sm" variant="primary" onClick={() => setCreateNoteOpen(true)}>
+                <FilePlus2 aria-hidden="true" className="h-3.5 w-3.5" />
+                New Note
+              </Button>
+            )
           }
         />
       ) : (
@@ -517,6 +682,8 @@ export function MemoryPage() {
                         setSelectedEntryId(entry.id);
                         setEditing(false);
                         updateMutation.reset();
+                        approveMutation.reset();
+                        rejectMutation.reset();
                       }}
                       className={`w-full rounded-[var(--dg-radius-md)] border p-3 text-left transition-colors cursor-pointer ${
                         isSelected
@@ -526,8 +693,13 @@ export function MemoryPage() {
                     >
                       <div className="flex flex-wrap items-center gap-1.5">
                         <MemorySourceBadge source={entry.source} />
+                        {entry.state === 'PROPOSED' && (
+                          <Badge tone="warning" mono>
+                            PROPOSED
+                          </Badge>
+                        )}
                         <Badge tone="neutral" mono>
-                          {entry.category}
+                          {entry.category ?? 'UNCATEGORIZED'}
                         </Badge>
                         {entry.scope === 'GLOBAL' ? (
                           <Badge tone="neutral" mono>
@@ -548,7 +720,11 @@ export function MemoryPage() {
                         {entry.summary}
                       </p>
                       <div className="mt-2 flex items-center justify-between gap-2 font-mono text-[11px] text-[var(--dg-text-muted)]">
-                        <span>{entry.tags.slice(0, 3).join(' · ') || entry.id}</span>
+                        <span>
+                          {entry.searchScore != null
+                            ? `BM25 ${entry.searchScore.toFixed(2)}`
+                            : entry.tags.slice(0, 3).join(' · ') || entry.id.slice(0, 8)}
+                        </span>
                         <span className="tabular-nums">{formatShortTimestamp(entry.updatedAt)}</span>
                       </div>
                     </button>
@@ -579,42 +755,85 @@ export function MemoryPage() {
                 action={
                   <div className="flex flex-wrap items-center gap-1.5">
                     <MemorySourceBadge source={selectedDetail.source} />
-                    {!selectedDetail.writable && (
-                      <Badge tone="neutral" mono>
-                        <Lock aria-hidden="true" className="h-3 w-3" />
-                        READ_ONLY
+                    {selectedDetail.state === 'PROPOSED' && (
+                      <Badge tone="warning" mono>
+                        PROPOSED
                       </Badge>
                     )}
-                    {selectedDetail.writable && !editing && (
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => {
-                          setDraftContent(selectedDetail.content);
-                          setEditing(true);
-                        }}
-                      >
-                        <Edit3 aria-hidden="true" className="h-3.5 w-3.5" />
-                        Edit
-                      </Button>
+                    {selectedDetail.editedOutside && (
+                      <Badge tone="info" mono>
+                        EDITED_IN_OBSIDIAN
+                      </Badge>
                     )}
-                    {selectedDetail.deletable && (
-                      <Button
-                        size="sm"
-                        variant="danger"
-                        onClick={() => setDeleteTargetId(selectedDetail.id)}
-                      >
-                        <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
-                        Delete
-                      </Button>
+                    {selectedDetail.state === 'PROPOSED' ? (
+                      <>
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          onClick={() => void handleApproveProposal()}
+                          disabled={approveMutation.isPending}
+                        >
+                          <Check aria-hidden="true" className="h-3.5 w-3.5" />
+                          {approveMutation.isPending ? 'Approving…' : 'Approve Proposal'}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="danger"
+                          onClick={() => setRejectTargetId(selectedDetail.id)}
+                          disabled={rejectMutation.isPending}
+                        >
+                          <X aria-hidden="true" className="h-3.5 w-3.5" />
+                          Reject Proposal
+                        </Button>
+                      </>
+                    ) : (
+                      <>
+                        {!selectedDetail.writable && (
+                          <Badge tone="neutral" mono>
+                            <Lock aria-hidden="true" className="h-3 w-3" />
+                            READ_ONLY
+                          </Badge>
+                        )}
+                        {selectedDetail.writable && !editing && (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => {
+                              updateMutation.reset();
+                              setDraftTitle(selectedDetail.title);
+                              setDraftContent(selectedDetail.content);
+                              setEditing(true);
+                            }}
+                          >
+                            <Edit3 aria-hidden="true" className="h-3.5 w-3.5" />
+                            Edit
+                          </Button>
+                        )}
+                        {selectedDetail.deletable && (
+                          <Button
+                            size="sm"
+                            variant="danger"
+                            onClick={() => setDeleteTargetId(selectedDetail.id)}
+                          >
+                            <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
+                            Delete
+                          </Button>
+                        )}
+                      </>
                     )}
                   </div>
                 }
               >
                 <div className="mb-4 flex flex-wrap items-center gap-2 border-b border-[var(--dg-border-subtle)] pb-3 font-mono text-[11px] text-[var(--dg-text-muted)]">
-                  <span>category: {selectedDetail.category}</span>
+                  <span>category: {selectedDetail.category ?? 'UNCATEGORIZED'}</span>
                   <span>·</span>
                   <span>scope: {selectedDetail.scope}</span>
+                  {selectedDetail.store && (
+                    <>
+                      <span>·</span>
+                      <span>store: {selectedDetail.store}</span>
+                    </>
+                  )}
                   {selectedDetail.projectId && selectedDetail.projectName && (
                     <>
                       <span>·</span>
@@ -630,9 +849,57 @@ export function MemoryPage() {
                   <span>by: {selectedDetail.recordedBy}</span>
                 </div>
 
+                {selectedDetail.state === 'PROPOSED' && (
+                  <div className="mb-4 rounded-[var(--dg-radius-md)] border border-[var(--dg-warning-border)] bg-[var(--dg-warning-bg)] p-3 text-[12px] text-[var(--dg-text-primary)]">
+                    {selectedDetail.revisionOf ? (
+                      <span>
+                        Proposed revision of existing note{' '}
+                        <code className="font-mono">{selectedDetail.revisionOf}</code>. Approving
+                        applies this text to the original note; rejecting discards the proposal.
+                      </span>
+                    ) : (
+                      <span>
+                        Proposed agent note waiting for approval. Proposals are not searchable until
+                        approved.
+                      </span>
+                    )}
+                  </div>
+                )}
+
                 {updateMutation.isError && (
                   <div className="mb-3">
-                    <ErrorState title="Could not save memory note" error={updateMutation.error} />
+                    <ErrorState
+                      title="Could not save memory note"
+                      error={updateMutation.error}
+                      onRetry={
+                        isApiError(updateMutation.error) &&
+                        updateMutation.error.code === 'NOTE_CONFLICT'
+                          ? () => {
+                              updateMutation.reset();
+                              setEditing(false);
+                              void detailQuery.refetch();
+                            }
+                          : undefined
+                      }
+                    />
+                  </div>
+                )}
+
+                {approveMutation.isError && (
+                  <div className="mb-3">
+                    <ErrorState
+                      title="Could not approve proposal"
+                      error={approveMutation.error}
+                    />
+                  </div>
+                )}
+
+                {rejectMutation.isError && (
+                  <div className="mb-3">
+                    <ErrorState
+                      title="Could not reject proposal"
+                      error={rejectMutation.error}
+                    />
                   </div>
                 )}
 
@@ -644,19 +911,34 @@ export function MemoryPage() {
 
                 {editing ? (
                   <div className="space-y-3">
-                    <label
-                      htmlFor="memory-note-editor"
-                      className="block text-[12px] font-medium text-[var(--dg-text-primary)]"
-                    >
-                      Markdown Content (authorized Backend edit)
-                    </label>
-                    <textarea
-                      id="memory-note-editor"
-                      rows={10}
-                      value={draftContent}
-                      onChange={(event) => setDraftContent(event.target.value)}
-                      className="w-full rounded-[var(--dg-radius-md)] border border-[var(--dg-border-default)] bg-[var(--dg-bg-canvas)] p-3 font-mono text-[12px] text-[var(--dg-text-primary)]"
-                    />
+                    <div>
+                      <label
+                        htmlFor="memory-note-title-editor"
+                        className="mb-1 block text-[12px] font-medium text-[var(--dg-text-primary)]"
+                      >
+                        Note Title
+                      </label>
+                      <Input
+                        id="memory-note-title-editor"
+                        value={draftTitle}
+                        onChange={(event) => setDraftTitle(event.target.value)}
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="memory-note-editor"
+                        className="mb-1 block text-[12px] font-medium text-[var(--dg-text-primary)]"
+                      >
+                        Markdown Content (authorized Backend edit)
+                      </label>
+                      <textarea
+                        id="memory-note-editor"
+                        rows={10}
+                        value={draftContent}
+                        onChange={(event) => setDraftContent(event.target.value)}
+                        className="w-full rounded-[var(--dg-radius-md)] border border-[var(--dg-border-default)] bg-[var(--dg-bg-canvas)] p-3 font-mono text-[12px] text-[var(--dg-text-primary)]"
+                      />
+                    </div>
                     <div className="flex justify-end gap-2">
                       <Button
                         size="sm"
@@ -738,6 +1020,14 @@ export function MemoryPage() {
       {/* Modals */}
       <ConnectVaultDialog open={connectOpen} onOpenChange={setConnectOpen} />
 
+      <CreateNoteDialog
+        open={createNoteOpen}
+        onOpenChange={setCreateNoteOpen}
+        projects={projects}
+        defaultProjectId={effectiveProjectId}
+        onCreated={(noteId) => setSelectedEntryId(noteId)}
+      />
+
       <ConfirmDialog
         open={disconnectOpen}
         onOpenChange={setDisconnectOpen}
@@ -747,6 +1037,19 @@ export function MemoryPage() {
         destructive
         pending={disconnectMutation.isPending}
         onConfirm={() => void handleConfirmDisconnect()}
+      />
+
+      <ConfirmDialog
+        open={Boolean(rejectTargetId)}
+        onOpenChange={(open) => {
+          if (!open) setRejectTargetId(null);
+        }}
+        title="Reject proposed memory note?"
+        description="Rejecting permanently discards this agent proposal while recording the decision in the audit trail. Existing active notes are unaffected."
+        confirmLabel="Reject Proposal"
+        destructive
+        pending={rejectMutation.isPending}
+        onConfirm={() => void handleConfirmRejectProposal()}
       />
 
       <ConfirmDialog

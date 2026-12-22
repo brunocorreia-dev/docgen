@@ -1,5 +1,6 @@
-import { ArrowRight, Clock, RefreshCw, Search, X } from 'lucide-react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { ArrowRight, Clock, Plus, RefreshCw, Search, X } from 'lucide-react';
+import { useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useWorkspace } from '@/app/providers/AppProviders';
 import {
   BackendUnavailableState,
@@ -18,6 +19,7 @@ import { useTasks } from '@/hooks/useTasks';
 import { formatShortTimestamp } from '@/lib/format';
 import { isApiError } from '@/services/api/errors';
 import { TASK_STATUSES, TaskStatusSchema, type TaskStatus } from '@/types/domain';
+import { CreateTaskDialog } from './CreateTaskDialog';
 
 function parseStatusParam(raw: string | null): TaskStatus | 'ALL' {
   if (!raw) return 'ALL';
@@ -27,12 +29,15 @@ function parseStatusParam(raw: string | null): TaskStatus | 'ALL' {
 
 /**
  * Operational task list synchronized with URL query parameters (?status=, ?projectId=, ?q=).
- * Displays and filters exclusively across the 11 official Backend lifecycle states.
+ * Displays and filters exclusively across the 11 official Backend lifecycle states and supports
+ * creating tasks via POST /api/v1/tasks (OpenAPI 0.5.0-draft B7.1).
  */
 export function TasksPage() {
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { activeProjectId, baseUrl } = useWorkspace();
   const projectsQuery = useProjects();
+  const [createOpen, setCreateOpen] = useState(false);
 
   const statusFilter = parseStatusParam(searchParams.get('status'));
   const urlProjectId = searchParams.get('projectId');
@@ -122,6 +127,10 @@ export function TasksPage() {
                 {waitingApprovalCount} Waiting Approval
               </Button>
             )}
+            <Button size="sm" variant="primary" onClick={() => setCreateOpen(true)}>
+              <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+              New Task
+            </Button>
             <Button
               size="sm"
               variant="secondary"
@@ -310,6 +319,14 @@ export function TasksPage() {
           </div>
         </Panel>
       )}
+
+      <CreateTaskDialog
+        open={createOpen}
+        onOpenChange={setCreateOpen}
+        projects={projects}
+        defaultProjectId={effectiveProjectId}
+        onCreated={(taskId) => navigate(`/tasks/${taskId}`)}
+      />
     </div>
   );
 }

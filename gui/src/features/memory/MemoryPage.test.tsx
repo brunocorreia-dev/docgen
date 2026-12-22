@@ -103,4 +103,23 @@ describe('Memory feature (H2 operational vs optional Obsidian vault)', () => {
     expect(within(main).queryByRole('button', { name: /^edit$/i })).not.toBeInTheDocument();
     expect(within(main).queryByRole('button', { name: /^delete$/i })).not.toBeInTheDocument();
   });
+
+  it('creates a new memory note via CreateNoteDialog and enforces B5 category/project scope rules', async () => {
+    const user = userEvent.setup();
+    renderMemoryApp();
+
+    const main = screen.getByRole('main');
+    expect(await within(main).findByRole('button', { name: /new note/i })).toBeInTheDocument();
+    await user.click(within(main).getByRole('button', { name: /new note/i }));
+
+    // Global category CONVENTION disables project selection and saves immediately
+    expect(screen.getByLabelText(/project/i, { selector: '#create-note-project' })).toBeDisabled();
+    await user.type(screen.getByLabelText(/^title$/i), 'Use strict TypeScript');
+    await user.type(screen.getByLabelText(/markdown body/i), 'Always enable strict mode in tsconfig.');
+    await user.click(screen.getByRole('button', { name: /^create note$/i }));
+
+    expect(
+      await within(main).findByRole('heading', { name: 'Use strict TypeScript' }),
+    ).toBeInTheDocument();
+  });
 });

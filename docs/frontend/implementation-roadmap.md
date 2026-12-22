@@ -79,6 +79,13 @@ A construção do Frontend segue entregas incrementais pequenas, verificáveis e
   - Adequação às regras de `0.2.0-draft`: fallback limpo para `GET /agents` (`404` `x-status: planned` até B7), busca por `idPrefix`, preferência por `Plan.version`, validação de caracteres de controle/bidi em `RejectionDecision.comment`, `RESUME_CONFLICT` e resync SSE após reconexão.
   - Validação ponta a ponta ao vivo contra o servidor Java B4 real (`docgen serve --port 0`).
 
+### Etapa 8 — Integração ao vivo com B5 (Memory), B6 (Architecture/Snippets) e B7.1 (Agents/Tasks — `0.5.0-draft`)
+- **Escopo:**
+  - **Memory (B5 `0.3.0-draft`):** integração ao vivo com `GET /memory`, `PUT|DELETE /memory/vault` (com `includedFolders` somente leitura e opt-in explícito `exportInternalNotes`), `POST /memory/vault/sync` (`SyncReport`), `GET /memory/search` (BM25), `GET|POST /memory/notes` (criação de notas respeitando escopos Global/Projeto/Operacional e mesclagem de escopo `GLOBAL + PROJECT`), `PATCH /memory/notes/{id}` com `baseHash` SHA-256 e recuperação de `409 NOTE_CONFLICT`, além de aprovação e recusa de propostas (`PROPOSED`).
+  - **Architecture & Snippets (B6 `0.4.0-draft`):** integração ao vivo com `GET /projects/{id}/architecture` (incluindo botão explícito `Recompute Map` `?refresh=true`, avisos `stale`/`truncated`/`partial`/`error`, linguagens, entry points e `AnalysisSummary`), dependências sob demanda por módulo (`GET .../dependencies?module=...`) e busca BM25 de trechos de código (`GET .../snippets` com texto não confiável seguro e `[REDACTED]`).
+  - **Tasks & Agents (B7.1 `0.5.0-draft`):** criação de tarefas via `POST /tasks` (`CreateTaskDialog` com suporte a `model` opcional e recuperação de `409 MODEL_NOT_CHOSEN`), painel `Agent Activity` (`GET /tasks/{id}/activity` revalidado ao vivo por eventos SSE `agent.activity`/`tool.result`), diferenciação visual de riscos `[DocGen]` conferidos pelo Java e listagem ao vivo de `GET /agents` (`Orchestrator` e `Planner`) sem fabricar agentes pendentes.
+  - Validação ponta a ponta ao vivo contra o servidor Java B7.1 real (`docgen serve --port 0`, contrato `0.5.0-draft`).
+
 ---
 
 ## 3. Matriz de acompanhamento (Integração vs. Simulação)
@@ -86,16 +93,16 @@ A construção do Frontend segue entregas incrementais pequenas, verificáveis e
 | Domínio | Etapa alvo | Estado atual | Origem de dados atual |
 |---|---|---|---|
 | Design System, Shell & Acessibilidade | Etapas 1 / 6 | Concluído | Local (UI), skip-link, Escape drawer, modais responsivos, validado em Playwright |
-| Session Auth & Dev Proxy (`§1` / `§2.1`) | Etapas 6 / 7 | Concluído | **Integrado ao vivo com B4** (`runtime/server.json` no proxy Vite em dev; `#code=...` + cookie `HttpOnly` pronto para B9) |
-| Overview & System Status | Etapas 1 / 6 / 7 | Concluído | **Integrado ao vivo com B4 (`0.2.0-draft`)** (`GET /system/status`, `/system/version`, `/projects`, `/tasks`; tolera `/agents` `404` planejado) |
-| Projects (CRUD + File Guardian Inspection) | Etapas 2 / 6 / 7 | Concluído | **Integrado ao vivo com B4 (`0.2.0-draft`)** (`GET\|POST /projects`, `GET\|PATCH\|DELETE /projects/{id}`, `GET /projects/{id}/inspection`) |
-| Tasks, Approvals & Rejections | Etapas 2 / 6 / 7 | Concluído | **Integrado ao vivo com B4 (`0.2.0-draft`)** (`TaskPage`, `state=`, `idPrefix=`, `/plan`, `/transitions`, `ApprovalDecision`, `RejectionDecision` sem bidi/controle, `cancel` 202, `resume` 200, `RESUME_CONFLICT`) |
-| Executions & SSE | Etapas 3 / 6 / 7 | Concluído | SSE **integrado ao vivo com B4 (`0.2.0-draft`)** (`SSE: connected` imediato no proxy Vite, IDs 16 dígitos, `stream.reset`, resync pós-reconexão); REST Executions aguardando fases B5–B8 / `demo` explícito em dev |
-| Agents | Etapas 3 / 6 / 7 | Concluído | Trata `GET /api/v1/agents` `404` (`x-status: planned` até B7) sem inventar agentes; schema pronto para B7 / `demo` explícito em dev |
-| Reviews | Etapa 4 | Concluído | Cliente `live` pronto sobre proposta REST (aguardando publicação no OpenAPI) / `demo` explícito em dev |
-| Architecture | Etapa 4 | Concluído | Cliente `live` pronto sobre proposta REST (sem dados fabricados; aguardando fases B5–B8) / `demo` explícito em dev |
-| Documentation | Etapa 4 | Concluído | `SafeMarkdown` (D-13, validado em Vitest + Playwright) + cliente `live` pronto sobre proposta REST / `demo` explícito em dev |
-| Memory (H2 + Obsidian) | Etapa 5 | Concluído | H2 operacional + Obsidian opcional + `SafeMarkdown`; cliente `live` pronto sobre proposta REST (aguardando publicação do contrato B5 no OpenAPI) / `demo` explícito em dev |
-| Models (Ollama via Backend) | Etapa 5 | Concluído | Provedor local exclusivamente via Backend; cliente `live` pronto sobre proposta REST (aguardando fases B5–B8) / `demo` explícito em dev |
-| Settings | Etapa 5 | Concluído | 7 categorias, zero segredos no browser; cliente `live` pronto sobre proposta REST / `demo` explícito em dev |
-| Suítes Automatizadas (Vitest + Playwright + Live B4) | Etapas 6 / 7 | Concluído | 51 testes Vitest/RTL (incl. `0.2.0-draft` e `serverDiscovery`) + 9 testes Playwright E2E + smoke test ao vivo contra `docgen serve` B4 real |
+| Session Auth & Dev Proxy (`§1` / `§2.1`) | Etapas 6 / 7 | Concluído | **Integrado ao vivo (`0.5.0-draft`)** (`runtime/server.json` no proxy Vite em dev; `#code=...` + cookie `HttpOnly` pronto para B9) |
+| Overview & System Status | Etapas 1 / 6–8 | Concluído | **Integrado ao vivo (`0.5.0-draft`)** (`GET /system/status`, `/system/version`, `/memory`, `/projects`, `/tasks`, `/agents`) |
+| Projects (CRUD + File Guardian Inspection) | Etapas 2 / 6 / 7 | Concluído | **Integrado ao vivo (`0.5.0-draft`)** (`GET\|POST /projects`, `GET\|PATCH\|DELETE /projects/{id}`, `GET /projects/{id}/inspection`) |
+| Tasks, Approvals, Creation & Activity | Etapas 2 / 6–8 | Concluído | **Integrado ao vivo (`0.5.0-draft`)** (`GET\|POST /tasks`, `Task.model`, `GET /tasks/{id}/activity`, `/plan` com riscos `[DocGen]`, `/transitions`, `approve`/`reject`/`cancel`/`resume`) |
+| Agents | Etapas 3 / 6–8 | Concluído | **Integrado ao vivo (B7.1 `0.5.0-draft`)** (`GET /agents` com Orchestrator e Planner; demais agentes entram automaticamente nas fases B7.2–B7.3) |
+| Architecture & Code Snippet Search | Etapas 4 / 8 | Concluído | **Integrado ao vivo (B6 `0.4.0-draft`)** (`GET /projects/{id}/architecture(?refresh=true)`, `/architecture/dependencies`, `/snippets` BM25) |
+| Memory (H2 + Obsidian Vault + Proposals) | Etapas 5 / 8 | Concluído | **Integrado ao vivo (B5 `0.3.0-draft`)** (`GET /memory`, `PUT\|DELETE /memory/vault`, `POST /memory/vault/sync`, `GET /memory/search`, `GET\|POST\|PATCH /memory/notes`, `approve`/`reject`) |
+| Executions & SSE | Etapas 3 / 6–8 | Concluído | SSE **integrado ao vivo (`0.5.0-draft`)** (`SSE: connected` imediato, IDs 16 dígitos, `agent.activity`, `tool.result`, `stream.reset`); REST Executions aguardando fase B7.2 / `demo` explícito em dev |
+| Reviews | Etapa 4 | Concluído | Cliente `live` pronto sobre proposta REST (aguardando fase B7.3 no OpenAPI) / `demo` explícito em dev |
+| Documentation | Etapa 4 | Concluído | `SafeMarkdown` (D-13, validado em Vitest + Playwright) + cliente `live` pronto sobre proposta REST (aguardando fase B7.3) / `demo` explícito em dev |
+| Models (Ollama via Backend) | Etapa 5 | Concluído | Provedor local exclusivamente via Backend; cliente `live` pronto sobre proposta REST (aguardando fase B8) / `demo` explícito em dev |
+| Settings | Etapa 5 | Concluído | 7 categorias, zero segredos no browser; cliente `live` pronto sobre proposta REST (aguardando fase B8) / `demo` explícito em dev |
+| Suítes Automatizadas (Vitest + Playwright + Live B7.1) | Etapas 6–8 | Concluído | 57 testes Vitest/RTL (incl. `0.3.0`/`0.4.0`/`0.5.0-draft` e `serverDiscovery`) + 9 testes Playwright E2E + smoke test ao vivo contra `docgen serve` B7.1 real |

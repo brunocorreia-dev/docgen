@@ -1,4 +1,5 @@
 import {
+  Activity,
   AlertCircle,
   AlertTriangle,
   ArrowLeft,
@@ -12,6 +13,7 @@ import {
   ListChecks,
   Play,
   ShieldCheck,
+  Terminal,
   XCircle,
 } from 'lucide-react';
 import { useState } from 'react';
@@ -30,15 +32,36 @@ import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Input } from '@/components/ui/Input';
 import { Panel } from '@/components/ui/Panel';
-import { useTaskAction, useTaskDetail, type TaskLifecycleAction } from '@/hooks/useTasks';
+import {
+  useTaskAction,
+  useTaskActivity,
+  useTaskDetail,
+  type TaskLifecycleAction,
+} from '@/hooks/useTasks';
 import { formatDurationMs, formatShortTimestamp } from '@/lib/format';
 import { isApiError } from '@/services/api/errors';
 import {
   hasDisallowedCommentCharacters,
   type AffectedFile,
+  type TaskAgentActivity,
   type TaskIssueSeverity,
   type TaskStepStatus,
 } from '@/types/domain';
+
+function activityOutcomeTone(
+  outcome: TaskAgentActivity['outcome'],
+): NonNullable<BadgeProps['tone']> {
+  switch (outcome) {
+    case 'SUCCEEDED':
+      return 'success';
+    case 'REFUSED':
+      return 'warning';
+    case 'FAILED':
+      return 'danger';
+    default:
+      return 'neutral';
+  }
+}
 
 function stepTone(status: TaskStepStatus): NonNullable<BadgeProps['tone']> {
   switch (status) {
@@ -123,6 +146,7 @@ export function TaskDetailPage() {
   const { taskId } = useParams<{ taskId: string }>();
   const { baseUrl } = useWorkspace();
   const taskQuery = useTaskDetail(taskId);
+  const taskActivityQuery = useTaskActivity(taskId);
   const taskActionMutation = useTaskAction(taskId ?? '');
 
   const [pendingAction, setPendingAction] = useState<TaskLifecycleAction | null>(null);
@@ -256,6 +280,11 @@ export function TaskDetailPage() {
         description={`Task ${task.id} in ${task.projectName}`}
         actions={
           <>
+            {task.model && (
+              <Badge tone="neutral" mono>
+                model: {task.model}
+              </Badge>
+            )}
             <TaskStateBadge status={task.status} />
             {task.allowedActions.canApprove && (
               <Button
@@ -605,6 +634,68 @@ export function TaskDetailPage() {
           </div>
         </Panel>
       </div>
+
+      {/* B7.1 Agent & Tool Activity Log (GET /api/v1/tasks/{taskId}/activity) */}
+      <Panel
+        title="Agent Activity"
+        subtitle="Persisted Orchestrator and Planner events & tool calls (updates live via SSE)"
+        action={<Activity aria-hidden="true" className="h-4 w-4 text-[var(--dg-text-muted)]" />}
+      >
+        {taskActivityQuery.isPending ? (
+          <LoadingState label="Loading agent activity…" />
+        ) : taskActivityQuery.isError ? (
+          <ErrorState
+            title="Could not load task agent activity"
+            error={taskActivityQuery.error}
+            onRetry={() => void taskActivityQuery.refetch()}
+          />
+        ) : taskActivityQuery.data.data.length === 0 ? (
+          <EmptyState
+            title="No agent activity recorded yet"
+            description="Orchestrator and Planner steps, tool calls, and outcomes will appear here automatically as agents work on this task."
+          />
+        ) : (
+          <ol className="space-y-2 text-[12px]" aria-label="Task agent activity log">
+            {taskActivityQuery.data.data.map((entry) => (
+              <li
+                key={entry.sequence}
+                className="rounded-[var(--dg-radius-md)] border border-[var(--dg-border-subtle)] bg-[var(--dg-bg-canvas)] px-3 py-2"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-mono text-[11px] tabular-nums text-[var(--dg-text-muted)]">
+                      #{entry.sequence}
+                    </span>
+                    <Badge tone="info" mono>
+                      {entry.agentId}
+                    </Badge>
+                    <Badge tone="neutral" mono>
+                      {entry.kind}
+                    </Badge>
+                    {entry.tool && (
+                      <Badge tone="neutral" mono>
+                        <Terminal aria-hidden="true" className="h-3 w-3" />
+                        {entry.tool}
+                      </Badge>
+                    )}
+                    {entry.outcome && (
+                      <Badge tone={activityOutcomeTone(entry.outcome)} mono>
+                        {entry.outcome}
+                      </Badge>
+                    )}
+                  </div>
+                  <span className="font-mono text-[11px] tabular-nums text-[var(--dg-text-muted)]">
+                    {formatShortTimestamp(entry.at)}
+                  </span>
+                </div>
+                <p className="mt-1 whitespace-pre-wrap break-words text-[var(--dg-text-secondary)]">
+                  {entry.summary}
+                </p>
+              </li>
+            ))}
+          </ol>
+        )}
+      </Panel>
 
       {/* Approvals & Lifecycle History */}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">

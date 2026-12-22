@@ -19,10 +19,14 @@ export interface ConnectVaultDialogProps {
 export function ConnectVaultDialog({ open, onOpenChange }: ConnectVaultDialogProps) {
   const connectMutation = useConnectObsidianVault();
   const [vaultPath, setVaultPath] = useState('');
+  const [includedFoldersRaw, setIncludedFoldersRaw] = useState('');
+  const [exportInternalNotes, setExportInternalNotes] = useState(false);
   const [fieldError, setFieldError] = useState<string | null>(null);
 
   function reset() {
     setVaultPath('');
+    setIncludedFoldersRaw('');
+    setExportInternalNotes(false);
     setFieldError(null);
     connectMutation.reset();
   }
@@ -36,7 +40,16 @@ export function ConnectVaultDialog({ open, onOpenChange }: ConnectVaultDialogPro
     event.preventDefault();
     setFieldError(null);
 
-    const parsed = ConnectObsidianVaultInputSchema.safeParse({ vaultPath });
+    const includedFolders = includedFoldersRaw
+      .split(/[\n,]/)
+      .map((item) => item.trim())
+      .filter(Boolean);
+
+    const parsed = ConnectObsidianVaultInputSchema.safeParse({
+      vaultPath,
+      ...(includedFolders.length > 0 ? { includedFolders } : {}),
+      ...(exportInternalNotes ? { exportInternalNotes: true } : {}),
+    });
     if (!parsed.success) {
       setFieldError(parsed.error.issues[0]?.message ?? 'Invalid vault path.');
       return;
@@ -68,8 +81,8 @@ export function ConnectVaultDialog({ open, onOpenChange }: ConnectVaultDialogPro
                 </Dialog.Title>
                 <Dialog.Description className="mt-1 text-[12px] text-[var(--dg-text-secondary)]">
                   Obsidian is strictly optional — DocGen always maintains operational memory in its
-                  local H2 database. Connecting a vault lets the Backend index external Markdown
-                  notes locally.
+                  local H2 database. DocGen writes only inside <code className="font-mono">DocGen/</code>{' '}
+                  and treats additional included folders as read-only.
                 </Dialog.Description>
               </div>
             </div>
@@ -113,6 +126,45 @@ export function ConnectVaultDialog({ open, onOpenChange }: ConnectVaultDialogPro
                 </p>
               )}
             </div>
+
+            <div>
+              <label
+                htmlFor="obsidian-included-folders"
+                className="mb-1 block text-[12px] font-medium text-[var(--dg-text-primary)]"
+              >
+                Additional Read-Only Folders (optional)
+              </label>
+              <Input
+                id="obsidian-included-folders"
+                value={includedFoldersRaw}
+                onChange={(event) => setIncludedFoldersRaw(event.target.value)}
+                placeholder="Journal, Work/Notes"
+                className="font-mono text-[12px]"
+              />
+              <p className="mt-1 text-[11px] text-[var(--dg-text-muted)]">
+                Comma-separated relative folders outside <code className="font-mono">DocGen/</code>.
+                DocGen reads them for context and never modifies them.
+              </p>
+            </div>
+
+            <label className="flex items-start gap-2 rounded-[var(--dg-radius-md)] border border-[var(--dg-border-subtle)] bg-[var(--dg-bg-canvas)] p-3 text-[12px] text-[var(--dg-text-secondary)]">
+              <input
+                type="checkbox"
+                checked={exportInternalNotes}
+                onChange={(event) => setExportInternalNotes(event.target.checked)}
+                className="mt-0.5 accent-[var(--dg-accent)]"
+              />
+              <span>
+                <strong className="font-medium text-[var(--dg-text-primary)]">
+                  Export existing H2 notes to the vault
+                </strong>
+                <span className="mt-0.5 block text-[11px] text-[var(--dg-text-muted)]">
+                  Moves notes currently in DocGen&apos;s encrypted H2 database into{' '}
+                  <code className="font-mono">DocGen/</code> as plain Markdown files outside H2
+                  encryption. Leave unchecked to keep existing notes encrypted in H2.
+                </span>
+              </span>
+            </label>
 
             {connectMutation.isError && (
               <div

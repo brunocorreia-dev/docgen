@@ -54,4 +54,18 @@ describe('Architecture feature', () => {
     });
     expect(within(main).queryByText('DocGen Backend Core')).not.toBeInTheDocument();
   });
+
+  it('searches project code snippets via B6 snippet search panel', async () => {
+    const user = userEvent.setup();
+    renderArchitectureApp();
+
+    const main = screen.getByRole('main');
+    const searchInput = await within(main).findByLabelText(/search project code snippets/i);
+    await user.type(searchInput, 'architecture');
+    await user.click(within(main).getByRole('button', { name: /search snippets/i }));
+
+    expect(
+      await within(main).findByRole('list', { name: /matched code snippets/i }),
+    ).toBeInTheDocument();
+  });
 });

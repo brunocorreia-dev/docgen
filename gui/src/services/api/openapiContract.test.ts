@@ -501,4 +501,465 @@ describe('OpenAPI 0.1.1-draft contract compliance', () => {
       }),
     ).rejects.toThrow();
   });
+
+  it('integrates OpenAPI 0.3.0-draft B5 Memory endpoints (vault, sync, BM25 search, CRUD with baseHash, proposals)', async () => {
+    const projectId = '3f0c1f8e-2d4b-4c55-9a43-7f0b8f1d2a10';
+    const noteId = '2d4f6a8c-0e1b-4d3f-8a5c-7e9b1d3f5a7c';
+    const proposalId = '0c9d8e7f-6a5b-4c3d-9e2f-1a0b9c8d7e6f';
+    const hashV1 = '5c7e9b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a1c3e5b7d9f1a9f2c4e6a8b0d1f3a';
+    const hashV2 = '9f2c4e6a8b0d1f3a5c7e9b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a1c3e5b7d9f1a';
+
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = init?.method ?? 'GET';
+
+      if (method === 'GET' && url === '/api/v1/memory') {
+        return jsonResponse({
+          vault: null,
+          notes: { active: 2, proposed: 1, internal: 3, vault: 0, folders: 0 },
+        });
+      }
+      if (method === 'PUT' && url === '/api/v1/memory/vault') {
+        expect(init?.body).toBe(
+          JSON.stringify({
+            path: '/home/ana/Obsidian/Main',
+            includedFolders: ['Journal'],
+            exportInternalNotes: true,
+          }),
+        );
+        return jsonResponse({
+          status: {
+            vault: {
+              path: '/home/ana/Obsidian/Main',
+              includedFolders: ['Journal'],
+              connectedAt: '2026-12-21T15:00:00Z',
+              syncedAt: '2026-12-21T15:00:01Z',
+              available: true,
+            },
+            notes: { active: 9, proposed: 1, internal: 1, vault: 3, folders: 6 },
+          },
+          exported: 2,
+          sync: {
+            files: 9,
+            added: 6,
+            updated: 0,
+            removed: 0,
+            skipped: 0,
+            truncated: false,
+            syncedAt: '2026-12-21T15:00:01Z',
+          },
+        });
+      }
+      if (method === 'POST' && url === '/api/v1/memory/vault/sync') {
+        return jsonResponse({
+          files: 10,
+          added: 1,
+          updated: 2,
+          removed: 0,
+          skipped: 0,
+          truncated: false,
+          syncedAt: '2026-12-21T15:05:00Z',
+        });
+      }
+      if (method === 'POST' && url === '/api/v1/memory/notes') {
+        expect(init?.body).toBe(
+          JSON.stringify({
+            category: 'CONVENTION',
+            projectId: null,
+            title: 'Commit messages',
+            body: 'Conventional Commits in English.',
+          }),
+        );
+        return jsonResponse(
+          {
+            id: noteId,
+            store: 'INTERNAL',
+            state: 'ACTIVE',
+            category: 'CONVENTION',
+            projectId: null,
+            title: 'Commit messages',
+            origin: 'USER',
+            taskId: null,
+            managed: true,
+            editedOutside: false,
+            path: null,
+            contentHash: hashV1,
+            revisionOf: null,
+            createdAt: '2026-12-21T15:10:00Z',
+            updatedAt: '2026-12-21T15:10:00Z',
+            body: 'Conventional Commits in English.',
+          },
+          201,
+        );
+      }
+      if (method === 'GET' && url.startsWith('/api/v1/memory/search?')) {
+        expect(url).toContain('q=commit');
+        return jsonResponse({
+          terms: ['commit'],
+          hits: [
+            {
+              note: {
+                id: noteId,
+                store: 'VAULT',
+                state: 'ACTIVE',
+                category: 'CONVENTION',
+                projectId: null,
+                title: 'Commit messages',
+                origin: 'USER',
+                taskId: null,
+                managed: true,
+                editedOutside: true,
+                path: 'DocGen/Global/Conventions/Commit messages.md',
+                contentHash: hashV1,
+                revisionOf: null,
+                createdAt: '2026-12-21T15:10:00Z',
+                updatedAt: '2026-12-21T15:10:00Z',
+              },
+              score: 3.42,
+              snippet: 'Conventional Commits in English.',
+            },
+          ],
+        });
+      }
+      if (method === 'PATCH' && url === `/api/v1/memory/notes/${noteId}`) {
+        expect(init?.body).toBe(
+          JSON.stringify({
+            body: 'Conventional Commits in English explaining why.',
+            baseHash: hashV1,
+          }),
+        );
+        return jsonResponse({
+          id: noteId,
+          store: 'VAULT',
+          state: 'ACTIVE',
+          category: 'CONVENTION',
+          projectId: null,
+          title: 'Commit messages',
+          origin: 'USER',
+          taskId: null,
+          managed: true,
+          editedOutside: false,
+          path: 'DocGen/Global/Conventions/Commit messages.md',
+          contentHash: hashV2,
+          revisionOf: null,
+          createdAt: '2026-12-21T15:10:00Z',
+          updatedAt: '2026-12-21T15:12:00Z',
+          body: 'Conventional Commits in English explaining why.',
+        });
+      }
+      if (method === 'POST' && url === `/api/v1/memory/notes/${proposalId}/approve`) {
+        return jsonResponse({
+          id: noteId,
+          store: 'INTERNAL',
+          state: 'ACTIVE',
+          category: 'DECISION',
+          projectId,
+          title: 'JWT Auth',
+          origin: 'AGENT',
+          taskId: null,
+          managed: true,
+          editedOutside: false,
+          path: null,
+          contentHash: hashV2,
+          revisionOf: null,
+          createdAt: '2026-12-21T15:10:00Z',
+          updatedAt: '2026-12-21T15:15:00Z',
+          body: 'Approved revision body.',
+        });
+      }
+      if (method === 'POST' && url === `/api/v1/memory/notes/${proposalId}/reject`) {
+        return new Response(null, { status: 204 });
+      }
+      if (method === 'DELETE' && url === '/api/v1/memory/vault') {
+        return jsonResponse({
+          vault: null,
+          notes: { active: 3, proposed: 0, internal: 3, vault: 0, folders: 0 },
+        });
+      }
+
+      throw new Error(`Unexpected B5 Memory request: ${method} ${url}`);
+    });
+
+    const client = createDocGenClient(
+      { baseUrl: '', dataMode: 'live', requestTimeoutMs: 5_000 },
+      fetchMock,
+    );
+
+    const overview = await client.getMemoryOverview();
+    expect(overview.data.status.obsidianVault.connected).toBe(false);
+    expect(overview.data.noteCounts?.proposed).toBe(1);
+
+    const connected = await client.connectObsidianVault({
+      vaultPath: '/home/ana/Obsidian/Main',
+      includedFolders: ['Journal'],
+      exportInternalNotes: true,
+    });
+    expect(connected.data.status.obsidianVault.connected).toBe(true);
+    expect(connected.data.lastSyncReport?.added).toBe(6);
+
+    const syncReport = await client.syncObsidianVault();
+    expect(syncReport.data.files).toBe(10);
+
+    const created = await client.createMemoryNote({
+      category: 'CONVENTION',
+      projectId: null,
+      title: 'Commit messages',
+      body: 'Conventional Commits in English.',
+    });
+    expect(created.data.contentHash).toBe(hashV1);
+    expect(created.data.writable).toBe(true);
+
+    const search = await client.listMemoryEntries({ query: 'commit' });
+    expect(search.data).toHaveLength(1);
+    expect(search.data[0]?.searchScore).toBe(3.42);
+    expect(search.data[0]?.editedOutside).toBe(true);
+
+    const updated = await client.updateMemoryEntry(noteId, {
+      content: 'Conventional Commits in English explaining why.',
+      baseHash: hashV1,
+    });
+    expect(updated.data.contentHash).toBe(hashV2);
+
+    const approved = await client.approveMemoryNote(proposalId);
+    expect(approved.data.id).toBe(noteId);
+    expect(approved.data.state).toBe('ACTIVE');
+
+    await client.rejectMemoryNote(proposalId);
+    const disconnected = await client.disconnectObsidianVault();
+    expect(disconnected.data.status.obsidianVault.connected).toBe(false);
+  });
+
+  it('integrates OpenAPI 0.4.0-draft B6 Architecture, module dependencies, and BM25 snippet search', async () => {
+    const projectId = '3f0c1f8e-2d4b-4c55-9a43-7f0b8f1d2a10';
+
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = init?.method ?? 'GET';
+
+      if (
+        method === 'GET' &&
+        (url === `/api/v1/projects/${projectId}/architecture` ||
+          url === `/api/v1/projects/${projectId}/architecture?refresh=true`)
+      ) {
+        return jsonResponse({
+          projectId,
+          generatedAt: '2026-12-22T09:30:00Z',
+          stale: false,
+          truncated: false,
+          files: 412,
+          bytes: 2381904,
+          modules: [
+            {
+              manifest: 'pom.xml',
+              directory: '.',
+              ecosystem: 'MAVEN',
+              name: 'com.example:shop',
+              version: '1.4.0',
+              parent: null,
+              files: 12,
+              internalDependencies: [],
+              externalDependencies: 0,
+              partial: false,
+              error: null,
+            },
+            {
+              manifest: 'core/pom.xml',
+              directory: 'core',
+              ecosystem: 'MAVEN',
+              name: 'com.example:shop-core',
+              version: '1.4.0',
+              parent: 'pom.xml',
+              files: 210,
+              internalDependencies: ['pom.xml'],
+              externalDependencies: 9,
+              partial: true,
+              error: null,
+            },
+          ],
+          languages: [{ name: 'Java', files: 204, bytes: 1204224 }],
+          technologies: [{ name: 'Spring Boot', evidence: ['core/pom.xml'] }],
+          entryPoints: [
+            {
+              kind: 'MAIN',
+              name: 'ShopApplication',
+              path: 'core/src/main/java/com/example/ShopApplication.java',
+              module: 'core/pom.xml',
+            },
+          ],
+          documentation: [{ kind: 'README', path: 'README.md', title: 'Shop' }],
+          analysis: null,
+        });
+      }
+      if (method === 'GET' && url === `/api/v1/projects/${projectId}`) {
+        return jsonResponse({
+          id: projectId,
+          name: 'shop',
+          repositoryPath: '/home/ana/code/shop',
+          repositoryWriteAllowed: false,
+          createdAt: '2026-12-20T10:00:00Z',
+          updatedAt: '2026-12-22T09:30:00Z',
+        });
+      }
+      if (
+        method === 'GET' &&
+        (url === `/api/v1/projects/${projectId}/architecture/dependencies` ||
+          url ===
+            `/api/v1/projects/${projectId}/architecture/dependencies?module=${encodeURIComponent('core/pom.xml')}`)
+      ) {
+        return jsonResponse({
+          projectId,
+          generatedAt: '2026-12-22T09:30:00Z',
+          stale: false,
+          truncated: false,
+          dependencies: [
+            {
+              module: 'core/pom.xml',
+              name: 'org.junit.jupiter:junit-jupiter',
+              version: '5.11.0',
+              scope: 'test',
+              target: null,
+            },
+          ],
+        });
+      }
+      if (method === 'GET' && url.startsWith(`/api/v1/projects/${projectId}/snippets?`)) {
+        expect(url).toContain('q=path+policy');
+        return jsonResponse({
+          terms: ['path', 'policy'],
+          snippets: [
+            {
+              path: 'core/src/main/java/com/example/PathPolicy.java',
+              startLine: 12,
+              endLine: 14,
+              language: 'Java',
+              label: 'final class PathPolicy',
+              text: 'final class PathPolicy {\n  // token=[REDACTED]\n}',
+              tokens: 39,
+              score: 7.42,
+            },
+          ],
+          tokens: 39,
+          partial: false,
+        });
+      }
+
+      throw new Error(`Unexpected B6 Architecture request: ${method} ${url}`);
+    });
+
+    const client = createDocGenClient(
+      { baseUrl: '', dataMode: 'live', requestTimeoutMs: 5_000 },
+      fetchMock,
+    );
+
+    const arch = await client.getProjectArchitecture(projectId, undefined, { refresh: true });
+    expect(arch.data.projectName).toBe('shop');
+    expect(arch.data.modules).toHaveLength(2);
+    expect(arch.data.modules[1]?.partial).toBe(true);
+    expect(arch.data.relationships).toHaveLength(2);
+    expect(arch.data.aiAnalysis).toBeNull();
+    expect(arch.data.entryPoints?.[0]?.name).toBe('ShopApplication');
+
+    const modDeps = await client.getProjectDependencies(projectId, 'core/pom.xml');
+    expect(modDeps.data).toHaveLength(1);
+    expect(modDeps.data[0]?.name).toBe('org.junit.jupiter:junit-jupiter');
+
+    const snippets = await client.searchProjectSnippets(projectId, { query: 'path policy' });
+    expect(snippets.data.snippets).toHaveLength(1);
+    expect(snippets.data.snippets[0]?.text).toContain('[REDACTED]');
+  });
+
+  it('integrates OpenAPI 0.5.0-draft B7.1 POST /tasks, GET /agents, GET /tasks/{id}/activity, and [DocGen] risk tagging', async () => {
+    const projectId = '3f0c1f8e-2d4b-4c55-9a43-7f0b8f1d2a10';
+    const taskId = '9b2e4c11-5d0a-4f7e-8a3b-1c2d3e4f5a6b';
+
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = init?.method ?? 'GET';
+
+      if (method === 'POST' && url === '/api/v1/tasks') {
+        expect(init?.body).toBe(
+          JSON.stringify({
+            projectId,
+            request: 'Implement JWT authentication',
+            model: 'qwen2.5-coder:7b',
+          }),
+        );
+        return jsonResponse(
+          {
+            id: taskId,
+            projectId,
+            request: 'Implement JWT authentication',
+            model: 'qwen2.5-coder:7b',
+            state: 'CREATED',
+            pendingApproval: null,
+            progress: { completedSteps: 0, totalSteps: null, currentStep: null },
+            failure: null,
+            createdAt: '2026-12-22T14:00:00Z',
+            updatedAt: '2026-12-22T14:00:00Z',
+          },
+          201,
+        );
+      }
+      if (method === 'GET' && url === '/api/v1/agents') {
+        return jsonResponse([
+          {
+            id: 'orchestrator',
+            name: 'Orchestrator',
+            description: 'Coordinates task phases across specialized agents.',
+            capabilities: ['COORDINATE_TASKS'],
+            status: 'IDLE',
+            currentTaskId: null,
+          },
+          {
+            id: 'planner',
+            name: 'Planner',
+            description: 'Turns a request into a plan with steps, risks and acceptance criteria.',
+            capabilities: ['PROPOSE_PLAN', 'READ_FILES', 'SEARCH_CODE', 'SEARCH_MEMORY'],
+            status: 'BUSY',
+            currentTaskId: taskId,
+          },
+        ]);
+      }
+      if (method === 'GET' && url === `/api/v1/tasks/${taskId}/activity?after=2&limit=50`) {
+        return jsonResponse([
+          {
+            sequence: 3,
+            agentId: 'planner',
+            kind: 'TOOL',
+            tool: 'read_file',
+            outcome: 'SUCCEEDED',
+            summary: 'src/Login.java: lines 1 to 84',
+            at: '2026-12-22T14:03:19.027Z',
+          },
+        ]);
+      }
+
+      throw new Error(`Unexpected B7.1 request: ${method} ${url}`);
+    });
+
+    const client = createDocGenClient(
+      { baseUrl: '', dataMode: 'live', requestTimeoutMs: 5_000 },
+      fetchMock,
+    );
+
+    const created = await client.createTask({
+      projectId,
+      request: 'Implement JWT authentication',
+      model: 'qwen2.5-coder:7b',
+    });
+    expect(created.data.id).toBe(taskId);
+    expect(created.data.model).toBe('qwen2.5-coder:7b');
+    expect(created.data.status).toBe('CREATED');
+
+    const agents = await client.listAgents();
+    expect(agents.data).toHaveLength(2);
+    expect(agents.data[0]?.state).toBe('IDLE');
+    expect(agents.data[1]?.state).toBe('WORKING');
+    expect(agents.data[1]?.currentTaskId).toBe(taskId);
+
+    const activity = await client.listTaskActivity(taskId, { after: 2, limit: 50 });
+    expect(activity.data).toHaveLength(1);
+    expect(activity.data[0]?.tool).toBe('read_file');
+    expect(activity.data[0]?.outcome).toBe('SUCCEEDED');
+  });
 });

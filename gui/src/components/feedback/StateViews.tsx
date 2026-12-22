@@ -63,8 +63,22 @@ function problemRecoveryHint(code: string | undefined): string | null {
       return 'Repository files changed after the interruption (listed above). Restore the modified files or cancel this task.';
     case 'TASK_ACTIVE':
       return 'This project still has an active task. Cancel or wait for active tasks to finish before removing the registration.';
+    case 'MODEL_NOT_CHOSEN':
+      return 'No default model is configured and no model was provided. Specify a local model name and retry creating the task.';
+    case 'REPOSITORY_UNAVAILABLE':
+      return 'The project repository directory is currently unreachable on disk. Verify the local path and retry.';
+    case 'NOTE_EXISTS':
+      return 'A note with the same category, project, and title already exists. Open the existing note (ID listed above) to update it.';
+    case 'NOTE_CONFLICT':
+      return 'The note body changed outside this editor (for example, in Obsidian or the CLI). Reload the latest version before saving again.';
+    case 'NOTE_READ_ONLY':
+      return 'This note lives in an unmanaged Obsidian folder outside DocGen/. Edit it directly in Obsidian.';
+    case 'VAULT_NOT_CONNECTED':
+      return 'No Obsidian vault is currently connected. Connect a vault before syncing.';
+    case 'VAULT_UNAVAILABLE':
+      return 'The connected Obsidian vault cannot be accessed right now (reason above). Search continues using the last scan until the vault returns.';
     case 'DEPENDENCY_UNAVAILABLE':
-      return 'A local dependency (engine, Ollama, or vault) is currently unavailable. Check System Status or Models.';
+      return 'A local dependency (engine or Ollama) is currently unavailable. Check System Status or Models.';
     case 'RATE_LIMITED':
       return 'Too many requests sent to the local server. Wait briefly before retrying.';
     default:
