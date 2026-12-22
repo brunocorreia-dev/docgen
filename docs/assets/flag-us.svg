@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 247 130" role="img" aria-label="Flag of the United States">
+  <path fill="#fff" d="M0 0h247v130H0z"/>
+  <path stroke="#b31942" stroke-width="10" d="M0 5h247M0 25h247M0 45h247M0 65h247M0 85h247M0 105h247M0 125h247"/>
+  <path fill="#0a3161" d="M0 0h98.8v70H0z"/>
+  <defs><path id="s" d="M0 -4.004L0.899 -1.237L3.808 -1.237L1.455 0.473L2.353 3.239L0 1.529L-2.353 3.239L-1.455 0.473L-3.808 -1.237L-0.899 -1.237Z"/></defs>
+  <g fill="#fff">
+    <use href="#s" x="8.233" y="7"/><use href="#s" x="24.7" y="7"/><use href="#s" x="41.167" y="7"/><use href="#s" x="57.633" y="7"/><use href="#s" x="74.1" y="7"/>
+    <use href="#s" x="90.567" y="7"/><use href="#s" x="16.467" y="14"/><use href="#s" x="32.933" y="14"/><use href="#s" x="49.4" y="14"/><use href="#s" x="65.867" y="14"/>
+    <use href="#s" x="82.333" y="14"/><use href="#s" x="8.233" y="21"/><use href="#s" x="24.7" y="21"/><use href="#s" x="41.167" y="21"/><use href="#s" x="57.633" y="21"/>
+    <use href="#s" x="74.1" y="21"/><use href="#s" x="90.567" y="21"/><use href="#s" x="16.467" y="28"/><use href="#s" x="32.933" y="28"/><use href="#s" x="49.4" y="28"/>
+    <use href="#s" x="65.867" y="28"/><use href="#s" x="82.333" y="28"/><use href="#s" x="8.233" y="35"/><use href="#s" x="24.7" y="35"/><use href="#s" x="41.167" y="35"/>
+    <use href="#s" x="57.633" y="35"/><use href="#s" x="74.1" y="35"/><use href="#s" x="90.567" y="35"/><use href="#s" x="16.467" y="42"/><use href="#s" x="32.933" y="42"/>
+    <use href="#s" x="49.4" y="42"/><use href="#s" x="65.867" y="42"/><use href="#s" x="82.333" y="42"/><use href="#s" x="8.233" y="49"/><use href="#s" x="24.7" y="49"/>
+    <use href="#s" x="41.167" y="49"/><use href="#s" x="57.633" y="49"/><use href="#s" x="74.1" y="49"/><use href="#s" x="90.567" y="49"/><use href="#s" x="16.467" y="56"/>
+    <use href="#s" x="32.933" y="56"/><use href="#s" x="49.4" y="56"/><use href="#s" x="65.867" y="56"/><use href="#s" x="82.333" y="56"/><use href="#s" x="8.233" y="63"/>
+    <use href="#s" x="24.7" y="63"/><use href="#s" x="41.167" y="63"/><use href="#s" x="57.633" y="63"/><use href="#s" x="74.1" y="63"/><use href="#s" x="90.567" y="63"/>
+  </g>
+</svg>

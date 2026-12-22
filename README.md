@@ -1,29 +1,59 @@
 # DocGen
 
-[🇧🇷 Português](README.pt-BR.md) | 🇺🇸 English
+[Português (BR) <img src="docs/assets/flag-br.svg" alt="Bandeira do Brasil" height="14">](README.pt-BR.md) | [English (US) <img src="docs/assets/flag-us.svg" alt="Flag of the United States" height="14">](README.md)
 
-DocGen is a desktop application that supports software engineering work with AI models that
-run **locally**. It analyzes local repositories, generates technical documentation and answers
-questions about a project in a chat, without sending code, documents or conversations to external
-services. Requirements engineering (v0.2) and architecture planning (v0.3) are next on the
-[roadmap](docs/produto/visao-e-escopo.md).
+DocGen is a local environment for software engineering work, used from the **command line**, with
+AI models that run **on your own computer**. It maps and analyzes a repository, turns a request
+into a plan for you to approve, and keeps a memory of your projects, without sending code,
+documents or conversations to external services.
 
-> **Status: in development, first release (0.1) in preparation.** All eight phases of the
-> [implementation plan](docs/planejamento/plano-de-implementacao.md) are implemented: the desktop
-> application, the local AI engine, code analysis, document generation, chat, the security audit
-> and the installers (`.msi`, `.dmg`, `.deb`, with SHA-256 checksums), built and smoke-tested in CI
-> on Windows, macOS and Linux. Still open before the release: an end-to-end run with Ollama on a
-> clean machine of each system. Installers are not signed yet.
+> **Status: in development, no release published yet.** DocGen is changing from a desktop
+> application into a command-line platform with a local API, specialized agents and a Web GUI
+> ([ADR 0011](docs/adr/0011-plataforma-cli-first-com-gui-web.md)). Everything in the table below
+> works, and is built and tested in CI on Windows, macOS and Linux. The agents only read for now:
+> an approved plan is not executed yet, and the quality of the plans has not been measured with
+> real models. The next steps are in the [roadmap](docs/implementation/backend-roadmap.md).
+
+## What works today
+
+| Area | Commands | What it does |
+|---|---|---|
+| Projects | `docgen project` | Registers local repositories and searches their code. Ignored and sensitive files stay out. |
+| Architecture | `docgen architecture` | Maps modules, dependencies, technologies and entry points, without a model. |
+| Analysis | `docgen analyze` | Writes a report on the project with a local model, and lists the files the model received. |
+| Planning | `docgen plan`, `docgen agent` | Agents read the project and propose a plan with steps, risks and acceptance criteria. You approve it or say what to change. |
+| Tasks | `docgen task` | Keeps every request with its history. An interrupted task can be resumed. |
+| Memory | `docgen memory` | Keeps preferences, decisions and project context in the local database or in an Obsidian vault. |
+| Local server | `docgen serve` | Serves the REST API and real-time events on `127.0.0.1`. |
+
+```bash
+docgen project add .
+docgen plan "Add a health endpoint that returns the version" --model qwen3:8b
+docgen plan approve <task> --version 1
+```
+
+Planning and analysis need [Ollama](https://ollama.com) running, with the model already downloaded.
+To install DocGen or run it from the source code, see the
+[command-line guide](docs/cli/README.md#7-instalação-o-comando-docgen-no-path).
+
+There are two graphical interfaces:
+
+- **Web GUI** ([`gui/`](gui/), React and TypeScript): in development. It uses the local API, and DocGen
+  does not open it by itself yet.
+- **Desktop application** (JavaFX): the first interface, with chat, requirements and document
+  generation. It still works, gets no new features, and will be removed once the Web GUI covers
+  the same tasks.
 
 ## Design
 
-- **Java 21** application: JavaFX desktop UI and Spring Boot backend in a single JVM, with
-  H2 + Flyway for local persistence. Java is the authority over application state, files and
-  security.
+- **Java 21** core (Spring Boot, with H2 + Flyway for local persistence): the authority over
+  application state, files, security and agents. The command line (Picocli) and the REST API use
+  the same services.
 - **Python** engine (FastAPI + Pydantic): a separate local process, started and controlled by
   the Java application, responsible for model integration, analysis and document generation.
 - **Ollama** as the first local model runtime. No remote LLM providers.
-- Communication only over `127.0.0.1`, authenticated with a per-session token.
+- Communication only over `127.0.0.1`, authenticated with a token created at each start.
+- Encrypted local database, with its key in the key store of the operating system when there is one.
 - Every AI result is a draft: nothing is written to your repository without explicit review
   and confirmation.
 
@@ -37,12 +67,14 @@ what the AI sees · human review of every AI output.
 Project documentation is written in Brazilian Portuguese (pt-BR):
 
 - [Documentation index](docs/README.md)
-- [Installation, first steps and uninstall](docs/usuario/instalacao.md) (Portuguese)
-- [Changelog](CHANGELOG.md) (Portuguese)
+- [Command-line guide](docs/cli/README.md)
+- [Installation, first steps and uninstall](docs/usuario/instalacao.md)
+- [Changelog](CHANGELOG.md)
 - [Vision and scope](docs/produto/visao-e-escopo.md)
-- [Architecture](docs/arquitetura/arquitetura-geral.md)
+- [Architecture](docs/architecture/target-architecture.md)
 - [Architecture decision records](docs/adr/README.md)
-- [Implementation plan](docs/planejamento/plano-de-implementacao.md)
+- [Roadmap](docs/implementation/backend-roadmap.md)
+- [Local API contract](docs/api/openapi.yaml) (English)
 - [Engine API contract v1](contracts/engine-api/v1/openapi.yaml)
 
 ## Contributing and security
