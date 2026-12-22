@@ -8,6 +8,10 @@ import io.github.brunocorreiadev.docgen.backend.executions.OperationInfo;
 import io.github.brunocorreiadev.docgen.backend.executions.OperationStatus;
 import io.github.brunocorreiadev.docgen.backend.executions.StepInfo;
 import io.github.brunocorreiadev.docgen.backend.knowledge.KnowledgeException;
+import io.github.brunocorreiadev.docgen.backend.reviews.ReviewInfo;
+import io.github.brunocorreiadev.docgen.backend.reviews.ReviewRequested;
+import io.github.brunocorreiadev.docgen.backend.reviews.ReviewService;
+import io.github.brunocorreiadev.docgen.backend.reviews.ReviewWorkflow;
 import io.github.brunocorreiadev.docgen.backend.tasks.CheckpointDraft;
 import io.github.brunocorreiadev.docgen.backend.tasks.PlanDraft;
 import io.github.brunocorreiadev.docgen.backend.tasks.PlanInfo;
@@ -51,7 +55,6 @@ import org.springframework.transaction.event.TransactionalEventListener;
 @Service
 public class Orchestrator implements AutoCloseable {
 
-  static final String INTERNAL_ERROR = "INTERNAL_ERROR";
   static final String MODEL_NOT_CHOSEN = "MODEL_NOT_CHOSEN";
   static final String REPOSITORY_UNAVAILABLE = "REPOSITORY_UNAVAILABLE";
 
@@ -69,6 +72,9 @@ public class Orchestrator implements AutoCloseable {
   private final AgentDesk desk;
   private final ExecutionFlow execution;
   private final ExecutionService executions;
+  private final ReviewFlow reviewing;
+  private final ReviewService reviews;
+  private final ReviewWorkflow reviewRecords;
   private final AgentProperties properties;
   private final AgentDefinition self;
   private final AgentDefinition planner;
@@ -91,6 +97,9 @@ public class Orchestrator implements AutoCloseable {
       AgentDesk desk,
       ExecutionFlow execution,
       ExecutionService executions,
+      ReviewFlow reviewing,
+      ReviewService reviews,
+      ReviewWorkflow reviewRecords,
       AgentProperties properties,
       AgentDefinition orchestratorDefinition,
       AgentDefinition plannerDefinition) {
@@ -105,6 +114,9 @@ public class Orchestrator implements AutoCloseable {
     this.desk = desk;
     this.execution = execution;
     this.executions = executions;
+    this.reviewing = reviewing;
+    this.reviews = reviews;
+    this.reviewRecords = reviewRecords;
     this.properties = properties;
     this.self = orchestratorDefinition;
     this.planner = plannerDefinition;
@@ -118,15 +130,27 @@ public class Orchestrator implements AutoCloseable {
    * @throws AgentException when there is no model to use
    */
   public TaskInfo submit(UUID projectId, String request, String model) {
-    String chosen;
+    return tasks.create(projectId, request, chosen(model));
+  }
+
+  /**
+   * Asks for a review of what a finished task changed, by the task's model or, for a task that
+   * names none, the one in the settings.
+   *
+   * @throws AgentException when there is no model to use
+   */
+  public ReviewInfo requestReview(UUID taskId) {
+    return reviews.request(taskId, chosen(tasks.get(taskId).model()));
+  }
+
+  private String chosen(String model) {
     try {
-      chosen = settings.model(model);
+      return settings.model(model);
     } catch (IllegalStateException e) {
       throw new AgentException(AgentException.Reason.MODEL_NOT_CHOSEN, "no model was chosen");
     } catch (IllegalArgumentException e) {
       throw new AgentException(AgentException.Reason.INVALID_MODEL, "the model name is not valid");
     }
-    return tasks.create(projectId, request, chosen);
   }
 
   /** Every agent and the task it works on. */
@@ -169,6 +193,13 @@ public class Orchestrator implements AutoCloseable {
       default -> {
         // An approved plan waits until the user starts its execution (D-48).
       }
+    }
+  }
+
+  @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+  void onReviewRequested(ReviewRequested event) {
+    if (properties.autostart()) {
+      enqueue(event.taskId());
     }
   }
 
@@ -240,14 +271,15 @@ public class Orchestrator implements AutoCloseable {
       // Cancelled between two checks: the task is final and refuses everything else.
       if (!over(id)) {
         log.error("Task {} refused a step of its own workflow", id, e);
-        fail(id, INTERNAL_ERROR, "DocGen could not go on with the task; see the log");
+        fail(id, AgentFailure.INTERNAL_ERROR, "DocGen could not go on with the task; see the log");
       }
     } catch (KnowledgeException e) {
       fail(id, REPOSITORY_UNAVAILABLE, "the project's repository cannot be read");
     } catch (RuntimeException e) {
+      endReviews(id);
       if (!over(id)) {
         log.error("Task {} failed unexpectedly", id, e);
-        fail(id, INTERNAL_ERROR, "unexpected error; see the log");
+        fail(id, AgentFailure.INTERNAL_ERROR, "unexpected error; see the log");
       }
     }
   }
@@ -256,6 +288,13 @@ public class Orchestrator implements AutoCloseable {
   private void advance(AgentRun run) {
     UUID id = run.taskId();
     TaskInfo task = tasks.get(id);
+    Optional<ReviewInfo> asked = reviewRecords.requested(id);
+    if (asked.isPresent()) {
+      desk.sit(self, id);
+      TaskInfo finished = task;
+      reviewing.answer(run, finished, asked.get(), () -> project(finished));
+      task = tasks.get(id); // The user may have resumed it meanwhile.
+    }
     if (task.state() == TaskState.CREATED) {
       task = workflow.advance(id, TaskState.ANALYZING, "the Orchestrator started");
     }
@@ -358,7 +397,17 @@ public class Orchestrator implements AutoCloseable {
   }
 
   private void interrupted(UUID id) {
+    endReviews(id);
     end(id, TaskWorkflow.INTERRUPTED, "DocGen stopped working on the task before it was over");
+  }
+
+  /** Leaves no review that looks as if somebody still worked on it. */
+  private void endReviews(UUID id) {
+    try {
+      reviewRecords.interrupted(id);
+    } catch (RuntimeException e) {
+      log.debug("Could not end the reviews of task {}", id, e);
+    }
   }
 
   private void fail(UUID id, String code, String message) {

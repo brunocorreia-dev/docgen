@@ -11,24 +11,17 @@ import java.util.ArrayList;
 import java.util.List;
 import org.springframework.stereotype.Component;
 
-/**
- * Turns a request into a plan: asks the model for a step, runs the tools it asked for, and repeats
- * until it answers with a plan DocGen accepts. The loop, its limit and what counts as a plan are
- * decided here; the model only proposes (D-37).
- */
+/** Turns a request into a plan, which the user approves or sends back. It only reads. */
 @Component
 class PlannerAgent {
 
-  /** Most tool calls taken from one answer; the engine contract has the same limit. */
-  private static final int MAX_CALLS = 3;
-
   private final AgentModelGateway model;
-  private final AgentRegistry registry;
+  private final AgentLoop loop;
   private final ProjectContext settings;
 
-  PlannerAgent(AgentModelGateway model, AgentRegistry registry, ProjectContext settings) {
+  PlannerAgent(AgentModelGateway model, AgentLoop loop, ProjectContext settings) {
     this.model = model;
-    this.registry = registry;
+    this.loop = loop;
     this.settings = settings;
   }
 
@@ -46,51 +39,34 @@ class PlannerAgent {
       TaskContext context,
       Toolbox.Session tools,
       AgentRun run) {
-    List<AgentTool> offered = registry.toolsOf(planner);
-    String refused = null;
-    for (int left = planner.maxSteps(); left > 0; left--) {
-      run.check();
-      AgentStep<PlanDraft> step =
-          model.plannerStep(
-              new AgentModelGateway.PlannerInput(
-                  project.id(),
-                  project.name(),
-                  modelName,
-                  settings.contextWindow(),
-                  task.request(),
-                  feedback,
-                  offered,
-                  context.items(),
-                  left),
-              run);
-      run.check();
-      if (step.outcome() == null) {
-        refused = null;
-        for (AgentStep.ToolRequest call : step.toolRequests().stream().limit(MAX_CALLS).toList()) {
-          run.check();
-          context.add(tools.run(call, context.resultTokens()));
-        }
-        continue;
-      }
-      PlanDraft draft = normalized(step.outcome());
-      try {
-        TaskWorkflow.requireValid(draft);
-        return withRisks(draft, PlanRisks.of(draft, tools.inventory()));
-      } catch (TaskException e) {
-        // Back to the model as data: the reason may repeat a path the plan had.
-        refused = e.getMessage();
-        context.add(
-            new ContextItem(
-                ContextItem.Kind.NOTICE, "Your plan was refused", ToolText.cut(refused, 200)));
-      }
-    }
-    if (refused != null) {
-      throw new AgentFailure(
-          AgentFailure.OUTPUT_INVALID, "the model's plan was not valid: " + refused);
-    }
-    throw new AgentFailure(
-        AgentFailure.STEP_LIMIT,
-        "the model did not reach a plan in " + planner.maxSteps() + " steps");
+    return loop.<PlanDraft, PlanDraft>run(
+        planner,
+        "plan",
+        context,
+        tools,
+        run,
+        (offered, items, left) ->
+            model.plannerStep(
+                new AgentModelGateway.PlannerInput(
+                    project.id(),
+                    project.name(),
+                    modelName,
+                    settings.contextWindow(),
+                    task.request(),
+                    feedback,
+                    offered,
+                    items,
+                    left),
+                run),
+        proposed -> {
+          PlanDraft draft = normalized(proposed);
+          try {
+            TaskWorkflow.requireValid(draft);
+          } catch (TaskException e) {
+            throw new AgentLoop.Refused(e.getMessage());
+          }
+          return withRisks(draft, PlanRisks.of(draft, tools.inventory()));
+        });
   }
 
   /** Models often write {@code ./src/App.java}: the same file, spelled as DocGen spells it. */

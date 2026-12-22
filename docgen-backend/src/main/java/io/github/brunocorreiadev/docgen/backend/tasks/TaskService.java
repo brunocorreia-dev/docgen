@@ -176,6 +176,18 @@ public class TaskService {
         .orElseThrow(() -> new TaskException(Reason.PLAN_NOT_FOUND, "task " + id + " has no plan"));
   }
 
+  /** One version of the plan of a task, or {@code PLAN_NOT_FOUND}. */
+  @Transactional(readOnly = true)
+  public PlanInfo plan(UUID id, int version) {
+    load(id);
+    return plans
+        .findByTaskIdAndVersion(id, version)
+        .map(views::plan)
+        .orElseThrow(() ->
+            new TaskException(
+                Reason.PLAN_NOT_FOUND, "task " + id + " has no version " + version + " of a plan"));
+  }
+
   /**
    * The user's answer to the latest plan, when they rejected it: what the next version must take
    * into account. Empty when there is no plan, or its latest version was not rejected.

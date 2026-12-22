@@ -26,7 +26,11 @@ record ContextItem(Kind kind, String title, String content) {
     /** What a tool answered. */
     TOOL_RESULT,
     /** Something DocGen says about a call or a plan it refused. */
-    NOTICE
+    NOTICE,
+    /** What was changed in a file, as a diff. */
+    CHANGE,
+    /** A verification and the end of its output. */
+    CHECK
   }
 
   ContextItem {

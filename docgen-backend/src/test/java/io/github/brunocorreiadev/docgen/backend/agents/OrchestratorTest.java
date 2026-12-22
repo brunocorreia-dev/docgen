@@ -287,7 +287,7 @@ class OrchestratorTest {
     UUID bug = orchestrator.submit(project, "x", "named").id();
     assertThat(waitFor(bug, TaskState.FAILED).failure())
         .satisfies(failure -> {
-          assertThat(failure.code()).isEqualTo(Orchestrator.INTERNAL_ERROR);
+          assertThat(failure.code()).isEqualTo(AgentFailure.INTERNAL_ERROR);
           assertThat(failure.message()).doesNotContain("a bug");
         });
 

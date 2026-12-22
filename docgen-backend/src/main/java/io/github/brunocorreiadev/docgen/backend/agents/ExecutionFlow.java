@@ -8,17 +8,25 @@ import io.github.brunocorreiadev.docgen.backend.commands.CommandService;
 import io.github.brunocorreiadev.docgen.backend.executions.ChangeSetRunner;
 import io.github.brunocorreiadev.docgen.backend.executions.CommandRun;
 import io.github.brunocorreiadev.docgen.backend.executions.CommandRunner;
+import io.github.brunocorreiadev.docgen.backend.executions.CorrectionInfo;
+import io.github.brunocorreiadev.docgen.backend.executions.CorrectionSource;
 import io.github.brunocorreiadev.docgen.backend.executions.ExecutionInfo;
 import io.github.brunocorreiadev.docgen.backend.executions.ExecutionService;
 import io.github.brunocorreiadev.docgen.backend.executions.ExecutionWorkflow;
 import io.github.brunocorreiadev.docgen.backend.executions.FileChange;
+import io.github.brunocorreiadev.docgen.backend.executions.LogLevel;
 import io.github.brunocorreiadev.docgen.backend.executions.NextMove;
 import io.github.brunocorreiadev.docgen.backend.executions.OperationInfo;
 import io.github.brunocorreiadev.docgen.backend.executions.OperationKind;
 import io.github.brunocorreiadev.docgen.backend.executions.OperationStatus;
 import io.github.brunocorreiadev.docgen.backend.executions.PreparedChanges;
 import io.github.brunocorreiadev.docgen.backend.executions.RollbackIncompleteException;
+import io.github.brunocorreiadev.docgen.backend.executions.StepInfo;
+import io.github.brunocorreiadev.docgen.backend.executions.StepOrigin;
 import io.github.brunocorreiadev.docgen.backend.files.WriteRefusedException;
+import io.github.brunocorreiadev.docgen.backend.knowledge.ArchitectureService;
+import io.github.brunocorreiadev.docgen.backend.knowledge.FileKinds;
+import io.github.brunocorreiadev.docgen.backend.reviews.ReviewVerdict;
 import io.github.brunocorreiadev.docgen.backend.tasks.PlanInfo;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskInfo;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskService;
@@ -31,13 +39,15 @@ import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /**
  * The Orchestrator's part of an execution: from an approved plan to its end, one step at a time
- * (D-48).
+ * (D-48). After the steps of the plan come the documentation, the verifications and the review, and
+ * a correction, when one of these asks for it and the user accepts it, is one more step (D-49).
  *
  * <p>It keeps nothing in memory between two runs. Each time it asks the records what comes next, so
  * the first run, the one after an approval and the one after a restart are the same code. Whenever
@@ -46,7 +56,6 @@ import org.springframework.stereotype.Component;
 @Component
 class ExecutionFlow {
 
-  static final String VALIDATION_FAILED = "VALIDATION_FAILED";
   static final String WRITE_FAILED = "WRITE_FAILED";
 
   /** A write failed and could not be undone: the message names the files left changed. */
@@ -63,9 +72,17 @@ class ExecutionFlow {
   private final CommandService commands;
   private final ContextBuilder contexts;
   private final ExecutorAgent executing;
+  private final ChangedFiles changed;
+  private final ChangeContexts changeContexts;
+  private final DebuggerAgent debugging;
+  private final DocumenterAgent documenting;
+  private final ReviewFlow reviews;
+  private final ArchitectureService architecture;
   private final Toolbox toolbox;
   private final AgentDesk desk;
   private final AgentDefinition executor;
+  private final AgentDefinition debugger;
+  private final AgentDefinition documenter;
 
   ExecutionFlow(
       TaskService tasks,
@@ -77,9 +94,17 @@ class ExecutionFlow {
       CommandService commands,
       ContextBuilder contexts,
       ExecutorAgent executing,
+      ChangedFiles changed,
+      ChangeContexts changeContexts,
+      DebuggerAgent debugging,
+      DocumenterAgent documenting,
+      ReviewFlow reviews,
+      ArchitectureService architecture,
       Toolbox toolbox,
       AgentDesk desk,
-      AgentDefinition executorDefinition) {
+      AgentDefinition executorDefinition,
+      AgentDefinition debuggerDefinition,
+      AgentDefinition documenterDefinition) {
     this.tasks = tasks;
     this.workflow = workflow;
     this.executions = executions;
@@ -89,25 +114,95 @@ class ExecutionFlow {
     this.commands = commands;
     this.contexts = contexts;
     this.executing = executing;
+    this.changed = changed;
+    this.changeContexts = changeContexts;
+    this.debugging = debugging;
+    this.documenting = documenting;
+    this.reviews = reviews;
+    this.architecture = architecture;
     this.toolbox = toolbox;
     this.desk = desk;
     this.executor = executorDefinition;
+    this.debugger = debuggerDefinition;
+    this.documenter = documenterDefinition;
   }
 
   /**
    * Goes on with a task in {@code EXECUTING} until it is over or waits for the user.
    *
-   * @param model the task's model, asked for only when the Executor has to work
+   * @param model the task's model, asked for only when an agent has to work
    */
   void run(AgentRun run, TaskInfo task, ProjectInfo project, Supplier<String> model) {
-    PlanInfo plan = tasks.plan(task.id());
-    for (PlanInfo.Step step : plan.steps()) {
-      if (step.index() > task.progress().completedSteps()
-          && !finished(run, new StepWork(task, project, plan, step, null), model)) {
+    UUID id = task.id();
+    switch (records.settleCorrection(id)) {
+      case REFUSED_AFTER_VERIFICATION ->
+          throw new AgentFailure(
+              TaskWorkflow.VALIDATION_FAILED,
+              "a verification failed, and the user did not accept the correction");
+      case REFUSED_AFTER_REVIEW -> {
+        // Nothing changed since the verifications and the review, so neither runs again.
+        workflow.advance(id, TaskState.VALIDATING, "the files are as they were verified");
+        workflow.advance(id, TaskState.REVIEWING, "the files are as they were reviewed");
+        complete(id, "the user kept the result, with findings of the review still open");
+        return;
+      }
+      case ACCEPTED, NONE -> {
+        // The execution says what comes next.
+      }
+    }
+    PlanInfo plan = tasks.plan(id);
+    if (!stepsDone(run, task, project, plan, model)) {
+      return;
+    }
+    if (documentationIsDue(id, project)) {
+      records.addDocumentationStep(
+          id,
+          "Update the documentation",
+          "Bring the documentation up to date with what this execution changed.",
+          List.of());
+      if (!stepsDone(run, task, project, plan, model)) {
         return;
       }
     }
-    verify(run, project, task.id());
+    verify(run, task, project, plan, model);
+  }
+
+  /** Does the steps that are left, the added ones too; false when the task waits for the user. */
+  private boolean stepsDone(
+      AgentRun run, TaskInfo task, ProjectInfo project, PlanInfo plan, Supplier<String> model) {
+    List<StepInfo> steps = current(task.id()).steps();
+    int done = tasks.get(task.id()).progress().completedSteps();
+    for (StepInfo step : steps) {
+      if (step.index() <= done) {
+        continue;
+      }
+      PlanInfo.Step what =
+          step.origin() == StepOrigin.PLAN
+              ? plan.steps().get(step.index() - 1)
+              : new PlanInfo.Step(step.index(), step.title(), step.description(), step.files());
+      StepWork work = new StepWork(task, project, plan, what, step.origin(), steps.size(), null);
+      if (!finished(run, work, model)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Whether the documentation may no longer be true: the project has some, and this execution
+   * changed something else. Asked once, before the first verification (D-49).
+   */
+  private boolean documentationIsDue(UUID id, ProjectInfo project) {
+    ExecutionInfo execution = current(id);
+    if (records.verifying(id)
+        || execution.steps().stream().anyMatch(step -> step.origin() != StepOrigin.PLAN)) {
+      return false;
+    }
+    return ChangedFiles.written(changed.ofExecution(execution)).stream()
+            .flatMap(operation -> operation.files().stream())
+            .anyMatch(file -> !FileKinds.isDocumentation(file.path()))
+        && architecture.get(project.id(), false).map().documentation().stream()
+            .anyMatch(document -> FileKinds.isDocumentation(document.path()));
   }
 
   /** Whether the step is over; if not, the task waits for the user. */
@@ -125,13 +220,23 @@ class ExecutionFlow {
           return false;
         }
         case WORK -> {
+          PreparedChanges changes;
           try {
-            PreparedChanges changes = propose(run, work, model.get());
-            run.check();
-            records.propose(id, index, changes);
+            changes =
+                work.origin() == StepOrigin.DOCUMENTATION
+                    ? document(run, work, model)
+                    : propose(run, work, model.get());
           } catch (AgentPause e) {
-            // The operation that needs the user is recorded: the next move asks about it.
+            continue; // The operation that needs the user is recorded: the next move asks.
+          } catch (AgentFailure e) {
+            if (work.origin() != StepOrigin.DOCUMENTATION) {
+              throw e;
+            }
+            records.skipStep(id, index, e.getMessage());
+            return true;
           }
+          run.check();
+          records.propose(id, index, changes);
         }
         case FINISH -> {
           records.finishStep(id, index);
@@ -144,8 +249,14 @@ class ExecutionFlow {
   private PreparedChanges propose(AgentRun run, StepWork work, String model) {
     UUID id = run.taskId();
     List<OperationInfo> before = ofStep(id, work.step().index());
-    StepWork answered =
-        new StepWork(work.task(), work.project(), work.plan(), work.step(), feedback(before));
+    StepWork answered = work.answering(feedback(before));
+    // A correction that a review asked for finds none: every verification passed before it.
+    List<OperationInfo> failed =
+        work.origin() == StepOrigin.CORRECTION
+            ? ChangedFiles.lastChecks(changed.ofExecution(current(id))).stream()
+                .filter(check -> !check.command().succeeded())
+                .toList()
+            : List.of();
     List<CommandInfo> allowed = commands.policy(work.project().id()).allowed();
     List<AgentTool> extra =
         allowed.isEmpty()
@@ -162,9 +273,38 @@ class ExecutionFlow {
         "Step " + work.step().index() + ": " + work.step().title(),
         () -> {
           Toolbox.Session tools = toolbox.open(executor, run, work.project(), extra);
-          TaskContext context = contexts.forStep(answered, before, this::changesOf, tools);
+          TaskContext context = contexts.forStep(answered, before, failed, this::changesOf, tools);
           return executing.propose(executor, answered, model, context, tools, run);
         });
+  }
+
+  /**
+   * @throws AgentFailure for every reason that is only about this step, which is then left out
+   */
+  private PreparedChanges document(AgentRun run, StepWork work, Supplier<String> model) {
+    UUID id = run.taskId();
+    try {
+      String name = model.get();
+      List<OperationInfo> before = ofStep(id, work.step().index());
+      StepWork answered = work.answering(feedback(before));
+      return desk.doing(
+          id,
+          documenter,
+          "Step " + work.step().index() + ": " + work.step().title(),
+          () -> {
+            Toolbox.Session tools = toolbox.open(documenter, run, work.project());
+            TaskContext context =
+                changeContexts.forDocumentation(
+                    answered,
+                    changed.of(current(id), tools.reader()),
+                    before,
+                    this::changesOf,
+                    tools);
+            return documenting.propose(documenter, answered, name, context, tools, run);
+          });
+    } catch (RuntimeException e) {
+      throw AgentFailure.of(e);
+    }
   }
 
   private List<FileChange> changesOf(OperationInfo operation) {
@@ -270,11 +410,12 @@ class ExecutionFlow {
   }
 
   /**
-   * Runs the project's verifications and ends the task. All of them run even if one fails: the user
-   * fixes everything at once. The reviewer comes in B7.3; until then the task passes through {@code
-   * REVIEWING} and its history says that nobody but the user reviewed it.
+   * Runs the project's verifications and then the review. All verifications run even if one fails:
+   * whoever corrects the result sees everything at once.
    */
-  private void verify(AgentRun run, ProjectInfo project, UUID id) {
+  private void verify(
+      AgentRun run, TaskInfo task, ProjectInfo project, PlanInfo plan, Supplier<String> model) {
+    UUID id = task.id();
     List<CommandInfo> verifications =
         commands.policy(project.id()).allowed().stream().filter(CommandInfo::verification).toList();
     run.check();
@@ -283,42 +424,134 @@ class ExecutionFlow {
       records.ask(id, move.operation());
       return;
     }
-    workflow.advance(id, TaskState.VALIDATING, "every step of the plan is done");
+    workflow.advance(id, TaskState.VALIDATING, "every step is done");
     List<String> passed = new ArrayList<>();
-    List<String> failed = new ArrayList<>();
+    List<OperationInfo> failed = new ArrayList<>();
     for (int number : records.approvedVerifications(id)) {
       run.check();
       carryOut(run, project, number);
       run.check();
-      CommandRun done = executions.operation(id, number).command();
-      if (done.succeeded()) {
-        passed.add(done.name());
+      OperationInfo done = executions.operation(id, number);
+      if (done.command().succeeded()) {
+        passed.add(done.command().name());
       } else {
-        failed.add(done.name() + " (" + ending(done) + ")");
+        failed.add(done);
       }
     }
     if (!failed.isEmpty()) {
-      throw new AgentFailure(
-          VALIDATION_FAILED, "a verification failed: " + String.join(", ", failed));
+      correct(run, task, project, plan, failed, model);
+      return;
     }
     workflow.advance(
         id,
         TaskState.REVIEWING,
         passed.isEmpty() ? "no verification ran" : "verified by " + String.join(", ", passed));
-    workflow.advance(
+    review(run, task, project, passed.isEmpty(), model);
+  }
+
+  /**
+   * Has the Debugger find out why verifications failed, and asks the user about its correction.
+   *
+   * @throws AgentFailure when there is none to ask about. The user can still fix the files and
+   *     resume, or ask for more corrections with {@link TaskService#debug}
+   */
+  private void correct(
+      AgentRun run,
+      TaskInfo task,
+      ProjectInfo project,
+      PlanInfo plan,
+      List<OperationInfo> failed,
+      Supplier<String> model) {
+    UUID id = task.id();
+    String what =
+        "a verification failed: "
+            + failed.stream()
+                .map(check -> check.command().name() + " (" + ending(check.command()) + ")")
+                .collect(Collectors.joining(", "));
+    ExecutionInfo execution = current(id);
+    if (workflow.correctionsLeft(id) == 0) {
+      boolean tried =
+          execution.steps().stream().anyMatch(step -> step.origin() == StepOrigin.CORRECTION);
+      throw tried
+          ? new AgentFailure(
+              TaskWorkflow.ITERATION_LIMIT, "after every correction allowed, " + what)
+          : new AgentFailure(TaskWorkflow.VALIDATION_FAILED, what);
+    }
+    DiagnosisDraft diagnosis;
+    try {
+      String name = model.get();
+      diagnosis =
+          desk.doing(
+              id,
+              debugger,
+              "Finding why a verification failed",
+              () -> {
+                Toolbox.Session tools = toolbox.open(debugger, run, project);
+                TaskContext context =
+                    changeContexts.forDebug(
+                        task, plan, changed.of(execution, tools.reader()), failed, tools);
+                return debugging.investigate(debugger, task, project, name, context, tools, run);
+              });
+    } catch (RuntimeException e) {
+      AgentFailure failure = AgentFailure.of(e);
+      records.note(id, LogLevel.WARN, "The failure was not investigated: " + failure.getMessage());
+      throw new AgentFailure(TaskWorkflow.VALIDATION_FAILED, what, failure);
+    }
+    run.check();
+    if (diagnosis.correction() == null) {
+      records.note(id, LogLevel.WARN, "Probable cause: " + diagnosis.cause());
+      throw new AgentFailure(
+          TaskWorkflow.VALIDATION_FAILED,
+          what + "; changing files of the project does not seem to solve it, see the log");
+    }
+    records.proposeCorrection(
         id,
-        TaskState.COMPLETED,
-        "no automatic review: the user approved each change"
-            + (passed.isEmpty() ? ", and nothing was verified" : ""));
+        what,
+        new CorrectionInfo(
+            CorrectionSource.VERIFICATION,
+            diagnosis.cause(),
+            diagnosis.correction().title(),
+            diagnosis.correction().description(),
+            diagnosis.correction().files()));
+  }
+
+  /** Reviews the result, and either asks the user about a correction or ends the task. */
+  private void review(
+      AgentRun run,
+      TaskInfo task,
+      ProjectInfo project,
+      boolean unverified,
+      Supplier<String> model) {
+    UUID id = task.id();
+    ReviewFlow.Outcome outcome = reviews.review(run, task, project, model);
+    run.check();
+    String how;
+    if (outcome.missing() != null) {
+      how = "no review: " + outcome.missing();
+    } else if (outcome.review().verdict() == ReviewVerdict.APPROVED) {
+      how = "the review found nothing serious";
+    } else if (workflow.correctionsLeft(id) > 0) {
+      records.proposeCorrection(
+          id, "the review asks for changes", ReviewFlow.correction(outcome.review()));
+      return;
+    } else {
+      how = "no correction is left, and findings of the review are still open";
+    }
+    complete(id, unverified ? how + "; nothing was verified" : how);
+  }
+
+  private void complete(UUID id, String how) {
+    workflow.advance(id, TaskState.COMPLETED, how);
     log.info("Task {} is completed", id);
   }
 
+  private ExecutionInfo current(UUID taskId) {
+    return executions.list(taskId).getLast();
+  }
+
   private List<OperationInfo> ofStep(UUID taskId, int index) {
-    ExecutionInfo current = executions.list(taskId).getLast();
-    return executions.operations(taskId).stream()
-        .filter(operation ->
-            operation.executionId().equals(current.id())
-                && Objects.equals(operation.stepIndex(), index))
+    return changed.ofExecution(current(taskId)).stream()
+        .filter(operation -> Objects.equals(operation.stepIndex(), index))
         .toList();
   }
 }

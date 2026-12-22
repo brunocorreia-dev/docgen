@@ -75,6 +75,10 @@ class Toolbox {
       return inventory;
     }
 
+    FileGuardian.Reader reader() {
+      return reader;
+    }
+
     /**
      * Runs one call and records it.
      *

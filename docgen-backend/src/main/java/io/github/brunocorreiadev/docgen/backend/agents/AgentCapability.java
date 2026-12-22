@@ -18,5 +18,9 @@ public enum AgentCapability {
   /** Proposes changes to files, which wait for the user's approval. Never writes one itself. */
   PROPOSE_CHANGES,
   /** Asks for a command the user declared, by its name. */
-  RUN_COMMANDS
+  RUN_COMMANDS,
+  /** Reports findings about what was changed. The verdict is not its own: DocGen computes it. */
+  REVIEW_CHANGES,
+  /** Explains a failed verification and proposes a correction, which waits for the user. */
+  DIAGNOSE_FAILURES
 }

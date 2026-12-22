@@ -47,6 +47,7 @@ class ContextBuilder {
   private static final double STEP_FILES_SHARE = 0.40;
   private static final double STEP_REJECTED_SHARE = 0.12;
   private static final double STEP_COMMANDS_SHARE = 0.10;
+  private static final double STEP_CHECKS_SHARE = 0.15;
   private static final double STEP_PLAN_SHARE = 0.06;
   private static final double STEP_NOTES_SHARE = 0.06;
   private static final double STEP_SNIPPETS_SHARE = 0.08;
@@ -130,11 +131,13 @@ class ContextBuilder {
    * already happened in the step.
    *
    * @param operations what was proposed or run in this step so far
+   * @param failed the verifications a correction has to make pass; empty for the other steps
    * @param changes reads the files of a change set
    */
   TaskContext forStep(
       StepWork work,
       List<OperationInfo> operations,
+      List<OperationInfo> failed,
       Function<OperationInfo, List<FileChange>> changes,
       Toolbox.Session tools) {
     PlanInfo.Step step = work.step();
@@ -144,26 +147,9 @@ class ContextBuilder {
         ContextBudget.input(settings.contextWindow())
             - ContextBudget.fixed(work.task().request(), work.feedback(), texts, tools.offered());
     List<ContextItem> items = new ArrayList<>();
-    operations.stream()
-        .filter(operation -> operation.kind() == OperationKind.CHANGE_SET)
-        .reduce((first, last) -> last)
-        .ifPresent(last -> {
-          if (last.status() == OperationStatus.REJECTED) {
-            items.add(
-                new ContextItem(
-                    ContextItem.Kind.PLAN,
-                    "Your change set, rejected by the user. Nothing of it was written",
-                    ToolText.cut(diff(changes.apply(last)), share(budget, STEP_REJECTED_SHARE))));
-          } else if (last.status() == OperationStatus.OUTDATED) {
-            items.add(
-                new ContextItem(
-                    ContextItem.Kind.NOTICE,
-                    "Your last change set was not written",
-                    ToolText.cut(
-                        last.comment() + ". Propose it again on the files as they are.", 200)));
-          }
-        });
+    lastProposal(operations, changes, share(budget, STEP_REJECTED_SHARE)).ifPresent(items::add);
     items.addAll(filesOf(step, share(budget, STEP_FILES_SHARE), tools));
+    items.addAll(ChangeContexts.checks(failed, share(budget, STEP_CHECKS_SHARE)));
     for (OperationInfo operation : operations) {
       if (operation.command() != null) {
         commandItem(operation, share(budget, STEP_COMMANDS_SHARE)).ifPresent(items::add);
@@ -188,6 +174,33 @@ class ContextBuilder {
       }
     }
     return new TaskContext(budget, items, Map.of());
+  }
+
+  /** Why the last change set of a step was not written, when it was not. */
+  static Optional<ContextItem> lastProposal(
+      List<OperationInfo> operations,
+      Function<OperationInfo, List<FileChange>> changes,
+      int maxTokens) {
+    OperationInfo last =
+        operations.stream()
+            .filter(operation -> operation.kind() == OperationKind.CHANGE_SET)
+            .reduce((first, next) -> next)
+            .orElse(null);
+    if (last != null && last.status() == OperationStatus.REJECTED) {
+      return Optional.of(
+          new ContextItem(
+              ContextItem.Kind.PLAN,
+              "Your change set, rejected by the user. Nothing of it was written",
+              ToolText.cut(diff(changes.apply(last)), maxTokens)));
+    }
+    if (last != null && last.status() == OperationStatus.OUTDATED) {
+      return Optional.of(
+          new ContextItem(
+              ContextItem.Kind.NOTICE,
+              "Your last change set was not written",
+              ToolText.cut(last.comment() + ". Propose it again on the files as they are.", 200)));
+    }
+    return Optional.empty();
   }
 
   /** The files of the step, read as the read_file tool does; room a short one leaves is shared. */
@@ -311,7 +324,7 @@ class ContextBuilder {
     text.append('\n');
   }
 
-  private static String describe(PlanInfo plan) {
+  static String describe(PlanInfo plan) {
     StringBuilder text = new StringBuilder(plan.summary()).append('\n');
     for (PlanInfo.Step step : plan.steps()) {
       text.append(step.index()).append(". ").append(step.title()).append(": ");

@@ -7,6 +7,10 @@ import io.github.brunocorreiadev.docgen.backend.engine.EngineClient;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.AgentContextItem;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.AgentContextKind;
+import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.AgentStepRequest;
+import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.DebuggerStepResult;
+import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.Diagnosis;
+import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.DocumenterStepResult;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ErrorCode;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ExecutorStepRequest;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ExecutorStepResult;
@@ -14,8 +18,10 @@ import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.PlannerSte
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.PlannerStepResult;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ProposedChangeSet;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ProposedPlan;
+import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ProposedReview;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ProposedStep;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ResultEvent;
+import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ReviewerStepResult;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.StreamEvent;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineException;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineProcessManager;
@@ -23,6 +29,10 @@ import io.github.brunocorreiadev.docgen.backend.engine.EngineStatus;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineUnavailableException;
 import io.github.brunocorreiadev.docgen.backend.executions.ChangeAction;
 import io.github.brunocorreiadev.docgen.backend.executions.ChangeDraft;
+import io.github.brunocorreiadev.docgen.backend.reviews.Finding;
+import io.github.brunocorreiadev.docgen.backend.reviews.FindingCategory;
+import io.github.brunocorreiadev.docgen.backend.reviews.FindingSeverity;
+import io.github.brunocorreiadev.docgen.backend.reviews.FindingSource;
 import io.github.brunocorreiadev.docgen.backend.tasks.PlanDraft;
 import java.util.List;
 import java.util.Map;
@@ -40,6 +50,9 @@ class EngineAgentGateway implements AgentModelGateway {
 
   static final String PLANNER_OPERATION = "AGENT_PLANNER";
   static final String EXECUTOR_OPERATION = "AGENT_EXECUTOR";
+  static final String REVIEWER_OPERATION = "AGENT_REVIEWER";
+  static final String DEBUGGER_OPERATION = "AGENT_DEBUGGER";
+  static final String DOCUMENTER_OPERATION = "AGENT_DOCUMENTER";
   static final String ENGINE_UNAVAILABLE = "ENGINE_UNAVAILABLE";
 
   private final AiOperations ai;
@@ -96,7 +109,7 @@ class EngineAgentGateway implements AgentModelGateway {
                         new ProposedStep(
                             work.step().title(), work.step().description(), work.step().files()),
                         work.step().index(),
-                        work.plan().steps().size(),
+                        work.totalSteps(),
                         work.feedback(),
                         tools(input.tools()),
                         items(input.context()),
@@ -106,6 +119,63 @@ class EngineAgentGateway implements AgentModelGateway {
                     events));
     return answer(
         result.toolCalls(), result.changeSet() == null ? null : draft(result.changeSet()));
+  }
+
+  @Override
+  public AgentStep<ReviewDraft> reviewerStep(StepInput input, AgentRun run) {
+    ReviewerStepResult result =
+        step(run, input, REVIEWER_OPERATION, ReviewerStepResult.class, EngineClient::reviewerStep);
+    return answer(result.toolCalls(), result.review() == null ? null : draft(result.review()));
+  }
+
+  @Override
+  public AgentStep<DiagnosisDraft> debuggerStep(StepInput input, AgentRun run) {
+    DebuggerStepResult result =
+        step(run, input, DEBUGGER_OPERATION, DebuggerStepResult.class, EngineClient::debuggerStep);
+    return answer(
+        result.toolCalls(), result.diagnosis() == null ? null : draft(result.diagnosis()));
+  }
+
+  @Override
+  public AgentStep<ChangeDraft> documenterStep(StepInput input, AgentRun run) {
+    DocumenterStepResult result =
+        step(
+            run,
+            input,
+            DOCUMENTER_OPERATION,
+            DocumenterStepResult.class,
+            EngineClient::documenterStep);
+    return answer(
+        result.toolCalls(), result.changeSet() == null ? null : draft(result.changeSet()));
+  }
+
+  private interface AgentCall {
+    ResultEvent send(EngineClient client, AgentStepRequest request, Consumer<StreamEvent> events);
+  }
+
+  /** The agents that work on what was changed are all given the same. */
+  private <T> T step(AgentRun run, StepInput input, String type, Class<T> result, AgentCall call) {
+    return call(
+        run,
+        input.project().id(),
+        input.model(),
+        type,
+        result,
+        (client, operationId, events) ->
+            call.send(
+                client,
+                new AgentStepRequest(
+                    operationId,
+                    input.model(),
+                    input.project().name(),
+                    input.request(),
+                    input.feedback(),
+                    tools(input.tools()),
+                    items(input.context()),
+                    input.stepsLeft(),
+                    input.contextWindow(),
+                    null),
+                events));
   }
 
   /** The engine validates that there is one of the two; a broken one must not get past this. */
@@ -196,6 +266,35 @@ class EngineAgentGateway implements AgentModelGateway {
             new AgentContextItem(
                 AgentContextKind.valueOf(item.kind().name()), item.title(), item.content()))
         .toList();
+  }
+
+  /** The same names on both sides, which {@code EngineContractTest} keeps that way. */
+  private static ReviewDraft draft(ProposedReview review) {
+    List<EngineContract.CodeFinding> findings =
+        review.findings() == null ? List.of() : review.findings();
+    if (findings.stream().anyMatch(found -> found.category() == null || found.severity() == null)) {
+      throw new AgentFailure(
+          AgentFailure.OUTPUT_INVALID, "the engine returned a finding without its category");
+    }
+    return new ReviewDraft(
+        review.summary() == null ? "" : review.summary(),
+        findings.stream()
+            .map(found ->
+                new Finding(
+                    FindingSource.MODEL,
+                    FindingCategory.valueOf(found.category().name()),
+                    FindingSeverity.valueOf(found.severity().name()),
+                    found.path(),
+                    found.message(),
+                    found.suggestion()))
+            .toList());
+  }
+
+  private static DiagnosisDraft draft(Diagnosis diagnosis) {
+    ProposedStep step = diagnosis.correction();
+    return new DiagnosisDraft(
+        diagnosis.cause(),
+        step == null ? null : new PlanDraft.Step(step.title(), step.description(), step.files()));
   }
 
   /** A model may leave fields out; what is missing is refused later, with a reason for it. */

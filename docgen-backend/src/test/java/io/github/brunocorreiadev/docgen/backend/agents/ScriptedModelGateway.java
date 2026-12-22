@@ -1,10 +1,14 @@
 package io.github.brunocorreiadev.docgen.backend.agents;
 
 import io.github.brunocorreiadev.docgen.backend.executions.ChangeDraft;
+import io.github.brunocorreiadev.docgen.backend.reviews.Finding;
 import io.github.brunocorreiadev.docgen.backend.tasks.PlanDraft;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.function.BiFunction;
@@ -53,6 +57,79 @@ public class ScriptedModelGateway implements AgentModelGateway {
       throw new IllegalStateException("the executor's script is over");
     }
     return next.get();
+  }
+
+  /** Without a script, the agents that only help find nothing to say. */
+  private final BlockingQueue<Supplier<AgentStep<ReviewDraft>>> reviews =
+      new LinkedBlockingQueue<>();
+
+  private final BlockingQueue<Supplier<AgentStep<DiagnosisDraft>>> diagnoses =
+      new LinkedBlockingQueue<>();
+  private final BlockingQueue<Supplier<AgentStep<ChangeDraft>>> documentation =
+      new LinkedBlockingQueue<>();
+  private final Map<String, List<StepInput>> helpersSeen = new ConcurrentHashMap<>();
+
+  @Override
+  public AgentStep<ReviewDraft> reviewerStep(StepInput input, AgentRun run) {
+    return helper("reviewer", input, reviews, new ReviewDraft("Nothing to say", List.of()));
+  }
+
+  @Override
+  public AgentStep<DiagnosisDraft> debuggerStep(StepInput input, AgentRun run) {
+    return helper("debugger", input, diagnoses, new DiagnosisDraft("No idea", null));
+  }
+
+  @Override
+  public AgentStep<ChangeDraft> documenterStep(StepInput input, AgentRun run) {
+    return helper("documenter", input, documentation, new ChangeDraft("Still true", List.of()));
+  }
+
+  private <T> AgentStep<T> helper(
+      String agent, StepInput input, BlockingQueue<Supplier<AgentStep<T>>> next, T otherwise) {
+    helpersSeen.computeIfAbsent(agent, a -> new CopyOnWriteArrayList<>()).add(input);
+    Supplier<AgentStep<T>> scripted = next.poll();
+    return scripted == null ? new AgentStep<>(List.of(), otherwise) : scripted.get();
+  }
+
+  /** What an agent that works on the changes was shown, one entry for each call. */
+  List<StepInput> seenBy(String agent) {
+    return List.copyOf(helpersSeen.getOrDefault(agent, List.of()));
+  }
+
+  ScriptedModelGateway reviewerFinds(String summary, Finding... findings) {
+    reviews.add(() -> new AgentStep<>(List.of(), new ReviewDraft(summary, List.of(findings))));
+    return this;
+  }
+
+  ScriptedModelGateway reviewerFails(RuntimeException failure) {
+    reviews.add(() -> {
+      throw failure;
+    });
+    return this;
+  }
+
+  ScriptedModelGateway debuggerFinds(String cause, PlanDraft.Step correction) {
+    diagnoses.add(() -> new AgentStep<>(List.of(), new DiagnosisDraft(cause, correction)));
+    return this;
+  }
+
+  ScriptedModelGateway debuggerFails(RuntimeException failure) {
+    diagnoses.add(() -> {
+      throw failure;
+    });
+    return this;
+  }
+
+  ScriptedModelGateway documenterProposes(String summary, ChangeDraft.File... files) {
+    documentation.add(() -> new AgentStep<>(List.of(), new ChangeDraft(summary, List.of(files))));
+    return this;
+  }
+
+  ScriptedModelGateway documenterFails(RuntimeException failure) {
+    documentation.add(() -> {
+      throw failure;
+    });
+    return this;
   }
 
   List<ExecutorInput> executorSeen() {
