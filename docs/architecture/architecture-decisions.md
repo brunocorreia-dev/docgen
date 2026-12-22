@@ -569,6 +569,11 @@ Este documento continua a numeração do [registro de decisões](../arquitetura/
     DocGen confere no disco se cada arquivo voltou ao que era. Se algum não voltou, a tarefa falha com
     `ROLLBACK_INCOMPLETE` e diz o nome dos arquivos, em vez de afirmar que nada foi escrito. A operação
     continua aberta: a retomada termina a escrita ou a reversão, sem perguntar de novo.
+  - **As permissões de um arquivo removido são gravadas antes da primeira remoção** (item 6, migração
+    V12). Elas somem junto com o arquivo, e uma queda no meio fazia um script voltar sem a permissão de
+    execução. Isso vale para as permissões POSIX. Dono, ACL, atributos estendidos e datas não são
+    guardados: o arquivo volta como um arquivo novo do usuário, e no Windows herda as permissões da
+    pasta.
 - **Risco aceito:** um comando de testes executa o código do projeto, inclusive o que o modelo escreveu
   e o usuário aprovou no diff. Com um comando pré-aprovado, aprovar o diff é também aprovar que ele
   rode. O DocGen não é um sandbox, e a documentação diz isso no lugar em que se declara o comando.

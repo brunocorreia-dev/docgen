@@ -11,15 +11,19 @@ import io.github.brunocorreiadev.docgen.backend.tasks.TaskService;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskState;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskText;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskWorkflow;
+import java.nio.file.attribute.PosixFilePermission;
 import java.time.Clock;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -371,18 +375,40 @@ public class ExecutionWorkflow {
   /**
    * The files of an approved operation, about to be written.
    *
+   * @param permissions those of the files to delete, by path; one that is not known is left out
    * @param resumed whether an earlier attempt may have written some of them
    */
-  record Begun(List<FileChange> changes, boolean resumed) {}
+  record Begun(
+      List<FileChange> changes,
+      Map<String, Set<PosixFilePermission>> permissions,
+      boolean resumed) {}
 
-  /** Records that an approved change set is being written, before the first write. */
+  /**
+   * Records that an approved change set is being written, before the first write.
+   *
+   * @param permissions the permissions of a file by its path, empty when it is not there any more:
+   *     what an earlier attempt recorded before deleting it then stays
+   */
   @Transactional
-  Begun begin(UUID taskId, int number) {
+  Begun begin(
+      UUID taskId, int number, Function<String, Optional<Set<PosixFilePermission>>> permissions) {
     lock(taskId);
     ExecutionOperation operation = operation(taskId, number);
     boolean resumed = operation.state() == OperationStatus.RUNNING;
     operation.run();
-    return new Begun(changes(operation), resumed);
+    List<FileChange> changes = new ArrayList<>();
+    Map<String, Set<PosixFilePermission>> known = new HashMap<>();
+    for (ExecutionFile file : files.findByOperationIdOrderByPositionAsc(operation.id())) {
+      FileChange change = file.toChange();
+      changes.add(change);
+      if (change.action() == ChangeAction.DELETE) {
+        permissions.apply(change.path()).ifPresent(file::remember);
+        if (file.beforePermissions() != null) {
+          known.put(change.path(), file.beforePermissions());
+        }
+      }
+    }
+    return new Begun(changes, known, resumed);
   }
 
   /**

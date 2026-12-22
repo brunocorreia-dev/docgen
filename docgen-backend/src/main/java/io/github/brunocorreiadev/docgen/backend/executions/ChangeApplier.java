@@ -1,5 +1,6 @@
 package io.github.brunocorreiadev.docgen.backend.executions;
 
+import io.github.brunocorreiadev.docgen.backend.executions.ExecutionWorkflow.Begun;
 import io.github.brunocorreiadev.docgen.backend.files.AuthorizedWriter;
 import io.github.brunocorreiadev.docgen.backend.files.WriteRefusedException;
 import io.github.brunocorreiadev.docgen.backend.files.WriteRefusedException.Problem;
@@ -9,6 +10,7 @@ import java.nio.file.attribute.PosixFilePermission;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -36,11 +38,20 @@ class ChangeApplier {
     this.writer = writer;
   }
 
-  /** A file this run wrote; the permissions are those a deleted file had. */
+  /** The permissions of a file, or empty when there is none or it is not one DocGen may touch. */
+  Optional<Set<PosixFilePermission>> permissions(ProjectInfo project, String path) {
+    try {
+      return writer.permissions(project.repositoryPath(), path);
+    } catch (WriteRefusedException | UncheckedIOException e) {
+      return Optional.empty(); // The check before the first write says what is wrong with it.
+    }
+  }
+
+  /** A file of the change set on disk; the permissions are those a deleted file had. */
   private record Written(FileChange change, Set<PosixFilePermission> permissions) {}
 
   /**
-   * @param resumed whether an earlier run of this same change set may have stopped halfway: files
+   * @param begun the change set. When it is resumed, an earlier run may have stopped halfway: files
    *     already as approved are then DocGen's own work, and are put back with the rest on a
    *     conflict
    * @return the files somebody else changed since the change set was prepared; when there is one,
@@ -48,22 +59,22 @@ class ChangeApplier {
    * @throws WriteRefusedException when the project does not allow writes
    * @throws UncheckedIOException when a write failed; what had been written was put back
    * @throws RollbackIncompleteException when files could not be put back, whatever the reason to do
-   *     it was; running this again with {@code resumed} finishes the write or the undoing
+   *     it was; beginning it again finishes the write or the undoing
    */
-  List<String> apply(ProjectInfo project, UUID taskId, List<FileChange> changes, boolean resumed) {
+  List<String> apply(ProjectInfo project, UUID taskId, Begun begun) {
     if (!project.repositoryWriteAllowed()) {
       throw new WriteRefusedException(Problem.WRITE_NOT_ALLOWED, project.name());
     }
     List<FileChange> todo = new ArrayList<>();
     List<Written> written = new ArrayList<>();
     List<String> conflicts = new ArrayList<>();
-    for (FileChange change : changes) {
+    for (FileChange change : begun.changes()) {
       if (isNow(project, change, change.beforeSha256())) {
         todo.add(change);
       } else if (!isNow(project, change, change.afterSha256())) {
         conflicts.add(change.path());
-      } else if (resumed) {
-        written.add(new Written(change, null));
+      } else if (begun.resumed()) {
+        written.add(new Written(change, begun.permissions().get(change.path())));
       }
     }
     if (!conflicts.isEmpty()) {
@@ -81,7 +92,8 @@ class ChangeApplier {
         return List.of(change.path()); // Changed, or replaced by a link, since the check above.
       } catch (RuntimeException e) {
         if (!isNow(project, change, change.beforeSha256())) {
-          written.add(new Written(change, null)); // It failed after the file had changed.
+          // It failed after the file had changed.
+          written.add(new Written(change, begun.permissions().get(change.path())));
         }
         undo(project, taskId, written, e);
         throw e;

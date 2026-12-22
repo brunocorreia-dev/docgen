@@ -158,6 +158,18 @@ public class AuthorizedWriter {
   }
 
   /**
+   * The permissions of the file, to put it back with once it is deleted; empty when there is no
+   * file or the file system has no such permissions.
+   */
+  public Optional<Set<PosixFilePermission>> permissions(Path root, String relativePath) {
+    ThreadGuard.requireNotUiThread("read permissions");
+    Path target = resolve(root, relativePath);
+    return Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS)
+        ? Optional.ofNullable(permissionsOf(target))
+        : Optional.empty();
+  }
+
+  /**
    * Writes {@code content} to {@code relativePath} inside the project's repository.
    *
    * @param expectedSha256 hash of the content the user reviewed, or {@code null} if the file must
@@ -186,8 +198,8 @@ public class AuthorizedWriter {
    *
    * @param taskId the task the change set belongs to, for the audit trail
    * @param expectedSha256 hash of the file the diff was made from, or {@code null} for a new file
-   * @param permissions what {@link #deleteFromRepository} returned, when this puts a deleted file
-   *     back; {@code null} otherwise
+   * @param permissions those the file had, when this puts a deleted file back; {@code null}
+   *     otherwise, or when they are not known
    * @param approved whether the user approved the change set this file is in
    */
   public WriteResult writeChange(

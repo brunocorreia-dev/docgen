@@ -25,7 +25,7 @@ class DatabaseTest {
               jdbc.queryForList(
                   "SELECT \"version\" FROM \"flyway_schema_history\" WHERE \"success\" AND \"version\" IS NOT NULL",
                   String.class))
-          .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11");
+          .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12");
       assertThat(
               jdbc.queryForList(
                   "SELECT LOWER(TABLE_NAME) FROM INFORMATION_SCHEMA.TABLES"

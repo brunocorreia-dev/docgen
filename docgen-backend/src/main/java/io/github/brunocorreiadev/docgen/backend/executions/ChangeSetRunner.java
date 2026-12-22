@@ -33,10 +33,11 @@ public class ChangeSetRunner {
    *     them, and a resume finishes the write or the undoing
    */
   public void run(ProjectInfo project, UUID taskId, int number) {
-    ExecutionWorkflow.Begun begun = workflow.begin(taskId, number);
+    ExecutionWorkflow.Begun begun =
+        workflow.begin(taskId, number, path -> applier.permissions(project, path));
     List<String> conflicts;
     try {
-      conflicts = applier.apply(project, taskId, begun.changes(), begun.resumed());
+      conflicts = applier.apply(project, taskId, begun);
     } catch (RollbackIncompleteException e) {
       workflow.failed(taskId, number, e.files());
       throw e;

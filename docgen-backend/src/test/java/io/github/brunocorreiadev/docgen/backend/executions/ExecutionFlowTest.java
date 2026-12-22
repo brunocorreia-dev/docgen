@@ -2,6 +2,7 @@ package io.github.brunocorreiadev.docgen.backend.executions;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assumptions.assumeThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
@@ -35,8 +36,12 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -208,7 +213,7 @@ class ExecutionFlowTest {
     propose(task, 2, modify("a.txt", "b", "c"), create("new.txt", "n"));
     workflow.ask(task, 2);
     tasks.approve(task, ApprovalKind.OPERATION, 2);
-    workflow.begin(task, 2);
+    workflow.begin(task, 2, path -> Optional.empty());
     write("a.txt", "c\n"); // written, and then the power went out
 
     backend.close();
@@ -278,7 +283,7 @@ class ExecutionFlowTest {
     propose(task, 1, modify("a.txt", "a", "b"), delete("old.txt"));
     workflow.ask(task, 1);
     tasks.approve(task, ApprovalKind.OPERATION, 1);
-    workflow.begin(task, 1);
+    workflow.begin(task, 1, path -> Optional.empty());
     tasks.cancel(task);
     workflow.applied(task, 1); // the writer was past the point of stopping
 
@@ -350,7 +355,7 @@ class ExecutionFlowTest {
   @Test
   void aConflictFoundByAResumeDoesNotSayThatNothingWasWritten() throws IOException {
     UUID task = approvedTwoFiles();
-    workflow.begin(task, 1);
+    workflow.begin(task, 1, path -> Optional.empty());
     write("a.txt", "A\n");
     backend.close();
     open();
@@ -365,6 +370,53 @@ class ExecutionFlowTest {
     assertThat(log(task))
         .noneMatch(line -> line.contains("Nothing was written"))
         .anyMatch(line -> line.contains("put back") && line.contains("old.txt"));
+  }
+
+  /** The permissions of a deleted file are gone with it: a crash must not lose them. */
+  @Test
+  void aFileDeletedBeforeACrashComesBackWithItsPermissions() throws IOException {
+    assumeThat(Files.getFileStore(root).supportsFileAttributeView("posix")).isTrue();
+    write("run.sh", "#!/bin/sh\n");
+    Set<PosixFilePermission> executable = PosixFilePermissions.fromString("rwxr-x--x");
+    Files.setPosixFilePermissions(root.resolve("run.sh"), executable);
+    UUID task = executing(1);
+    workflow.startStep(task, 1);
+    propose(task, 1, delete("run.sh"), delete("old.txt"));
+    workflow.ask(task, 1);
+    tasks.approve(task, ApprovalKind.OPERATION, 1);
+    crashAfterDeleting(task, "run.sh");
+    // A second interruption finds the file gone: what was recorded before must stay.
+    tasks.resume(task);
+    workflow.startStep(task, 1);
+    crashAfterDeleting(task, null);
+
+    write("old.txt", "mine\n"); // Somebody else's change: the whole set is undone.
+    tasks.resume(task);
+    workflow.startStep(task, 1);
+    runner.run(project, task, 1);
+
+    assertThat(root.resolve("run.sh")).hasContent("#!/bin/sh\n");
+    assertThat(Files.getPosixFilePermissions(root.resolve("run.sh"))).isEqualTo(executable);
+    assertThat(root.resolve("old.txt")).hasContent("mine\n");
+  }
+
+  /** The runner's own path up to the first deletion, and then the power goes out. */
+  private void crashAfterDeleting(UUID task, String path) throws IOException {
+    AuthorizedWriter dying = spy(backend.bean(AuthorizedWriter.class));
+    doAnswer(
+            call -> {
+              if (path != null) {
+                Files.delete(root.resolve(path));
+              }
+              throw new OutOfMemoryError("stands for the end of the process");
+            })
+        .when(dying)
+        .deleteFromRepository(any(), any(), any(), any(), anyBoolean());
+    assertThatThrownBy(
+            () -> new ChangeSetRunner(workflow, new ChangeApplier(dying)).run(project, task, 1))
+        .isInstanceOf(OutOfMemoryError.class);
+    backend.close();
+    open();
   }
 
   /** Operation 1 changes a.txt and old.txt, and the user approved it. */

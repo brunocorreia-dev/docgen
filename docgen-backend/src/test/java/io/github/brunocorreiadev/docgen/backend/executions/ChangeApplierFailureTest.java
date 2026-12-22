@@ -9,6 +9,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import io.github.brunocorreiadev.docgen.backend.executions.ExecutionWorkflow.Begun;
 import io.github.brunocorreiadev.docgen.backend.files.AuthorizedWriter;
 import io.github.brunocorreiadev.docgen.backend.workspace.ProjectInfo;
 import java.io.IOException;
@@ -40,8 +41,9 @@ class ChangeApplierFailureTest {
     when(writer.writeChange(any(), any(), eq("b"), any(), any(), any(), anyBoolean()))
         .thenThrow(new UncheckedIOException(new IOException("No space left on device")));
 
-    assertThatThrownBy(
-            () -> new ChangeApplier(writer).apply(project, task, List.of(first, second), false))
+    assertThatThrownBy(() ->
+            new ChangeApplier(writer)
+                .apply(project, task, new Begun(List.of(first, second), Map.of(), false)))
         .isInstanceOf(UncheckedIOException.class);
 
     verify(writer).writeChange(project, task, "a", "new", "1", null, true);
@@ -122,6 +124,7 @@ class ChangeApplierFailureTest {
         paths.stream()
             .map(path -> new FileChange(ChangeAction.MODIFY, path, "old", "old", "new", "new"))
             .toList();
-    new ChangeApplier(writer).apply(project, UUID.randomUUID(), changes, resumed);
+    new ChangeApplier(writer)
+        .apply(project, UUID.randomUUID(), new Begun(changes, Map.of(), resumed));
   }
 }

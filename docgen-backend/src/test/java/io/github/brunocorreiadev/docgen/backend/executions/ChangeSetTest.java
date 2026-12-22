@@ -8,6 +8,7 @@ import io.github.brunocorreiadev.docgen.backend.BackendContext;
 import io.github.brunocorreiadev.docgen.backend.audit.Actor;
 import io.github.brunocorreiadev.docgen.backend.audit.AuditEventInfo;
 import io.github.brunocorreiadev.docgen.backend.audit.AuditService;
+import io.github.brunocorreiadev.docgen.backend.executions.ExecutionWorkflow.Begun;
 import io.github.brunocorreiadev.docgen.backend.files.WriteRefusedException;
 import io.github.brunocorreiadev.docgen.backend.workspace.ProjectInfo;
 import io.github.brunocorreiadev.docgen.backend.workspace.ProjectService;
@@ -18,6 +19,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -206,7 +208,7 @@ class ChangeSetTest {
         prepare(List.of(), modify("a.txt", "a", "b"), create("x/y/new.txt", "n"), delete("old.txt"))
             .files();
 
-    assertThat(applier.apply(project, task, changes, false)).isEmpty();
+    assertThat(apply(project, changes, false)).isEmpty();
 
     assertThat(root.resolve("a.txt")).hasContent("b\n");
     assertThat(root.resolve("x/y/new.txt")).hasContent("n");
@@ -218,7 +220,7 @@ class ChangeSetTest {
             org.assertj.core.groups.Tuple.tuple("FILE_WRITTEN", Actor.AGENT),
             org.assertj.core.groups.Tuple.tuple("FILE_DELETED", Actor.AGENT));
     // Running it again, as after a crash that lost the record, changes nothing.
-    assertThat(applier.apply(project, task, changes, true)).isEmpty();
+    assertThat(apply(project, changes, true)).isEmpty();
     assertThat(root.resolve("a.txt")).hasContent("b\n");
   }
 
@@ -231,7 +233,7 @@ class ChangeSetTest {
             .files();
     write("b.txt", "mine\n");
 
-    assertThat(applier.apply(project, task, changes, false)).containsExactly("b.txt");
+    assertThat(apply(project, changes, false)).containsExactly("b.txt");
 
     assertThat(root.resolve("a.txt")).hasContent("a\n");
     assertThat(root.resolve("b.txt")).hasContent("mine\n");
@@ -246,12 +248,12 @@ class ChangeSetTest {
         prepare(List.of(), modify("a.txt", "a", "A"), modify("b.txt", "b", "B")).files();
     write("a.txt", "A\n"); // written before the crash
 
-    assertThat(applier.apply(project, task, changes, true)).isEmpty();
+    assertThat(apply(project, changes, true)).isEmpty();
     assertThat(root.resolve("b.txt")).hasContent("B\n");
 
     write("a.txt", "A\n");
     write("b.txt", "mine\n"); // changed by the user while DocGen was down
-    assertThat(applier.apply(project, task, changes, true)).containsExactly("b.txt");
+    assertThat(apply(project, changes, true)).containsExactly("b.txt");
     assertThat(root.resolve("a.txt")).as("put back").hasContent("a\n");
     assertThat(root.resolve("b.txt")).hasContent("mine\n");
   }
@@ -267,7 +269,7 @@ class ChangeSetTest {
     Path closed = root.resolve("closed");
     Files.setPosixFilePermissions(closed, PosixFilePermissions.fromString("r-xr-xr-x"));
     try {
-      assertThatThrownBy(() -> applier.apply(project, task, changes, false))
+      assertThatThrownBy(() -> apply(project, changes, false))
           .isInstanceOf(UncheckedIOException.class);
     } finally {
       Files.setPosixFilePermissions(closed, PosixFilePermissions.fromString("rwxr-xr-x"));
@@ -281,12 +283,16 @@ class ChangeSetTest {
     ProjectInfo closed =
         backend.bean(ProjectService.class).setRepositoryWriteAllowed(project.id(), false);
 
-    assertThatThrownBy(() -> applier.apply(closed, task, changes, false))
+    assertThatThrownBy(() -> apply(closed, changes, false))
         .isInstanceOfSatisfying(
             WriteRefusedException.class,
             e ->
                 assertThat(e.problem()).isEqualTo(WriteRefusedException.Problem.WRITE_NOT_ALLOWED));
     assertThat(root.resolve("a.txt")).doesNotExist();
+  }
+
+  private List<String> apply(ProjectInfo target, List<FileChange> changes, boolean resumed) {
+    return applier.apply(target, task, new Begun(changes, Map.of(), resumed));
   }
 
   private PreparedChanges prepare(List<String> approved, ChangeDraft.File... files) {
