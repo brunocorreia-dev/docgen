@@ -21,17 +21,27 @@ para a API sem mudar o mapeamento.
 | `docgen project list` | Lista os projetos registrados | Sim | Não |
 | `docgen project inspect [<projeto>]` | Mostra o que o DocGen pode ler no projeto, o que fica de fora e por quê. Lê só nomes e tamanhos de arquivo | Sim | Não |
 | `docgen project search <palavras>... [--project=<projeto>] [--limit=<n>] [--max-tokens=<n>]` | Acha as partes dos arquivos que respondem à busca, a melhor primeiro, dentro de um limite de tokens (seção 11) | Sim | Não |
+| `docgen project allow-writes [<projeto>]`, `docgen project deny-writes [<projeto>]` | Deixa o DocGen escrever no repositório do projeto, o que `docgen execute` exige, ou volta a só ler (seção 13) | Sim | Não |
+| `docgen project command list [--project=<projeto>]` | Os comandos que o projeto deixa o DocGen rodar (seção 14) | Sim | Não |
+| `docgen project command add <nome> [--verify] [--preapproved] [--timeout=<s>] [--project=<projeto>] -- <programa> [<argumento>...]` | Declara um comando, ou troca o de mesmo nome | Sim | Não |
+| `docgen project command remove <nome> [--project=<projeto>]` | Remove um comando declarado | Sim | Não |
+| `docgen project command enable`, `docgen project command disable` | Liga ou desliga todos os comandos do projeto (desligados por padrão) | Sim | Não |
 | `docgen architecture [<projeto>] [--dependencies] [--refresh] [--summary [--model=<nome>]]` | Módulos do projeto e como dependem uns dos outros, linguagens, tecnologias, pontos de entrada e documentação (seção 11) | Sim | Só com `--summary` |
 | `docgen analyze [<projeto>] [--model=<nome>]` | Analisa o projeto com o modelo: resumo, arquitetura, componentes e observações. O relatório fica no histórico do projeto | Sim | Sim |
 | `docgen task list [--project=<projeto>] [--state=<estados>] [--sort=created\|updated] [--order=asc\|desc] [--limit=<n>] [--cursor=<c>]` | Lista as tarefas, uma página por vez (padrão: 25, as mais novas primeiro) | Sim | Não |
 | `docgen task show <tarefa>` | Estado, progresso, falha e pedido de uma tarefa, com o próximo passo possível | Sim | Não |
 | `docgen task history <tarefa>` | Todas as mudanças de estado da tarefa, da mais antiga para a mais nova | Sim | Não |
 | `docgen task cancel <tarefa>` | Cancela a tarefa. Pede confirmação, porque não tem volta | Sim | Não |
-| `docgen task resume <tarefa>` | Retoma uma tarefa interrompida, ou que falhou por uma causa já resolvida, e espera o plano (seção 12) | Sim | Se a tarefa ainda não tem plano |
+| `docgen task resume <tarefa> [--replan]` | Retoma uma tarefa interrompida, ou que falhou por uma causa já resolvida. Com `--replan`, pede um plano novo sobre os arquivos como estão (seções 12 e 13) | Sim | Se os agentes ainda têm trabalho |
 | `docgen plan "<pedido>" [--project=<projeto>] [--model=<nome>]` | Cria uma tarefa, espera os agentes planejarem e mostra o plano (seção 12) | Sim | Sim |
 | `docgen plan show <tarefa>` | Mostra a versão mais recente do plano: resumo, etapas, riscos e critérios de aceitação | Sim | Não |
 | `docgen plan approve <tarefa> [--version=<n>]` | Aprova a versão do plano que você leu (seção 2.1) | Sim | Não |
 | `docgen plan reject <tarefa> --comment=<texto> [--version=<n>]` | Recusa o plano, diz o que mudar e espera o plano novo | Sim | Sim |
+| `docgen execute <tarefa>` | Executa o plano aprovado, mostrando cada alteração e perguntando antes de fazer. Também continua uma execução que espera decisão (seção 13) | Sim | Sim |
+| `docgen operation list <tarefa>` | O que a execução mudou, rodou ou quer fazer | Sim | Não |
+| `docgen operation show <tarefa> <número>` | O diff de cada arquivo, ou o comando e a saída dele | Sim | Não |
+| `docgen operation approve <tarefa> <número>` | Aprova a operação que você leu e acompanha até a próxima decisão | Sim | Sim |
+| `docgen operation reject <tarefa> <número> --comment=<texto>` | Recusa a operação e acompanha até a próxima decisão | Sim | Sim |
 | `docgen agent list` | Os agentes, o que cada um faz e o que pode usar | Sim | Não |
 | `docgen agent status` | Em que tarefa cada agente está trabalhando | Sim | Não |
 | `docgen memory status` | Vault conectado, notas ativas e propostas esperando aprovação, e onde as notas ficam | Sim | Não |
@@ -54,9 +64,7 @@ pasta atual.
 8 primeiros). Um começo que serve para mais de uma tarefa é recusado com o código 2 e a lista das
 candidatas. Só letras de `a` a `f`, dígitos e hífen são aceitos. `<nota>` segue as mesmas regras.
 
-**Um plano aprovado ainda não é executado.** A tarefa fica em `APPROVED` até a próxima entrega da fase
-B7, que traz o Executor. Os outros comandos da visão (`execute`, `review`, `debug`, `ui`) só aparecem
-na ajuda quando funcionarem. A fase de cada um está no
+Os outros comandos da visão (`review`, `debug`, `ui`) só aparecem na ajuda quando funcionarem. A fase de cada um está no
 [roadmap](../implementation/backend-roadmap.md).
 
 `docgen help <comando>` ou `docgen <comando> --help` mostra as opções de cada comando.
@@ -69,7 +77,7 @@ Valem para todos os comandos:
 |---|---|
 | `-o json`, `--output=json` | Um documento JSON por comando na saída padrão (padrão: `text`) |
 | `--no-color` | Texto sem cores. A variável `NO_COLOR` tem o mesmo efeito, e o JSON nunca tem cores |
-| `-y`, `--yes` | Responde "sim" às confirmações. Nunca pula a aprovação de um plano |
+| `-y`, `--yes` | Responde "sim" às confirmações. Nunca aprova um plano nem uma operação |
 | `--non-interactive` | Nunca pergunta nada: um comando que precisa de confirmação sai com o código 6 |
 | `--data-dir=<pasta>` | Usa outra pasta de dados (também `DOCGEN_DATA_DIR`) |
 | `--debug` | Mostra o stack trace dos erros inesperados na saída de erro |
@@ -87,6 +95,8 @@ Valem para todos os comandos:
   - Sem `--version`, num terminal, o comando mostra o plano e pergunta. Aprova exatamente a versão
     mostrada.
   - Sem `--version`, em modo não interativo ou com `-o json`, sai com o código 6 e não aprova nada.
+- **`--yes` também não aprova operações** (decisão D-48). `docgen execute` mostra e pergunta. Sem
+  terminal, ou com `-o json`, sai com o código 6 e diz como aprovar pelo número (seção 13).
 - `plan reject` não pede confirmação, porque não destrói nada: a tarefa volta para `PLANNING`, o
   comentário fica no histórico e vai para o Planner, que faz outro plano. Sem `--version`, recusa a
   versão que espera decisão.
@@ -110,7 +120,7 @@ Valem para todos os comandos:
 
   `code` usa o vocabulário de erros da API (`VALIDATION_FAILED`, `NOT_FOUND`, `PROJECT_EXISTS`,
   `INVALID_STATE`, `APPROVAL_OUTDATED`, `RESUME_CONFLICT`, `REPOSITORY_UNAVAILABLE`,
-  `MODEL_NOT_CHOSEN`,
+  `MODEL_NOT_CHOSEN`, `WRITE_NOT_ALLOWED`,
   `NOTE_EXISTS`, `NOTE_CONFLICT`, `NOTE_READ_ONLY`, `VAULT_NOT_CONNECTED`, `VAULT_UNAVAILABLE`,
   `DEPENDENCY_UNAVAILABLE`, `INTERNAL_ERROR`). Cinco códigos são só da CLI: `INSTANCE_BUSY`,
   `SERVER_RUNNING`, `PORT_IN_USE`, `APPROVAL_REQUIRED` e `CANCELLED`. Quando uma tarefa falha, `code` é
@@ -231,6 +241,12 @@ approve` devolve a tarefa depois da decisão. `plan "<pedido>"`, `plan reject` e
 devolvem a tarefa quando os agentes param, também se ela falhou (o erro sai na saída de erro). `agent
 list` e `agent status` devolvem a mesma lista de agentes (schema `Agent`).
 
+`execute`, `operation approve` e `operation reject` também devolvem a tarefa quando os agentes param.
+`operation list` devolve uma lista de operações (schema `Operation`), e `operation show`, a operação
+com os diffs ou a saída do comando (`OperationDetail`). `project allow-writes` e `deny-writes` devolvem o
+projeto. `project command list`, `remove`, `enable` e `disable` devolvem `CommandPolicy`, e `add`, o
+comando declarado (`Command`).
+
 Os comandos `memory` devolvem os schemas da tag Memory do contrato:
 
 | Comando | Schema |
@@ -270,7 +286,9 @@ terminar em 15 segundos, o DocGen fecha mesmo assim.
 Detalhes que valem para scripts:
 
 - A engine ignora o `SIGINT` do terminal: quem a encerra é o Java, na ordem certa.
-- Em `plan "<pedido>"`, `plan reject` e `task resume`, `Ctrl+C` não perde o pedido (seção 12).
+- Em `plan "<pedido>"`, `plan reject`, `task resume`, `execute`, `operation approve` e `operation
+  reject`, `Ctrl+C` não perde o pedido (seção 12).
+- Numa pergunta, `Ctrl+C` encerra na hora e não conta como resposta: nada é aprovado nem recusado.
 - Em `docgen serve`, `Ctrl+C` é o jeito normal de parar: o aviso é "Stopping the server...", as
   requisições em andamento terminam, os streams de eventos fecham e o comando sai com 130.
 - Um comando iniciado em segundo plano (`&`) num shell não interativo ignora o `SIGINT`, como
@@ -353,7 +371,7 @@ costuma ser mais rápido que esse contêiner, mas isso ainda não foi medido.
 ```text
 $ docgen serve
 DocGen server running at http://127.0.0.1:7311
-API:           http://127.0.0.1:7311/api/v1 (contract 0.2.0-draft)
+API:           http://127.0.0.1:7311/api/v1 (contract 0.6.0-draft)
 PID:           48213
 Data:          /home/ana/.local/share/docgen
 Log:           /home/ana/.local/share/docgen/logs/docgen.log
@@ -378,7 +396,7 @@ Press Ctrl+C to stop it.
   pronto, e nada mais na saída padrão. Um script pode ler essa linha e seguir:
 
   ```json
-  {"url":"http://127.0.0.1:7311","port":7311,"pid":48213,"dataDirectory":"/home/ana/.local/share/docgen","version":"0.1.0","apiContract":"0.2.0-draft"}
+  {"url":"http://127.0.0.1:7311","port":7311,"pid":48213,"dataDirectory":"/home/ana/.local/share/docgen","version":"0.1.0","apiContract":"0.6.0-draft"}
   ```
 
 - O log da API (requisições recusadas, falhas) vai para o mesmo `logs/docgen.log`; o terminal só
@@ -387,7 +405,7 @@ Press Ctrl+C to stop it.
 ### 9.1. Os outros comandos com o servidor ligado (modo cliente)
 
 Com um `docgen serve` rodando na mesma pasta de dados, os comandos `project`, `architecture`, `task`,
-`plan`, `agent`, `memory` e `status` mandam o trabalho para ele pela API, em vez de abrir o banco (D-30, ADR
+`plan`, `execute`, `operation`, `agent`, `memory` e `status` mandam o trabalho para ele pela API, em vez de abrir o banco (D-30, ADR
 0013). Não há opção para isso: a escolha é automática, a cada comando.
 
 - **Mesma saída.** Texto, JSON, mensagens de erro e códigos de saída são os mesmos nos dois modos.
@@ -414,7 +432,7 @@ Com um `docgen serve` rodando na mesma pasta de dados, os comandos `project`, `a
   redirecionamento: o token só vai para o endereço do arquivo de descoberta.
 - `init`, `analyze` e `architecture --summary` ainda precisam do banco no próprio processo e, com o
   servidor ligado, saem com 4 (`SERVER_RUNNING`). A análise pelo servidor ainda não existe; está
-  prevista para a fase B7.
+  prevista para a B7.3.
 
 ## 10. Memória (`docgen memory`)
 
@@ -557,3 +575,94 @@ perde: resolvida a causa, `docgen task resume <tarefa>` tenta de novo.
 | `CONTEXT_TOO_SMALL` | O pedido não cabe na janela de contexto do modelo; peça menos numa tarefa nova | 1 |
 | `STEP_LIMIT` | O modelo pediu ferramentas até acabar o limite de passos, sem chegar a um plano | 1 |
 | `OUTPUT_INVALID` | As respostas do modelo não formaram um plano válido | 1 |
+
+## 13. Executar um plano (`docgen execute`)
+
+```bash
+docgen project allow-writes        # uma vez por projeto
+docgen plan approve 4f0c8a1e --version 1
+docgen execute 4f0c8a1e
+```
+
+Aprovar o plano não muda nada: executar é outra decisão sua. O Executor segue o plano etapa por etapa.
+Para cada etapa ele propõe as alterações, o comando mostra o diff e pergunta:
+
+```text
+Operation 1 of task 4f0c8a1e: change 1 file (WAITING_APPROVAL)
+For step 1 of the plan
+
+What the model says it does
+  Adds the health endpoint.
+
+[DocGen] Changes how the project is built or what it depends on: pom.xml
+
+modify pom.xml (+1 -0)
+@@ -12,3 +12,4 @@
+...
+Write 1 file as shown (operation 1)? [y/N]
+```
+
+- **O que vale é o diff.** O resumo foi escrito pelo modelo e pode não corresponder à alteração. As
+  linhas `[DocGen]` foram conferidas pelo DocGen, sem modelo. O diff mostra o arquivo como ele é,
+  também com segredos, se houver: cuidado ao copiar a saída.
+- **"Não".** O comando pergunta o motivo. Com um motivo, uma alteração recusada volta ao Executor, que
+  propõe outra; uma remoção ou um comando recusado fica de fora, e a execução segue. Sem motivo, nada é
+  decidido: o comando sai com 6 e a tarefa espera. `docgen execute <tarefa>` volta à mesma pergunta.
+- **Apagar arquivos** é sempre uma operação separada, com a própria pergunta.
+- **Se um arquivo mudar** entre a pergunta e a escrita, nada é escrito, e o Executor propõe de novo
+  sobre o arquivo atual.
+- **Verificações.** Depois da última etapa rodam os comandos declarados com `--verify` (seção 14). Se um
+  falhar, a tarefa fica em `FAILED (VALIDATION_FAILED)` e o comando sai com 1. Leia a saída com `docgen
+  operation show`, corrija os arquivos e rode `docgen task resume <tarefa>`, que só repete as
+  verificações.
+- **Git.** O DocGen só escreve nos arquivos: não faz commit nem cria branch. Comece com a árvore limpa,
+  e `git diff` mostra o que a execução mudou.
+- **Sem revisão automática.** O agente que revisa chega na B7.3. Até lá, quem revisa é você.
+
+**Sem terminal** (scripts, CI, `--non-interactive`, `-o json`), nada é aprovado. O comando sai com 6 e
+mostra como decidir pelo número, que é a prova do que foi lido:
+
+```bash
+docgen operation show 4f0c8a1e 1
+docgen operation approve 4f0c8a1e 1
+```
+
+Se outra operação tomou o lugar daquela, a aprovação sai com 4 (`APPROVAL_OUTDATED`).
+
+**Arquivos mudados por fora.** Se a execução parou no meio e um arquivo que ela já tinha mudado foi
+editado depois, `task resume` sai com 4 (`RESUME_CONFLICT`) e lista os arquivos. Restaure-os, ou use
+`docgen task resume <tarefa> --replan` para pedir um plano novo sobre os arquivos como estão.
+
+| `code` da falha | Causa | Código de saída |
+|---|---|---|
+| `VALIDATION_FAILED` | Uma verificação falhou. Num erro com código de saída 2, o mesmo nome quer dizer argumento inválido | 1 |
+| `WRITE_NOT_ALLOWED` | O projeto deixou de permitir escrita no meio da execução | 4 |
+| `WRITE_FAILED` | Um arquivo não pôde ser escrito; os escritos antes dele voltaram ao que eram | 1 |
+
+As falhas da seção 12 também valem aqui.
+
+## 14. Comandos do projeto (`docgen project command`)
+
+O DocGen não roda nada que você não tenha declarado. Um agente pede um comando pelo nome e não pode
+mudar o programa nem os argumentos.
+
+```bash
+docgen project command add test --verify -- ./mvnw -q test
+docgen project command enable
+```
+
+- **Depois de `--`** vem o programa e os argumentos, exatamente como vão rodar, na pasta do projeto. Não
+  há shell: `|`, `&&`, `*` e `$VAR` não funcionam. Para isso, declare um script do projeto. O `--` é
+  obrigatório; sem ele, uma opção como `--debug` seria do DocGen, e não do programa.
+- **`--verify`** também roda o comando depois da última etapa de cada plano.
+- **`--preapproved`** roda sem perguntar. Sem essa opção, cada execução pede aprovação.
+- **`--timeout`** vai de 1 a 3600 segundos (padrão: 600).
+- **Desligados por padrão.** `enable` liga todos os comandos do projeto, e `disable` desliga sem apagar as
+  declarações. Um projeto tem no máximo 10.
+- **Segredos.** Um argumento que parece um segredo é recusado, porque a declaração é guardada e mostrada.
+  O comando recebe só parte das variáveis de ambiente (`PATH`, idioma, pastas do usuário e das
+  ferramentas de build): um `GITHUB_TOKEN` do seu terminal não chega a ele.
+
+> **O DocGen não é um sandbox.** Um comando roda com as suas permissões. Rodar os testes executa o
+> código do projeto, inclusive o que o agente escreveu e você aprovou no diff. Com um comando
+> pré-aprovado, aprovar o diff é também aprovar que esse código rode.
