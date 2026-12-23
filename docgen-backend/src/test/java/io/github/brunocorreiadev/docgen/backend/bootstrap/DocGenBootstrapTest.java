@@ -200,7 +200,9 @@ class DocGenBootstrapTest {
       if (!Files.exists(path)) {
         continue;
       }
-      for (String line : Files.readAllLines(path).subList(1, Files.readAllLines(path).size())) {
+      // Read once: the table is of the whole machine, and grows while other programs connect.
+      List<String> lines = Files.readAllLines(path);
+      for (String line : lines.subList(1, lines.size())) {
         String[] cols = line.trim().split("\\s+");
         if (cols.length > 9 && "0A".equals(cols[3]) && ownSockets.contains(cols[9])) {
           listening.add(cols[9]);
