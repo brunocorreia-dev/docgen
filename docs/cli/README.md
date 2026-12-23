@@ -645,7 +645,6 @@ editado depois, `task resume` sai com 4 (`RESUME_CONFLICT`) e lista os arquivos.
 | `WRITE_NOT_ALLOWED` | O projeto deixou de permitir escrita no meio da execução | 4 |
 | `WRITE_FAILED` | Um arquivo não pôde ser escrito; os escritos antes dele voltaram ao que eram | 1 |
 | `ROLLBACK_INCOMPLETE` | Uma alteração parou no meio e **nem tudo voltou ao que era**. A mensagem diz quais arquivos continuam mudados, e `docgen operation show` guarda a lista. `docgen task resume <tarefa>` termina a escrita; com `--replan`, o plano novo parte dos arquivos como estão | 1 |
-
 | `ITERATION_LIMIT` | As verificações ainda falham depois de todas as correções permitidas (3 por padrão) | 1 |
 
 As falhas da seção 12 também valem aqui.
@@ -707,6 +706,17 @@ MEDIUM TESTS (a rule of DocGen)
   não existem. Os achados marcados `(a rule of DocGen)` não vieram do modelo.
 - **`--again`** revisa os arquivos como estão agora, por exemplo depois de uma correção sua. Só vale para
   uma tarefa que terminou e mudou arquivos, e não muda a tarefa.
+- **Um teste que passou só vale para os arquivos em que rodou.** Se algum arquivo do projeto mudou
+  depois, por você ou por um comando, o resultado antigo deixa de contar e a revisão diz isso:
+
+  ```text
+  [DocGen] No verification is known to have run on the files as they are now. Earlier results do not count for them: check.
+  ```
+
+  `--again` não roda as verificações: rode os testes você mesmo. Se a mensagem aparece sem você ter
+  mudado nada, a própria verificação escreve no projeto. O log da execução diz quais arquivos; se são
+  gerados, ponha-os no `.gitignore`. Uma mudança em arquivo ignorado ou em `.env` não é percebida,
+  porque o DocGen não lê esses arquivos.
 - **Em scripts:** o código de saída diz se há uma revisão, não o que ela achou. Leia `verdict` com
   `-o json`.
 

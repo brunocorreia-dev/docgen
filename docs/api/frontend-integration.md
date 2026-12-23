@@ -340,6 +340,10 @@ fazer é mais uma.
   ou recusada, a tarefa vai para `FAILED` com `VALIDATION_FAILED`; depois de todas as rodadas, com
   `ITERATION_LIMIT`. O usuário corrige o arquivo e chama `resume`, que só repete as verificações, ou
   chama `debug`, que faz o mesmo e devolve as rodadas de correção.
+- **Um resultado é do momento em que rodou.** Uma operação `COMMAND` com `exitCode: 0` diz que a
+  verificação passou naquela hora, não que vale para os arquivos de agora: o usuário pode ter editado
+  algo depois. Não derive dela um selo de "verificado"; quem compara com o disco é a revisão, nos
+  achados com `source: DOCGEN` e `category: TESTS`.
 - **Comandos do projeto.** `GET /projects/{projectId}/commands` serve para mostrar. Declarar, remover e
   ligar só pela CLI (`403 TOKEN_REQUIRED` para qualquer navegador): não faça tela para isso.
 - **Acompanhar.** Use os eventos da seção 5.1 como aviso e leia de novo `GET /executions/{executionId}`.

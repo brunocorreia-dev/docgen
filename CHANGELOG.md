@@ -25,7 +25,8 @@ o Java e a engine tem o seu próprio registro em
   ([guia](docs/cli/README.md#13-executar-um-plano-docgen-execute)).
 - Revisão e depuração: no fim de cada execução, um agente revisa o que mudou, e `docgen review` mostra
   os achados. Quando uma verificação falha, um agente procura a causa e propõe uma correção, que só
-  acontece se você aceitar; `docgen debug` pede de novo
+  acontece se você aceitar; `docgen debug` pede de novo. Um teste que passou só conta para os arquivos
+  em que rodou: se algum mudou depois, a revisão e o relatório da tarefa dizem isso
   ([guia](docs/cli/README.md#131-quando-uma-verificação-falha-docgen-debug)).
 - Documentação e memória da tarefa: um agente propõe atualizar a documentação do projeto junto com o
   código, o DocGen guarda um relatório de cada tarefa, e um agente pode propor até 3 notas de memória.

@@ -663,7 +663,24 @@ Este documento continua a numeração do [registro de decisões](../arquitetura/
   - Um plano novo zera a contagem de correções.
   - Uma correção aprovada que ainda não tinha começado quando o DocGen parou é retirada na retomada, e
     as verificações recomeçam: a causa pode não ser mais a mesma.
-  - Uma verificação só conta para a revisão se rodou depois da última mudança nos arquivos.
+  - **Um resultado vale para o conteúdo em que rodou, e para nenhum outro** (revisão do PR da B7.3,
+    2026-12-23). Cada verificação, e cada revisão terminada, guarda o hash do conteúdo de todos os
+    arquivos que o guardião deixa ler (V14). Ela só é evidência enquanto esse for o conteúdo no disco,
+    não importa quem mudou o arquivo: o DocGen, o usuário ou um comando. A primeira versão comparava só
+    a ordem das operações do DocGen, e por isso não via uma edição à mão.
+    - Vale o projeto inteiro, e não só os arquivos que a tarefa mudou: um teste pode falhar por causa
+      de outro arquivo. Voltar um arquivo ao que era devolve o valor ao resultado.
+    - Uma verificação durante a qual os arquivos mudaram não vale para eles, mesmo que ela própria os
+      tenha escrito. O log diz quais foram; se são gerados, o lugar deles é o `.gitignore`.
+    - O que não vale aparece com nome, em vez de sumir: num achado `[DocGen]`, no motivo da transição e
+      no relatório, que separa "passed", "passed earlier, not known to hold for these files" e "did not
+      run". O relatório também diz que não fala de mudanças posteriores.
+    - Sem como saber (arquivo ilegível, projeto acima do limite do inventário, resultado anterior à
+      V14), o resultado não conta. Na dúvida, o DocGen diz que não sabe.
+    - Os agentes não recebem o relatório da própria tarefa como nota do projeto.
+    - **Limite:** arquivos ignorados pelo Git ou sensíveis, como `.env`, ficam fora do hash, porque o
+      DocGen não os lê; mudar um deles não tira o valor de um resultado. Acima de 8 MiB, um arquivo é
+      comparado por tamanho e data.
   - Um arquivo de licença não é documentação para o Documenter, e ele nunca apaga arquivos.
   - Notas parecidas: mesmo título no projeto, sem contar maiúsculas e acentos, ou 60% ou mais das
     palavras distintas das duas em comum. Propostas contam; relatórios de tarefa não; notas globais só
@@ -687,6 +704,9 @@ Este documento continua a numeração do [registro de decisões](../arquitetura/
   - Deixar o Debugger rodar comandos: mais aprovações, para um resultado que as verificações já dão.
   - Voltar de `COMPLETED` para `REVIEWING` numa revisão pedida depois: um estado final deixaria de ser
     final para quem já o leu.
+  - Rodar as verificações de novo a cada `docgen review --again`: um pedido de leitura passaria a
+    executar comandos, alguns com aprovação, numa tarefa que já terminou.
+  - Comparar datas em vez de conteúdo: um checkout ou um "desfazer" mudaria a data de um arquivo igual.
 - **Custo:** uma tarefa passa a ter pelo menos mais três chamadas ao modelo (documentar, revisar e
   lembrar). Num computador lento isso é perceptível, e vai ser medido na B8.
 - **Situação:** decisão de implementação da B7.3 (2026-12-22), dentro das decisões aprovadas D-37, D-38,
