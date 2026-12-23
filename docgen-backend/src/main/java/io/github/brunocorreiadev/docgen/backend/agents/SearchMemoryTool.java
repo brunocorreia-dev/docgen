@@ -30,7 +30,7 @@ class SearchMemoryTool implements AgentTool {
 
   @Override
   public ToolResult run(ToolContext context, String argument) {
-    var found = notes.find(context.project().id(), argument, context.maxTokens());
+    var found = notes.find(context.project().id(), context.taskId(), argument, context.maxTokens());
     if (found.isEmpty()) {
       return new ToolResult("No note matches these words.", "no match");
     }

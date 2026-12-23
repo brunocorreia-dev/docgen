@@ -68,7 +68,7 @@ class Toolbox {
     }
 
     ToolContext context(int maxTokens) {
-      return new ToolContext(project, inventory, reader, maxTokens);
+      return new ToolContext(project, run.taskId(), inventory, reader, maxTokens);
     }
 
     Inventory inventory() {

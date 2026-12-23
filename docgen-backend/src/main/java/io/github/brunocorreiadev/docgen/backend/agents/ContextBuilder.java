@@ -107,7 +107,8 @@ class ContextBuilder {
             ToolText.cut(describe(map), share(budget, MAP_SHARE))));
     // What the user said last is the best description of what is missing.
     String query = feedback == null ? task.request() : feedback + "\n" + task.request();
-    List<ProjectNotes.Note> found = notes.find(task.projectId(), query, share(budget, NOTES_SHARE));
+    List<ProjectNotes.Note> found =
+        notes.find(task.projectId(), task.id(), query, share(budget, NOTES_SHARE));
     for (ProjectNotes.Note note : found) {
       items.add(new ContextItem(ContextItem.Kind.NOTE, note.title(), note.body()));
     }
@@ -164,7 +165,8 @@ class ContextBuilder {
             ToolText.cut(describe(work.plan()), share(budget, STEP_PLAN_SHARE))));
     String query = step.title() + "\n" + step.description() + "\n" + work.task().request();
     UUID projectId = work.project().id();
-    for (ProjectNotes.Note note : notes.find(projectId, query, share(budget, STEP_NOTES_SHARE))) {
+    for (ProjectNotes.Note note :
+        notes.find(projectId, work.task().id(), query, share(budget, STEP_NOTES_SHARE))) {
       items.add(new ContextItem(ContextItem.Kind.NOTE, note.title(), note.body()));
     }
     for (SnippetResult.Snippet snippet :

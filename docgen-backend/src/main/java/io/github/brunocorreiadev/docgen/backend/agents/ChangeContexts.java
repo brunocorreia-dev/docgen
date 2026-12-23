@@ -157,11 +157,7 @@ class ChangeContexts {
             ContextItem.Kind.NOTE,
             "SESSION: the report of this task",
             ToolText.cut(report, share(budget, KEEP_REPORT_SHARE))));
-    // The report itself would be the best match for the request: it is above already.
-    notes.find(task.projectId(), task.request(), share(budget, KEEP_NOTES_SHARE)).stream()
-        .filter(note -> !note.title().endsWith(TaskReport.title(task)))
-        .forEach(
-            note -> items.add(new ContextItem(ContextItem.Kind.NOTE, note.title(), note.body())));
+    items.addAll(notes(task, share(budget, KEEP_NOTES_SHARE)));
     items.addAll(changes(changes, share(budget, KEEP_CHANGES_SHARE), new ArrayList<>()));
     return new TaskContext(budget, items, Map.of());
   }
@@ -220,7 +216,7 @@ class ChangeContexts {
   }
 
   private List<ContextItem> notes(TaskInfo task, int budget) {
-    return notes.find(task.projectId(), task.request(), budget).stream()
+    return notes.find(task.projectId(), task.id(), task.request(), budget).stream()
         .map(note -> new ContextItem(ContextItem.Kind.NOTE, note.title(), note.body()))
         .toList();
   }
