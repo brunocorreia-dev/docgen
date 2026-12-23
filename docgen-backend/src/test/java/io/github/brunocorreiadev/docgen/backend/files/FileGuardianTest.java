@@ -364,4 +364,72 @@ class FileGuardianTest {
     assertThat(guardian().inventory(project).files().getFirst().modifiedNanos())
         .isGreaterThan(before);
   }
+
+  // ---------- Snapshots: is this still what a result is about? ----------
+
+  @Test
+  void aSnapshotIsAboutTheContentAndNotAboutTheTime() throws IOException {
+    Path app = write("src/App.java", "class App {}");
+    write("logo.png", "\0\1\2");
+    String first = snapshot(guardian()).sha256();
+
+    write("src/App.java", "class Api {}");
+    ContentSnapshot edited = snapshot(guardian());
+    assertThat(edited.sha256()).as("the same size").isNotEqualTo(first);
+    write("src/App.java", "class App {}");
+    Files.setLastModifiedTime(app, FileTime.from(Instant.EPOCH));
+    ContentSnapshot back = snapshot(guardian());
+    assertThat(back.sha256()).isEqualTo(first);
+    assertThat(edited.changedSince(back)).containsExactly("src/App.java");
+
+    write("logo.png", "\0\1\3");
+    write("src/New.java", "");
+    Files.delete(app);
+    assertThat(snapshot(guardian()).changedSince(back))
+        .as("binary, added and deleted files too")
+        .containsExactly("logo.png", "src/App.java", "src/New.java");
+  }
+
+  @Test
+  void aSnapshotLeavesOutWhatTheInventoryDoes() throws IOException {
+    write(".gitignore", "build.log\n");
+    write("a.txt", "a");
+    String before = snapshot(guardian()).sha256();
+
+    write("build.log", "noise");
+    write("target/App.class", "x");
+    write(".env", "MODE=test");
+    assertThat(snapshot(guardian()).sha256()).isEqualTo(before);
+  }
+
+  @Test
+  void thereIsNoSnapshotOfAProjectThatCannotBeReadWhole() throws IOException {
+    write("a.txt", "a");
+    write("b.txt", "b");
+    FileLimits d = FileLimits.DEFAULT;
+    FileLimits one =
+        new FileLimits(1, d.maxDepth(), d.maxFileBytes(), d.maxPackageCost(), d.maxPackageFiles());
+    assertThat(guardian(one).snapshot(project)).isEmpty();
+
+    ProjectInfo gone =
+        new ProjectInfo(
+            project.id(), "gone", root.resolve("gone"), false, Instant.EPOCH, Instant.EPOCH);
+    assertThat(guardian().snapshot(gone)).isEmpty();
+  }
+
+  @Test
+  void aVeryLargeFileIsToldByItsSizeAndTime() throws IOException {
+    Path data = root.resolve("data.bin");
+    Files.write(data, new byte[9 * 1024 * 1024]);
+    Files.setLastModifiedTime(data, FileTime.from(Instant.EPOCH));
+    String before = snapshot(guardian()).sha256();
+    assertThat(snapshot(guardian()).sha256()).isEqualTo(before);
+
+    Files.setLastModifiedTime(data, FileTime.from(Instant.EPOCH.plusSeconds(1)));
+    assertThat(snapshot(guardian()).sha256()).isNotEqualTo(before);
+  }
+
+  private ContentSnapshot snapshot(FileGuardian guardian) {
+    return guardian.snapshot(project).orElseThrow();
+  }
 }
