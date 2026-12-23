@@ -23,19 +23,8 @@ final class ReviewRules {
 
   private ReviewRules() {}
 
-  /**
-   * @param verified whether a verification passed on the files as they are now
-   */
-  static List<Finding> of(PlanInfo plan, Changes changes, boolean verified) {
-    List<Finding> findings = new ArrayList<>();
-    if (!verified) {
-      findings.add(
-          Finding.rule(
-              FindingCategory.TESTS,
-              FindingSeverity.MEDIUM,
-              null,
-              "[DocGen] No verification ran on this result."));
-    }
+  static List<Finding> of(PlanInfo plan, Changes changes, Verifications verifications) {
+    List<Finding> findings = new ArrayList<>(about(verifications));
     List<String> changed = new ArrayList<>(changes.unreadable());
     changes.files().stream().map(Changed::path).forEach(changed::add);
     if (changed.stream().noneMatch(FileKinds::isTest)) {
@@ -66,6 +55,48 @@ final class ReviewRules {
               "[DocGen] The plan names files that are as they were: " + named(untouched)));
     }
     return findings;
+  }
+
+  /** What the verifications leave open. An earlier result is named, never passed off as current. */
+  private static List<Finding> about(Verifications verifications) {
+    List<String> open = new ArrayList<>();
+    List<String> failed =
+        Verifications.names(
+            verifications.current().stream().filter(run -> !run.command().succeeded()).toList());
+    if (!failed.isEmpty()) {
+      open.add("A verification fails on the files as they are now: " + named(failed) + ".");
+    }
+    if (!verifications.current().isEmpty()) {
+      if (!verifications.missing().isEmpty()) {
+        open.add(
+            "Not every verification is known to have run on the files as they are now. Missing: "
+                + named(verifications.missing())
+                + ".");
+      }
+    } else if (verifications.outdated().isEmpty()) {
+      open.add("No verification ran on this result.");
+    } else {
+      open.add(
+          "No verification is known to have run on the files as they are now. Earlier results do"
+              + " not count for them: "
+              + named(Verifications.names(verifications.outdated()))
+              + ".");
+    }
+    return open.stream()
+        .map(message ->
+            Finding.rule(
+                FindingCategory.TESTS, FindingSeverity.MEDIUM, null, "[DocGen] " + message))
+        .toList();
+  }
+
+  /** The reviewer may have read some files before the change and others after it. */
+  static Finding changedMeanwhile() {
+    return Finding.rule(
+        FindingCategory.QUALITY,
+        FindingSeverity.MEDIUM,
+        null,
+        "[DocGen] Files of the project changed while this review ran, so neither it nor the"
+            + " verifications it saw may be about the files as they are now.");
   }
 
   /** The review did not see everything, and must not look as if it did. */

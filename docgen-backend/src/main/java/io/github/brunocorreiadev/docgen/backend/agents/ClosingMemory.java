@@ -6,14 +6,11 @@ import io.github.brunocorreiadev.docgen.backend.executions.ExecutionInfo;
 import io.github.brunocorreiadev.docgen.backend.executions.ExecutionService;
 import io.github.brunocorreiadev.docgen.backend.executions.ExecutionWorkflow;
 import io.github.brunocorreiadev.docgen.backend.executions.LogLevel;
-import io.github.brunocorreiadev.docgen.backend.executions.OperationInfo;
 import io.github.brunocorreiadev.docgen.backend.files.SecretRedactor;
 import io.github.brunocorreiadev.docgen.backend.memory.MemoryException;
 import io.github.brunocorreiadev.docgen.backend.memory.MemoryService;
 import io.github.brunocorreiadev.docgen.backend.memory.NoteContent;
 import io.github.brunocorreiadev.docgen.backend.memory.NoteInfo;
-import io.github.brunocorreiadev.docgen.backend.reviews.ReviewInfo;
-import io.github.brunocorreiadev.docgen.backend.reviews.ReviewService;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskInfo;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskText;
 import io.github.brunocorreiadev.docgen.backend.workspace.ProjectInfo;
@@ -36,7 +33,6 @@ class ClosingMemory {
 
   private final ExecutionService executions;
   private final ExecutionWorkflow records;
-  private final ReviewService reviews;
   private final MemoryService memory;
   private final ChangedFiles changed;
   private final ChangeContexts contexts;
@@ -49,7 +45,6 @@ class ClosingMemory {
   ClosingMemory(
       ExecutionService executions,
       ExecutionWorkflow records,
-      ReviewService reviews,
       MemoryService memory,
       ChangedFiles changed,
       ChangeContexts contexts,
@@ -60,7 +55,6 @@ class ClosingMemory {
       AgentDefinition memoryDefinition) {
     this.executions = executions;
     this.records = records;
-    this.reviews = reviews;
     this.memory = memory;
     this.changed = changed;
     this.contexts = contexts;
@@ -72,10 +66,16 @@ class ClosingMemory {
   }
 
   /**
+   * @param known what holds for the files as the task leaves them
    * @param ending how the task is about to end
    */
   void keep(
-      AgentRun run, TaskInfo task, ProjectInfo project, String ending, Supplier<String> modelName) {
+      AgentRun run,
+      TaskInfo task,
+      ProjectInfo project,
+      ResultEvidence.Known known,
+      String ending,
+      Supplier<String> modelName) {
     UUID id = task.id();
     ExecutionInfo execution = executions.list(id).getLast();
     Toolbox.Session tools;
@@ -84,7 +84,8 @@ class ClosingMemory {
     try {
       tools = toolbox.open(keeper, run, project);
       changes = changed.of(execution, tools.reader());
-      report = report(task, execution, changes, ending);
+      report =
+          TaskReport.body(task, execution, changed.ofExecution(execution), changes, known, ending);
       memory.taskReport(project.id(), id, TaskReport.title(task), report);
     } catch (RuntimeException e) {
       warn(id, "The report of the task was not saved: ", e);
@@ -122,16 +123,6 @@ class ClosingMemory {
     } catch (RuntimeException e) {
       warn(id, "No note was proposed: ", e);
     }
-  }
-
-  private String report(TaskInfo task, ExecutionInfo execution, Changes changes, String ending) {
-    ReviewInfo review =
-        reviews
-            .latest(task.id())
-            .filter(last -> last.executionId().equals(execution.id()))
-            .orElse(null);
-    List<OperationInfo> operations = changed.ofExecution(execution);
-    return TaskReport.body(task, execution, operations, changes, review, ending);
   }
 
   /** One bad note does not take the others with it. */

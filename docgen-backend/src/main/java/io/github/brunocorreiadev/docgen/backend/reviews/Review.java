@@ -55,6 +55,9 @@ class Review {
   @Column(name = "finished_at")
   private Instant finishedAt;
 
+  @Column(name = "content_sha256", length = 64)
+  private String contentSha256;
+
   protected Review() {}
 
   Review(UUID taskId, UUID executionId, int number, boolean requested, String model, Instant now) {
@@ -68,7 +71,8 @@ class Review {
     this.startedAt = now;
   }
 
-  void done(ReviewVerdict verdict, String summary, Instant now) {
+  void done(ReviewVerdict verdict, String summary, String contentSha256, Instant now) {
+    this.contentSha256 = contentSha256;
     this.state = ReviewState.DONE;
     this.verdict = verdict;
     this.summary = summary;
@@ -117,6 +121,7 @@ class Review {
         failureCode,
         failureMessage,
         startedAt,
-        finishedAt);
+        finishedAt,
+        contentSha256);
   }
 }

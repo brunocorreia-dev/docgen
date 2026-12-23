@@ -77,6 +77,7 @@ class ExecutionFlow {
   private final DebuggerAgent debugging;
   private final DocumenterAgent documenting;
   private final ReviewFlow reviews;
+  private final ResultEvidence evidence;
   private final ClosingMemory memory;
   private final ArchitectureService architecture;
   private final Toolbox toolbox;
@@ -100,6 +101,7 @@ class ExecutionFlow {
       DebuggerAgent debugging,
       DocumenterAgent documenting,
       ReviewFlow reviews,
+      ResultEvidence evidence,
       ClosingMemory memory,
       ArchitectureService architecture,
       Toolbox toolbox,
@@ -121,6 +123,7 @@ class ExecutionFlow {
     this.debugging = debugging;
     this.documenting = documenting;
     this.reviews = reviews;
+    this.evidence = evidence;
     this.memory = memory;
     this.architecture = architecture;
     this.toolbox = toolbox;
@@ -143,9 +146,13 @@ class ExecutionFlow {
               TaskWorkflow.VALIDATION_FAILED,
               "a verification failed, and the user did not accept the correction");
       case REFUSED_AFTER_REVIEW -> {
-        // Nothing changed since the verifications and the review, so neither runs again.
-        workflow.advance(id, TaskState.VALIDATING, "the files are as they were verified");
-        workflow.advance(id, TaskState.REVIEWING, "the files are as they were reviewed");
+        // DocGen changed nothing since the verifications and the review, so neither runs again.
+        // The user may have, while the question was open: the history says what still holds.
+        workflow.advance(id, TaskState.VALIDATING, "the user kept the result");
+        workflow.advance(
+            id,
+            TaskState.REVIEWING,
+            evidence.about(project, current(id)).verifications().summary());
         complete(
             run,
             task,
@@ -261,9 +268,7 @@ class ExecutionFlow {
     // A correction that a review asked for finds none: every verification passed before it.
     List<OperationInfo> failed =
         work.origin() == StepOrigin.CORRECTION
-            ? ChangedFiles.lastChecks(changed.ofExecution(current(id))).stream()
-                .filter(check -> !check.command().succeeded())
-                .toList()
+            ? Verifications.lastFailures(changed.ofExecution(current(id)))
             : List.of();
     List<CommandInfo> allowed = commands.policy(work.project().id()).allowed();
     List<AgentTool> extra =
@@ -433,16 +438,13 @@ class ExecutionFlow {
       return;
     }
     workflow.advance(id, TaskState.VALIDATING, "every step is done");
-    List<String> passed = new ArrayList<>();
     List<OperationInfo> failed = new ArrayList<>();
     for (int number : records.approvedVerifications(id)) {
       run.check();
       carryOut(run, project, number);
       run.check();
       OperationInfo done = executions.operation(id, number);
-      if (done.command().succeeded()) {
-        passed.add(done.command().name());
-      } else {
+      if (!done.command().succeeded()) {
         failed.add(done);
       }
     }
@@ -450,11 +452,10 @@ class ExecutionFlow {
       correct(run, task, project, plan, failed, model);
       return;
     }
+    // Asked of the files, not of this round: one verification may have changed what another saw.
     workflow.advance(
-        id,
-        TaskState.REVIEWING,
-        passed.isEmpty() ? "no verification ran" : "verified by " + String.join(", ", passed));
-    review(run, task, project, passed.isEmpty(), model);
+        id, TaskState.REVIEWING, evidence.about(project, current(id)).verifications().summary());
+    review(run, task, project, model);
   }
 
   /**
@@ -524,12 +525,7 @@ class ExecutionFlow {
   }
 
   /** Reviews the result, and either asks the user about a correction or ends the task. */
-  private void review(
-      AgentRun run,
-      TaskInfo task,
-      ProjectInfo project,
-      boolean unverified,
-      Supplier<String> model) {
+  private void review(AgentRun run, TaskInfo task, ProjectInfo project, Supplier<String> model) {
     UUID id = task.id();
     ReviewFlow.Outcome outcome = reviews.review(run, task, project, model);
     run.check();
@@ -545,16 +541,27 @@ class ExecutionFlow {
     } else {
       how = "no correction is left, and findings of the review are still open";
     }
-    complete(run, task, project, unverified ? how + "; nothing was verified" : how, model);
+    complete(run, task, project, how, model);
   }
 
-  /** The memory comes before the end: after it, nothing would pick up an interrupted run. */
+  /**
+   * Ends the task, saying what is known of the files it leaves. The memory comes before the end:
+   * after it, nothing would pick up an interrupted run.
+   */
   private void complete(
       AgentRun run, TaskInfo task, ProjectInfo project, String how, Supplier<String> model) {
     UUID id = task.id();
-    memory.keep(run, task, project, how, model);
+    ResultEvidence.Known known = evidence.about(project, current(id));
+    String ending = how;
+    if (known.reviewOutdated()) {
+      ending += "; the files may have changed after the review";
+    }
+    if (!known.verifications().shortfall().isEmpty()) {
+      ending += "; " + known.verifications().shortfall();
+    }
+    memory.keep(run, task, project, known, ending, model);
     run.check();
-    workflow.advance(id, TaskState.COMPLETED, how);
+    workflow.advance(id, TaskState.COMPLETED, ending);
     log.info("Task {} is completed", id);
   }
 

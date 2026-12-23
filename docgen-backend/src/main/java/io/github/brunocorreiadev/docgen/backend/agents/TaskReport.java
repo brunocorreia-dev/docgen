@@ -23,6 +23,7 @@ final class TaskReport {
 
   private static final int MAX_LINE = 400;
   private static final int MAX_FILES = 100;
+  private static final String NOT_KNOWN = "not known to hold for these files";
 
   private TaskReport() {}
 
@@ -34,7 +35,7 @@ final class TaskReport {
 
   /**
    * @param operations of this execution
-   * @param review the last one of this execution, or null
+   * @param known what holds for the files as the task leaves them
    * @param ending how the task ended, in the words of its history
    */
   static String body(
@@ -42,7 +43,7 @@ final class TaskReport {
       ExecutionInfo execution,
       List<OperationInfo> operations,
       Changes changes,
-      ReviewInfo review,
+      ResultEvidence.Known known,
       String ending) {
     StringBuilder text = new StringBuilder("Completed: ").append(line(ending)).append(".\n");
 
@@ -78,16 +79,10 @@ final class TaskReport {
     }
 
     text.append("\n## Verifications\n\n");
-    List<OperationInfo> checks = ChangedFiles.lastChecks(operations);
-    checks.forEach(check ->
-        text.append("- ")
-            .append(line(check.command().name()))
-            .append(check.command().succeeded() ? ": passed\n" : ": failed\n"));
-    if (checks.isEmpty()) {
-      text.append("None ran.\n");
-    }
+    verifications(text, known.verifications());
 
     text.append("\n## Review\n\n");
+    ReviewInfo review = known.review();
     if (review == null) {
       text.append("None.\n");
     } else {
@@ -95,7 +90,7 @@ final class TaskReport {
           review.verdict() == null
               ? "Not finished: " + line(review.failureMessage())
               : "Verdict: " + lower(review.verdict()));
-      text.append(".\n");
+      text.append(known.reviewOutdated() ? ", " + NOT_KNOWN + ".\n" : ".\n");
       review.findings().forEach(finding -> text.append("- ").append(finding(finding)).append('\n'));
     }
 
@@ -113,6 +108,31 @@ final class TaskReport {
               .append("\"\n"));
     }
     return SecretRedactor.redact(text.toString()).text();
+  }
+
+  /**
+   * The note outlives the files it is about, and agents read it in later tasks: so it says what its
+   * results are about, and an earlier result is never told as if it were of the final files.
+   */
+  private static void verifications(StringBuilder text, Verifications verifications) {
+    if (verifications.current().isEmpty() && verifications.missing().isEmpty()) {
+      text.append("None ran.\n");
+      return;
+    }
+    text.append("About the files as this task left them, not about any later change.\n\n");
+    verifications.current().forEach(run -> row(text, run, ""));
+    verifications.outdated().forEach(run -> row(text, run, " earlier, " + NOT_KNOWN));
+    verifications
+        .notRun()
+        .forEach(name -> text.append("- ").append(line(name)).append(": did not run\n"));
+  }
+
+  private static void row(StringBuilder text, OperationInfo run, String reservation) {
+    text.append("- ")
+        .append(line(run.command().name()))
+        .append(run.command().succeeded() ? ": passed" : ": failed")
+        .append(reservation)
+        .append('\n');
   }
 
   private static String finding(Finding finding) {

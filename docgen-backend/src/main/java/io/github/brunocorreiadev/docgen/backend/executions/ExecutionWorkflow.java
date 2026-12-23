@@ -409,7 +409,7 @@ public class ExecutionWorkflow {
    * again.
    */
   @Transactional
-  Optional<CommandRun> beginCommand(UUID taskId, int number) {
+  Optional<StartedCommand> beginCommand(UUID taskId, int number) {
     TaskState state = workflow.lock(taskId);
     if (state != TaskState.VALIDATING) {
       workflow.requireLocked(taskId, TaskState.EXECUTING);
@@ -440,16 +440,27 @@ public class ExecutionWorkflow {
         taskId,
         Map.of("operation", number, "name", command.name()));
     log.add(execution, LogLevel.INFO, "Started. " + describe(operation));
-    return Optional.of(command.toRun());
+    return Optional.of(new StartedCommand(command.toRun(), operation.stepIndex() == null));
   }
 
-  /** Records how a command ended; also when the task was cancelled, which is what stopped it. */
+  /**
+   * @param verification whether it checks the result of the whole execution, instead of being part
+   *     of a step
+   */
+  record StartedCommand(CommandRun command, boolean verification) {}
+
+  /**
+   * Records how a command ended; also when the task was cancelled, which is what stopped it.
+   *
+   * @param contentSha256 for a verification, the content of the project it ran on; null when it is
+   *     not known
+   */
   @Transactional
-  void commandFinished(UUID taskId, int number, CommandResult result) {
+  void commandFinished(UUID taskId, int number, CommandResult result, String contentSha256) {
     workflow.lock(taskId);
     ExecutionOperation operation = operation(taskId, number);
     ExecutionCommand command = commands.findById(operation.id()).orElseThrow();
-    command.finish(result);
+    command.finish(result, contentSha256);
     String how =
         switch (result.outcome()) {
           case EXITED -> "exited with code " + result.exitCode();

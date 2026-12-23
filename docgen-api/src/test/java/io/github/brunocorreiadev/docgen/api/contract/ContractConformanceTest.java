@@ -499,7 +499,8 @@ class ContractConformanceTest {
                   FindingSeverity.HIGH,
                   "src/New.java",
                   "It is open to anyone",
-                  "Close it")));
+                  "Close it")),
+          null);
       ReviewInfo failed = reviews.begin(task, execution, "qwen3:8b", false);
       reviews.fail(failed.id(), "ENGINE_UNAVAILABLE", "no engine", List.of());
       call("GET", "/tasks/{taskId}/reviews", 200, null, task);

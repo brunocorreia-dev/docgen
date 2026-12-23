@@ -120,6 +120,15 @@ public class ScriptedModelGateway implements AgentModelGateway {
     return this;
   }
 
+  /** Finds nothing, after {@code meanwhile}: what the user does while the model is reading. */
+  ScriptedModelGateway reviewerApprovesAfter(Runnable meanwhile) {
+    reviews.add(() -> {
+      meanwhile.run();
+      return new AgentStep<>(List.of(), new ReviewDraft("Fine", List.of()));
+    });
+    return this;
+  }
+
   ScriptedModelGateway reviewerFails(RuntimeException failure) {
     reviews.add(() -> {
       throw failure;

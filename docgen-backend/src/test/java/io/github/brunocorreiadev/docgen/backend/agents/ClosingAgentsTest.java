@@ -43,6 +43,7 @@ import io.github.brunocorreiadev.docgen.backend.tasks.TaskState;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskWorkflow;
 import io.github.brunocorreiadev.docgen.backend.workspace.ProjectService;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -53,6 +54,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
  * What follows the steps of a plan (D-49): the documentation, the diagnosis of a verification that
@@ -61,6 +63,10 @@ import org.junit.jupiter.api.io.TempDir;
 class ClosingAgentsTest {
 
   private static final String SECRET = "aaaa-bbbb-cccc";
+  private static final String NOT_THESE_FILES =
+      "[DocGen] No verification is known to have run on the files as they are now."
+          + " Earlier results do not count for them: check.";
+  private static final String NOT_KNOWN = "not known to hold for these files";
   private static final AgentFailure DOWN = new AgentFailure("ENGINE_UNAVAILABLE", "no engine");
   private static final PlanDraft.Step FIX =
       new PlanDraft.Step("Create the file", "The check looks for it", List.of("./fixed.txt"));
@@ -294,6 +300,181 @@ class ClosingAgentsTest {
     assertThat(reviews.get(id, undone).failureCode()).isEqualTo(ReviewFlow.NOTHING_TO_REVIEW);
   }
 
+  // ---------- What a verification says about the files as they are now ----------
+
+  @Test
+  void aVerificationIsNoEvidenceForFilesThatChangedAfterIt() throws IOException {
+    write("fixed.txt", "");
+    write("src/Other.java", "class Other {}\n");
+    declareCheck();
+    UUID id = changed();
+    waitFor(id, TaskState.COMPLETED);
+    assertThat(checksSeen()).as("nothing changed yet").containsExactly("The verification check");
+    String left = read("src/App.java");
+
+    write("src/App.java", "class Shop { int byHand; }\n");
+    assertThat(findings(reviewAgain(id))).contains(NOT_THESE_FILES);
+    assertThat(checksSeen()).isEmpty();
+
+    write("src/App.java", left);
+    write("src/Other.java", "class Other { int byHand; }\n");
+    assertThat(findings(reviewAgain(id)))
+        .as("a test covers the whole project, not only what the task changed")
+        .contains(NOT_THESE_FILES);
+    assertThat(checksSeen()).isEmpty();
+
+    write("src/Other.java", "class Other {}\n");
+    assertThat(findings(reviewAgain(id)))
+        .as("the same content again, whenever it was written")
+        .noneMatch(message -> message.contains("verification"));
+    assertThat(checksSeen()).containsExactly("The verification check");
+  }
+
+  @Test
+  void aReviewIsNotShownTheReportOfItsOwnTask() throws IOException {
+    write("fixed.txt", "");
+    declareCheck();
+    UUID id = changed();
+    waitFor(id, TaskState.COMPLETED);
+    assertThat(report(id)).contains("- check: passed\n");
+
+    write("src/App.java", "class Shop { int byHand; }\n");
+    reviewAgain(id);
+    assertThat(model.seenBy("reviewer").getLast().context())
+        .as("it would say that the verification passed")
+        .noneMatch(item -> item.content().contains("check: passed"))
+        .noneMatch(item -> item.title().contains("SESSION"));
+  }
+
+  @Test
+  void aVerificationThatDidNotRunAfterACorrectionIsNoEvidence() {
+    declareCheck();
+    declare("lint", true, CommandFixture.line("print", "fine"));
+    model.debuggerFinds("fixed.txt is missing", FIX);
+    UUID id = changed();
+    model.executorProposes("the file", create("fixed.txt", ""));
+    // 2 and 3 are the verifications of the first round: check fails, lint passes.
+    waitForOperation(id, 4);
+    assertThat(executions.operation(id, 3).command().succeeded()).isTrue();
+    backend.bean(CommandService.class).remove(project, "lint");
+    approve(id, 4);
+    waitForOperation(id, 5);
+    approve(id, 5);
+
+    waitFor(id, TaskState.COMPLETED);
+    assertThat(checksSeen()).containsExactly("The verification check");
+    assertThat(findings(reviews.latest(id).orElseThrow()))
+        .contains(
+            "[DocGen] Not every verification is known to have run on the files as they are now."
+                + " Missing: lint.");
+    assertThat(report(id))
+        .contains("- check: passed\n", "- lint: passed earlier, " + NOT_KNOWN)
+        .doesNotContain("lint: passed\n");
+    assertThat(reasons(id).getLast())
+        .isEqualTo("the review found nothing serious; not verified by lint");
+  }
+
+  @Test
+  void aVerificationTheUserRefusedIsNotPassedOver() throws IOException {
+    write("fixed.txt", "");
+    declareCheck();
+    declare("lint", false, CommandFixture.line("print", "fine"));
+    UUID id = changed();
+    waitForOperation(id, 3);
+    tasks.reject(id, ApprovalKind.OPERATION, 3, "Not now");
+
+    waitFor(id, TaskState.COMPLETED);
+    assertThat(findings(reviews.latest(id).orElseThrow()))
+        .anyMatch(message -> message.endsWith("Missing: lint."));
+    assertThat(report(id)).contains("- check: passed\n", "- lint: did not run\n");
+  }
+
+  @Test
+  void theReportSaysWhichResultsAreAboutOtherVersionsOfTheFiles() throws IOException {
+    write("fixed.txt", "");
+    declareCheck();
+    model.reviewerFinds("One problem", finding(FindingSeverity.HIGH, "src/App.java", "Bad"));
+    UUID id = changed();
+    waitForOperation(id, 3);
+    write("src/App.java", "class Shop { int byHand; }\n");
+    tasks.reject(id, ApprovalKind.OPERATION, 3, "I solved it by hand");
+
+    waitFor(id, TaskState.COMPLETED);
+    assertThat(report(id))
+        .contains(
+            "- check: passed earlier, " + NOT_KNOWN, "Verdict: changes requested, " + NOT_KNOWN)
+        .doesNotContain("check: passed\n");
+    assertThat(reasons(id))
+        .as("nobody looked at the files as they are")
+        .noneMatch(reason -> reason.contains("as they were"));
+    assertThat(reasons(id).getLast())
+        .contains("the user kept the result", "no verification is known to have run on the files");
+  }
+
+  @Test
+  void aVerificationThatChangesTheFilesDoesNotCountForThem() {
+    declare("format", true, CommandFixture.line("write", "src/generated.txt", "x"));
+    UUID id = changed();
+
+    waitFor(id, TaskState.COMPLETED);
+    assertThat(checksSeen()).isEmpty();
+    assertThat(findings(reviews.latest(id).orElseThrow()))
+        .anyMatch(message -> message.contains("do not count for them: format"));
+    assertThat(report(id)).contains("- format: passed earlier, " + NOT_KNOWN);
+    assertThat(log(id))
+        .as("the user can see why, and ignore the file in Git")
+        .anyMatch(line -> line.contains("format") && line.contains("src/generated.txt"));
+  }
+
+  @Test
+  void aReviewDuringWhichFilesChangeIsNotSaidToBeAboutThem() throws IOException {
+    write("fixed.txt", "");
+    declareCheck();
+    model.reviewerApprovesAfter(() -> {
+      try {
+        write("src/App.java", "class Shop { int byHand; }\n");
+      } catch (IOException e) {
+        throw new UncheckedIOException(e);
+      }
+    });
+    UUID id = changed();
+
+    waitFor(id, TaskState.COMPLETED);
+    ReviewInfo review = reviews.latest(id).orElseThrow();
+    assertThat(findings(review)).anyMatch(message -> message.contains("while this review ran"));
+    assertThat(review.contentSha256()).isNull();
+    assertThat(report(id))
+        .contains("Verdict: approved, " + NOT_KNOWN, "- check: passed earlier, " + NOT_KNOWN);
+    assertThat(reasons(id).getLast())
+        .contains("the files may have changed after the review", "no verification is known");
+  }
+
+  @Test
+  void aVerificationThatFailsOnTheseFilesIsNotToldAsOneThatDidNotRun() {
+    declareCheck();
+    model.debuggerFinds("fixed.txt is missing", FIX);
+    UUID id = changed();
+    waitForOperation(id, 3);
+    tasks.cancel(id);
+
+    assertThat(findings(reviewAgain(id)))
+        .contains("[DocGen] A verification fails on the files as they are now: check.")
+        .noneMatch(message -> message.contains("No verification"));
+    assertThat(checksSeen()).containsExactly("The verification check");
+  }
+
+  @Test
+  void aResultFromBeforeTheContentWasRecordedIsNoEvidence() throws IOException {
+    write("fixed.txt", "");
+    declareCheck();
+    UUID id = changed();
+    waitFor(id, TaskState.COMPLETED);
+    backend.bean(JdbcTemplate.class).update("update execution_command set content_sha256 = null");
+
+    assertThat(findings(reviewAgain(id))).contains(NOT_THESE_FILES);
+    assertThat(checksSeen()).isEmpty();
+  }
+
   // ---------- Documentation ----------
 
   @Test
@@ -442,11 +623,42 @@ class ClosingAgentsTest {
 
   /** Passes once fixed.txt exists. */
   private void declareCheck() {
+    declare("check", true, CommandFixture.line("exists", "fixed.txt"));
+  }
+
+  private void declare(String verification, boolean preapproved, List<String> line) {
     CommandService commands = backend.bean(CommandService.class);
-    commands.declare(
-        project,
-        new CommandDraft("check", CommandFixture.line("exists", "fixed.txt"), 50, true, true));
+    commands.declare(project, new CommandDraft(verification, line, 50, true, preapproved));
     commands.setEnabled(project, true);
+  }
+
+  private ReviewInfo reviewAgain(UUID id) {
+    int number = backend.bean(Orchestrator.class).requestReview(id).number();
+    waitUntil(() -> reviews.get(id, number).state() != ReviewState.RUNNING);
+    ReviewInfo review = reviews.get(id, number);
+    assertThat(review.state()).as(review.failureMessage()).isEqualTo(ReviewState.DONE);
+    return review;
+  }
+
+  private static List<String> findings(ReviewInfo review) {
+    return review.findings().stream().map(Finding::message).toList();
+  }
+
+  /** The verifications the last review was shown as evidence. */
+  private List<String> checksSeen() {
+    return model.seenBy("reviewer").getLast().context().stream()
+        .filter(item -> item.kind() == ContextItem.Kind.CHECK)
+        .map(ContextItem::title)
+        .toList();
+  }
+
+  private String report(UUID id) {
+    MemoryService memory = backend.bean(MemoryService.class);
+    List<NoteInfo> notes =
+        memory.list(new NoteQuery(project, null, null, null, 50, null)).items().stream()
+            .filter(note -> id.equals(note.taskId()))
+            .toList();
+    return memory.get(only(notes, note -> note.category() == MemoryCategory.SESSION).id()).body();
   }
 
   private static Finding finding(FindingSeverity severity, String path, String message) {

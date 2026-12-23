@@ -106,7 +106,7 @@ class ReviewServiceTest {
     assertThat(failed.state()).isEqualTo(ReviewState.FAILED);
     assertThat(failed.verdict()).isNull();
     assertThat(failed.findings()).containsExactly(RULE);
-    assertThatThrownBy(() -> workflow.finish(begun.id(), "s", List.of()))
+    assertThatThrownBy(() -> workflow.finish(begun.id(), "s", List.of(), null))
         .isInstanceOf(IllegalStateException.class);
   }
 
@@ -144,7 +144,7 @@ class ReviewServiceTest {
 
   private ReviewInfo review(UUID task, List<Finding> found) {
     ReviewInfo begun = workflow.begin(task, execution(task), "m", false);
-    return workflow.finish(begun.id(), "Read it all", found);
+    return workflow.finish(begun.id(), "Read it all", found, null);
   }
 
   private UUID execution(UUID task) {

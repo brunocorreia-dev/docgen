@@ -81,13 +81,18 @@ public class ReviewWorkflow {
    * Records a finished review, with the verdict its findings add up to.
    *
    * @param summary written by the model
+   * @param contentSha256 the content of the project it looked at, or null when it is not known
    */
   @Transactional
-  public ReviewInfo finish(UUID reviewId, String summary, List<Finding> found) {
+  public ReviewInfo finish(
+      UUID reviewId, String summary, List<Finding> found, String contentSha256) {
     Review review = running(reviewId);
     List<Finding> sorted = save(review, found);
     review.done(
-        ReviewVerdict.of(sorted), TaskText.clean(summary, MAX_SUMMARY_LENGTH), clock.instant());
+        ReviewVerdict.of(sorted),
+        TaskText.clean(summary, MAX_SUMMARY_LENGTH),
+        contentSha256,
+        clock.instant());
     return finished(review.toInfo(sorted));
   }
 

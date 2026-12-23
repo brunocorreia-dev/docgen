@@ -5,7 +5,6 @@ import io.github.brunocorreiadev.docgen.backend.executions.ExecutionInfo;
 import io.github.brunocorreiadev.docgen.backend.executions.ExecutionService;
 import io.github.brunocorreiadev.docgen.backend.executions.FileChange;
 import io.github.brunocorreiadev.docgen.backend.executions.OperationInfo;
-import io.github.brunocorreiadev.docgen.backend.executions.OperationKind;
 import io.github.brunocorreiadev.docgen.backend.executions.OperationStatus;
 import io.github.brunocorreiadev.docgen.backend.executions.UnifiedDiff;
 import io.github.brunocorreiadev.docgen.backend.files.FileGuardian;
@@ -100,25 +99,6 @@ class ChangedFiles {
         .filter(
             operation -> operation.status() == OperationStatus.DONE && !operation.files().isEmpty())
         .toList();
-  }
-
-  /** The last run of each verification, whatever changed since. */
-  static List<OperationInfo> lastChecks(List<OperationInfo> operations) {
-    Map<String, OperationInfo> byName = new LinkedHashMap<>();
-    for (OperationInfo operation : operations) {
-      if (operation.stepIndex() == null
-          && operation.kind() == OperationKind.COMMAND
-          && ExecutionFlow.hasResult(operation.command())) {
-        byName.put(operation.command().name(), operation);
-      }
-    }
-    return List.copyOf(byName.values());
-  }
-
-  /** The verifications that ran on the files as the execution left them. */
-  static List<OperationInfo> currentChecks(List<OperationInfo> operations) {
-    int change = written(operations).stream().mapToInt(OperationInfo::number).max().orElse(0);
-    return lastChecks(operations).stream().filter(check -> check.number() > change).toList();
   }
 
   /** As the guardian's reader shows a file: the two sides must differ only where they did. */

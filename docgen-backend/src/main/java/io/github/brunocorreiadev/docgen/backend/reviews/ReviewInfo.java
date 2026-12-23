@@ -1,5 +1,6 @@
 package io.github.brunocorreiadev.docgen.backend.reviews;
 
+import io.github.brunocorreiadev.docgen.backend.files.ContentSnapshot;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -13,6 +14,8 @@ import java.util.UUID;
  * @param summary written by the model; null unless {@code DONE}
  * @param findings the ones to be solved first
  * @param failureCode why there is no review; null unless {@code FAILED}
+ * @param contentSha256 the content of the project it looked at ({@link ContentSnapshot#sha256()});
+ *     null when not known, and then it cannot be said to be about the files as they are
  */
 public record ReviewInfo(
     UUID id,
@@ -28,7 +31,8 @@ public record ReviewInfo(
     String failureCode,
     String failureMessage,
     Instant startedAt,
-    Instant finishedAt) {
+    Instant finishedAt,
+    String contentSha256) {
 
   public ReviewInfo {
     findings = List.copyOf(findings);

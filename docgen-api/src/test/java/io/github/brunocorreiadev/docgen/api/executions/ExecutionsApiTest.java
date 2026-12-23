@@ -179,7 +179,8 @@ class ExecutionsApiTest {
                       FindingSeverity.HIGH,
                       "a.txt",
                       "Too loud",
-                      null)));
+                      null)),
+              null);
 
       JsonNode over =
           events.drain(Duration.ofMillis(700)).stream()

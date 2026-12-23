@@ -139,7 +139,7 @@ class ReviewCommandTest {
 
   private void reviewed(Finding... findings) {
     ReviewInfo review = reviews.begin(task, execution().id(), "test-model", false);
-    reviews.finish(review.id(), "Says two instead of one", List.of(findings));
+    reviews.finish(review.id(), "Says two instead of one", List.of(findings), null);
   }
 
   private static Finding finding(FindingSource source, FindingSeverity severity, String message) {
@@ -156,7 +156,7 @@ class ReviewCommandTest {
         asked = reviews.requested(task);
       }
       if (works) {
-        reviews.finish(asked.get().id(), "Looked at again", List.of());
+        reviews.finish(asked.get().id(), "Looked at again", List.of(), null);
       } else {
         reviews.fail(asked.get().id(), "PROVIDER_UNAVAILABLE", "Ollama did not answer", List.of());
       }
