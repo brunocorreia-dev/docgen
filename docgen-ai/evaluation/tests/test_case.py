@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 from docgen_eval.case import TASKS, Case, CaseError, load_all, set_sha256
-from docgen_eval.manifest import MAX_FILE, Difference, differences, scan, tree_sha256
+from docgen_eval.manifest import Difference, differences, scan, tree_sha256
 
 
 def test_every_case_is_well_written() -> None:
@@ -87,6 +87,18 @@ def test_any_change_makes_another_case(validation: Case, tmp_path: Path) -> None
     assert set_sha256([changed]) != set_sha256([validation])
 
 
+def test_one_byte_of_a_big_file_makes_another_case(validation: Case, tmp_path: Path) -> None:
+    folder = tmp_path / "py-validation"
+    shutil.copytree(TASKS / "py-validation", folder)
+    seen = {validation.sha256}
+    for content in (b"a", b"b"):
+        with (folder / "repository" / "data.bin").open("wb") as file:
+            file.write(content)
+            file.truncate(65 << 20)
+        seen.add(Case.load(folder).sha256)
+    assert len(seen) == 3
+
+
 def test_the_scope_is_by_file(validation: Case) -> None:
     scope = validation.scope
     assert scope.allows("changed", "src/estoque.py")
@@ -146,9 +158,13 @@ def test_the_scan_follows_no_link_and_opens_nothing_special(tree: Path, tmp_path
     (tree / "folder-link").symlink_to(outside)
     os.mkfifo(tree / "pipe")  # reading it would wait for ever
     with (tree / "huge").open("wb") as file:
-        file.truncate(MAX_FILE + 1)
+        file.truncate(1 << 40)  # it stores nothing, and reading it would take an hour
     found = scan(tree)
     assert found["folder-link"].kind == "link"
     assert "folder-link/secret" not in found
     assert found["pipe"].kind == "other"
-    assert found["huge"].content == f"{MAX_FILE + 1} bytes"
+    # The size and the permissions are the same, and the file is not.
+    with (tree / "huge").open("r+b") as file:
+        file.seek(1 << 39)
+        file.write(b"x")
+    assert changes(dict(found), tree) == [("changed", "huge", "file")]

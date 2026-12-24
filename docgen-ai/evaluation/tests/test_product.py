@@ -1,6 +1,7 @@
 """The package under evaluation is the one of its commit, and its answers are read correctly."""
 
 import json
+import os
 from dataclasses import asdict
 from pathlib import Path
 
@@ -23,8 +24,21 @@ def test_a_package_that_changed_is_refused(tmp_path: Path) -> None:
     folder = tmp_path / "product"
     (folder / "package").mkdir(parents=True)
     (folder / "package" / "docgen.jar").write_text("1")
+    # The classes of Java are a file of this size.
+    modules = folder / "package" / "modules"
+    with modules.open("wb") as file:
+        file.truncate(75 << 20)
     origin = Origin("c" * 40, True, "0.1.0", "1.7", {}, tree_sha256(scan(folder / "package")))
     (folder / "product.json").write_text(json.dumps(asdict(origin)))
+    assert Product.load(folder).origin == origin
+
+    with modules.open("r+b") as file:
+        file.seek(40 << 20)
+        file.write(b"2")
+    with pytest.raises(ProductError, match="changed"):
+        Product.load(folder)
+    os.truncate(modules, 0)
+    os.truncate(modules, 75 << 20)
     assert Product.load(folder).origin == origin
 
     (folder / "package" / "docgen.jar").write_text("2")

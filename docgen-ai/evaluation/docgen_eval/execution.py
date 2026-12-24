@@ -108,7 +108,7 @@ class Stage:
         self.repository.mkdir()
         self.commit = case.write_repository(self.repository)
         own(self.repository, conditions.uid)
-        self.before = scan(self.repository)
+        self.before = scan(self.repository, conditions.bounds.disk)
 
         (place / "relay").mkdir()
         settings = RelaySettings(

@@ -15,6 +15,7 @@ rodaria, vê o que chega ao modelo e julga os arquivos que sobram.
 | `docgen_eval/calls.py` | Lê um pedido a caminho do modelo: que agente fez, qual passo e tentativa, e o hash que permite comparar dois pedidos. Deriva as sementes da linha controlada |
 | `docgen_eval/relay.py` | O relé entre a engine e o Ollama. Observa sem mudar um byte, ou controla só o que a seção 7.2 do plano lista |
 | `docgen_eval/journal.py` | Registros que só crescem, e os corpos das chamadas, legíveis só pelo usuário do avaliador |
+| `docgen_eval/manifest.py` | O que uma pasta tem, para comparar antes e depois: caminhos, tipos, permissões, links e o conteúdo inteiro de cada arquivo, de qualquer tamanho. O que não deu para ler por inteiro interrompe ou invalida a execução; nunca conta como igual |
 | `docgen_eval/httpd.py` | O servidor HTTP em loopback ou socket Unix que o relé e o Ollama falso usam |
 | `docgen_eval/fake_ollama.py` | Responde como o Ollama, com respostas escritas à mão. Os testes não precisam de modelo |
 | `docgen_eval/zone.py` | Uma zona isolada: sem rede, só com as pastas recebidas, sem privilégios e com limites. Acaba junto com o avaliador, mesmo que ele seja morto |
