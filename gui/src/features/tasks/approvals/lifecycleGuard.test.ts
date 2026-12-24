@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest';
+import { ApiError } from '@/services/api/errors';
 import { DEMO_TASK_DETAILS } from '@/services/mocks/demoFixtures';
 import type { TaskDetail } from '@/types/domain';
 import {
   captureLifecycleTarget,
   captureWriteNotAllowedContext,
+  isTaskSnapshotNewer,
+  isUncertainWriteMutationError,
+  shouldPreserveCachedTask,
+  validateLifecycleAgainstSnapshots,
   validateLifecycleTarget,
   writeContextToLifecycleTarget,
 } from './lifecycleGuard';
@@ -162,5 +167,119 @@ describe('lifecycleGuard (P1-01 stale write & execution confirmation protection)
         baseWorkspace,
       ),
     ).toMatchObject({ valid: false, code: 'ACTION_NO_LONGER_ALLOWED' });
+  });
+
+  it('orders task snapshots monotonically so terminal states, newer timestamps, and newer plans supersede older responses', () => {
+    const approved = makeApprovedTask({ updatedAt: '2026-12-24T12:00:00Z' });
+    const cancelledEarlierTs = makeApprovedTask({
+      status: 'CANCELLED',
+      updatedAt: '2026-12-24T12:00:00Z',
+    });
+    const newerTs = makeApprovedTask({ updatedAt: '2026-12-24T12:05:00Z' });
+    const newerPlan = makeApprovedTask({
+      updatedAt: '2026-12-24T12:00:00Z',
+      plan: approved.plan ? { ...approved.plan, version: 3 } : null,
+    });
+    const otherTask = makeApprovedTask({ id: 'task-B', updatedAt: '2026-12-24T13:00:00Z' });
+
+    expect(isTaskSnapshotNewer(cancelledEarlierTs, approved)).toBe(true);
+    expect(isTaskSnapshotNewer(approved, cancelledEarlierTs)).toBe(false);
+    expect(isTaskSnapshotNewer(newerTs, approved)).toBe(true);
+    expect(isTaskSnapshotNewer(approved, newerTs)).toBe(false);
+    expect(isTaskSnapshotNewer(newerPlan, approved)).toBe(true);
+    expect(isTaskSnapshotNewer(otherTask, approved)).toBe(false);
+  });
+
+  it('preserves fresher or invalidating cached task state against stale out-of-order getTask responses (A03)', () => {
+    const approved = makeApprovedTask({ updatedAt: '2026-12-24T12:00:00Z' });
+    const target = captureLifecycleTarget('enableWritesAndExecute', approved, baseWorkspace);
+
+    const cachedCancelled = makeApprovedTask({
+      status: 'CANCELLED',
+      updatedAt: '2026-12-24T12:00:00Z',
+      allowedActions: { ...approved.allowedActions, canExecute: false },
+    });
+    const cachedCanExecuteFalse = makeApprovedTask({
+      updatedAt: '2026-12-24T12:00:00Z',
+      allowedActions: { ...approved.allowedActions, canExecute: false },
+    });
+
+    expect(shouldPreserveCachedTask(cachedCancelled, approved, target, baseWorkspace)).toBe(true);
+    expect(shouldPreserveCachedTask(cachedCanExecuteFalse, approved, target, baseWorkspace)).toBe(
+      true,
+    );
+    expect(shouldPreserveCachedTask(approved, cachedCancelled, target, baseWorkspace)).toBe(false);
+
+    // Multi-snapshot validation fails closed if ANY observed snapshot invalidates the target
+    expect(
+      validateLifecycleAgainstSnapshots(target, [cachedCancelled, approved], baseWorkspace),
+    ).toMatchObject({ valid: false, code: 'TASK_STATE_CHANGED' });
+    expect(
+      validateLifecycleAgainstSnapshots(target, [cachedCanExecuteFalse, approved], baseWorkspace),
+    ).toMatchObject({ valid: false, code: 'ACTION_NO_LONGER_ALLOWED' });
+  });
+
+  it('distinguishes uncertain PATCH communication failures from definitive backend rejections (C07/C08)', () => {
+    expect(
+      isUncertainWriteMutationError(
+        new ApiError({
+          kind: 'BACKEND_UNAVAILABLE',
+          code: 'TIMEOUT',
+          message: 'Timed out',
+          retryable: true,
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      isUncertainWriteMutationError(
+        new ApiError({ kind: 'OFFLINE', message: 'Offline', retryable: true }),
+      ),
+    ).toBe(true);
+    expect(
+      isUncertainWriteMutationError(
+        new ApiError({ kind: 'DEPENDENCY_UNAVAILABLE', status: 503, message: '503' }),
+      ),
+    ).toBe(true);
+    expect(
+      isUncertainWriteMutationError(
+        new ApiError({ kind: 'SERVER_ERROR', status: 504, message: '504' }),
+      ),
+    ).toBe(true);
+    expect(isUncertainWriteMutationError(new TypeError('Failed to fetch'))).toBe(true);
+
+    // Definitive backend rejections are NOT uncertain
+    expect(
+      isUncertainWriteMutationError(
+        new ApiError({
+          kind: 'PERMISSION_DENIED',
+          status: 403,
+          code: 'FORBIDDEN',
+          message: 'Forbidden',
+          retryable: false,
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      isUncertainWriteMutationError(
+        new ApiError({
+          kind: 'VALIDATION_ERROR',
+          status: 400,
+          code: 'VALIDATION_FAILED',
+          message: 'Bad request',
+          retryable: false,
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      isUncertainWriteMutationError(
+        new ApiError({
+          kind: 'CONFLICT',
+          status: 409,
+          code: 'INVALID_STATE',
+          message: 'Conflict',
+          retryable: false,
+        }),
+      ),
+    ).toBe(false);
   });
 });

@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useWorkspace } from '@/app/providers/AppProviders';
 import type { RegisterProjectInput, UpdateProjectInput } from '@/types/domain';
@@ -57,24 +58,34 @@ export type UpdateProjectMutationVariables =
 export function useUpdateProject(projectId: string) {
   const { apiClient } = useWorkspace();
   const queryClient = useQueryClient();
+  const envelopeConnectionRef = useRef(new WeakMap<object, { mode: string; baseUrl: string }>());
 
   return useMutation({
-    mutationFn: (variables: UpdateProjectMutationVariables) => {
-      if ('projectId' in variables && 'input' in variables) {
-        return apiClient.updateProject(variables.projectId, variables.input);
-      }
-      return apiClient.updateProject(projectId, variables);
+    mutationFn: async (variables: UpdateProjectMutationVariables) => {
+      const capturedClient = apiClient;
+      const envelope =
+        'projectId' in variables && 'input' in variables
+          ? await capturedClient.updateProject(variables.projectId, variables.input)
+          : await capturedClient.updateProject(projectId, variables);
+      envelopeConnectionRef.current.set(envelope, {
+        mode: capturedClient.mode,
+        baseUrl: capturedClient.baseUrl,
+      });
+      return envelope;
     },
     onSuccess: (envelope, variables) => {
       const targetProjectId =
         'projectId' in variables && 'input' in variables ? variables.projectId : projectId;
-      queryClient.setQueryData(
-        ['project', targetProjectId, apiClient.mode, apiClient.baseUrl],
-        envelope,
-      );
-      void queryClient.invalidateQueries({ queryKey: ['project', targetProjectId] });
-      void queryClient.invalidateQueries({ queryKey: ['projects'] });
-      void queryClient.invalidateQueries({ queryKey: ['overview'] });
+      const conn = envelopeConnectionRef.current.get(envelope) ?? {
+        mode: apiClient.mode,
+        baseUrl: apiClient.baseUrl,
+      };
+      queryClient.setQueryData(['project', targetProjectId, conn.mode, conn.baseUrl], envelope);
+      void queryClient.invalidateQueries({
+        queryKey: ['project', targetProjectId, conn.mode, conn.baseUrl],
+      });
+      void queryClient.invalidateQueries({ queryKey: ['projects', conn.mode, conn.baseUrl] });
+      void queryClient.invalidateQueries({ queryKey: ['overview', conn.mode, conn.baseUrl] });
     },
   });
 }

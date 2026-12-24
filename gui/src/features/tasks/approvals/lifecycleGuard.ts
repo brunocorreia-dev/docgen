@@ -1,3 +1,4 @@
+import { isApiError } from '@/services/api/errors';
 import type { DataMode, TaskDetail, TaskStatus } from '@/types/domain';
 import type { ApprovalWorkspaceContext } from './approvalModel';
 
@@ -38,6 +39,8 @@ export interface WriteNotAllowedContext {
 export type LifecycleValidationResult =
   | { valid: true }
   | { valid: false; code: string; reason: string };
+
+const TERMINAL_TASK_STATUSES: ReadonlySet<TaskStatus> = new Set(['COMPLETED', 'CANCELLED']);
 
 export function captureLifecycleTarget(
   action: ProtectedLifecycleAction,
@@ -188,4 +191,129 @@ export function validateLifecycleTarget(
   }
 
   return { valid: true };
+}
+
+/**
+ * Returns true when `candidate` is strictly newer than `baseline` for the same task
+ * (terminal states supersede non-terminal states; otherwise newer `updatedAt` or higher
+ * plan version breaks ties). Prevents an older out-of-order `GET /tasks/{id}` response
+ * from overwriting a fresher SSE/cache update.
+ */
+export function isTaskSnapshotNewer(candidate: TaskDetail, baseline: TaskDetail): boolean {
+  if (candidate.id !== baseline.id) {
+    return false;
+  }
+
+  const candidateTerminal = TERMINAL_TASK_STATUSES.has(candidate.status);
+  const baselineTerminal = TERMINAL_TASK_STATUSES.has(baseline.status);
+  if (candidateTerminal && !baselineTerminal) {
+    return true;
+  }
+  if (baselineTerminal && !candidateTerminal) {
+    return false;
+  }
+
+  const candidateTs = Date.parse(candidate.updatedAt);
+  const baselineTs = Date.parse(baseline.updatedAt);
+  if (!Number.isNaN(candidateTs) && !Number.isNaN(baselineTs) && candidateTs !== baselineTs) {
+    return candidateTs > baselineTs;
+  }
+
+  const candidatePlan = candidate.plan?.version ?? 0;
+  const baselinePlan = baseline.plan?.version ?? 0;
+  if (candidatePlan !== baselinePlan) {
+    return candidatePlan > baselinePlan;
+  }
+
+  return false;
+}
+
+/**
+ * Determines whether an existing cached task snapshot must be preserved instead of being
+ * overwritten by a freshly resolved `GET /tasks/{id}` response (e.g., when a newer SSE
+ * transition or invalidating cache update arrived while `getTask` was in flight).
+ */
+export function shouldPreserveCachedTask(
+  cachedTask: TaskDetail | null | undefined,
+  freshTask: TaskDetail,
+  target: TaskLifecycleTarget,
+  workspace: ApprovalWorkspaceContext,
+): boolean {
+  if (!cachedTask || cachedTask.id !== freshTask.id) {
+    return false;
+  }
+  if (isTaskSnapshotNewer(cachedTask, freshTask)) {
+    return true;
+  }
+  if (isTaskSnapshotNewer(freshTask, cachedTask)) {
+    return false;
+  }
+  // Equal timestamps: never let an older/equal-timestamp response resurrect a target
+  // that was already invalidated by a concurrent cache/SSE update.
+  const cachedCheck = validateLifecycleTarget(target, cachedTask, workspace);
+  const freshCheck = validateLifecycleTarget(target, freshTask, workspace);
+  return !cachedCheck.valid && freshCheck.valid;
+}
+
+/**
+ * Validates a lifecycle target across ALL available observed task snapshots (e.g. latest
+ * React state, latest TanStack Query cache, and authoritative fresh Backend response).
+ * Fails closed as soon as any observed snapshot or the current workspace invalidates the target.
+ */
+export function validateLifecycleAgainstSnapshots(
+  target: TaskLifecycleTarget,
+  snapshots: ReadonlyArray<TaskDetail | null | undefined>,
+  workspace: ApprovalWorkspaceContext,
+): LifecycleValidationResult {
+  const presentSnapshots = snapshots.filter((item): item is TaskDetail => Boolean(item));
+  if (presentSnapshots.length === 0) {
+    return validateLifecycleTarget(target, null, workspace);
+  }
+
+  for (const snapshot of presentSnapshots) {
+    const result = validateLifecycleTarget(target, snapshot, workspace);
+    if (!result.valid) {
+      return result;
+    }
+  }
+
+  return { valid: true };
+}
+
+/**
+ * Returns true when a PATCH failure leaves the persisted backend state uncertain
+ * (network failure, timeout, offline, gateway/server error) rather than a definitive
+ * rejection such as 400/401/403/404/409/422.
+ */
+export function isUncertainWriteMutationError(error: unknown): boolean {
+  if (isApiError(error)) {
+    if (
+      error.kind === 'BACKEND_UNAVAILABLE' ||
+      error.kind === 'OFFLINE' ||
+      error.kind === 'DEPENDENCY_UNAVAILABLE' ||
+      error.kind === 'SERVER_ERROR'
+    ) {
+      return true;
+    }
+    if (error.code === 'TIMEOUT' || error.code === 'CONNECTION_REFUSED') {
+      return true;
+    }
+    if (
+      error.status === 408 ||
+      error.status === 502 ||
+      error.status === 503 ||
+      error.status === 504
+    ) {
+      return true;
+    }
+    return false;
+  }
+
+  if (error instanceof TypeError) {
+    return true;
+  }
+  if (error instanceof Error && /timeout|network|fetch/i.test(error.message)) {
+    return true;
+  }
+  return false;
 }

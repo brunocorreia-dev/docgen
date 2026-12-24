@@ -44,11 +44,13 @@ import {
 } from '@/hooks/useTasks';
 import { formatDurationMs, formatShortTimestamp } from '@/lib/format';
 import { isApiError } from '@/services/api/errors';
+import type { DataEnvelope } from '@/services/api/docgenClient';
 import {
   hasDisallowedCommentCharacters,
   type AffectedFile,
   type ExecutionStepOrigin,
   type TaskAgentActivity,
+  type TaskDetail,
   type TaskIssueSeverity,
   type TaskStepStatus,
 } from '@/types/domain';
@@ -63,6 +65,9 @@ import {
 import {
   captureLifecycleTarget,
   captureWriteNotAllowedContext,
+  isUncertainWriteMutationError,
+  shouldPreserveCachedTask,
+  validateLifecycleAgainstSnapshots,
   validateLifecycleTarget,
   writeContextToLifecycleTarget,
   type TaskLifecycleTarget,
@@ -210,13 +215,27 @@ type TaskDialogState =
   | { action: 'enableWritesAndExecute'; target: TaskLifecycleTarget }
   | null;
 
+type PartialWriteOutcomeKind =
+  | 'EXECUTE_FAILED_AFTER_WRITE_ENABLED'
+  | 'TASK_CHANGED_AFTER_WRITE_ENABLED'
+  | 'UNCERTAIN_PATCH_CONFIRMED_ENABLED'
+  | 'UNCERTAIN_PATCH_CONFIRMED_DISABLED'
+  | 'UNCERTAIN_PATCH_UNCONFIRMED';
+
 interface PartialWriteOutcome {
+  kind: PartialWriteOutcomeKind;
   taskId: string;
   projectId: string;
   projectName: string;
   writesAlreadyEnabled: boolean;
   errorCode: string | null;
   errorMessage: string;
+}
+
+interface ActiveSubmission {
+  token: number;
+  generation: number;
+  controller: AbortController;
 }
 
 /**
@@ -226,7 +245,7 @@ interface PartialWriteOutcome {
  */
 export function TaskDetailPage() {
   const { taskId } = useParams<{ taskId: string }>();
-  const { apiClient, baseUrl, dataMode } = useWorkspace();
+  const { apiClient, baseUrl, dataMode, subscribeRealtimeEvents } = useWorkspace();
   const queryClient = useQueryClient();
   const taskQuery = useTaskDetail(taskId);
   const taskActivityQuery = useTaskActivity(taskId);
@@ -254,15 +273,20 @@ export function TaskDetailPage() {
   const [staleLifecycleNotice, setStaleLifecycleNotice] = useState<string | null>(null);
   const [revalidatingTarget, setRevalidatingTarget] = useState(false);
 
-  // Synchronous re-entry lock to prevent duplicate submissions on rapid double-clicks
-  // before React re-renders with `isPending === true`.
-  const submissionLockRef = useRef(false);
-  // Monotonic generation counter incremented whenever task, project, or workspace connection
-  // changes so in-flight async revalidation/mutation responses from an old context are ignored.
+  // Per-submission token + AbortController prevents double-click duplicates AND guarantees
+  // that an invalidated or older operation finishing in `finally` never releases a newer lock.
+  const activeSubmissionRef = useRef<ActiveSubmission | null>(null);
+  const nextSubmissionTokenRef = useRef(0);
+  // Monotonic generation counter incremented on route/project/workspace switch, unmount,
+  // or explicit dialog cancellation so older async steps never dispatch PATCH or POST.
   const contextGenerationRef = useRef(0);
+  const mountedRef = useRef(true);
   const prevProjectIdRef = useRef<string | undefined>(undefined);
   const latestWorkspaceRef = useRef({ routeTaskId: taskId, baseUrl, dataMode });
   latestWorkspaceRef.current = { routeTaskId: taskId, baseUrl, dataMode };
+  const latestTaskRef = useRef<TaskDetail | null>(loadedTask);
+  latestTaskRef.current = loadedTask;
+  const taskRealtimeRevisionRef = useRef(0);
 
   const resetMutationsRef = useRef(() => {
     taskActionMutation.reset();
@@ -275,10 +299,56 @@ export function TaskDetailPage() {
     updateProjectMutation.reset();
   };
 
-  // Immediately close open dialogs, clear stale errors, and reset mutations whenever the
-  // route task or workspace connection changes so confirmations/errors never leak across tasks.
+  function invalidateActiveSubmission(updateState = true) {
+    contextGenerationRef.current += 1;
+    const active = activeSubmissionRef.current;
+    if (active) {
+      active.controller.abort();
+      activeSubmissionRef.current = null;
+    }
+    if (updateState && mountedRef.current) {
+      setRevalidatingTarget(false);
+    }
+  }
+
+  // Track mount/unmount cleanly (StrictMode-safe) and abort any in-flight confirmation on unmount.
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      contextGenerationRef.current += 1;
+      const active = activeSubmissionRef.current;
+      if (active) {
+        active.controller.abort();
+        activeSubmissionRef.current = null;
+      }
+    };
+  }, []);
+
+  // Track realtime SSE task/execution events for the current task so in-flight revalidations
+  // detect concurrent server transitions even before a background query refetch completes.
+  useEffect(() => {
+    return subscribeRealtimeEvents((event) => {
+      if (
+        event.type === 'stream.reset' ||
+        (taskId &&
+          event.taskId === taskId &&
+          (event.type.startsWith('task.') || event.type.startsWith('execution.')))
+      ) {
+        taskRealtimeRevisionRef.current += 1;
+      }
+    });
+  }, [subscribeRealtimeEvents, taskId]);
+
+  // Immediately close open dialogs, clear stale errors, abort in-flight revalidations, and reset
+  // mutations whenever the route task or workspace connection changes so nothing leaks across tasks.
   useEffect(() => {
     contextGenerationRef.current += 1;
+    const active = activeSubmissionRef.current;
+    if (active) {
+      active.controller.abort();
+      activeSubmissionRef.current = null;
+    }
     prevProjectIdRef.current = undefined;
     setDialogState(null);
     setActionNote('');
@@ -287,7 +357,6 @@ export function TaskDetailPage() {
     setPartialWriteOutcome(null);
     setStaleLifecycleNotice(null);
     setRevalidatingTarget(false);
-    submissionLockRef.current = false;
     resetMutationsRef.current();
   }, [taskId, baseUrl, dataMode]);
 
@@ -296,12 +365,16 @@ export function TaskDetailPage() {
     if (!loadedProjectId) return;
     if (prevProjectIdRef.current && prevProjectIdRef.current !== loadedProjectId) {
       contextGenerationRef.current += 1;
+      const active = activeSubmissionRef.current;
+      if (active) {
+        active.controller.abort();
+        activeSubmissionRef.current = null;
+      }
       setDialogState(null);
       setWriteNotAllowedContext(null);
       setPartialWriteOutcome(null);
       setStaleLifecycleNotice(null);
       setRevalidatingTarget(false);
-      submissionLockRef.current = false;
       resetMutationsRef.current();
     }
     prevProjectIdRef.current = loadedProjectId;
@@ -400,6 +473,106 @@ export function TaskDetailPage() {
     writeNotAllowedContext && writeNotAllowedValidation?.valid,
   );
 
+  function getLatestObservedTasks(target: TaskLifecycleTarget): TaskDetail[] {
+    const snapshots: TaskDetail[] = [];
+    const cached = queryClient.getQueryData<DataEnvelope<TaskDetail>>([
+      'task',
+      target.taskId,
+      target.dataMode,
+      target.baseUrl,
+    ])?.data;
+    if (cached) {
+      snapshots.push(cached);
+    }
+    if (latestTaskRef.current && latestTaskRef.current.id === target.taskId) {
+      snapshots.push(latestTaskRef.current);
+    }
+    return snapshots;
+  }
+
+  /**
+   * Authoritatively re-fetches `GET /tasks/{taskId}` and reconciles it against both the
+   * latest TanStack Query cache and React state without letting an older out-of-order
+   * response overwrite a newer cached/SSE task state. Re-checks once if an SSE event
+   * arrived while the GET request was in flight.
+   */
+  async function fetchAndVerifyAuthoritativeTask(
+    target: TaskLifecycleTarget,
+    controller: AbortController,
+    isCurrent: () => boolean,
+  ): Promise<
+    | { status: 'aborted' }
+    | { status: 'invalid'; code: string; reason: string }
+    | { status: 'valid'; task: TaskDetail }
+  > {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      if (!isCurrent()) {
+        return { status: 'aborted' };
+      }
+
+      const preCheck = validateLifecycleAgainstSnapshots(
+        target,
+        getLatestObservedTasks(target),
+        latestWorkspaceRef.current,
+      );
+      if (!preCheck.valid) {
+        return { status: 'invalid', code: preCheck.code, reason: preCheck.reason };
+      }
+
+      const sseRevisionBefore = taskRealtimeRevisionRef.current;
+      const freshTaskEnvelope = await apiClient.getTask(target.taskId, controller.signal);
+      if (!isCurrent()) {
+        return { status: 'aborted' };
+      }
+
+      const observedAfter = getLatestObservedTasks(target);
+      const cachedTask = queryClient.getQueryData<DataEnvelope<TaskDetail>>([
+        'task',
+        target.taskId,
+        target.dataMode,
+        target.baseUrl,
+      ])?.data;
+
+      if (
+        !shouldPreserveCachedTask(
+          cachedTask,
+          freshTaskEnvelope.data,
+          target,
+          latestWorkspaceRef.current,
+        )
+      ) {
+        queryClient.setQueryData(
+          ['task', target.taskId, target.dataMode, target.baseUrl],
+          freshTaskEnvelope,
+        );
+      }
+
+      const postCheck = validateLifecycleAgainstSnapshots(
+        target,
+        [...observedAfter, freshTaskEnvelope.data],
+        latestWorkspaceRef.current,
+      );
+      if (!postCheck.valid) {
+        return { status: 'invalid', code: postCheck.code, reason: postCheck.reason };
+      }
+
+      // If an SSE task/execution event arrived while getTask was pending, perform one
+      // follow-up authoritative read so post-SSE server state is checked before mutating.
+      if (taskRealtimeRevisionRef.current !== sseRevisionBefore && attempt === 0) {
+        continue;
+      }
+
+      return { status: 'valid', task: freshTaskEnvelope.data };
+    }
+
+    return {
+      status: 'invalid',
+      code: 'TASK_CONCURRENTLY_MODIFIED',
+      reason:
+        'Live task updates arrived while revalidating this confirmation. Review the latest task state before retrying.',
+    };
+  }
+
   function openApprovalDialog(action: 'approve' | 'reject', target: ApprovalTarget) {
     // Re-check readiness before opening the dialog so stale or invalid targets never open.
     const freshness = isApprovalTargetStale(target, task, operationSnapshot, workspaceContext);
@@ -416,7 +589,7 @@ export function TaskDetailPage() {
   async function handleConfirmAction() {
     if (
       !dialogState ||
-      submissionLockRef.current ||
+      activeSubmissionRef.current !== null ||
       taskActionMutation.isPending ||
       executeTaskMutation.isPending ||
       updateProjectMutation.isPending ||
@@ -453,8 +626,17 @@ export function TaskDetailPage() {
         }
       }
 
+      const token = (nextSubmissionTokenRef.current += 1);
+      const generation = contextGenerationRef.current;
+      const controller = new AbortController();
+      activeSubmissionRef.current = { token, generation, controller };
+      const isCurrent = () =>
+        mountedRef.current &&
+        activeSubmissionRef.current?.token === token &&
+        contextGenerationRef.current === generation &&
+        !controller.signal.aborted;
+
       setNoteValidationError(null);
-      submissionLockRef.current = true;
       try {
         if (dialogState.action === 'reject') {
           await taskActionMutation.mutateAsync({
@@ -477,13 +659,19 @@ export function TaskDetailPage() {
             },
           });
         }
-        setDialogState(null);
-        setActionNote('');
+        if (isCurrent()) {
+          setDialogState(null);
+          setActionNote('');
+        }
       } catch {
         // Close dialog so inline error/conflict alert and refreshed task state are immediately visible.
-        setDialogState(null);
+        if (isCurrent()) {
+          setDialogState(null);
+        }
       } finally {
-        submissionLockRef.current = false;
+        if (activeSubmissionRef.current?.token === token) {
+          activeSubmissionRef.current = null;
+        }
       }
       return;
     }
@@ -495,59 +683,66 @@ export function TaskDetailPage() {
       dialogState.action === 'debug'
     ) {
       const target = dialogState.target;
-      const syncCheck = validateLifecycleTarget(target, task, latestWorkspaceRef.current);
+      const syncCheck = validateLifecycleAgainstSnapshots(
+        target,
+        getLatestObservedTasks(target),
+        latestWorkspaceRef.current,
+      );
       if (!syncCheck.valid) {
         setStaleLifecycleNotice(syncCheck.reason);
         setDialogState(null);
         return;
       }
 
+      const token = (nextSubmissionTokenRef.current += 1);
       const generation = contextGenerationRef.current;
+      const controller = new AbortController();
+      activeSubmissionRef.current = { token, generation, controller };
+
+      const isCurrent = () =>
+        mountedRef.current &&
+        activeSubmissionRef.current?.token === token &&
+        contextGenerationRef.current === generation &&
+        !controller.signal.aborted;
+
       setNoteValidationError(null);
       setStaleLifecycleNotice(null);
       setPartialWriteOutcome(null);
-      submissionLockRef.current = true;
       setRevalidatingTarget(true);
 
-      try {
-        // Authoritative pre-mutation revalidation directly from Backend so stale cache
-        // entries or missed SSE events can never authorize a project write or execution.
-        const freshTaskEnvelope = await apiClient.getTask(target.taskId);
-        if (generation !== contextGenerationRef.current) {
-          return;
-        }
-        queryClient.setQueryData(
-          ['task', target.taskId, apiClient.mode, apiClient.baseUrl],
-          freshTaskEnvelope,
-        );
-        const freshCheck = validateLifecycleTarget(
-          target,
-          freshTaskEnvelope.data,
-          latestWorkspaceRef.current,
-        );
-        if (!freshCheck.valid) {
-          setStaleLifecycleNotice(freshCheck.reason);
-          setWriteNotAllowedContext(null);
-          setDialogState(null);
-          void queryClient.invalidateQueries({ queryKey: ['task', target.taskId] });
-          void queryClient.invalidateQueries({ queryKey: ['tasks'] });
-          return;
-        }
+      const blockStalePreMutation = (reason: string) => {
+        if (!isCurrent()) return;
+        setStaleLifecycleNotice(reason);
+        setWriteNotAllowedContext(null);
+        setDialogState(null);
+        void queryClient.invalidateQueries({
+          queryKey: ['task', target.taskId, target.dataMode, target.baseUrl],
+        });
+        void queryClient.invalidateQueries({
+          queryKey: ['tasks', target.dataMode, target.baseUrl],
+        });
+      };
 
+      try {
         if (dialogState.action === 'enableWritesAndExecute') {
+          // 1. Check project write policy FIRST so authoritative task validation runs
+          //    immediately before PATCH (minimizing the pre-PATCH race window).
           let writesAlreadyEnabled = false;
           try {
-            const freshProjectEnvelope = await apiClient.getProject(target.projectId);
-            if (generation !== contextGenerationRef.current) {
+            const freshProjectEnvelope = await apiClient.getProject(
+              target.projectId,
+              controller.signal,
+            );
+            if (!isCurrent()) {
               return;
             }
             queryClient.setQueryData(
-              ['project', target.projectId, apiClient.mode, apiClient.baseUrl],
+              ['project', target.projectId, target.dataMode, target.baseUrl],
               freshProjectEnvelope,
             );
             writesAlreadyEnabled = freshProjectEnvelope.data.repositoryWriteAllowed === true;
           } catch (projectError) {
-            if (generation !== contextGenerationRef.current) {
+            if (!isCurrent()) {
               return;
             }
             setStaleLifecycleNotice(
@@ -559,40 +754,193 @@ export function TaskDetailPage() {
             return;
           }
 
+          // 2. Immediately re-check latest cache/SSE state AND perform authoritative GET /tasks/{id}
+          //    right before sending PATCH (catches any change during getProject or getTask).
+          const prePatchTaskResult = await fetchAndVerifyAuthoritativeTask(
+            target,
+            controller,
+            isCurrent,
+          );
+          if (prePatchTaskResult.status === 'aborted') {
+            return;
+          }
+          if (prePatchTaskResult.status === 'invalid') {
+            blockStalePreMutation(prePatchTaskResult.reason);
+            return;
+          }
+
+          // Final synchronous guard right before PATCH dispatch.
+          if (!isCurrent()) {
+            return;
+          }
+          const finalPrePatchCheck = validateLifecycleAgainstSnapshots(
+            target,
+            [...getLatestObservedTasks(target), prePatchTaskResult.task],
+            latestWorkspaceRef.current,
+          );
+          if (!finalPrePatchCheck.valid) {
+            blockStalePreMutation(finalPrePatchCheck.reason);
+            return;
+          }
+
           setRevalidatingTarget(false);
 
+          // 3. Send PATCH /projects/{projectId} only when writes are not already enabled.
           if (!writesAlreadyEnabled) {
             try {
               await updateProjectMutation.mutateAsync({
                 projectId: target.projectId,
                 input: { repositoryWriteAllowed: true },
               });
-            } catch {
-              // PATCH failed — project permission was NOT changed; do not call POST /execute.
-              if (generation === contextGenerationRef.current) {
-                setDialogState(null);
+            } catch (patchError) {
+              if (!isCurrent()) {
+                return;
               }
+              if (isUncertainWriteMutationError(patchError)) {
+                // Communication failure/timeout after dispatching PATCH leaves backend state
+                // uncertain: never claim project remained unchanged and never auto-execute.
+                updateProjectMutation.reset();
+                const errorCode = isApiError(patchError)
+                  ? (patchError.code ?? patchError.kind)
+                  : 'UNCERTAIN_OUTCOME';
+                const errorMessage =
+                  patchError instanceof Error
+                    ? patchError.message
+                    : 'Communication was interrupted while updating repository write permission.';
+
+                try {
+                  const verifiedProject = await apiClient.getProject(
+                    target.projectId,
+                    controller.signal,
+                  );
+                  if (!isCurrent()) {
+                    return;
+                  }
+                  queryClient.setQueryData(
+                    ['project', target.projectId, target.dataMode, target.baseUrl],
+                    verifiedProject,
+                  );
+                  setWriteNotAllowedContext(null);
+                  setPartialWriteOutcome({
+                    kind:
+                      verifiedProject.data.repositoryWriteAllowed === true
+                        ? 'UNCERTAIN_PATCH_CONFIRMED_ENABLED'
+                        : 'UNCERTAIN_PATCH_CONFIRMED_DISABLED',
+                    taskId: target.taskId,
+                    projectId: target.projectId,
+                    projectName: target.projectName,
+                    writesAlreadyEnabled: false,
+                    errorCode,
+                    errorMessage,
+                  });
+                } catch {
+                  if (!isCurrent()) {
+                    return;
+                  }
+                  setWriteNotAllowedContext(null);
+                  setPartialWriteOutcome({
+                    kind: 'UNCERTAIN_PATCH_UNCONFIRMED',
+                    taskId: target.taskId,
+                    projectId: target.projectId,
+                    projectName: target.projectName,
+                    writesAlreadyEnabled: false,
+                    errorCode,
+                    errorMessage,
+                  });
+                }
+                setDialogState(null);
+                return;
+              }
+
+              // Definitive backend rejection (4xx): project permission was NOT changed; do not POST.
+              setDialogState(null);
               return;
+            }
+
+            if (!isCurrent()) {
+              // Route, workspace, or mount changed while PATCH was in flight — never start POST.
+              return;
+            }
+
+            // 4. Re-validate task eligibility AFTER PATCH succeeds and BEFORE POST /execute.
+            //    If the task was cancelled, replanned, or became ineligible during PATCH, do NOT
+            //    call POST /execute and do NOT auto-revert repositoryWriteAllowed.
+            setRevalidatingTarget(true);
+            try {
+              const postPatchTaskResult = await fetchAndVerifyAuthoritativeTask(
+                target,
+                controller,
+                isCurrent,
+              );
+              if (postPatchTaskResult.status === 'aborted') {
+                return;
+              }
+              if (postPatchTaskResult.status === 'invalid') {
+                setWriteNotAllowedContext(null);
+                setPartialWriteOutcome({
+                  kind: 'TASK_CHANGED_AFTER_WRITE_ENABLED',
+                  taskId: target.taskId,
+                  projectId: target.projectId,
+                  projectName: target.projectName,
+                  writesAlreadyEnabled: false,
+                  errorCode: postPatchTaskResult.code,
+                  errorMessage: postPatchTaskResult.reason,
+                });
+                setDialogState(null);
+                void queryClient.invalidateQueries({
+                  queryKey: ['task', target.taskId, target.dataMode, target.baseUrl],
+                });
+                void queryClient.invalidateQueries({
+                  queryKey: ['project', target.projectId, target.dataMode, target.baseUrl],
+                });
+                return;
+              }
+            } catch (postPatchVerifyError) {
+              if (!isCurrent()) {
+                return;
+              }
+              setWriteNotAllowedContext(null);
+              setPartialWriteOutcome({
+                kind: 'TASK_CHANGED_AFTER_WRITE_ENABLED',
+                taskId: target.taskId,
+                projectId: target.projectId,
+                projectName: target.projectName,
+                writesAlreadyEnabled: false,
+                errorCode: isApiError(postPatchVerifyError)
+                  ? (postPatchVerifyError.code ?? postPatchVerifyError.kind)
+                  : 'REVALIDATION_FAILED',
+                errorMessage:
+                  postPatchVerifyError instanceof Error
+                    ? `Could not confirm task eligibility before starting execution: ${postPatchVerifyError.message}`
+                    : 'Could not confirm task eligibility before starting execution.',
+              });
+              setDialogState(null);
+              return;
+            } finally {
+              if (isCurrent()) {
+                setRevalidatingTarget(false);
+              }
             }
           }
 
-          if (generation !== contextGenerationRef.current) {
-            // Context changed while PATCH was in flight — never start execution in a new context.
+          if (!isCurrent()) {
             return;
           }
 
+          // 5. Dispatch POST /tasks/{taskId}/execute.
           executeTaskMutation.reset();
           try {
             await executeTaskMutation.mutateAsync(target.taskId);
-            if (generation === contextGenerationRef.current) {
+            if (isCurrent()) {
               setWriteNotAllowedContext(null);
               setPartialWriteOutcome(null);
               setDialogState(null);
             }
           } catch (execError) {
-            if (generation === contextGenerationRef.current) {
+            if (isCurrent()) {
               setWriteNotAllowedContext(null);
               setPartialWriteOutcome({
+                kind: 'EXECUTE_FAILED_AFTER_WRITE_ENABLED',
                 taskId: target.taskId,
                 projectId: target.projectId,
                 projectName: target.projectName,
@@ -604,24 +952,45 @@ export function TaskDetailPage() {
                     : 'Execution request failed after project writes were enabled.',
               });
               setDialogState(null);
-              void queryClient.invalidateQueries({ queryKey: ['task', target.taskId] });
-              void queryClient.invalidateQueries({ queryKey: ['project', target.projectId] });
+              void queryClient.invalidateQueries({
+                queryKey: ['task', target.taskId, target.dataMode, target.baseUrl],
+              });
+              void queryClient.invalidateQueries({
+                queryKey: ['project', target.projectId, target.dataMode, target.baseUrl],
+              });
             }
           }
           return;
         }
 
+        // Standard execute / replan / debug: authoritative GET /tasks/{id} before mutation.
+        const freshTaskResult = await fetchAndVerifyAuthoritativeTask(
+          target,
+          controller,
+          isCurrent,
+        );
+        if (freshTaskResult.status === 'aborted') {
+          return;
+        }
+        if (freshTaskResult.status === 'invalid') {
+          blockStalePreMutation(freshTaskResult.reason);
+          return;
+        }
+
+        if (!isCurrent()) {
+          return;
+        }
         setRevalidatingTarget(false);
 
         if (dialogState.action === 'execute') {
           try {
             await executeTaskMutation.mutateAsync(target.taskId);
-            if (generation === contextGenerationRef.current) {
+            if (isCurrent()) {
               setWriteNotAllowedContext(null);
               setDialogState(null);
             }
           } catch (execError) {
-            if (generation === contextGenerationRef.current) {
+            if (isCurrent()) {
               if (
                 isApiError(execError) &&
                 execError.kind === 'CONFLICT' &&
@@ -629,7 +998,7 @@ export function TaskDetailPage() {
               ) {
                 setWriteNotAllowedContext(
                   captureWriteNotAllowedContext(
-                    freshTaskEnvelope.data,
+                    freshTaskResult.task,
                     latestWorkspaceRef.current,
                     execError.message,
                   ),
@@ -645,12 +1014,12 @@ export function TaskDetailPage() {
           action: dialogState.action,
           taskId: target.taskId,
         });
-        if (generation === contextGenerationRef.current) {
+        if (isCurrent()) {
           setDialogState(null);
           setActionNote('');
         }
       } catch (error) {
-        if (generation === contextGenerationRef.current) {
+        if (isCurrent()) {
           setStaleLifecycleNotice(
             error instanceof Error
               ? `Could not revalidate task state before executing action: ${error.message}`
@@ -659,26 +1028,46 @@ export function TaskDetailPage() {
           setDialogState(null);
         }
       } finally {
-        setRevalidatingTarget(false);
-        submissionLockRef.current = false;
+        // Only the currently active submission may release the lock and clear revalidation state.
+        if (activeSubmissionRef.current?.token === token) {
+          activeSubmissionRef.current = null;
+          if (mountedRef.current) {
+            setRevalidatingTarget(false);
+          }
+        }
       }
       return;
     }
 
+    const token = (nextSubmissionTokenRef.current += 1);
+    const generation = contextGenerationRef.current;
+    const controller = new AbortController();
+    activeSubmissionRef.current = { token, generation, controller };
+    const isCurrent = () =>
+      mountedRef.current &&
+      activeSubmissionRef.current?.token === token &&
+      contextGenerationRef.current === generation &&
+      !controller.signal.aborted;
+
     setNoteValidationError(null);
-    submissionLockRef.current = true;
     try {
       await taskActionMutation.mutateAsync({
         action: dialogState.action,
         taskId: task.id,
         input: trimmedNote ? { note: trimmedNote } : undefined,
       });
-      setDialogState(null);
-      setActionNote('');
+      if (isCurrent()) {
+        setDialogState(null);
+        setActionNote('');
+      }
     } catch {
-      setDialogState(null);
+      if (isCurrent()) {
+        setDialogState(null);
+      }
     } finally {
-      submissionLockRef.current = false;
+      if (activeSubmissionRef.current?.token === token) {
+        activeSubmissionRef.current = null;
+      }
     }
   }
 
@@ -944,36 +1333,82 @@ export function TaskDetailPage() {
         </div>
       )}
 
-      {/* Explicit partial-success alert when PATCH project writes succeeded (or was already enabled) but POST execute failed */}
+      {/* Explicit partial or uncertain outcome alert when PATCH/execute diverges */}
       {partialWriteOutcome && partialWriteOutcome.taskId === task.id && (
         <div
           role="alert"
           className="rounded-[var(--dg-radius-lg)] border border-[var(--dg-warning-border)] bg-[var(--dg-warning-bg)]/45 p-4 text-[12px]"
         >
           <div className="space-y-1.5">
-            <p className="font-semibold text-[var(--dg-text-primary)]">
-              Partial outcome — repository writes are enabled on {partialWriteOutcome.projectName},
-              but task execution did not start
-              {partialWriteOutcome.errorCode ? ` (${partialWriteOutcome.errorCode})` : ''}
-            </p>
-            <p className="whitespace-pre-wrap break-words text-[var(--dg-text-secondary)]">
-              {partialWriteOutcome.writesAlreadyEnabled
-                ? `Repository writes were already enabled on project "${partialWriteOutcome.projectName}" by another session. `
-                : `Project "${partialWriteOutcome.projectName}" was updated to repositoryWriteAllowed: true. `}
-              The follow-up execution request failed: {partialWriteOutcome.errorMessage}
-            </p>
-            <p className="text-[var(--dg-text-secondary)]">
-              Write permission remains enabled at the project level (DocGen does not automatically
-              revert it because project configuration and task execution are independent
-              operations). Review the project write policy in{' '}
-              <Link
-                to={`/projects/${partialWriteOutcome.projectId}`}
-                className="font-mono text-[var(--dg-accent)] hover:underline"
-              >
-                Project Context
-              </Link>{' '}
-              if you want to lock it back to <code className="font-mono">READ_ONLY</code>.
-            </p>
+            {partialWriteOutcome.kind === 'UNCERTAIN_PATCH_UNCONFIRMED' ? (
+              <>
+                <p className="font-semibold text-[var(--dg-text-primary)]">
+                  Uncertain outcome — could not confirm whether repository writes were enabled on{' '}
+                  {partialWriteOutcome.projectName}
+                  {partialWriteOutcome.errorCode ? ` (${partialWriteOutcome.errorCode})` : ''}
+                </p>
+                <p className="whitespace-pre-wrap break-words text-[var(--dg-text-secondary)]">
+                  Communication failed after sending the write-permission update (
+                  {partialWriteOutcome.errorMessage}), and DocGen could not reach the backend to
+                  confirm the persisted project policy. Task execution was not started
+                  automatically.
+                </p>
+                <p className="text-[var(--dg-text-secondary)]">
+                  Check the actual project write policy in{' '}
+                  <Link
+                    to={`/projects/${partialWriteOutcome.projectId}`}
+                    className="font-mono text-[var(--dg-accent)] hover:underline"
+                  >
+                    Project Context
+                  </Link>{' '}
+                  or reload this task once connectivity returns before retrying.
+                </p>
+              </>
+            ) : partialWriteOutcome.kind === 'UNCERTAIN_PATCH_CONFIRMED_DISABLED' ? (
+              <>
+                <p className="font-semibold text-[var(--dg-text-primary)]">
+                  Write permission update interrupted — {partialWriteOutcome.projectName} remains
+                  read-only
+                  {partialWriteOutcome.errorCode ? ` (${partialWriteOutcome.errorCode})` : ''}
+                </p>
+                <p className="whitespace-pre-wrap break-words text-[var(--dg-text-secondary)]">
+                  The permission request failed ({partialWriteOutcome.errorMessage}), and a
+                  follow-up check confirmed <code className="font-mono">repositoryWriteAllowed</code>{' '}
+                  is still <code className="font-mono">false</code> on{' '}
+                  <span className="font-mono">{partialWriteOutcome.projectName}</span>. Task
+                  execution was not started. You can retry explicitly once ready.
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="font-semibold text-[var(--dg-text-primary)]">
+                  Partial outcome — repository writes are enabled on{' '}
+                  {partialWriteOutcome.projectName}, but task execution did not start
+                  {partialWriteOutcome.errorCode ? ` (${partialWriteOutcome.errorCode})` : ''}
+                </p>
+                <p className="whitespace-pre-wrap break-words text-[var(--dg-text-secondary)]">
+                  {partialWriteOutcome.kind === 'UNCERTAIN_PATCH_CONFIRMED_ENABLED'
+                    ? `The write-permission request lost communication (${partialWriteOutcome.errorMessage}), but re-checking confirmed repositoryWriteAllowed is now enabled on "${partialWriteOutcome.projectName}". Execution was not started automatically.`
+                    : partialWriteOutcome.kind === 'TASK_CHANGED_AFTER_WRITE_ENABLED'
+                      ? `Project "${partialWriteOutcome.projectName}" was updated to repositoryWriteAllowed: true, but execution was blocked before sending POST /execute because the task changed: ${partialWriteOutcome.errorMessage}`
+                      : partialWriteOutcome.writesAlreadyEnabled
+                        ? `Repository writes were already enabled on project "${partialWriteOutcome.projectName}" by another session. The follow-up execution request failed: ${partialWriteOutcome.errorMessage}`
+                        : `Project "${partialWriteOutcome.projectName}" was updated to repositoryWriteAllowed: true. The follow-up execution request failed: ${partialWriteOutcome.errorMessage}`}
+                </p>
+                <p className="text-[var(--dg-text-secondary)]">
+                  Write permission remains enabled at the project level (DocGen does not
+                  automatically revert it because project configuration and task execution are
+                  independent operations). Review the project write policy in{' '}
+                  <Link
+                    to={`/projects/${partialWriteOutcome.projectId}`}
+                    className="font-mono text-[var(--dg-accent)] hover:underline"
+                  >
+                    Project Context
+                  </Link>{' '}
+                  if you want to lock it back to <code className="font-mono">READ_ONLY</code>.
+                </p>
+              </>
+            )}
           </div>
         </div>
       )}
@@ -1591,6 +2026,7 @@ export function TaskDetailPage() {
           open={Boolean(dialogState)}
           onOpenChange={(open) => {
             if (!open) {
+              invalidateActiveSubmission();
               setDialogState(null);
               setActionNote('');
               setNoteValidationError(null);
