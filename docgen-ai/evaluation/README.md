@@ -14,7 +14,8 @@ rodaria, vê o que chega ao modelo e julga os arquivos que sobram.
 |---|---|
 | `docgen_eval/calls.py` | Lê um pedido a caminho do modelo: que agente fez, qual passo e tentativa, e o hash que permite comparar dois pedidos. Deriva as sementes da linha controlada |
 | `docgen_eval/relay.py` | O relé entre a engine e o Ollama. Observa sem mudar um byte, ou controla só o que a seção 7.2 do plano lista |
-| `docgen_eval/journal.py` | Registros que só crescem, e os corpos das chamadas, legíveis só pelo usuário do avaliador |
+| `docgen_eval/journal.py` | Registros que só crescem, e os corpos das chamadas, legíveis só pelo usuário do avaliador. Cada linha termina com o hash de tudo o que vem antes dela no arquivo |
+| `docgen_eval/evaluation.py` | As execuções de uma avaliação: o resultado único de cada uma, a retomada depois de uma queda e as condições de parada |
 | `docgen_eval/manifest.py` | O que uma pasta tem, para comparar antes e depois: caminhos, tipos, permissões, links e o conteúdo inteiro de cada arquivo, de qualquer tamanho. O que não deu para ler por inteiro interrompe ou invalida a execução; nunca conta como igual |
 | `docgen_eval/httpd.py` | O servidor HTTP em loopback ou socket Unix que o relé e o Ollama falso usam |
 | `docgen_eval/fake_ollama.py` | Responde como o Ollama, com respostas escritas à mão. Os testes não precisam de modelo |
@@ -39,6 +40,19 @@ de reiniciado. As outras avaliações não são afetadas. Só uma pessoa a liber
 - As duas ações viram linhas do registro. Ele é publicado, então o texto não leva caminhos nem nomes da máquina.
 - Liberar não dá novas tentativas: a chave que já gastou as suas três fica sem resultado (plano, seção 6.4).
 - Horários, caminhos e outras palavras com números não contam na comparação entre duas causas.
+
+### Quando o registro não confere
+
+Uma queda corta no máximo a última linha do registro. Essa linha é reconhecida, mesmo depois de outras novas, e
+a execução conta como interrompida. Qualquer outra diferença é recusada: uma linha alterada, perdida, repetida
+ou que não combina com as anteriores. O avaliador diz onde ela começa, sem mostrar o conteúdo, não muda o
+arquivo e não roda nada, porque ignorar a linha poderia repetir uma execução que já tem resultado.
+
+Não há conserto automático: o que fazer é decisão de uma pessoa. Uma cópia íntegra, como a publicada no fim da
+última sessão, pode voltar para o lugar, com o arquivo danificado guardado para diagnóstico. Se ela for mais
+antiga do que as pastas em `attempts/`, o avaliador também recusa, porque faltariam resultados. Em outra
+máquina essas pastas não existem, e linhas que faltem no fim não deixam sinal: confira se a cópia é a mais
+recente. O hash acusa dano e edição por engano; não é uma assinatura.
 
 ## O que uma zona garante, e o que não
 

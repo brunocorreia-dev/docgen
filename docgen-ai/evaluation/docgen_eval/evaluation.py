@@ -15,10 +15,10 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
 from docgen_eval.cgroups import remove_leftovers
-from docgen_eval.journal import Journal, private_folder, write_private
+from docgen_eval.journal import Journal, JournalError, private_folder, write_private
 from docgen_eval.manifest import scan
 from docgen_eval.zone import ZoneError
 
@@ -32,7 +32,17 @@ DETAIL = re.compile(r"\S*[\d/\\]\S*")
 """A word with a number or a path. It changes from one time to the next, so it is not the cause."""
 
 State = Literal["running", "concluded", "interrupted", "invalid", "void"]
+NEXT: Mapping[tuple[str, State | None], tuple[State, ...]] = {
+    ("end", "running"): ("concluded", "interrupted", "invalid"),
+    ("void", "concluded"): ("void",),
+    ("void", "invalid"): ("void",),
+}
+"""What an attempt may become, by the event and by what it was. Nothing else happens to it."""
+
 Set = Literal["smoke", "baseline", "controlled", "experiment", "final", "classification"]
+
+ENDED = "ended"
+"""The file that says, in the folder of an attempt, that its end is in the record."""
 
 # Code that only shows results, or that only the tests use, does not make another evaluation.
 OUTSIDE_THE_IDENTITY = ("report.py", "fake_ollama.py")
@@ -92,17 +102,57 @@ def _digest(value: Any) -> str:
 
 
 class Executions:
-    """The record of the executions, one line when each begins and one when it ends."""
+    """The record of the executions, one line when each begins and one when it ends.
+
+    What is read follows the rules of what is written. A record that breaks them is refused: an
+    execution that has a result would run again if its lines were only left out.
+    """
 
     def __init__(self, journal: Journal) -> None:
         self._journal = journal
         self._attempts: dict[Key, list[Attempt]] = {}
         self._ended: dict[str, list[Attempt]] = {}
         """The attempts of each evaluation in the order they ended, since it began or resumed."""
-        for line in journal:
-            self._read(line)
+        for number, line in journal.lines():
+            try:
+                self._check(line)
+            except EvaluationError as error:
+                raise JournalError(f"{journal.path.name}, line {number}: {error}") from None
+            self._take(line)
 
-    def _read(self, line: Mapping[str, Any]) -> None:
+    def _check(self, line: Mapping[str, Any]) -> None:
+        """Raises if the line cannot come after the ones before it."""
+        match line:
+            case {"event": "begin", "key": about, "attempt": int(number)}:
+                key = _key(about)
+                attempts = self.attempts(key)
+                if self.blocked(key.evaluation):
+                    raise EvaluationError(f"{key} cannot begin after an invalid execution")
+                if any(attempt.state in ("running", "concluded") for attempt in attempts):
+                    raise EvaluationError(f"{key} is running or already has a result")
+                if number != len(attempts) + 1:
+                    raise EvaluationError(f"{key}: attempt {number} is not the next one")
+            case {
+                "event": "end" | "void" as event,
+                "key": about,
+                "attempt": int(number),
+                "state": str(state),
+                "causes": [*causes],
+            } if all(isinstance(cause, str) for cause in causes):
+                key = _key(about)
+                earlier = next((a.state for a in self.attempts(key) if a.number == number), None)
+                if state not in NEXT.get((event, earlier), ()):
+                    raise EvaluationError(f"{key}: attempt {number} cannot become {state}")
+                if (state == "concluded") == bool(causes):
+                    raise EvaluationError(
+                        "only an execution without a result has a cause, and it needs one"
+                    )
+            case {"event": "resume", "evaluation": str(), "cause": str(), "correction": str()}:
+                pass
+            case _:
+                raise EvaluationError("it is not a line of the record of the executions")
+
+    def _take(self, line: Mapping[str, Any]) -> None:
         if line["event"] == "resume":
             self._ended[line["evaluation"]] = []
             return
@@ -121,13 +171,17 @@ class Executions:
     def _write(self, event: str, **fields: Any) -> None:
         at = datetime.now(UTC).isoformat(timespec="milliseconds")
         line = {"event": event, "at": at, **fields}
+        self._check(line)
         self._journal.append(line)
-        self._read(line)
+        self._take(line)
 
     # ---------- what there is ----------
 
     def attempts(self, key: Key) -> list[Attempt]:
         return list(self._attempts.get(key, []))
+
+    def all(self) -> Iterator[tuple[Key, Attempt]]:
+        return ((key, attempt) for key, found in self._attempts.items() for attempt in found)
 
     def result(self, key: Key) -> Mapping[str, Any] | None:
         """The one result of a key, if it has one."""
@@ -180,39 +234,24 @@ class Executions:
 
         It is called when the evaluator starts, before anything else runs.
         """
-        cut = [
-            (key, attempt)
-            for key, attempts in self._attempts.items()
-            for attempt in attempts
-            if attempt.state == "running"
-        ]
+        cut = [(key, attempt) for key, attempt in self.all() if attempt.state == "running"]
         for key, attempt in cut:
             self.end(key, attempt.number, "interrupted", ["the evaluator stopped before the end"])
         return [key for key, _ in cut]
 
     def begin(self, key: Key, **about: Any) -> int:
-        attempts = self.attempts(key)
         if reason := self.stopped(key.evaluation):
             raise EvaluationError(reason)
-        if any(attempt.state in ("running", "concluded") for attempt in attempts):
-            raise EvaluationError(f"{key} is running or already has a result")
         if self.spent(key):
             raise EvaluationError(f"{key} was interrupted too many times")
-        number = len(attempts) + 1
+        number = len(self.attempts(key)) + 1
         self._write("begin", key=asdict(key), attempt=number, **about)
         return number
 
     def end(
         self, key: Key, attempt: int, state: State, causes: Iterable[str] = (), **result: Any
     ) -> None:
-        running = [a for a in self.attempts(key) if a.number == attempt and a.state == "running"]
-        if not running or state not in ("concluded", "interrupted", "invalid"):
-            raise EvaluationError(f"{key}: attempt {attempt} cannot become {state}")
         causes = list(causes)
-        if (state == "concluded") == bool(causes):
-            raise EvaluationError(
-                "only an execution without a result has a cause, and it needs one"
-            )
         # The line of the interruption that stops the evaluation says so, and why.
         ended = [*self._ended.get(key.evaluation, []), Attempt(attempt, state, causes)]
         if stop := repeated_cause(ended):
@@ -241,6 +280,20 @@ class Executions:
         self._write("resume", evaluation=evaluation, cause=cause, correction=correction)
 
 
+def _key(about: Any) -> Key:
+    match about:
+        case {
+            "evaluation": str(),
+            "set": str(name),
+            "configuration": str(),
+            "case": str(),
+            "repetition": int(),
+            **others,
+        } if name in get_args(Set) and not others:
+            return Key(**about)
+    raise EvaluationError("it does not say which execution it is about")
+
+
 # ---------- running them ----------
 
 
@@ -267,9 +320,29 @@ class Workplace:
         except BlockingIOError as error:
             self._lock.close()
             raise EvaluationError("another evaluator is using this folder") from error
-        remove_leftovers()
-        self.executions = Executions(Journal(folder / "executions.jsonl"))
-        self.recovered = self.executions.recover()
+        try:
+            remove_leftovers()
+            self.executions = Executions(Journal(folder / "executions.jsonl"))
+            self._check_folders()
+            self.recovered = self.executions.recover()
+        except BaseException:
+            self.close()
+            raise
+
+    def _check_folders(self) -> None:
+        """What was lost from the end of the record looks like a crash, or like nothing at all.
+
+        The folders of the attempts tell. They are missing when the record came from another
+        machine, and that is fine.
+        """
+        states = {
+            self.place(key, attempt.number): attempt.state for key, attempt in self.executions.all()
+        }
+        for folder in self.folder.glob("attempts/*/*"):
+            state = states.get(folder)
+            if state is None or (state == "running" and (folder / ENDED).exists()):
+                name = folder.relative_to(self.folder)
+                raise JournalError(f"the record of the executions lost the lines of {name}")
 
     def close(self) -> None:
         self._lock.close()
@@ -295,6 +368,7 @@ class Workplace:
                 folder = private_folder(self.place(key, attempt))
                 outcome = _outcome(execute, key, folder)
                 self.executions.end(key, attempt, outcome.state, outcome.causes, **outcome.result)
+                write_private(folder / ENDED, b"")
                 yield key, outcome
                 if outcome.state == "invalid":
                     return

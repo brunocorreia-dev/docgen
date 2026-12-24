@@ -1,14 +1,20 @@
 """Files that only grow: one JSON object per line, and the private bodies next to them."""
 
+import fcntl
+import hashlib
 import json
 import os
-import threading
 from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
 PRIVATE_FILE = 0o600
 PRIVATE_FOLDER = 0o700
+
+CHAIN = "chain"
+"""The last field of every line: the hash of all that comes before it in the file."""
+END = b'"}'
+SEAL = 64 + len(END)
 
 
 def private_folder(path: Path) -> Path:
@@ -24,44 +30,78 @@ def write_private(path: Path, data: bytes) -> None:
         file.write(data)
 
 
+class JournalError(Exception):
+    """The file is not as it was written, so nobody can tell what it used to say."""
+
+
 class Journal:
     """Appends records and never rewrites one.
 
     Each record reaches the disk before ``append`` returns, so what the evaluator believes to have
-    recorded survives its own death. A line cut by a crash is closed by the next one and ignored on
-    reading: it is a record that was never finished.
+    recorded survives its own death.
+
+    A line ends with the hash of everything before it in the file, which tells a line that was cut
+    by a crash from one that was damaged. A crash cuts only the last line. That record was never
+    finished, so it is ignored. The next one closes the line, and its hash answers for it from then
+    on, as it does for all the lines above. Any other line that does not match was changed after it
+    was written. The file is then refused and left as it is: to ignore the line could be to lose a
+    result.
     """
 
     def __init__(self, path: Path) -> None:
         self.path = path
-        self._lock = threading.Lock()
 
     def append(self, record: Mapping[str, Any]) -> None:
-        line = json.dumps(record, ensure_ascii=False, allow_nan=False).encode() + b"\n"
-        with self._lock:
-            descriptor = os.open(
-                self.path, os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_CLOEXEC, PRIVATE_FILE
-            )
-            try:
-                size = os.fstat(descriptor).st_size
-                if size and os.pread(descriptor, 1, size - 1) != b"\n":
-                    line = b"\n" + line
-                written = os.write(descriptor, line)
-                if written != len(line):
-                    raise OSError(f"{self.path.name}: the record was cut while it was written")
-                os.fsync(descriptor)
-            finally:
-                os.close(descriptor)
+        if CHAIN in record:
+            raise ValueError(f"{CHAIN} is a field of the journal")
+        text = json.dumps({**record, CHAIN: ""}, ensure_ascii=False, allow_nan=False).encode()
+        descriptor = os.open(
+            self.path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_CLOEXEC, PRIVATE_FILE
+        )
+        try:
+            # The hash is of what is there now, so nobody else may write until this line is there.
+            fcntl.flock(descriptor, fcntl.LOCK_EX)
+            before = self.path.read_bytes()
+            self._read(before)
+            line = b"\n" if before and not before.endswith(b"\n") else b""
+            line += text.removesuffix(END)
+            line += hashlib.sha256(before + line).hexdigest().encode() + END + b"\n"
+            written = os.write(descriptor, line)
+            if written != len(line):
+                raise OSError(f"{self.path.name}: the record was cut while it was written")
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
 
     def __iter__(self) -> Iterator[dict[str, Any]]:
+        return (record for _, record in self.lines())
+
+    def lines(self) -> Iterator[tuple[int, dict[str, Any]]]:
+        """Each record, with the number of its line. It raises if the file was damaged."""
         try:
-            lines = self.path.read_bytes().split(b"\n")
+            content = self.path.read_bytes()
         except FileNotFoundError:
-            return
-        for line in lines:
-            try:
+            return iter(())
+        return iter(self._read(content))
+
+    def _read(self, content: bytes) -> list[tuple[int, dict[str, Any]]]:
+        records = []
+        doubtful = 0
+        above = hashlib.sha256()
+        *lines, last = content.split(b"\n")
+        for number, line in enumerate((*lines, last), 1):
+            chain = above.copy()
+            chain.update(line[:-SEAL])
+            if line[-SEAL:] == chain.hexdigest().encode() + END:
                 record = json.loads(line)
-            except ValueError:
-                continue
-            if isinstance(record, dict):
-                yield record
+                del record[CHAIN]
+                records.append((number, record))
+                doubtful = 0
+            elif number <= len(lines):
+                doubtful = doubtful or number
+            above.update(line + b"\n")
+        if doubtful:
+            raise JournalError(
+                f"{self.path.name} is not as it was written, from line {doubtful} on"
+            )
+        return records
