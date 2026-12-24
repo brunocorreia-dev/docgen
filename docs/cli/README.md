@@ -621,6 +621,8 @@ Write 1 file as shown (operation 1)? [y/N]
   agente procura a causa (seção 13.1).
 - **Revisão e memória.** No fim, um agente revisa o que mudou (seção 13.2). O DocGen grava um relatório
   da tarefa na memória, e um agente pode propor até 3 notas, que esperam o seu `docgen memory approve`.
+  Uma tarefa cancelada ou interrompida não deixa nenhum dos dois. Se o vault não puder ser alcançado na
+  hora, o relatório fica no banco do DocGen e vai para o vault na próxima leitura dele.
   Se um desses passos falhar, a tarefa termina assim mesmo, e o histórico diz o que faltou.
 - **Git.** O DocGen só escreve nos arquivos: não faz commit nem cria branch. Comece com a árvore limpa,
   e `git diff` mostra o que a execução mudou.

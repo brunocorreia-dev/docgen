@@ -685,9 +685,31 @@ Este documento continua a numeração do [registro de decisões](../arquitetura/
   - Notas parecidas: mesmo título no projeto, sem contar maiúsculas e acentos, ou 60% ou mais das
     palavras distintas das duas em comum. Propostas contam; relatórios de tarefa não; notas globais só
     contam pelas palavras.
-  - O relatório é gravado ainda em `REVIEWING`, só para tarefas que terminam. Há um por tarefa, que é
-    atualizado se ela for refeita, a menos que o usuário o tenha editado no vault.
-  - O Memory Agent não roda quando nada mudou, nem quando a tarefa já tem notas propostas por ele.
+  - **A memória é gravada junto com o fim da tarefa, ou não é gravada** (segunda revisão do PR da B7.3,
+    2026-12-24). A primeira versão gravava o relatório ainda em `REVIEWING`, antes da chamada ao modelo
+    do Memory Agent. Uma tarefa cancelada ou interrompida nesse intervalo deixava na memória um
+    relatório de conclusão que nunca aconteceu.
+    - Primeiro o Memory Agent responde, sem transação aberta e sem nada gravado. Depois as evidências
+      são lidas de novo, porque o usuário pode ter editado arquivos enquanto o modelo pensava. Por fim,
+      uma transação curta grava o relatório, as propostas e `COMPLETED`. Se a tarefa foi cancelada
+      antes, nada disso existe; se terminou antes, o cancelamento é recusado, como em qualquer estado
+      final.
+    - Uma interrupção não deixa registro intermediário. A retomada repete as verificações e a revisão,
+      como já fazia, e o Memory Agent é consultado de novo.
+    - **O vault vem depois do commit,** porque um arquivo não é desfeito com uma transação. Se o vault
+      não responde, ou o DocGen para nesse instante, a nota continua no H2, verdadeira e encontrada pela
+      busca, e a próxima varredura a leva para o vault. Isso só vale para notas criadas com o vault já
+      conectado: as anteriores continuam dependendo do pedido do usuário (D-45, item 9). Um arquivo que
+      foi escrito e não registrado é reconhecido pelo id e pelo hash, e não vira uma segunda nota.
+    - Se a memória não puder ser gravada, a tarefa termina sem ela, com um aviso no log.
+    - Há um relatório por tarefa. Se já existir um, ele é atualizado, a menos que o usuário o tenha
+      editado no vault.
+  - **Segredos saem antes de qualquer corte.** O título do relatório vem do pedido do usuário e também dá
+    nome ao arquivo no vault. Título, campos do relatório e notas propostas passam pela redação no texto
+    original, e só depois perdem as quebras de linha e são cortados: metade de um segredo já não é
+    reconhecida. O pedido continua como o usuário escreveu, no registro da tarefa.
+  - O Memory Agent não roda quando nada mudou, nem quando a tarefa já tem notas propostas por ele, o que
+    só acontece com notas gravadas antes da precisão acima.
   - Se o usuário tornou uma categoria automática (`docgen.memory.automatic-categories`), a nota dela é
     gravada direto, como a D-45 já dizia.
 - **O que não muda:** uma rota da engine por agente (contrato 1.7), sem estado; ferramentas só de
@@ -707,6 +729,10 @@ Este documento continua a numeração do [registro de decisões](../arquitetura/
   - Rodar as verificações de novo a cada `docgen review --again`: um pedido de leitura passaria a
     executar comandos, alguns com aprovação, numa tarefa que já terminou.
   - Comparar datas em vez de conteúdo: um checkout ou um "desfazer" mudaria a data de um arquivo igual.
+  - Gravar o relatório antes e apagá-lo se a tarefa for cancelada: uma queda entre os dois deixaria o
+    relatório falso, e o DocGen não apaga arquivos do vault (D-45, item 8).
+  - Uma transação aberta durante a chamada ao modelo: prenderia a linha da tarefa por minutos, e o
+    usuário não conseguiria cancelar.
 - **Custo:** uma tarefa passa a ter pelo menos mais três chamadas ao modelo (documentar, revisar e
   lembrar). Num computador lento isso é perceptível, e vai ser medido na B8.
 - **Situação:** decisão de implementação da B7.3 (2026-12-22), dentro das decisões aprovadas D-37, D-38,

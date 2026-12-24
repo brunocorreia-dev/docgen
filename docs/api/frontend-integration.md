@@ -237,6 +237,9 @@ usuário são lidas sem nunca serem mudadas.
   próxima varredura do vault.
 - **Notas de uma tarefa.** Quando uma tarefa termina, o DocGen guarda um relatório dela (categoria
   `SESSION`, `origin: TASK`), e o Memory Agent pode propor até 3 notas, que esperam em `PROPOSED`.
+  Elas passam a existir junto com `COMPLETED`: antes disso não há o que mostrar, e uma tarefa cancelada
+  ou que falhou não tem nenhuma. Com um vault conectado, o relatório é criado com `store: INTERNAL` e
+  passa a `VAULT` em seguida, com um `memory.note_changed` de `change: UPDATED`.
 
 ## 9. Arquitetura do projeto
 

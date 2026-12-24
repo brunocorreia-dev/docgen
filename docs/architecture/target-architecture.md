@@ -292,7 +292,7 @@ Regras (implementadas em código, como o `OperationState` da v0.1):
 | Debugger | Recebe a saída das verificações que falharam, lê o que precisar e devolve a causa provável com uma correção, ou diz que mudar arquivos não resolve. A correção é uma operação `CORRECTION`: aprovada, vira mais uma etapa do Executor |
 | Reviewer | Compara cada arquivo antes da execução com o que está no disco e devolve achados. O Java calcula o veredito e acrescenta achados por regra. Fica na tabela `review` (V13) |
 | Evidência | Uma verificação ou revisão guarda o hash do conteúdo do projeto em que rodou (V14) e só conta enquanto ele for o do disco. Um só componente decide isso para a revisão, o histórico e o relatório |
-| Memória da tarefa | Um relatório montado pelo Java e, do Memory Agent, até 3 notas propostas, sem repetir as que já existem |
+| Memória da tarefa | Um relatório montado pelo Java e, do Memory Agent, até 3 notas propostas, sem repetir as que já existem. Tudo é gravado na mesma transação que leva a tarefa a `COMPLETED`: uma tarefa cancelada ou interrompida não deixa nada. O arquivo no vault vem logo depois do commit |
 | Análise do projeto | Pacote `analysis`: a mesma análise do `docgen analyze`, pedida pela API e acompanhada pelo id |
 | Interfaces | `POST /tasks`, `GET /agents`, `GET /tasks/{taskId}/activity`, `POST /tasks/{taskId}/execute` e os endpoints de Executions; `docgen plan "<pedido>"`, `docgen agent list/status`, `docgen execute`, `docgen operation`, `docgen project command`, `docgen review`, `docgen debug` |
 
