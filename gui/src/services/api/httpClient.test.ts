@@ -182,4 +182,38 @@ describe('HttpClient', () => {
       expect((error as ApiError).retryable).toBe(false);
     }
   });
+
+  it('parses Retry-After headers on 429/503 responses and classifies HTTP 408 as retryable', async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ detail: 'Rate limited.' }), {
+          status: 429,
+          headers: { 'Retry-After': '7' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ detail: 'Request timed out.' }), {
+          status: 408,
+        }),
+      );
+
+    const client = new HttpClient({
+      baseUrl: 'http://127.0.0.1:8080',
+      fetchImpl: fetchMock,
+    });
+
+    await expect(client.request('/api/v1/projects/p1/analyses/a1')).rejects.toMatchObject({
+      kind: 'RATE_LIMITED',
+      status: 429,
+      retryable: true,
+      retryAfterMs: 7_000,
+    });
+
+    await expect(client.request('/api/v1/projects/p1/analyses/a1')).rejects.toMatchObject({
+      kind: 'BACKEND_UNAVAILABLE',
+      status: 408,
+      retryable: true,
+    });
+  });
 });

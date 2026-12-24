@@ -1,4 +1,4 @@
-import { AlertCircle, Ban, CheckCircle2, Cpu, Play } from 'lucide-react';
+import { AlertCircle, Ban, CheckCircle2, Cpu, Play, RefreshCw, WifiOff } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { EmptyState, ErrorState, LoadingState } from '@/components/feedback/StateViews';
 import { Badge, type BadgeProps } from '@/components/ui/Badge';
@@ -8,6 +8,7 @@ import { Panel } from '@/components/ui/Panel';
 import { AnalysisPrivacyAudit } from '@/features/architecture/AnalysisPrivacyAudit';
 import {
   isActiveAnalysisState,
+  reconcileAnalysisListItem,
   useCancelProjectAnalysis,
   useProjectAnalyses,
   useProjectAnalysis,
@@ -30,6 +31,12 @@ const KNOWN_ANALYSIS_STAGES: Record<string, string> = {
 function formatAnalysisStage(stage: string): string {
   // Per OpenAPI 0.7.0-draft AnalysisProgress.stage: show unknown stage values as plain "working".
   return KNOWN_ANALYSIS_STAGES[stage] ?? 'working';
+}
+
+function formatRetrySeconds(ms: number | null): string {
+  if (!ms || ms <= 0) return 'shortly';
+  const sec = Math.max(1, Math.round(ms / 1000));
+  return `in ~${sec}s`;
 }
 
 function analysisStateTone(state: AnalysisState): NonNullable<BadgeProps['tone']> {
@@ -65,8 +72,9 @@ function failureGuidance(code: string): string | null {
  * - Lists recent runs (`GET /projects/{id}/analyses`) and auto-selects active or newest run.
  * - Starts an analysis (`POST /projects/{id}/analyses`), handling `409 INVALID_STATE` by focusing
  *   the already-running analysis.
- * - Polls active analyses (`GET .../analyses/{id}`) independently of historical selection and
- *   synchronizes terminal states (`SUCCEEDED`, `FAILED`, `CANCELLED`) back into the list and
+ * - Polls active analyses (`GET .../analyses/{id}`) independently of historical selection,
+ *   recovers automatically after transient communication failures via bounded backoff (P2-04),
+ *   and synchronizes terminal states (`SUCCEEDED`, `FAILED`, `CANCELLED`) back into the list and
  *   architecture caches without requiring SSE (P2-03).
  * - Displays complete `report.context` audit (included files, redactions, excluded paths with
  *   reasons) so users can verify everything sent to or held back from the model (P3-01).
@@ -95,12 +103,19 @@ export function ProjectAnalysesSection({ projectId }: { projectId: string }) {
   }, [projectId]);
 
   const effectiveAnalysisId = selectedAnalysisId ?? listActiveRun?.id ?? rawAnalyses[0]?.id ?? null;
-  const detailQuery = useProjectAnalysis(projectId, effectiveAnalysisId);
+  const selectedListRun = rawAnalyses.find((a) => a.id === effectiveAnalysisId) ?? null;
+  const detailQuery = useProjectAnalysis(projectId, effectiveAnalysisId, {
+    knownState: selectedListRun?.state ?? null,
+    isBackground: false,
+  });
 
-  // Keep polling any active run even when the user inspects a historical analysis (P2-03 §6.3).
+  // Keep polling any active run even when the user inspects a historical analysis (P2-03 §6.3 + P2-04).
   const backgroundActiveId =
     listActiveRun && listActiveRun.id !== effectiveAnalysisId ? listActiveRun.id : null;
-  const backgroundActiveQuery = useProjectAnalysis(projectId, backgroundActiveId);
+  const backgroundActiveQuery = useProjectAnalysis(projectId, backgroundActiveId, {
+    knownState: listActiveRun?.state ?? null,
+    isBackground: true,
+  });
 
   const detailData =
     detailQuery.data?.data &&
@@ -127,21 +142,7 @@ export function ProjectAnalysesSection({ projectId }: { projectId: string }) {
     if (liveById.size === 0) {
       return rawAnalyses;
     }
-    return rawAnalyses.map((item) => {
-      const fresher = liveById.get(item.id);
-      if (!fresher || fresher.state === item.state) {
-        return item;
-      }
-      return {
-        ...item,
-        state: fresher.state,
-        progress: fresher.progress,
-        failure: fresher.failure,
-        startedAt: fresher.startedAt,
-        finishedAt: fresher.finishedAt,
-        report: null,
-      };
-    });
+    return rawAnalyses.map((item) => reconcileAnalysisListItem(item, liveById.get(item.id)));
   }, [backgroundActiveData, detailData, rawAnalyses]);
 
   const activeRun = analyses.find((a) => isActiveAnalysisState(a.state)) ?? null;
@@ -250,6 +251,61 @@ export function ProjectAnalysesSection({ projectId }: { projectId: string }) {
               <ErrorState title="Could not cancel AI analysis" error={cancelMutation.error} />
             )}
 
+            {/* Background active analysis tracking interruption indicator (P2-04 §4.6) */}
+            {backgroundActiveId && backgroundActiveQuery.trackingStatus.kind !== 'ok' && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--dg-radius-md)] border border-[var(--dg-warning-border)] bg-[var(--dg-warning-bg)]/35 p-3 text-[12px] text-[var(--dg-text-primary)]"
+              >
+                <div className="flex items-start gap-2">
+                  <WifiOff
+                    aria-hidden="true"
+                    className="mt-0.5 h-4 w-4 shrink-0 text-[var(--dg-warning)]"
+                  />
+                  <div>
+                    {backgroundActiveQuery.trackingStatus.kind === 'transient_error' ? (
+                      <>
+                        <p className="font-medium">
+                          Background status updates temporarily interrupted for active run{' '}
+                          <span className="font-mono">{backgroundActiveId}</span>
+                        </p>
+                        <p className="text-[11px] text-[var(--dg-text-secondary)]">
+                          The analysis may still be running on the backend (communication issue,
+                          not a confirmed analysis failure). Reconnecting automatically{' '}
+                          {formatRetrySeconds(backgroundActiveQuery.trackingStatus.nextRetryMs)}…
+                        </p>
+                      </>
+                    ) : (
+                      <>
+                        <p className="font-medium">
+                          Background status tracking paused for active run{' '}
+                          <span className="font-mono">{backgroundActiveId}</span>
+                        </p>
+                        <p className="text-[11px] text-[var(--dg-text-secondary)]">
+                          Automatic polling stopped after a non-retryable error. Your selected
+                          historical report remains unaffected.
+                        </p>
+                      </>
+                    )}
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  disabled={backgroundActiveQuery.isFetching}
+                  onClick={() => {
+                    void backgroundActiveQuery.retryTracking();
+                    void analysesQuery.refetch();
+                  }}
+                >
+                  <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />
+                  Retry status check
+                </Button>
+              </div>
+            )}
+
             {analysesQuery.isPending ? (
               <LoadingState label="Loading project AI analyses…" />
             ) : analysesQuery.isError ? (
@@ -304,16 +360,117 @@ export function ProjectAnalysesSection({ projectId }: { projectId: string }) {
 
                 {/* Selected analysis detail & report */}
                 <div className="xl:col-span-2">
-                  {detailQuery.isPending ? (
+                  {detailQuery.isPending && !selectedAnalysis ? (
                     <LoadingState label="Loading analysis details…" />
-                  ) : detailQuery.isError ? (
-                    <ErrorState
-                      title="Could not load analysis details"
-                      error={detailQuery.error}
-                      onRetry={() => void detailQuery.refetch()}
-                    />
+                  ) : !selectedAnalysis && detailQuery.isError ? (
+                    detailQuery.trackingStatus.kind === 'transient_error' &&
+                    isActiveAnalysisState(selectedListRun?.state) ? (
+                      <div
+                        role="status"
+                        className="space-y-2 rounded-[var(--dg-radius-md)] border border-[var(--dg-warning-border)] bg-[var(--dg-warning-bg)]/35 p-4 text-[12px]"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="flex items-center gap-1.5 font-semibold text-[var(--dg-text-primary)]">
+                            <WifiOff
+                              aria-hidden="true"
+                              className="h-4 w-4 text-[var(--dg-warning)]"
+                            />
+                            Communication temporarily unavailable — reconnecting automatically{' '}
+                            {formatRetrySeconds(detailQuery.trackingStatus.nextRetryMs)}
+                          </p>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            disabled={detailQuery.isFetching}
+                            onClick={() => void detailQuery.retryTracking()}
+                          >
+                            <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />
+                            Retry now
+                          </Button>
+                        </div>
+                        <p className="text-[var(--dg-text-secondary)]">
+                          Last known status from list:{' '}
+                          <span className="font-mono">{selectedListRun?.state}</span>. A temporary
+                          connection problem does not mean the analysis failed on the backend.
+                        </p>
+                      </div>
+                    ) : (
+                      <ErrorState
+                        title="Could not load analysis details"
+                        error={detailQuery.error}
+                        onRetry={() => void detailQuery.retryTracking()}
+                      />
+                    )
                   ) : !selectedAnalysis ? null : (
                     <div className="space-y-3 rounded-[var(--dg-radius-md)] border border-[var(--dg-border-subtle)] bg-[var(--dg-bg-canvas)] p-4 text-[12px]">
+                      {/* Non-destructive live tracking status indicator preserving last known valid state */}
+                      {detailQuery.trackingStatus.kind === 'transient_error' && (
+                        <div
+                          role="status"
+                          aria-live="polite"
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--dg-radius-md)] border border-[var(--dg-warning-border)] bg-[var(--dg-warning-bg)]/35 p-2.5 text-[12px]"
+                        >
+                          <div className="flex items-start gap-2">
+                            <WifiOff
+                              aria-hidden="true"
+                              className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--dg-warning)]"
+                            />
+                            <div>
+                              <p className="font-medium text-[var(--dg-text-primary)]">
+                                Live updates temporarily unavailable — showing last known state (
+                                {selectedAnalysis.state})
+                              </p>
+                              <p className="text-[11px] text-[var(--dg-text-secondary)]">
+                                Reconnecting automatically{' '}
+                                {formatRetrySeconds(detailQuery.trackingStatus.nextRetryMs)} (attempt{' '}
+                                {detailQuery.trackingStatus.consecutiveFailures}). Communication
+                                errors do not indicate that the analysis failed.
+                              </p>
+                            </div>
+                          </div>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            disabled={detailQuery.isFetching}
+                            onClick={() => void detailQuery.retryTracking()}
+                          >
+                            <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />
+                            Retry now
+                          </Button>
+                        </div>
+                      )}
+
+                      {detailQuery.trackingStatus.kind === 'definitive_error' && (
+                        <div
+                          role="alert"
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--dg-radius-md)] border border-[var(--dg-danger-border)] bg-[var(--dg-danger-bg)]/35 p-2.5 text-[12px]"
+                        >
+                          <div>
+                            <p className="font-medium text-[var(--dg-text-primary)]">
+                              Automatic status polling stopped — unable to refresh analysis
+                            </p>
+                            <p className="text-[11px] text-[var(--dg-text-secondary)]">
+                              {detailQuery.trackingStatus.error instanceof Error
+                                ? detailQuery.trackingStatus.error.message
+                                : 'Non-retryable tracking error.'}{' '}
+                              Showing the last known state ({selectedAnalysis.state}).
+                            </p>
+                          </div>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            disabled={detailQuery.isFetching}
+                            onClick={() => void detailQuery.retryTracking()}
+                          >
+                            <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />
+                            Retry tracking
+                          </Button>
+                        </div>
+                      )}
+
                       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--dg-border-subtle)] pb-3">
                         <div className="flex flex-wrap items-center gap-2">
                           <Badge tone={analysisStateTone(selectedAnalysis.state)} mono>

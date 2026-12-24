@@ -30,6 +30,28 @@ interface BackendProblemBody {
   error?: string;
 }
 
+export function parseRetryAfterMs(
+  headerValue: string | null | undefined,
+  nowMs: number = Date.now(),
+): number | undefined {
+  if (!headerValue) {
+    return undefined;
+  }
+  const trimmed = headerValue.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+  if (/^\d+(\.\d+)?$/.test(trimmed)) {
+    const seconds = Number(trimmed);
+    return Number.isFinite(seconds) && seconds >= 0 ? Math.round(seconds * 1_000) : undefined;
+  }
+  const parsedDate = Date.parse(trimmed);
+  if (Number.isFinite(parsedDate)) {
+    return Math.max(0, parsedDate - nowMs);
+  }
+  return undefined;
+}
+
 export class HttpClient {
   private readonly baseUrl: string;
   private readonly defaultTimeoutMs: number;
@@ -111,6 +133,7 @@ export class HttpClient {
     if (!response.ok) {
       const problem = await this.safeParseJson<BackendProblemBody>(response);
       const kind = classifyHttpStatus(response.status);
+      const retryAfterMs = parseRetryAfterMs(response.headers?.get?.('retry-after'));
       const message =
         problem?.detail ||
         problem?.message ||
@@ -134,7 +157,9 @@ export class HttpClient {
         traceId: typeof problem?.traceId === 'string' ? problem.traceId : undefined,
         fieldErrors,
         message,
+        retryAfterMs,
         retryable:
+          kind === 'BACKEND_UNAVAILABLE' ||
           kind === 'SERVER_ERROR' ||
           kind === 'DEPENDENCY_UNAVAILABLE' ||
           kind === 'RATE_LIMITED',
