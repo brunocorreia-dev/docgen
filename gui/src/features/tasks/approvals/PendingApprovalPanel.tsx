@@ -45,14 +45,14 @@ function operationFileTone(action: OperationFile['action']): NonNullable<BadgePr
  * applying subtle line-level styling for hunk headers (`@@`), additions (`+`), and removals (`-`).
  */
 function UnifiedDiffBlock({ diff }: { diff: FileDiff }) {
-  if (!diff.diff) {
+  if (!diff.diff || diff.diff.trim().length === 0) {
     return (
       <div className="rounded-[var(--dg-radius-md)] border border-[var(--dg-border-subtle)] bg-[var(--dg-bg-canvas)] p-3 text-[12px] text-[var(--dg-text-muted)]">
         <p className="font-mono text-[11px] font-semibold text-[var(--dg-text-primary)]">
           {diff.path}
         </p>
         <p className="mt-1">
-          No textual diff lines returned for this file (for example, a new empty file).
+          No textual diff lines returned for this empty file (0 lines added, 0 lines removed).
         </p>
       </div>
     );

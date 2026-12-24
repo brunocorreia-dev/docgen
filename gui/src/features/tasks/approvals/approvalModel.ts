@@ -145,7 +145,10 @@ export function computeOperationContentFingerprint(op: TaskOperationDetail): str
  * - `CHANGE_SET` only creates/modifies files (`CREATE` | `MODIFY`); `DELETE` must be standalone.
  * - `DELETION` only deletes files (`DELETE`).
  * - `diffs[]` must exist, contain one entry per item in `files[]`, in the exact same order,
- *   with matching `path` and string `diff` (where `diff === ""` is valid for an empty file).
+ *   with matching `path` and string `diff`.
+ * - Empty or whitespace-only `diff` text is permitted only when `added === 0 && removed === 0`
+ *   (legitimate empty file creation or deletion). Any positive line counter requires non-empty
+ *   unified diff content so the user can review the actual changes before authorizing.
  *
  * Returns a safe, non-sensitive explanation string when invalid, or `null` when valid.
  */
@@ -196,6 +199,12 @@ export function validateFileOperationIntegrity(op: TaskOperationDetail): string 
     }
     if (diffEntry.path !== expectedFile.path) {
       return `${label} Operation #${op.number} has mismatched diff ordering or paths: entry #${i + 1} is for "${diffEntry.path}" instead of expected file "${expectedFile.path}". Reload the operation before deciding.`;
+    }
+    if (
+      (expectedFile.added > 0 || expectedFile.removed > 0) &&
+      diffEntry.diff.trim().length === 0
+    ) {
+      return `${label} Operation #${op.number} reports line changes (+${expectedFile.added}/-${expectedFile.removed}) for "${expectedFile.path}", but its diff content is empty and cannot be reviewed. Reload the operation before deciding.`;
     }
   }
 

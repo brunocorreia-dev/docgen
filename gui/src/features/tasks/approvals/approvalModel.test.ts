@@ -4,6 +4,7 @@ import {
   evaluateApprovalReadiness,
   getApprovalCopy,
   isApprovalTargetStale,
+  validateFileOperationIntegrity,
   type ApprovalWorkspaceContext,
   type OperationQuerySnapshot,
 } from './approvalModel';
@@ -465,3 +466,180 @@ describe('approvalModel — P2-02 accurate communication for pre-approved comman
     }
   });
 });
+
+describe('approvalModel — P2-03 empty diff text with positive line counters', () => {
+  it('1. blocks CREATE of non-empty file (added=5, removed=0) when diff text is empty', () => {
+    const op = makeOp({
+      files: [{ action: 'CREATE', path: 'src/NewFilter.java', added: 5, removed: 0 }],
+      diffs: [{ path: 'src/NewFilter.java', diff: '' }],
+    });
+    expect(validateFileOperationIntegrity(op)).toMatch(
+      /\+5\/-0.*src\/NewFilter\.java.*diff content is empty/i,
+    );
+    expect(evaluateApprovalReadiness(makeTask(), loadedOp(op), WS_CTX).status).toBe(
+      'INCONSISTENT_OPERATION',
+    );
+  });
+
+  it('2. blocks MODIFY with added > 0 (added=1, removed=0) and empty diff text', () => {
+    const op = makeOp({
+      files: [{ action: 'MODIFY', path: 'src/App.java', added: 1, removed: 0 }],
+      diffs: [{ path: 'src/App.java', diff: '' }],
+    });
+    expect(validateFileOperationIntegrity(op)).toMatch(/\+1\/-0.*src\/App\.java/i);
+    expect(evaluateApprovalReadiness(makeTask(), loadedOp(op), WS_CTX).status).toBe(
+      'INCONSISTENT_OPERATION',
+    );
+  });
+
+  it('3. blocks MODIFY with removed > 0 (added=0, removed=1) and empty diff text', () => {
+    const op = makeOp({
+      files: [{ action: 'MODIFY', path: 'src/App.java', added: 0, removed: 1 }],
+      diffs: [{ path: 'src/App.java', diff: '' }],
+    });
+    expect(validateFileOperationIntegrity(op)).toMatch(/\+0\/-1.*src\/App\.java/i);
+    expect(evaluateApprovalReadiness(makeTask(), loadedOp(op), WS_CTX).status).toBe(
+      'INCONSISTENT_OPERATION',
+    );
+  });
+
+  it('4. blocks MODIFY with added > 0 and removed > 0 (added=3, removed=2) and empty diff text', () => {
+    const op = makeOp({
+      files: [{ action: 'MODIFY', path: 'src/App.java', added: 3, removed: 2 }],
+      diffs: [{ path: 'src/App.java', diff: '' }],
+    });
+    expect(validateFileOperationIntegrity(op)).toMatch(/\+3\/-2.*src\/App\.java/i);
+    expect(evaluateApprovalReadiness(makeTask(), loadedOp(op), WS_CTX).status).toBe(
+      'INCONSISTENT_OPERATION',
+    );
+  });
+
+  it('5. blocks DELETION with removed > 0 (added=0, removed=10) and empty diff text', () => {
+    const op = makeOp({
+      kind: 'DELETION',
+      files: [{ action: 'DELETE', path: 'src/Legacy.java', added: 0, removed: 10 }],
+      diffs: [{ path: 'src/Legacy.java', diff: '' }],
+    });
+    expect(validateFileOperationIntegrity(op)).toMatch(/\+0\/-10.*src\/Legacy\.java/i);
+    expect(evaluateApprovalReadiness(makeTask(), loadedOp(op), WS_CTX).status).toBe(
+      'INCONSISTENT_OPERATION',
+    );
+  });
+
+  it('6. allows legitimate CREATE of an empty file (added=0, removed=0, diff="")', () => {
+    const op = makeOp({
+      files: [{ action: 'CREATE', path: 'src/.gitkeep', added: 0, removed: 0 }],
+      diffs: [{ path: 'src/.gitkeep', diff: '' }],
+    });
+    expect(validateFileOperationIntegrity(op)).toBeNull();
+    expect(evaluateApprovalReadiness(makeTask(), loadedOp(op), WS_CTX).status).toBe('READY');
+  });
+
+  it('7. allows legitimate DELETION of an empty file (added=0, removed=0, diff="")', () => {
+    const op = makeOp({
+      kind: 'DELETION',
+      files: [{ action: 'DELETE', path: 'src/.gitkeep', added: 0, removed: 0 }],
+      diffs: [{ path: 'src/.gitkeep', diff: '' }],
+    });
+    expect(validateFileOperationIntegrity(op)).toBeNull();
+    expect(evaluateApprovalReadiness(makeTask(), loadedOp(op), WS_CTX).status).toBe('READY');
+  });
+
+  it('8. allows valid CREATE, MODIFY, and DELETION operations with matching unified diff text', () => {
+    const createOp = makeOp({
+      files: [{ action: 'CREATE', path: 'src/New.java', added: 5, removed: 0 }],
+      diffs: [{ path: 'src/New.java', diff: '@@ -0,0 +1,5 @@\n+class New {}\n' }],
+    });
+    const modifyOp = makeOp({
+      files: [{ action: 'MODIFY', path: 'src/App.java', added: 3, removed: 2 }],
+      diffs: [{ path: 'src/App.java', diff: '@@ -1,2 +1,3 @@\n-old\n+new\n' }],
+    });
+    const deleteOp = makeOp({
+      kind: 'DELETION',
+      files: [{ action: 'DELETE', path: 'src/Old.java', added: 0, removed: 10 }],
+      diffs: [{ path: 'src/Old.java', diff: '@@ -1,10 +0,0 @@\n-class Old {}\n' }],
+    });
+
+    expect(evaluateApprovalReadiness(makeTask(), loadedOp(createOp), WS_CTX).status).toBe('READY');
+    expect(evaluateApprovalReadiness(makeTask(), loadedOp(modifyOp), WS_CTX).status).toBe('READY');
+    expect(evaluateApprovalReadiness(makeTask(), loadedOp(deleteOp), WS_CTX).status).toBe('READY');
+  });
+
+  it('9. blocks the entire multi-file operation when even a single file has positive counters and empty diff', () => {
+    const op = makeOp({
+      files: [
+        { action: 'CREATE', path: 'src/Valid.java', added: 2, removed: 0 },
+        { action: 'MODIFY', path: 'src/MissingContent.java', added: 1, removed: 1 },
+      ],
+      diffs: [
+        { path: 'src/Valid.java', diff: '@@ -0,0 +1,2 @@\n+class Valid {}\n' },
+        { path: 'src/MissingContent.java', diff: '' },
+      ],
+    });
+    expect(validateFileOperationIntegrity(op)).toMatch(/src\/MissingContent\.java/i);
+    expect(evaluateApprovalReadiness(makeTask(), loadedOp(op), WS_CTX).status).toBe(
+      'INCONSISTENT_OPERATION',
+    );
+  });
+
+  it('10. blocks whitespace-only diff text without unified diff markers when counters are positive', () => {
+    const op = makeOp({
+      files: [{ action: 'MODIFY', path: 'src/App.java', added: 1, removed: 0 }],
+      diffs: [{ path: 'src/App.java', diff: '   \n\t  \n' }],
+    });
+    expect(validateFileOperationIntegrity(op)).toMatch(/diff content is empty/i);
+    expect(evaluateApprovalReadiness(makeTask(), loadedOp(op), WS_CTX).status).toBe(
+      'INCONSISTENT_OPERATION',
+    );
+  });
+
+  it('11. preserves legitimate unified diffs whose added or removed lines are blank or whitespace', () => {
+    const blankLineDiff = makeOp({
+      files: [{ action: 'MODIFY', path: 'src/App.java', added: 1, removed: 1 }],
+      diffs: [{ path: 'src/App.java', diff: '@@ -1,1 +1,1 @@\n-   \n+\n' }],
+    });
+    expect(validateFileOperationIntegrity(blankLineDiff)).toBeNull();
+    expect(evaluateApprovalReadiness(makeTask(), loadedOp(blankLineDiff), WS_CTX).status).toBe(
+      'READY',
+    );
+  });
+
+  it('12. invalidates an open confirmation when a valid operation becomes empty-diff inconsistent', () => {
+    const task = makeTask();
+    const validOp = makeOp({
+      files: [{ action: 'MODIFY', path: 'src/App.java', added: 1, removed: 1 }],
+      diffs: [{ path: 'src/App.java', diff: '@@ -1,1 +1,1 @@\n-old\n+new\n' }],
+    });
+    const initial = evaluateApprovalReadiness(task, loadedOp(validOp), WS_CTX);
+    expect(initial.status).toBe('READY');
+    if (initial.status !== 'READY') return;
+
+    const brokenOp = makeOp({
+      files: [{ action: 'MODIFY', path: 'src/App.java', added: 1, removed: 1 }],
+      diffs: [{ path: 'src/App.java', diff: '' }],
+    });
+    const stale = isApprovalTargetStale(initial.target, task, loadedOp(brokenOp), WS_CTX);
+    expect(stale.stale).toBe(true);
+    if (stale.stale) {
+      expect(stale.reason).toMatch(/diff content is empty/i);
+    }
+  });
+
+  it('13. recovers cleanly to READY once a subsequent fetch returns valid diff content', () => {
+    const task = makeTask();
+    const inconsistentOp = makeOp({
+      files: [{ action: 'MODIFY', path: 'src/App.java', added: 2, removed: 1 }],
+      diffs: [{ path: 'src/App.java', diff: '' }],
+    });
+    expect(evaluateApprovalReadiness(task, loadedOp(inconsistentOp), WS_CTX).status).toBe(
+      'INCONSISTENT_OPERATION',
+    );
+
+    const recoveredOp = makeOp({
+      files: [{ action: 'MODIFY', path: 'src/App.java', added: 2, removed: 1 }],
+      diffs: [{ path: 'src/App.java', diff: '@@ -1,1 +1,2 @@\n-old\n+new1\n+new2\n' }],
+    });
+    expect(evaluateApprovalReadiness(task, loadedOp(recoveredOp), WS_CTX).status).toBe('READY');
+  });
+});
+

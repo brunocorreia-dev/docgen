@@ -1102,7 +1102,7 @@ describe('Task approvals — Round 2 regressions: diff integrity (P1-01), task i
       await screen.findByText(/Pending File Changes Approval — Operation #9/i),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/No textual diff lines returned for this file/i),
+      screen.getByText(/No textual diff lines returned for this empty file/i),
     ).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /^approve file changes$/i }));
@@ -1501,4 +1501,225 @@ describe('Task approvals — Round 2 regressions: diff integrity (P1-01), task i
     ).toBeInTheDocument();
   });
 });
+
+describe('Task approvals — P2-03 empty diff text with positive line counters', () => {
+  it('blocks MODIFY with positive counters (+1/-1) and empty diff, never calls approveTask, and recovers after Reload Operation Details', async () => {
+    const user = userEvent.setup();
+    const approveTask = vi.fn().mockResolvedValue({
+      data: makeTask({ status: 'EXECUTING', pendingApproval: null }),
+      source: 'live',
+    });
+    const task = makeTask({
+      pendingApproval: { kind: 'OPERATION', version: 1, requestedAt: '2026-12-22T15:03:45Z' },
+    });
+    const brokenOp = makeOperation({
+      number: 1,
+      files: [{ action: 'MODIFY', path: 'src/App.java', added: 1, removed: 1 }],
+      diffs: [{ path: 'src/App.java', diff: '' }],
+    });
+    const validOp = makeOperation({
+      number: 1,
+      files: [{ action: 'MODIFY', path: 'src/App.java', added: 1, removed: 1 }],
+      diffs: [{ path: 'src/App.java', diff: '@@ -1,1 +1,1 @@\n-old\n+new\n' }],
+    });
+
+    const getTaskOperation = vi
+      .fn()
+      .mockResolvedValueOnce({ data: brokenOp, source: 'live' })
+      .mockResolvedValue({ data: validOp, source: 'live' });
+
+    const client = createStubLiveClient({
+      getTask: vi.fn().mockResolvedValue({ data: task, source: 'live' }),
+      listTaskActivity: vi.fn().mockResolvedValue({ data: [], source: 'live' }),
+      listTaskReviews: vi.fn().mockResolvedValue({ data: [], source: 'live' }),
+      getTaskOperation,
+      approveTask,
+    });
+
+    renderTaskDetail(client);
+
+    expect(
+      await screen.findByText(/Incomplete or Inconsistent Operation Details \(#1\) — Approval Blocked/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/reports line changes \(\+1\/-1\) for "src\/App\.java", but its diff content is empty/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/empty file/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /approve operation/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /reject operation/i })).toBeDisabled();
+    expect(approveTask).not.toHaveBeenCalled();
+
+    // Recover via Reload Operation Details
+    await user.click(screen.getByRole('button', { name: /reload operation details/i }));
+    expect(
+      await screen.findByText(/Pending File Changes Approval — Operation #1/i),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /^approve file changes$/i }));
+    const dialog = screen.getByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: /^approve file changes$/i }));
+
+    await waitFor(() => {
+      expect(approveTask).toHaveBeenCalledWith(TASK_ID, { kind: 'OPERATION', version: 1 });
+    });
+  });
+
+  it('blocks DELETION with removed > 0 and empty diff and never calls approveTask', async () => {
+    const approveTask = vi.fn();
+    const task = makeTask({
+      pendingApproval: { kind: 'OPERATION', version: 2, requestedAt: '2026-12-22T15:03:45Z' },
+    });
+    const op = makeOperation({
+      number: 2,
+      kind: 'DELETION',
+      files: [{ action: 'DELETE', path: 'src/Legacy.java', added: 0, removed: 10 }],
+      diffs: [{ path: 'src/Legacy.java', diff: '' }],
+    });
+
+    const client = createStubLiveClient({
+      getTask: vi.fn().mockResolvedValue({ data: task, source: 'live' }),
+      listTaskActivity: vi.fn().mockResolvedValue({ data: [], source: 'live' }),
+      listTaskReviews: vi.fn().mockResolvedValue({ data: [], source: 'live' }),
+      getTaskOperation: vi.fn().mockResolvedValue({ data: op, source: 'live' }),
+      approveTask,
+    });
+
+    renderTaskDetail(client);
+
+    expect(
+      await screen.findByText(/Incomplete or Inconsistent Operation Details \(#2\) — Approval Blocked/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/reports line changes \(\+0\/-10\) for "src\/Legacy\.java", but its diff content is empty/i),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /approve operation/i })).toBeDisabled();
+    expect(approveTask).not.toHaveBeenCalled();
+  });
+
+  it('allows legitimate DELETION of an empty file (added=0, removed=0, diff="")', async () => {
+    const user = userEvent.setup();
+    const approveTask = vi.fn().mockResolvedValue({
+      data: makeTask({ status: 'EXECUTING', pendingApproval: null }),
+      source: 'live',
+    });
+    const task = makeTask({
+      pendingApproval: { kind: 'OPERATION', version: 3, requestedAt: '2026-12-22T15:03:45Z' },
+    });
+    const op = makeOperation({
+      number: 3,
+      kind: 'DELETION',
+      files: [{ action: 'DELETE', path: 'src/.gitkeep', added: 0, removed: 0 }],
+      diffs: [{ path: 'src/.gitkeep', diff: '' }],
+    });
+
+    const client = createStubLiveClient({
+      getTask: vi.fn().mockResolvedValue({ data: task, source: 'live' }),
+      listTaskActivity: vi.fn().mockResolvedValue({ data: [], source: 'live' }),
+      listTaskReviews: vi.fn().mockResolvedValue({ data: [], source: 'live' }),
+      getTaskOperation: vi.fn().mockResolvedValue({ data: op, source: 'live' }),
+      approveTask,
+    });
+
+    renderTaskDetail(client);
+
+    expect(
+      await screen.findByText(/Pending File Deletion Approval — Operation #3/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/No textual diff lines returned for this empty file/i),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /^approve file deletion$/i }));
+    const dialog = screen.getByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: /^approve file deletion$/i }));
+
+    await waitFor(() => {
+      expect(approveTask).toHaveBeenCalledWith(TASK_ID, { kind: 'OPERATION', version: 3 });
+    });
+  });
+
+  it('blocks entire multi-file CHANGE_SET when one file has whitespace-only diff with positive counters', async () => {
+    const approveTask = vi.fn();
+    const task = makeTask({
+      pendingApproval: { kind: 'OPERATION', version: 4, requestedAt: '2026-12-22T15:03:45Z' },
+    });
+    const op = makeOperation({
+      number: 4,
+      files: [
+        { action: 'CREATE', path: 'src/LoginFilter.java', added: 2, removed: 0 },
+        { action: 'MODIFY', path: 'src/App.java', added: 3, removed: 2 },
+      ],
+      diffs: [
+        { path: 'src/LoginFilter.java', diff: '@@ -0,0 +1,2 @@\n+class LoginFilter {}\n' },
+        { path: 'src/App.java', diff: '   \n\t  ' },
+      ],
+    });
+
+    const client = createStubLiveClient({
+      getTask: vi.fn().mockResolvedValue({ data: task, source: 'live' }),
+      listTaskActivity: vi.fn().mockResolvedValue({ data: [], source: 'live' }),
+      listTaskReviews: vi.fn().mockResolvedValue({ data: [], source: 'live' }),
+      getTaskOperation: vi.fn().mockResolvedValue({ data: op, source: 'live' }),
+      approveTask,
+    });
+
+    renderTaskDetail(client);
+
+    expect(
+      await screen.findByText(/Incomplete or Inconsistent Operation Details \(#4\) — Approval Blocked/i),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/src\/App\.java.*diff content is empty/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /approve operation/i })).toBeDisabled();
+    expect(approveTask).not.toHaveBeenCalled();
+  });
+
+  it('invalidates an open confirmation dialog when a valid operation receives empty diff text for positive counters on refetch', async () => {
+    const user = userEvent.setup();
+    const approveTask = vi.fn();
+    const task = makeTask({
+      pendingApproval: { kind: 'OPERATION', version: 1, requestedAt: '2026-12-22T15:03:45Z' },
+    });
+    const validOp = makeOperation({
+      number: 1,
+      files: [{ action: 'MODIFY', path: 'src/App.java', added: 1, removed: 1 }],
+      diffs: [{ path: 'src/App.java', diff: '@@ -1,1 +1,1 @@\n-old\n+new\n' }],
+    });
+    const brokenOp = makeOperation({
+      number: 1,
+      files: [{ action: 'MODIFY', path: 'src/App.java', added: 1, removed: 1 }],
+      diffs: [{ path: 'src/App.java', diff: '' }],
+    });
+
+    const getTaskOperation = vi
+      .fn()
+      .mockResolvedValueOnce({ data: validOp, source: 'live' })
+      .mockResolvedValue({ data: brokenOp, source: 'live' });
+
+    const client = createStubLiveClient({
+      getTask: vi.fn().mockResolvedValue({ data: task, source: 'live' }),
+      listTaskActivity: vi.fn().mockResolvedValue({ data: [], source: 'live' }),
+      listTaskReviews: vi.fn().mockResolvedValue({ data: [], source: 'live' }),
+      getTaskOperation,
+      approveTask,
+    });
+
+    const { queryClient } = renderTaskDetail(client);
+
+    await user.click(await screen.findByRole('button', { name: /^approve file changes$/i }));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByRole('button', { name: /^approve file changes$/i })).toBeEnabled();
+
+    await queryClient.invalidateQueries({ queryKey: ['task-operation', TASK_ID, 1] });
+
+    await waitFor(() => {
+      expect(
+        within(dialog).getByText(/Pending approval changed — confirmation blocked/i),
+      ).toBeInTheDocument();
+      expect(within(dialog).getByText(/diff content is empty/i)).toBeInTheDocument();
+    });
+    expect(within(dialog).getByRole('button', { name: /^approve file changes$/i })).toBeDisabled();
+    expect(approveTask).not.toHaveBeenCalled();
+  });
+});
+
 
