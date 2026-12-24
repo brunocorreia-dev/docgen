@@ -388,14 +388,15 @@ no meio da execução e retomada.
 ### B8 — Serviços Python
 
 **Em planejamento.** O [plano de avaliação](b8-evaluation-plan.md) (D-50, proposta) divide a fase em três
-entregas: medir (B8.1), melhorar (B8.2) e expor modelos e configurações na API (B8.3).
+entregas: medir (B8.1), melhorar (B8.2) e expor modelos e configurações na API (B8.3). Os critérios de cada
+uma estão na [seção 3](b8-evaluation-plan.md#3-entregas) do plano. Nenhuma começa antes da aprovação do autor.
 
 | Tarefa | Entrega |
 |---|---|
 | B8-T1 | Revisão das pipelines `/v1/agents/<papel>/step`, que nascem na B7 com cada agente (D-47): prompts ajustados com modelos reais. |
 | B8-T2 | Contrato `engine-api` (versão MINOR ou `v2`) com exemplos testados nos dois lados. |
 | B8-T3 | Timeouts, indisponibilidade e reinício revisados para sessões longas de agentes. |
-| B8-T4 | Avaliação com modelos locais (tamanhos recomendados, taxa de planos válidos) registrada em documento. |
+| B8-T4 | Avaliação com modelos locais registrada em documento: tarefas certas, classe de cada modelo, hardware medido e tempos. A taxa de planos válidos, prevista antes, não mostra se a tarefa foi resolvida. |
 
 ### B9 — Integrações e B10 — Estabilização
 

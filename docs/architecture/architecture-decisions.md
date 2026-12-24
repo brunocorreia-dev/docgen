@@ -41,7 +41,7 @@ Este documento continua a numeração do [registro de decisões](../arquitetura/
 | [D-47](#d-47) | Laço dos agentes e Planner | Passo único e sem estado na engine; ferramentas só de leitura com um argumento; Orchestrator reage às decisões do usuário; contexto refeito, não guardado | Não (detalha D-37, D-38 e D-42) | Fase B7 | **Decisão de implementação (2026-12-22)** |
 | [D-48](#d-48) | Execução de um plano e comandos | Edições por trecho; uma aprovação por operação, remoção à parte; aplicação tudo ou nada; comandos declarados só pela CLI; replanejar como saída do conflito | Não (detalha D-35, D-36 e D-42) | Fase B7 | **Decisão de implementação (2026-12-22)** |
 | [D-49](#d-49) | Revisão, correção, documentação e memória | Correção e documentação viram etapas próprias; corrigir pede aprovação; veredito calculado pelo Java; agente auxiliar que falha não derruba a tarefa; relatório determinístico, notas só como proposta | Não (detalha D-37, D-38, D-45 e D-48) | Fase B7.3 | **Decisão de implementação (2026-12-22)** |
-| [D-50](#d-50) | Avaliação com modelos reais | Medir antes de mudar prompts; sucesso = testes ocultos passam; casos reservados; aprovação automática só no avaliador, em contêiner | Não (detalha D-47) | Fase B8 | **Proposta (2026-12-24)** |
+| [D-50](#d-50) | Avaliação com modelos reais | Medir antes de mudar prompts; sucesso = verificações ocultas passam; estado novo a cada execução; classificação em ordem, sem lacunas; casos reservados; aprovação automática só no avaliador | Não (detalha D-47) | Fase B8 | **Proposta (2026-12-24)** |
 
 ---
 
@@ -744,24 +744,37 @@ Este documento continua a numeração do [registro de decisões](../arquitetura/
 
 - **Contexto:** até a B7, só o provedor falso rodou. Um piloto em 2026-12-24 mostrou um plano válido pelo
   esquema e inútil, uma alteração correta e uma tarefa perdida por formato. A B8-T4 previa medir a "taxa de
-  planos válidos", que não diria se o DocGen resolve o que foi pedido.
+  planos válidos", que não diria se o DocGen resolve o que foi pedido. Uma revisão independente da 1ª versão
+  desta proposta apontou cinco problemas de método, corrigidos na 2ª.
 - **Proposta:** o [plano de avaliação](../implementation/b8-evaluation-plan.md). Em resumo:
-  1. **Três entregas:** medir (B8.1), melhorar (B8.2) e expor na API (B8.3). Nenhum prompt muda antes da
+  1. **Três entregas:** medir (B8.1), melhorar (B8.2) e expor na API (B8.3). Nada do produto muda antes da
      linha de base.
-  2. **Métrica principal: tarefa certa.** Testes ocultos passam, nada fora do permitido mudou e ninguém
-     corrigiu. As métricas por agente explicam onde falhou.
-  3. **Casos reservados,** que não servem para ajustar prompts, e critérios de recomendação fixados antes
-     de medir.
-  4. **A aprovação automática fica no avaliador,** que só roda em contêiner descartável, com repositórios
-     próprios. O produto não ganha um modo sem aprovação.
+  2. **Métrica principal: tarefa certa.** A tarefa chega a `COMPLETED`, as verificações ocultas e os testes
+     originais passam, nada fora do permitido mudou e ninguém corrigiu.
+  3. **Cada execução começa do zero:** repositório, pasta de dados e memória novos. O avaliador lê o estado
+     inicial, e o primeiro pedido ao modelo tem de ser idêntico em todas as repetições do caso.
+  4. **Duas linhas de base.** A do produto só observa, e registra a semente como desconhecida. A controlada, bem
+     menor, fixa temperatura, semente e raciocínio num relé entre a engine e o Ollama. O produto não muda.
+  5. **Classificação em ordem, sem lacunas:** Evidência insuficiente; Recomendado (70% de tarefas certas e 95%
+     de conformidade); Experimental (40% e 90%); Não recomendado. A unidade da estatística é o caso, não a
+     execução. Toda classe é provisória e vale só para o hardware medido.
+  6. **Quatro casos reservados,** que só rodam com modelo real no fim da B8.2, uma vez.
+  7. **A aprovação automática fica no avaliador.** O código avaliado roda sem rede, com repositórios próprios, e
+     as verificações ocultas rodam depois, em outro ambiente. O produto não ganha um modo sem aprovação.
+  8. **Avaliação progressiva:** fumaça, triagem e só então a matriz completa, com um finalista.
 - **O que foi avaliado e não escolhido:**
-  - Um modelo maior como juiz: erra junto com o avaliado, e os testes ocultos respondem melhor.
+  - Um modelo maior como juiz: erra junto com o avaliado, e as verificações ocultas respondem melhor.
   - Um benchmark público, como o SWE-bench: os repositórios são grandes demais para modelos locais em CPU,
     e os modelos podem já ter visto as soluções.
   - Avaliar só as rotas da engine: mais barato, mas não mede o que o usuário recebe.
-- **Custo:** horas de CPU por modelo, e casos que precisam ser mantidos. Com 12 tarefas, só diferenças
-  grandes entre modelos aparecem.
-- **Situação:** proposta, aguarda a decisão do autor.
+  - Um invólucro da engine para controlar os parâmetros: veria o token interno e não controlaria o raciocínio,
+    que não está no contrato.
+  - As duas linhas de base completas: dobram o custo da medição com pouca informação nova, porque a semente
+    deixa de parear as execuções quando o prompt muda.
+- **Custo:** de 21 a 31 horas de máquina no caminho mínimo, *estimadas* pelo piloto, e casos que precisam ser
+  mantidos. Com 12 casos, só diferenças grandes entre modelos aparecem, e nem sempre.
+- **Situação:** proposta, 2ª versão (2026-12-24). Aguarda o autor, com as
+  [decisões que faltam](../implementation/b8-evaluation-plan.md#15-decisões-do-autor).
 
 ---
 
