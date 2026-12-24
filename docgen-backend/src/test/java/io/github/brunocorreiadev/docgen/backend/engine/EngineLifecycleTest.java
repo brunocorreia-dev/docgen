@@ -42,7 +42,7 @@ class EngineLifecycleTest {
   @Test
   void startsAndAnswersAuthenticatedRequests() {
     try (EngineProcessManager engine =
-        new EngineProcessManager(TestEngines.properties(TestEngines.pythonEngine()))) {
+        TestEngines.manager(TestEngines.properties(TestEngines.pythonEngine()))) {
       EngineStatus status = engine.start();
 
       assertThat(status.state()).isEqualTo(State.AVAILABLE);
@@ -56,7 +56,7 @@ class EngineLifecycleTest {
   void restartsAfterACrashOnANewProcess() {
     List<State> seen = new CopyOnWriteArrayList<>();
     try (EngineProcessManager engine =
-        new EngineProcessManager(TestEngines.properties(TestEngines.pythonEngine()))) {
+        TestEngines.manager(TestEngines.properties(TestEngines.pythonEngine()))) {
       engine.addStatusListener(status -> seen.add(status.state()));
       engine.start();
       long first = engine.pid().orElseThrow();
@@ -84,7 +84,7 @@ class EngineLifecycleTest {
   @Test
   void givesUpAfterTooManyCrashes() {
     try (EngineProcessManager engine =
-        new EngineProcessManager(
+        TestEngines.manager(
             TestEngines.properties(
                 TestEngines.pythonEngine(), 1, Duration.ofMillis(100), Duration.ofSeconds(30)))) {
       engine.start();
@@ -107,7 +107,7 @@ class EngineLifecycleTest {
   @Test
   void stopLeavesNoProcessBehind() {
     EngineProcessManager engine =
-        new EngineProcessManager(TestEngines.properties(TestEngines.pythonEngine()));
+        TestEngines.manager(TestEngines.properties(TestEngines.pythonEngine()));
     engine.start();
     long pid = engine.pid().orElseThrow();
     List<Long> children =

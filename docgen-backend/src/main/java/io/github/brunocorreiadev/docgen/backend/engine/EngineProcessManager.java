@@ -12,6 +12,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.util.HexFormat;
@@ -62,6 +63,7 @@ public class EngineProcessManager implements AutoCloseable {
   private static final Logger engineLog = LoggerFactory.getLogger("docgen.engine.process");
 
   private final EngineProperties properties;
+  private final Path folder;
   private final Optional<List<String>> command;
   private final SecureRandom random = new SecureRandom();
   private final ScheduledExecutorService restarts =
@@ -91,12 +93,18 @@ public class EngineProcessManager implements AutoCloseable {
   private final AtomicInteger stopsWaiting = new AtomicInteger();
   private volatile Process starting;
 
-  public EngineProcessManager(EngineProperties properties) {
-    this(properties, OperatingSystem.current());
+  /**
+   * @param folder where the engine runs, one of DocGen's own. It would otherwise run in the folder
+   *     DocGen was started in, usually a repository, and a Python started with {@code -m} looks for
+   *     modules there before anywhere else.
+   */
+  public EngineProcessManager(EngineProperties properties, Path folder) {
+    this(properties, folder, OperatingSystem.current());
   }
 
-  EngineProcessManager(EngineProperties properties, OperatingSystem os) {
+  EngineProcessManager(EngineProperties properties, Path folder, OperatingSystem os) {
     this.properties = properties;
+    this.folder = folder;
     this.command = EngineCommand.resolve(properties, os);
     this.status =
         command.isPresent()
@@ -221,6 +229,7 @@ public class EngineProcessManager implements AutoCloseable {
     random.nextBytes(secret);
     String token = HexFormat.of().formatHex(secret);
     ProcessBuilder builder = new ProcessBuilder(command.orElseThrow());
+    builder.directory(folder.toFile());
     Map<String, String> environment = builder.environment();
     environment.keySet().removeIf(EngineProcessManager::isRemovedFromEngineEnvironment);
     Process started;
