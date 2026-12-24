@@ -32,6 +32,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import tools.jackson.core.JacksonException;
@@ -64,6 +65,7 @@ public class EngineProcessManager implements AutoCloseable {
 
   private final EngineProperties properties;
   private final Path folder;
+  private final OperatingSystem os;
   private final Optional<List<String>> command;
   private final SecureRandom random = new SecureRandom();
   private final ScheduledExecutorService restarts =
@@ -99,13 +101,18 @@ public class EngineProcessManager implements AutoCloseable {
    *     modules there before anywhere else.
    */
   public EngineProcessManager(EngineProperties properties, Path folder) {
-    this(properties, folder, OperatingSystem.current());
+    this(properties, folder, OperatingSystem.current(), System::getenv);
   }
 
-  EngineProcessManager(EngineProperties properties, Path folder, OperatingSystem os) {
+  EngineProcessManager(
+      EngineProperties properties,
+      Path folder,
+      OperatingSystem os,
+      UnaryOperator<String> environment) {
     this.properties = properties;
     this.folder = folder;
-    this.command = EngineCommand.resolve(properties, os);
+    this.os = os;
+    this.command = EngineCommand.resolve(properties, os, environment);
     this.status =
         command.isPresent()
             ? EngineStatus.of(State.STOPPED, null)
@@ -234,6 +241,7 @@ public class EngineProcessManager implements AutoCloseable {
     environment.keySet().removeIf(EngineProcessManager::isRemovedFromEngineEnvironment);
     Process started;
     try {
+      EngineCommand.requireFound(command.orElseThrow(), os);
       started = builder.start();
     } catch (IOException e) {
       throw new EngineStartException("engine could not be launched: " + e.getMessage(), e);

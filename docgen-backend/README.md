@@ -203,7 +203,7 @@ funcionando; quem chama a engine recebe `EngineUnavailableException`.
 
 | Propriedade (`docgen.engine.*`) | Padrão | Efeito |
 |---|---|---|
-| `command` | — | Comando da engine, separado por vírgulas (desenvolvimento). Tem precedência sobre `directory`. Um caminho relativo parte da pasta em que o DocGen foi iniciado. |
+| `command` | — | Comando da engine, separado por vírgulas (desenvolvimento). Tem precedência sobre `directory`. Um caminho relativo parte da pasta em que o DocGen foi iniciado. Um nome simples, como `python`, é procurado só no `PATH`; no Windows, com as extensões do `PATHEXT` e sem as entradas vazias ou relativas. |
 | `directory` | — | Pasta com o executável `docgen-engine(.exe)`. O app empacotado a define como `$APPDIR/engine`. |
 | `autostart` | `true` | Inicia a engine junto com a aplicação. |
 | `handshake-timeout` | `30s` | Prazo para a linha de handshake. |

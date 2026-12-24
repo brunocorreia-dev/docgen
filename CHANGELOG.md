@@ -50,6 +50,8 @@ o Java e a engine tem o seu próprio registro em
 - O DocGen não lê mais `application.yml` e `application.properties` da pasta em que é iniciado. Esses
   arquivos são do projeto que está ali, e podiam mudar as configurações do DocGen.
 - A engine roda na pasta de dados do DocGen, e não na pasta em que ele foi iniciado.
+- No Windows, um nome simples no comando da engine (`docgen.engine.command`), como `python`, é
+  procurado só no `PATH`.
 
 ### Limitações conhecidas
 
