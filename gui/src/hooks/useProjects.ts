@@ -50,14 +50,29 @@ export function useRegisterProject() {
   });
 }
 
+export type UpdateProjectMutationVariables =
+  | UpdateProjectInput
+  | { projectId: string; input: UpdateProjectInput };
+
 export function useUpdateProject(projectId: string) {
   const { apiClient } = useWorkspace();
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (input: UpdateProjectInput) => apiClient.updateProject(projectId, input),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['project', projectId] });
+    mutationFn: (variables: UpdateProjectMutationVariables) => {
+      if ('projectId' in variables && 'input' in variables) {
+        return apiClient.updateProject(variables.projectId, variables.input);
+      }
+      return apiClient.updateProject(projectId, variables);
+    },
+    onSuccess: (envelope, variables) => {
+      const targetProjectId =
+        'projectId' in variables && 'input' in variables ? variables.projectId : projectId;
+      queryClient.setQueryData(
+        ['project', targetProjectId, apiClient.mode, apiClient.baseUrl],
+        envelope,
+      );
+      void queryClient.invalidateQueries({ queryKey: ['project', targetProjectId] });
       void queryClient.invalidateQueries({ queryKey: ['projects'] });
       void queryClient.invalidateQueries({ queryKey: ['overview'] });
     },

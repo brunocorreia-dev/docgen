@@ -107,7 +107,7 @@ export function useTaskOperationDetail(
 export type TaskActionPayload =
   | { action: 'approve'; taskId: string; input: TaskApprovalDecisionInput }
   | { action: 'reject'; taskId: string; input: TaskRejectionInput }
-  | { action: 'cancel' | 'resume' | 'replan' | 'debug'; input?: TaskActionInput };
+  | { action: 'cancel' | 'resume' | 'replan' | 'debug'; taskId?: string; input?: TaskActionInput };
 
 export function useTaskExecutions(taskId: string | undefined) {
   const { apiClient } = useWorkspace();
@@ -121,30 +121,32 @@ export function useTaskExecutions(taskId: string | undefined) {
 
 /**
  * Starts execution of an approved task plan (`POST /api/v1/tasks/{taskId}/execute`).
- * Returns the newly created Execution (201) and refreshes task, executions, and overview queries.
+ * Accepts an explicit `overrideTaskId` so confirmed dialogs always target the verified task.
  */
 export function useExecuteTask(taskId: string) {
   const { apiClient } = useWorkspace();
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: () => apiClient.executeTask(taskId),
-    onSuccess: (envelope) => {
+    mutationFn: (overrideTaskId?: string) => apiClient.executeTask(overrideTaskId ?? taskId),
+    onSuccess: (envelope, overrideTaskId) => {
+      const targetId = overrideTaskId ?? taskId;
       queryClient.setQueryData(
         ['execution', envelope.data.id, apiClient.mode, apiClient.baseUrl],
         envelope,
       );
-      void queryClient.invalidateQueries({ queryKey: ['task', taskId] });
+      void queryClient.invalidateQueries({ queryKey: ['task', targetId] });
       void queryClient.invalidateQueries({ queryKey: ['tasks'] });
-      void queryClient.invalidateQueries({ queryKey: ['task-executions', taskId] });
+      void queryClient.invalidateQueries({ queryKey: ['task-executions', targetId] });
       void queryClient.invalidateQueries({ queryKey: ['executions'] });
-      void queryClient.invalidateQueries({ queryKey: ['task-operations', taskId] });
+      void queryClient.invalidateQueries({ queryKey: ['task-operations', targetId] });
       void queryClient.invalidateQueries({ queryKey: ['overview'] });
       void queryClient.invalidateQueries({ queryKey: ['agents'] });
     },
-    onError: (error) => {
+    onError: (error, overrideTaskId) => {
+      const targetId = overrideTaskId ?? taskId;
       if (isApiError(error) && error.kind === 'CONFLICT' && error.code === 'INVALID_STATE') {
-        void queryClient.invalidateQueries({ queryKey: ['task', taskId] });
+        void queryClient.invalidateQueries({ queryKey: ['task', targetId] });
         void queryClient.invalidateQueries({ queryKey: ['tasks'] });
       }
     },
@@ -164,24 +166,24 @@ export function useTaskAction(taskId: string) {
 
   return useMutation({
     mutationFn: (payload: TaskActionPayload) => {
+      const targetId = payload.taskId ?? taskId;
       switch (payload.action) {
         case 'approve':
-          return apiClient.approveTask(payload.taskId, payload.input);
+          return apiClient.approveTask(targetId, payload.input);
         case 'reject':
-          return apiClient.rejectTask(payload.taskId, payload.input);
+          return apiClient.rejectTask(targetId, payload.input);
         case 'cancel':
-          return apiClient.cancelTask(taskId, payload.input);
+          return apiClient.cancelTask(targetId, payload.input);
         case 'resume':
-          return apiClient.resumeTask(taskId, payload.input);
+          return apiClient.resumeTask(targetId, payload.input);
         case 'replan':
-          return apiClient.replanTask(taskId);
+          return apiClient.replanTask(targetId);
         case 'debug':
-          return apiClient.debugTask(taskId);
+          return apiClient.debugTask(targetId);
       }
     },
     onSuccess: (envelope, payload) => {
-      const targetId =
-        payload.action === 'approve' || payload.action === 'reject' ? payload.taskId : taskId;
+      const targetId = payload.taskId ?? taskId;
       queryClient.setQueryData(['task', targetId, apiClient.mode, apiClient.baseUrl], envelope);
       void queryClient.invalidateQueries({ queryKey: ['tasks'] });
       void queryClient.invalidateQueries({ queryKey: ['task', targetId] });
@@ -194,8 +196,7 @@ export function useTaskAction(taskId: string) {
       void queryClient.invalidateQueries({ queryKey: ['agents'] });
     },
     onError: (error, payload) => {
-      const targetId =
-        payload.action === 'approve' || payload.action === 'reject' ? payload.taskId : taskId;
+      const targetId = payload.taskId ?? taskId;
       if (
         isApiError(error) &&
         error.kind === 'CONFLICT' &&
