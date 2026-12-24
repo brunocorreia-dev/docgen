@@ -49,6 +49,8 @@ class FakeAnswer:
     delay: float = 0.0
     """Seconds before the first token, as a model that is reading a long prompt."""
     token_delay: float = 0.0
+    end_delay: float = 0.0
+    """Seconds between the last line and the end of the stream."""
     error: str | None = None
     """Answered in place of the text, with ``status``."""
     status: int = 200
@@ -221,6 +223,7 @@ class FakeOllama:
             if answer.cached_tokens is not None:
                 last["prompt_eval_cached_count"] = answer.cached_tokens
             self._line(client, last)
+            time.sleep(answer.end_delay)
             client.end_stream()
         except ClientGoneError:
             return

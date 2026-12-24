@@ -60,7 +60,9 @@ READ_SIZE = 64 * 1024
 CONNECT_SECONDS = 10.0
 
 Ending = Literal["complete", "client_closed", "cut", "stopped", "unreachable", "error", "refused"]
-"""``client_closed``: the engine gave up. ``cut``: Ollama did. ``stopped``: the evaluator did."""
+"""``client_closed``: the engine gave up. ``cut``: Ollama did. ``stopped``: the evaluator did.
+
+Nobody gives up after the last line. The answer is then ``complete``, whoever leaves first."""
 
 
 @dataclass(frozen=True)
@@ -418,18 +420,26 @@ class Relay:
     ) -> None:
         entered = hashlib.sha256()
         left = hashlib.sha256()
+        whole = False
         client.start_stream(response.status, response.headers.get_content_type())
-        while chunk := response.read1(READ_SIZE):
-            entered.update(chunk)
-            kept += chunk
-            if len(kept) > MAX_RESPONSE:
-                raise http.client.HTTPException("the answer is too large")
-            answer.feed(chunk)
-            passed = self._to_product(chunk)
-            client.write_stream(passed)
-            left.update(passed)
-        client.end_stream()
-        answer.finish()
+        try:
+            while chunk := response.read1(READ_SIZE):
+                entered.update(chunk)
+                kept += chunk
+                if len(kept) > MAX_RESPONSE:
+                    raise http.client.HTTPException("the answer is too large")
+                answer.feed(chunk)
+                passed = self._to_product(chunk)
+                client.write_stream(passed)
+                left.update(passed)
+                whole = answer.last is not None
+            client.end_stream()
+            answer.finish()
+        except (ClientGoneError, OSError, http.client.HTTPException):
+            # The engine reads up to the last line and leaves, maybe before the stream ends. It has
+            # the whole answer, and what happens to the connections from then on changes nothing.
+            if not whole:
+                raise
         record.response_in_sha256 = entered.hexdigest()
         record.response_out_sha256 = left.hexdigest()
 

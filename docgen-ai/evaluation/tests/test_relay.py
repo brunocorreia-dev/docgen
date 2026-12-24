@@ -13,7 +13,7 @@ import pytest
 from conftest import ANSWERS, MODEL, ROUTES, by_agent, relayed
 from docgen_eval.calls import FIXED_MARKER, sha256
 from docgen_eval.fake_ollama import FakeAnswer, FakeModel, FakeOllama, Scripted
-from docgen_eval.httpd import short_name
+from docgen_eval.httpd import ClientGoneError, short_name
 from docgen_eval.journal import Journal
 from docgen_eval.relay import (
     CHAT,
@@ -395,6 +395,60 @@ def test_an_engine_that_gives_up_stops_the_model(tmp_path: Path, settings: Relay
         assert record.ended == "client_closed"
         assert record.wall_ms is not None
         assert record.wall_ms < 2000
+
+
+def test_an_engine_with_the_whole_answer_did_not_give_up(
+    tmp_path: Path, settings: RelaySettings
+) -> None:
+    # The engine leaves at the last line, and the end of the stream may still be on its way.
+    late = dataclasses.replace(VALID, end_delay=0.2)
+    with relayed(tmp_path, settings, Scripted({"planner": [late]})) as (engine, relay, _):
+        event = engine.ask("planner")
+        wait_for(lambda: calls(relay))
+
+    [record] = calls(relay)
+    assert event["type"] == "result", event
+    assert (record.ended, record.done_reason, record.cached_tokens) == ("complete", "stop", 0)
+    stored = (tmp_path / "bodies" / f"{record.number:04d}.response.ndjson").read_bytes()
+    assert sha256(stored) == record.response_in_sha256 == record.response_out_sha256
+    assert problems(relay.records, controls=False) == []
+
+
+def test_a_relay_that_stops_after_the_last_line_has_the_whole_answer(
+    tmp_path: Path, settings: RelaySettings
+) -> None:
+    late = dataclasses.replace(VALID, end_delay=0.2)
+    answers = Scripted({"planner": [VALID, late]})
+    with relayed(tmp_path, settings, answers) as (engine, relay, ollama):
+        engine.ask("planner")
+        port = urlsplit(relay.url).port or 0
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        connection.request("POST", "/api/chat", body=ollama.chats()[0].body)
+        response = connection.getresponse()
+        while b'"done": true' not in response.readline():
+            pass
+        relay.stop()
+        connection.close()
+
+    assert [record.ended for record in calls(relay)] == ["complete", "complete"]
+
+
+class _LosesTheEngineAtTheLastLine(Relay):
+    def _to_product(self, chunk: bytes) -> bytes:
+        if b'"done": true' in chunk:
+            raise ClientGoneError
+        return chunk
+
+
+def test_an_engine_that_leaves_before_the_last_line_gave_up(
+    tmp_path: Path, settings: RelaySettings
+) -> None:
+    lost = _LosesTheEngineAtTheLastLine
+    with relayed(tmp_path, settings, relay_type=lost) as (engine, relay, _):
+        assert engine.ask("planner")["type"] == "error"
+
+    [record] = calls(relay)
+    assert (record.ended, record.done_reason) == ("client_closed", None)
 
 
 def test_nothing_is_recorded_after_the_relay_stops(tmp_path: Path, settings: RelaySettings) -> None:
