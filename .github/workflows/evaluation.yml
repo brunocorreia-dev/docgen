@@ -5,14 +5,18 @@ name: evaluation
 
 on:
   pull_request:
-    paths:
+    paths: &paths
       - "docgen-ai/**"
       - ".github/workflows/evaluation.yml"
+      # The evaluator drives the packaged DocGen through its command line.
+      - "docgen-backend/src/main/**"
+      - "docgen-api/src/main/**"
+      - "docgen-cli/src/main/**"
+      - "infrastructure/packaging/**"
+      - "**/pom.xml"
   push:
     branches: [main]
-    paths:
-      - "docgen-ai/**"
-      - ".github/workflows/evaluation.yml"
+    paths: *paths
   workflow_dispatch:
 
 permissions:
@@ -53,4 +57,35 @@ jobs:
         run: uv run --locked mypy --platform linux evaluation/docgen_eval
       - name: Tests
         # Root creates the zones. Nothing inside them runs as root.
-        run: sudo env "PATH=$PATH" CI=true .venv/bin/python -m pytest evaluation/tests -p no:cacheprovider
+        run: >
+          sudo env "PATH=$PATH" CI=true .venv/bin/python -m pytest evaluation/tests
+          -p no:cacheprovider -m "not product"
+
+  product:
+    name: evaluator with the packaged DocGen
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          # The same key as java.yml, which resolves the same things.
+          cache-dependency-path: |
+            **/pom.xml
+            .mvn/wrapper/maven-wrapper.properties
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: docgen-ai/uv.lock
+      - name: Install the locked environment
+        run: uv sync --locked
+      - name: Build the package a user installs
+        run: ../infrastructure/packaging/desktop/package.sh
+      - name: Tests
+        run: >
+          sudo env "PATH=$PATH" CI=true .venv/bin/python -m pytest evaluation/tests
+          -p no:cacheprovider -m product
