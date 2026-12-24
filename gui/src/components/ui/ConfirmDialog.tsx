@@ -12,6 +12,8 @@ export interface ConfirmDialogProps {
   cancelLabel?: string;
   destructive?: boolean;
   pending?: boolean;
+  confirmDisabled?: boolean;
+  size?: 'md' | 'lg';
   onConfirm: () => void;
   children?: ReactNode;
 }
@@ -25,14 +27,20 @@ export function ConfirmDialog({
   cancelLabel = 'Cancel',
   destructive = false,
   pending = false,
+  confirmDisabled = false,
+  size = 'md',
   onConfirm,
   children,
 }: ConfirmDialogProps) {
+  const maxWidthClass = size === 'lg' ? 'max-w-xl' : 'max-w-md';
+
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-black/65" />
-        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 max-h-[90vh] w-[calc(100vw-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-[var(--dg-radius-lg)] border border-[var(--dg-border-default)] bg-[var(--dg-bg-elevated)] p-5 shadow-[var(--dg-shadow-overlay)]">
+        <Dialog.Content
+          className={`fixed left-1/2 top-1/2 z-50 max-h-[90vh] w-[calc(100vw-2rem)] ${maxWidthClass} -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-[var(--dg-radius-lg)] border border-[var(--dg-border-default)] bg-[var(--dg-bg-elevated)] p-5 shadow-[var(--dg-shadow-overlay)]`}
+        >
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-start gap-2.5">
               {destructive && (
@@ -70,7 +78,7 @@ export function ConfirmDialog({
             <Button
               variant={destructive ? 'danger' : 'primary'}
               onClick={onConfirm}
-              disabled={pending}
+              disabled={pending || confirmDisabled}
             >
               {confirmLabel}
             </Button>

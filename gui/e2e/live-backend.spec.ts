@@ -251,4 +251,194 @@ test.describe('DocGen GUI strict live production bundle (OpenAPI 0.5.0-draft)', 
     await expect(page.getByText(/trace-e2e-401/)).toBeVisible();
     await expect(page.locator('input[type="password"]')).toHaveCount(0);
   });
+
+  test('renders 0.7.0-draft OPERATION (CORRECTION) approval with exact payload and task-scoped Review report in production bundle', async ({
+    page,
+  }) => {
+    const projectId = '3f0c1f8e-2d4b-4c55-9a43-7f0b8f1d2a10';
+    const taskId = '9b2e4c11-5d0a-4f7e-8a3b-1c2d3e4f5a6b';
+    const executionId = '5a1d7c3e-8b2f-4e6a-9c0d-1f2e3d4c5b6a';
+    let approveBody: unknown = null;
+    let taskApproved = false;
+
+    await page.route('**/api/v1/events**', async (route) => {
+      await route.fulfill({
+        status: 200,
+        headers: { 'Content-Type': 'text/event-stream; charset=utf-8' },
+        body: ': keep-alive\n\n',
+      });
+    });
+
+    await page.route(`**/api/v1/tasks/${taskId}`, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          id: taskId,
+          projectId,
+          request: 'Harden login filter',
+          model: 'qwen3:8b',
+          state: taskApproved ? 'EXECUTING' : 'WAITING_APPROVAL',
+          pendingApproval: taskApproved
+            ? null
+            : { kind: 'OPERATION', version: 3, requestedAt: '2026-12-22T15:07:31Z' },
+          progress: { completedSteps: 1, totalSteps: 2, currentStep: 'Verification correction' },
+          failure: null,
+          createdAt: '2026-12-22T15:00:00Z',
+          updatedAt: '2026-12-22T15:07:31Z',
+        }),
+      });
+    });
+
+    await page.route(`**/api/v1/tasks/${taskId}/plan`, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          taskId,
+          version: 1,
+          summary: 'Add token expiry filter',
+          steps: [{ index: 1, title: 'Add filter', description: 'Validate exp claim', files: ['src/App.java'] }],
+          risks: [],
+          acceptanceCriteria: ['Expired tokens return 401'],
+          createdAt: '2026-12-22T15:01:00Z',
+        }),
+      });
+    });
+
+    await page.route(`**/api/v1/tasks/${taskId}/transitions`, async (route) => {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+    });
+
+    await page.route(`**/api/v1/tasks/${taskId}/executions`, async (route) => {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+    });
+
+    await page.route(`**/api/v1/tasks/${taskId}/activity**`, async (route) => {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+    });
+
+    await page.route(`**/api/v1/tasks/${taskId}/operations/3`, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          id: 'op-3',
+          taskId,
+          executionId,
+          number: 3,
+          stepIndex: null,
+          kind: 'CORRECTION',
+          status: 'WAITING_APPROVAL',
+          summary: 'Add expiry to test tokens',
+          warnings: [],
+          files: [],
+          command: null,
+          correction: {
+            source: 'VERIFICATION',
+            cause: 'Test tokens omit exp claim.',
+            title: 'Add expiry to test tokens',
+            description: 'Update LoginTest fixtures instead of weakening filter.',
+            files: ['src/test/LoginTest.java'],
+          },
+          comment: null,
+          createdAt: '2026-12-22T15:07:31Z',
+          decidedAt: null,
+          finishedAt: null,
+          diffs: [],
+          output: null,
+          outputCut: false,
+        }),
+      });
+    });
+
+    await page.route(`**/api/v1/tasks/${taskId}/approve`, async (route) => {
+      approveBody = JSON.parse(route.request().postData() ?? 'null');
+      taskApproved = true;
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          id: taskId,
+          projectId,
+          request: 'Harden login filter',
+          model: 'qwen3:8b',
+          state: 'EXECUTING',
+          pendingApproval: null,
+          progress: { completedSteps: 1, totalSteps: 2, currentStep: 'Add expiry to test tokens' },
+          failure: null,
+          createdAt: '2026-12-22T15:00:00Z',
+          updatedAt: '2026-12-22T15:08:00Z',
+        }),
+      });
+    });
+
+    const reviewPayload = {
+      id: 'rev-1',
+      taskId,
+      executionId,
+      number: 1,
+      requested: false,
+      model: 'qwen3:8b',
+      state: 'DONE',
+      verdict: 'CHANGES_REQUESTED',
+      summary: 'Malformed tokens return 500 instead of 401.',
+      findings: [
+        {
+          source: 'MODEL',
+          category: 'SECURITY',
+          severity: 'HIGH',
+          path: 'src/LoginFilter.java',
+          message: 'Malformed token throws uncaught exception.',
+          suggestion: 'Return 401 on parse failure.',
+        },
+        {
+          source: 'DOCGEN',
+          category: 'TESTS',
+          severity: 'LOW',
+          path: null,
+          message: '[DocGen] Code changed and no test ran on current disk files.',
+          suggestion: null,
+        },
+      ],
+      failure: null,
+      startedAt: '2026-12-22T15:06:09Z',
+      finishedAt: '2026-12-22T15:06:58Z',
+    };
+
+    await page.route(`**/api/v1/tasks/${taskId}/reviews`, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify([reviewPayload]),
+      });
+    });
+
+    await page.route(`**/api/v1/tasks/${taskId}/reviews/1`, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(reviewPayload),
+      });
+    });
+
+    await page.goto(`${LIVE_ORIGIN}/tasks/${taskId}`);
+
+    await expect(page.getByText(/Pending Correction Step Approval — Operation #3/i)).toBeVisible();
+    await expect(page.getByRole('button', { name: /approve plan/i })).toHaveCount(0);
+    await expect(page.getByText('Test tokens omit exp claim.')).toBeVisible();
+
+    await page.getByRole('button', { name: /^approve correction$/i }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByText(/Approve correction step \(Operation #3\)\?/i)).toBeVisible();
+    await dialog.getByRole('button', { name: /^approve correction$/i }).click();
+    await expect(dialog).toBeHidden();
+    expect(approveBody).toEqual({ kind: 'OPERATION', version: 3 });
+
+    // Open task-scoped Review #1 report from Task Details
+    await page.getByRole('link', { name: /open report/i }).click();
+    await expect(page).toHaveURL(new RegExp(`/tasks/${taskId}/reviews/1$`));
+    await expect(page.getByText('Model Finding (MODEL)')).toBeVisible();
+    await expect(page.getByText('DocGen Rule (DOCGEN)')).toBeVisible();
+  });
 });
