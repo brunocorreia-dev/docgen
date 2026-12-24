@@ -58,7 +58,8 @@ MAX_REFUSALS = 200
 READ_SIZE = 64 * 1024
 CONNECT_SECONDS = 10.0
 
-Ending = Literal["complete", "client_closed", "cut", "unreachable", "error", "refused"]
+Ending = Literal["complete", "client_closed", "cut", "stopped", "unreachable", "error", "refused"]
+"""``client_closed``: the engine gave up. ``cut``: Ollama did. ``stopped``: the evaluator did."""
 
 
 @dataclass(frozen=True)
@@ -230,6 +231,7 @@ class Relay:
         self._bodies = private_folder(folder / "bodies")
         self._journal = Journal(folder / "calls.jsonl")
         self._lock = threading.Lock()
+        self._stopping = threading.Event()
         self._numbers = 0
         self._refusals = 0
         self._steps: Counter[str] = Counter()
@@ -246,6 +248,7 @@ class Relay:
 
     def stop(self) -> None:
         """Nothing of an execution is recorded after this returns."""
+        self._stopping.set()
         self._server.stop()
 
     def __enter__(self) -> "Relay":
@@ -373,10 +376,14 @@ class Relay:
                 record.status = response.status
                 self._pass_on(client, record, response, answer, kept)
                 record.ended = "complete"
-            except ClientGoneError:
-                record.ended = "client_closed"
-            except (OSError, http.client.HTTPException):
-                record.ended = "client_closed" if gone.is_set() else "cut"
+            except (ClientGoneError, OSError, http.client.HTTPException) as error:
+                if self._stopping.is_set():
+                    # Both sides were closed here, so neither of them is to blame.
+                    record.ended = "stopped"
+                elif gone.is_set() or isinstance(error, ClientGoneError):
+                    record.ended = "client_closed"
+                else:
+                    record.ended = "cut"
             finally:
                 done.set()
                 connection.close()

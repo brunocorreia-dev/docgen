@@ -404,7 +404,7 @@ def test_nothing_is_recorded_after_the_relay_stops(tmp_path: Path, settings: Rel
         wait_for(ollama.chats)
         relay.stop()
         recorded = (tmp_path / "calls.jsonl").read_bytes()
-        assert calls(relay)[0].ended == "cut"
+        assert calls(relay)[0].ended == "stopped"
         asking.join()
         time.sleep(0.3)
         assert (tmp_path / "calls.jsonl").read_bytes() == recorded
