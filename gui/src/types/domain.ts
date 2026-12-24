@@ -513,8 +513,17 @@ export type TaskOperationDetail = z.infer<typeof TaskOperationDetailSchema>;
 export const ExecutionLogLevelSchema = z.enum(['DEBUG', 'INFO', 'WARN', 'ERROR']);
 export type ExecutionLogLevel = z.infer<typeof ExecutionLogLevelSchema>;
 
+export const ExecutionLogLineSchema = z.object({
+  sequence: z.number().int().min(1),
+  level: z.enum(['INFO', 'WARN', 'ERROR']),
+  message: z.string(),
+  at: z.string(),
+});
+export type ExecutionLogLine = z.infer<typeof ExecutionLogLineSchema>;
+
 export const ExecutionLogEntrySchema = z.object({
   id: z.string(),
+  sequence: z.number().int().min(1).optional(),
   timestamp: z.string(),
   level: ExecutionLogLevelSchema,
   message: z.string(),
@@ -542,6 +551,8 @@ export const ExecutionSummarySchema = z.object({
   taskTitle: z.string(),
   projectId: z.string(),
   projectName: z.string().optional(),
+  number: z.number().int().min(1).optional(),
+  planVersion: z.number().int().min(1).optional(),
   agent: AgentRoleSchema,
   status: ExecutionStatusSchema,
   startedAt: z.string(),
@@ -562,10 +573,144 @@ export type ExecutionDetail = z.infer<typeof ExecutionDetailSchema>;
 
 export interface ExecutionFilterParams {
   projectId?: string | null;
+  taskId?: string | null;
   status?: ExecutionStatus | 'ALL';
   agent?: AgentRole | 'ALL';
   query?: string;
 }
+
+// --- B7.2 Project Commands (Read-Only in GUI, `0.6.0-draft` / `0.7.0-draft`) ---
+
+export const ProjectCommandSchema = z.object({
+  name: z.string().min(1),
+  line: z.array(z.string()).min(1),
+  timeoutSeconds: z.number().int().min(1),
+  verification: z.boolean(),
+  preapproved: z.boolean(),
+  updatedAt: z.string(),
+});
+export type ProjectCommand = z.infer<typeof ProjectCommandSchema>;
+
+export const ProjectCommandPolicySchema = z.object({
+  enabled: z.boolean(),
+  commands: z.array(ProjectCommandSchema),
+});
+export type ProjectCommandPolicy = z.infer<typeof ProjectCommandPolicySchema>;
+
+// --- B7.3 Server-Initiated AI Analyses (`0.7.0-draft`) ---
+
+export const AnalysisStateSchema = z.enum([
+  'PENDING',
+  'RUNNING',
+  'SUCCEEDED',
+  'FAILED',
+  'CANCELLED',
+]);
+export type AnalysisState = z.infer<typeof AnalysisStateSchema>;
+
+export const AnalysisProgressSchema = z.object({
+  stage: z.string(),
+  percent: z.number().nullable(),
+});
+export type AnalysisProgress = z.infer<typeof AnalysisProgressSchema>;
+
+export const AnalysisFailureSchema = z.object({
+  code: z.string(),
+  message: z.string(),
+});
+export type AnalysisFailure = z.infer<typeof AnalysisFailureSchema>;
+
+export const AnalysisReportContextIncludedSchema = z.object({
+  path: z.string(),
+  bytes: z.number().int().min(0),
+  redactions: z.number().int().min(0),
+});
+
+export const AnalysisReportContextExcludedSchema = z.object({
+  path: z.string(),
+  reason: z.string(),
+});
+
+export const AnalysisReportSchema = z.object({
+  id: z.string(),
+  projectId: z.string(),
+  operationId: z.string(),
+  createdAt: z.string(),
+  model: z.string(),
+  promptVersion: z.string(),
+  narrative: z.object({
+    summary: z.string(),
+    architecture: z.string(),
+    components: z.array(
+      z.object({
+        name: z.string(),
+        description: z.string(),
+        paths: z.array(z.string()),
+      }),
+    ),
+    observations: z.array(z.string()),
+  }),
+  facts: z.object({
+    languages: z.array(
+      z.object({
+        name: z.string(),
+        files: z.number().int(),
+        lines: z.number().int(),
+      }),
+    ),
+    manifests: z.array(
+      z.object({
+        path: z.string(),
+        ecosystem: z.string(),
+        name: z.string().nullable(),
+        version: z.string().nullable(),
+        dependencies: z.array(
+          z.object({
+            name: z.string(),
+            version: z.string().nullable(),
+            scope: z.string().nullable(),
+          }),
+        ),
+        error: z.string().nullable(),
+      }),
+    ),
+    technologies: z.array(
+      z.object({
+        name: z.string(),
+        evidence: z.array(z.string()),
+      }),
+    ),
+  }),
+  analyzedFiles: z.array(z.string()),
+  chunks: z.number().int().min(0),
+  context: z.object({
+    included: z.array(AnalysisReportContextIncludedSchema),
+    excluded: z.array(AnalysisReportContextExcludedSchema),
+    bytes: z.number().int().min(0),
+    truncated: z.boolean(),
+    redactions: z.number().int().min(0),
+  }),
+});
+export type AnalysisReport = z.infer<typeof AnalysisReportSchema>;
+
+export const ProjectAnalysisSchema = z.object({
+  id: z.string(),
+  projectId: z.string(),
+  state: AnalysisStateSchema,
+  model: z.string(),
+  createdAt: z.string(),
+  startedAt: z.string().nullable(),
+  finishedAt: z.string().nullable(),
+  progress: AnalysisProgressSchema.nullable(),
+  failure: AnalysisFailureSchema.nullable(),
+  report: AnalysisReportSchema.nullable(),
+});
+export type ProjectAnalysis = z.infer<typeof ProjectAnalysisSchema>;
+
+export const StartProjectAnalysisInputSchema = z.object({
+  model: z.string().trim().min(1).max(200).optional(),
+});
+export type StartProjectAnalysisInput = z.infer<typeof StartProjectAnalysisInputSchema>;
 
 export const AgentActivityEntrySchema = z.object({
   id: z.string(),

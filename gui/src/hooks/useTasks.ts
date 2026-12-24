@@ -107,11 +107,53 @@ export function useTaskOperationDetail(
 export type TaskActionPayload =
   | { action: 'approve'; taskId: string; input: TaskApprovalDecisionInput }
   | { action: 'reject'; taskId: string; input: TaskRejectionInput }
-  | { action: 'cancel' | 'resume'; input?: TaskActionInput };
+  | { action: 'cancel' | 'resume' | 'replan' | 'debug'; input?: TaskActionInput };
+
+export function useTaskExecutions(taskId: string | undefined) {
+  const { apiClient } = useWorkspace();
+
+  return useQuery({
+    queryKey: ['task-executions', taskId, apiClient.mode, apiClient.baseUrl],
+    queryFn: ({ signal }) => apiClient.listTaskExecutions(taskId!, signal),
+    enabled: Boolean(taskId),
+  });
+}
 
 /**
- * Executes a human-confirmed task lifecycle transition (approve, reject, cancel, or resume)
- * and updates cached task, task list, operation, and overview queries atomically.
+ * Starts execution of an approved task plan (`POST /api/v1/tasks/{taskId}/execute`).
+ * Returns the newly created Execution (201) and refreshes task, executions, and overview queries.
+ */
+export function useExecuteTask(taskId: string) {
+  const { apiClient } = useWorkspace();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: () => apiClient.executeTask(taskId),
+    onSuccess: (envelope) => {
+      queryClient.setQueryData(
+        ['execution', envelope.data.id, apiClient.mode, apiClient.baseUrl],
+        envelope,
+      );
+      void queryClient.invalidateQueries({ queryKey: ['task', taskId] });
+      void queryClient.invalidateQueries({ queryKey: ['tasks'] });
+      void queryClient.invalidateQueries({ queryKey: ['task-executions', taskId] });
+      void queryClient.invalidateQueries({ queryKey: ['executions'] });
+      void queryClient.invalidateQueries({ queryKey: ['task-operations', taskId] });
+      void queryClient.invalidateQueries({ queryKey: ['overview'] });
+      void queryClient.invalidateQueries({ queryKey: ['agents'] });
+    },
+    onError: (error) => {
+      if (isApiError(error) && error.kind === 'CONFLICT' && error.code === 'INVALID_STATE') {
+        void queryClient.invalidateQueries({ queryKey: ['task', taskId] });
+        void queryClient.invalidateQueries({ queryKey: ['tasks'] });
+      }
+    },
+  });
+}
+
+/**
+ * Executes a human-confirmed task lifecycle transition (approve, reject, cancel, resume,
+ * replan, or debug) and updates cached task, task list, operation, and overview queries atomically.
  *
  * Per docs/api/frontend-integration.md §4: on 409 `INVALID_STATE` or `APPROVAL_OUTDATED`,
  * refreshes task state, plan, and pending operation automatically so the user sees the latest Backend truth.
@@ -131,6 +173,10 @@ export function useTaskAction(taskId: string) {
           return apiClient.cancelTask(taskId, payload.input);
         case 'resume':
           return apiClient.resumeTask(taskId, payload.input);
+        case 'replan':
+          return apiClient.replanTask(taskId);
+        case 'debug':
+          return apiClient.debugTask(taskId);
       }
     },
     onSuccess: (envelope, payload) => {
@@ -142,6 +188,8 @@ export function useTaskAction(taskId: string) {
       void queryClient.invalidateQueries({ queryKey: ['task-activity', targetId] });
       void queryClient.invalidateQueries({ queryKey: ['task-operations', targetId] });
       void queryClient.invalidateQueries({ queryKey: ['task-operation', targetId] });
+      void queryClient.invalidateQueries({ queryKey: ['task-executions', targetId] });
+      void queryClient.invalidateQueries({ queryKey: ['executions'] });
       void queryClient.invalidateQueries({ queryKey: ['overview'] });
       void queryClient.invalidateQueries({ queryKey: ['agents'] });
     },

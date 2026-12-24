@@ -77,10 +77,13 @@ export function handleRealtimeEvent(queryClient: QueryClient, event: RealtimeEve
       void queryClient.invalidateQueries({ queryKey: ['task-operation'] });
       void queryClient.invalidateQueries({ queryKey: ['task-reviews'] });
       void queryClient.invalidateQueries({ queryKey: ['task-review'] });
+      void queryClient.invalidateQueries({ queryKey: ['task-executions'] });
       void queryClient.invalidateQueries({ queryKey: ['executions'] });
       void queryClient.invalidateQueries({ queryKey: ['execution'] });
       void queryClient.invalidateQueries({ queryKey: ['agents'] });
       void queryClient.invalidateQueries({ queryKey: ['architecture'] });
+      void queryClient.invalidateQueries({ queryKey: ['project-analyses'] });
+      void queryClient.invalidateQueries({ queryKey: ['project-analysis'] });
       void queryClient.invalidateQueries({ queryKey: ['memory'] });
       void queryClient.invalidateQueries({ queryKey: ['memory-entries'] });
       void queryClient.invalidateQueries({ queryKey: ['memory-entry'] });
@@ -132,6 +135,7 @@ export function handleRealtimeEvent(queryClient: QueryClient, event: RealtimeEve
         void queryClient.invalidateQueries({ queryKey: ['task-activity', event.taskId] });
         void queryClient.invalidateQueries({ queryKey: ['task-operations', event.taskId] });
         void queryClient.invalidateQueries({ queryKey: ['task-operation', event.taskId] });
+        void queryClient.invalidateQueries({ queryKey: ['task-executions', event.taskId] });
         if (event.type === 'task.completed' || event.type === 'task.failed') {
           void queryClient.invalidateQueries({ queryKey: ['task-reviews', event.taskId] });
         }
@@ -153,6 +157,7 @@ export function handleRealtimeEvent(queryClient: QueryClient, event: RealtimeEve
         void queryClient.invalidateQueries({ queryKey: ['task', event.taskId] });
         void queryClient.invalidateQueries({ queryKey: ['task-activity', event.taskId] });
         void queryClient.invalidateQueries({ queryKey: ['task-operations', event.taskId] });
+        void queryClient.invalidateQueries({ queryKey: ['task-executions', event.taskId] });
       }
       if (event.executionId) {
         void queryClient.invalidateQueries({ queryKey: ['execution', event.executionId] });
@@ -167,6 +172,8 @@ export function handleRealtimeEvent(queryClient: QueryClient, event: RealtimeEve
       break;
     case 'analysis.state_changed':
       void queryClient.invalidateQueries({ queryKey: ['architecture'] });
+      void queryClient.invalidateQueries({ queryKey: ['project-analyses'] });
+      void queryClient.invalidateQueries({ queryKey: ['project-analysis'] });
       void queryClient.invalidateQueries({ queryKey: ['projects'] });
       void queryClient.invalidateQueries({ queryKey: ['overview'] });
       break;

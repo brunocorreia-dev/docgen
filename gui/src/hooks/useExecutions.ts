@@ -16,6 +16,7 @@ export function useExecutions(filters: ExecutionFilterParams) {
       apiClient.mode,
       apiClient.baseUrl,
       filters.projectId ?? null,
+      filters.taskId ?? null,
       filters.status ?? 'ALL',
       filters.agent ?? 'ALL',
       filters.query ?? '',

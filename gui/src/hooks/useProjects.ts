@@ -21,6 +21,21 @@ export function useProjectDetail(projectId: string | undefined) {
   });
 }
 
+/**
+ * Loads the project's declared commands policy (`GET /api/v1/projects/{projectId}/commands`).
+ * Read-only in the GUI per docs/api/frontend-integration.md §11 (modifications require CLI token).
+ */
+export function useProjectCommands(projectId: string | undefined) {
+  const { apiClient } = useWorkspace();
+
+  return useQuery({
+    queryKey: ['project-commands', projectId, apiClient.mode, apiClient.baseUrl],
+    queryFn: ({ signal }) => apiClient.getProjectCommands(projectId!, signal),
+    enabled: Boolean(projectId),
+    retry: false,
+  });
+}
+
 export function useRegisterProject() {
   const { apiClient } = useWorkspace();
   const queryClient = useQueryClient();

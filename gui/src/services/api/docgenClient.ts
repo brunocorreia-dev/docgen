@@ -5,8 +5,6 @@ import {
   CreateTaskInputSchema,
   DocumentDetailSchema,
   DocumentSummarySchema,
-  ExecutionDetailSchema,
-  ExecutionSummarySchema,
   MEMORY_CATEGORIES,
   ModelProviderDetailSchema,
   OpenApiAgentItemSchema,
@@ -32,6 +30,8 @@ import {
   type DocumentSummary,
   type ExecutionDetail,
   type ExecutionFilterParams,
+  type ExecutionLogEntry,
+  type ExecutionLogLine,
   type ExecutionSummary,
   type MemoryEntryDetail,
   type MemoryEntrySummary,
@@ -43,11 +43,14 @@ import {
   type ModelProviderDetail,
   type OpenApiAgentItem,
   type OverviewSnapshot,
+  type ProjectAnalysis,
   type ProjectArchitectureView,
+  type ProjectCommandPolicy,
   type ProjectDetail,
   type ProjectSummary,
   type RegisterProjectInput,
   type SettingsSnapshot,
+  type StartProjectAnalysisInput,
   type TaskActionInput,
   type TaskAgentActivity,
   type TaskApprovalDecisionInput,
@@ -81,9 +84,12 @@ import { HttpClient } from './httpClient';
 import {
   OPENAPI_TASK_ID_PREFIX_PATTERN,
   OpenApiAgentActivitySchema,
+  OpenApiAnalysisCreateSchema,
   OpenApiApprovalDecisionSchema,
   OpenApiArchitectureSchema,
+  OpenApiCommandPolicySchema,
   OpenApiDependencyListSchema,
+  OpenApiExecutionLogLineSchema,
   OpenApiExecutionSchema,
   OpenApiMemoryStatusSchema,
   OpenApiNoteCreateSchema,
@@ -93,6 +99,7 @@ import {
   OpenApiOperationDetailSchema,
   OpenApiOperationSchema,
   OpenApiPlanSchema,
+  OpenApiProjectAnalysisSchema,
   OpenApiProjectInspectionSchema,
   OpenApiProjectPageSchema,
   OpenApiProjectSchema,
@@ -111,6 +118,9 @@ import {
   OpenApiVersionInfoSchema,
   normalizeOpenApiArchitecture,
   normalizeOpenApiDependencies,
+  normalizeOpenApiExecutionDetail,
+  normalizeOpenApiExecutionLogLine,
+  normalizeOpenApiExecutionSummary,
   normalizeOpenApiMemoryOverview,
   normalizeOpenApiNoteDetail,
   normalizeOpenApiNoteSummary,
@@ -168,11 +178,23 @@ export interface DocGenApiClient {
   rejectTask(taskId: string, input: TaskRejectionInput): Promise<DataEnvelope<TaskDetail>>;
   cancelTask(taskId: string, input?: TaskActionInput): Promise<DataEnvelope<TaskDetail>>;
   resumeTask(taskId: string, input?: TaskActionInput): Promise<DataEnvelope<TaskDetail>>;
+  executeTask(taskId: string): Promise<DataEnvelope<ExecutionDetail>>;
+  replanTask(taskId: string): Promise<DataEnvelope<TaskDetail>>;
+  debugTask(taskId: string): Promise<DataEnvelope<TaskDetail>>;
+  listTaskExecutions(
+    taskId: string,
+    signal?: AbortSignal,
+  ): Promise<DataEnvelope<ExecutionSummary[]>>;
   listExecutions(
     filters?: ExecutionFilterParams,
     signal?: AbortSignal,
   ): Promise<DataEnvelope<ExecutionSummary[]>>;
   getExecution(executionId: string, signal?: AbortSignal): Promise<DataEnvelope<ExecutionDetail>>;
+  getExecutionLog(
+    executionId: string,
+    options?: { after?: number; limit?: number },
+    signal?: AbortSignal,
+  ): Promise<DataEnvelope<ExecutionLogEntry[]>>;
   listAgents(signal?: AbortSignal): Promise<DataEnvelope<AgentDetail[]>>;
   listTaskReviews(taskId: string, signal?: AbortSignal): Promise<DataEnvelope<TaskReview[]>>;
   getTaskReview(
@@ -181,6 +203,27 @@ export interface DocGenApiClient {
     signal?: AbortSignal,
   ): Promise<DataEnvelope<TaskReview>>;
   requestTaskReview(taskId: string): Promise<DataEnvelope<TaskReview>>;
+  getProjectCommands(
+    projectId: string,
+    signal?: AbortSignal,
+  ): Promise<DataEnvelope<ProjectCommandPolicy>>;
+  listProjectAnalyses(
+    projectId: string,
+    signal?: AbortSignal,
+  ): Promise<DataEnvelope<ProjectAnalysis[]>>;
+  startProjectAnalysis(
+    projectId: string,
+    input?: StartProjectAnalysisInput,
+  ): Promise<DataEnvelope<ProjectAnalysis>>;
+  getProjectAnalysis(
+    projectId: string,
+    analysisId: string,
+    signal?: AbortSignal,
+  ): Promise<DataEnvelope<ProjectAnalysis>>;
+  cancelProjectAnalysis(
+    projectId: string,
+    analysisId: string,
+  ): Promise<DataEnvelope<ProjectAnalysis>>;
   getProjectArchitecture(
     projectId: string,
     signal?: AbortSignal,
@@ -743,38 +786,197 @@ class HttpDocGenClient implements DocGenApiClient {
     return { data: detail, source: 'live' };
   }
 
+  async executeTask(taskId: string): Promise<DataEnvelope<ExecutionDetail>> {
+    // OpenAPI 0.6.0-draft `POST /tasks/{taskId}/execute` takes no body and responds with 201 + Execution.
+    const raw = await this.http.request<OpenApiExecution>(
+      `/api/v1/tasks/${encodeURIComponent(taskId)}/execute`,
+      {
+        method: 'POST',
+        schema: OpenApiExecutionSchema,
+      },
+    );
+    return { data: normalizeOpenApiExecutionDetail(raw, []), source: 'live' };
+  }
+
+  async replanTask(taskId: string): Promise<DataEnvelope<TaskDetail>> {
+    // OpenAPI 0.6.0-draft `POST /tasks/{taskId}/replan` takes no body and responds with 200 + Task.
+    const raw = await this.http.request(`/api/v1/tasks/${encodeURIComponent(taskId)}/replan`, {
+      method: 'POST',
+      schema: TaskSingleResponseSchema,
+    });
+    const detail = 'allowedActions' in raw ? raw : normalizeOpenApiTaskDetail(raw);
+    return { data: detail, source: 'live' };
+  }
+
+  async debugTask(taskId: string): Promise<DataEnvelope<TaskDetail>> {
+    // OpenAPI 0.7.0-draft `POST /tasks/{taskId}/debug` takes no body and responds with 200 + Task.
+    const raw = await this.http.request(`/api/v1/tasks/${encodeURIComponent(taskId)}/debug`, {
+      method: 'POST',
+      schema: TaskSingleResponseSchema,
+    });
+    const detail = 'allowedActions' in raw ? raw : normalizeOpenApiTaskDetail(raw);
+    return { data: detail, source: 'live' };
+  }
+
+  async listTaskExecutions(
+    taskId: string,
+    signal?: AbortSignal,
+  ): Promise<DataEnvelope<ExecutionSummary[]>> {
+    const raw = await this.http.request<OpenApiExecution[]>(
+      `/api/v1/tasks/${encodeURIComponent(taskId)}/executions`,
+      {
+        method: 'GET',
+        signal,
+        schema: z.array(OpenApiExecutionSchema),
+      },
+    );
+    return {
+      data: raw.map((exec) => normalizeOpenApiExecutionSummary(exec)),
+      source: 'live',
+    };
+  }
+
   async listExecutions(
     filters?: ExecutionFilterParams,
     signal?: AbortSignal,
   ): Promise<DataEnvelope<ExecutionSummary[]>> {
-    const params = new URLSearchParams();
-    if (filters?.projectId) params.set('projectId', filters.projectId);
-    if (filters?.status && filters.status !== 'ALL') params.set('status', filters.status);
-    if (filters?.agent && filters.agent !== 'ALL') params.set('agent', filters.agent);
-    if (filters?.query?.trim()) params.set('q', filters.query.trim());
-
-    const querySuffix = params.toString() ? `?${params.toString()}` : '';
-    const data = await this.http.request<ExecutionSummary[]>(`/api/v1/executions${querySuffix}`, {
-      method: 'GET',
+    // OpenAPI 0.6.0/0.7.0-draft has no global GET /executions endpoint — executions are listed
+    // per task via GET /api/v1/tasks/{taskId}/executions.
+    const tasksEnvelope = await this.listTasks(
+      { projectId: filters?.projectId ?? undefined },
       signal,
-      schema: z.array(ExecutionSummarySchema),
-    });
-    return { data, source: 'live' };
+    );
+    const targetTasks = filters?.taskId
+      ? tasksEnvelope.data.filter((task) => task.id === filters.taskId)
+      : tasksEnvelope.data;
+
+    const perTaskExecutions = await Promise.all(
+      targetTasks.map(async (task) => {
+        try {
+          const raw = await this.http.request<OpenApiExecution[]>(
+            `/api/v1/tasks/${encodeURIComponent(task.id)}/executions`,
+            {
+              method: 'GET',
+              signal,
+              schema: z.array(OpenApiExecutionSchema),
+            },
+          );
+          return raw.map((exec) =>
+            normalizeOpenApiExecutionSummary(exec, {
+              taskTitle: task.title,
+              projectId: task.projectId,
+              projectName: task.projectName,
+            }),
+          );
+        } catch (error) {
+          if (isApiError(error) && (error.kind === 'NOT_FOUND' || error.status === 405)) {
+            return [];
+          }
+          throw error;
+        }
+      }),
+    );
+
+    const query = filters?.query?.trim().toLowerCase() ?? '';
+    const items = perTaskExecutions
+      .flat()
+      .filter(
+        (exec) => !filters?.status || filters.status === 'ALL' || exec.status === filters.status,
+      )
+      .filter(
+        (exec) => !filters?.agent || filters.agent === 'ALL' || exec.agent === filters.agent,
+      )
+      .filter(
+        (exec) =>
+          !query ||
+          exec.id.toLowerCase().includes(query) ||
+          exec.taskId.toLowerCase().includes(query) ||
+          exec.taskTitle.toLowerCase().includes(query) ||
+          exec.agent.toLowerCase().includes(query),
+      )
+      .sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
+
+    return { data: items, source: 'live' };
   }
 
   async getExecution(
     executionId: string,
     signal?: AbortSignal,
   ): Promise<DataEnvelope<ExecutionDetail>> {
-    const data = await this.http.request<ExecutionDetail>(
-      `/api/v1/executions/${encodeURIComponent(executionId)}`,
+    const encodedId = encodeURIComponent(executionId);
+    const [rawExec, rawLogs] = await Promise.all([
+      this.http.request<OpenApiExecution>(`/api/v1/executions/${encodedId}`, {
+        method: 'GET',
+        signal,
+        schema: OpenApiExecutionSchema,
+      }),
+      this.http
+        .request<ExecutionLogLine[]>(`/api/v1/executions/${encodedId}/log?limit=500`, {
+          method: 'GET',
+          signal,
+          schema: z.array(OpenApiExecutionLogLineSchema),
+        })
+        .catch((error: unknown) => {
+          if (isApiError(error) && (error.kind === 'NOT_FOUND' || error.status === 405)) {
+            return [];
+          }
+          throw error;
+        }),
+    ]);
+
+    const taskMeta = await this.http
+      .request(`/api/v1/tasks/${encodeURIComponent(rawExec.taskId)}`, {
+        method: 'GET',
+        signal,
+        schema: TaskSingleResponseSchema,
+      })
+      .catch(() => null);
+
+    const taskTitle =
+      taskMeta && 'request' in taskMeta
+        ? taskMeta.request
+        : taskMeta && 'title' in taskMeta
+          ? taskMeta.title
+          : undefined;
+    const projectId = taskMeta?.projectId;
+    const projectName =
+      taskMeta && 'projectName' in taskMeta ? taskMeta.projectName : undefined;
+
+    return {
+      data: normalizeOpenApiExecutionDetail(rawExec, rawLogs, {
+        taskTitle,
+        projectId,
+        projectName,
+      }),
+      source: 'live',
+    };
+  }
+
+  async getExecutionLog(
+    executionId: string,
+    options?: { after?: number; limit?: number },
+    signal?: AbortSignal,
+  ): Promise<DataEnvelope<ExecutionLogEntry[]>> {
+    const params = new URLSearchParams();
+    if (options?.after !== undefined && options.after > 0) {
+      params.set('after', String(options.after));
+    }
+    if (options?.limit !== undefined) {
+      params.set('limit', String(options.limit));
+    }
+    const querySuffix = params.toString() ? `?${params.toString()}` : '';
+    const lines = await this.http.request<ExecutionLogLine[]>(
+      `/api/v1/executions/${encodeURIComponent(executionId)}/log${querySuffix}`,
       {
         method: 'GET',
         signal,
-        schema: ExecutionDetailSchema,
+        schema: z.array(OpenApiExecutionLogLineSchema),
       },
     );
-    return { data, source: 'live' };
+    return {
+      data: lines.map(normalizeOpenApiExecutionLogLine),
+      source: 'live',
+    };
   }
 
   async listAgents(signal?: AbortSignal): Promise<DataEnvelope<AgentDetail[]>> {
@@ -835,6 +1037,93 @@ class HttpDocGenClient implements DocGenApiClient {
       {
         method: 'POST',
         schema: OpenApiReviewSchema,
+      },
+    );
+    return { data, source: 'live' };
+  }
+
+  async getProjectCommands(
+    projectId: string,
+    signal?: AbortSignal,
+  ): Promise<DataEnvelope<ProjectCommandPolicy>> {
+    // Strictly read-only in GUI per docs/api/frontend-integration.md §11 (writes return 403 TOKEN_REQUIRED).
+    const data = await this.http.request<ProjectCommandPolicy>(
+      `/api/v1/projects/${encodeURIComponent(projectId)}/commands`,
+      {
+        method: 'GET',
+        signal,
+        schema: OpenApiCommandPolicySchema,
+      },
+    );
+    return { data, source: 'live' };
+  }
+
+  async listProjectAnalyses(
+    projectId: string,
+    signal?: AbortSignal,
+  ): Promise<DataEnvelope<ProjectAnalysis[]>> {
+    const data = await this.http.request<ProjectAnalysis[]>(
+      `/api/v1/projects/${encodeURIComponent(projectId)}/analyses`,
+      {
+        method: 'GET',
+        signal,
+        schema: z.array(OpenApiProjectAnalysisSchema),
+      },
+    );
+    return { data, source: 'live' };
+  }
+
+  async startProjectAnalysis(
+    projectId: string,
+    input?: StartProjectAnalysisInput,
+  ): Promise<DataEnvelope<ProjectAnalysis>> {
+    const parsed = OpenApiAnalysisCreateSchema.safeParse(input ?? {});
+    if (!parsed.success) {
+      throw new ApiError({
+        kind: 'VALIDATION_ERROR',
+        status: 400,
+        code: 'VALIDATION_FAILED',
+        message: parsed.error.issues[0]?.message ?? 'Invalid analysis request.',
+        retryable: false,
+      });
+    }
+    const body = parsed.data.model ? { model: parsed.data.model } : {};
+    const data = await this.http.request<ProjectAnalysis>(
+      `/api/v1/projects/${encodeURIComponent(projectId)}/analyses`,
+      {
+        method: 'POST',
+        body,
+        schema: OpenApiProjectAnalysisSchema,
+      },
+    );
+    return { data, source: 'live' };
+  }
+
+  async getProjectAnalysis(
+    projectId: string,
+    analysisId: string,
+    signal?: AbortSignal,
+  ): Promise<DataEnvelope<ProjectAnalysis>> {
+    const data = await this.http.request<ProjectAnalysis>(
+      `/api/v1/projects/${encodeURIComponent(projectId)}/analyses/${encodeURIComponent(analysisId)}`,
+      {
+        method: 'GET',
+        signal,
+        schema: OpenApiProjectAnalysisSchema,
+      },
+    );
+    return { data, source: 'live' };
+  }
+
+  async cancelProjectAnalysis(
+    projectId: string,
+    analysisId: string,
+  ): Promise<DataEnvelope<ProjectAnalysis>> {
+    const data = await this.http.request<ProjectAnalysis>(
+      `/api/v1/projects/${encodeURIComponent(projectId)}/analyses/${encodeURIComponent(analysisId)}/cancel`,
+      {
+        method: 'POST',
+        schema: OpenApiProjectAnalysisSchema,
       },
     );
     return { data, source: 'live' };
@@ -1288,6 +1577,7 @@ class DemoDocGenClient implements DocGenApiClient {
   private readonly executions: Map<string, ExecutionDetail>;
   private readonly agents: AgentDetail[];
   private readonly reviewsByTask: Map<string, TaskReview[]>;
+  private readonly analysesByProject = new Map<string, ProjectAnalysis[]>();
   private readonly architectures: Map<string, ProjectArchitectureView>;
   private readonly documents: Map<string, DocumentDetail>;
   private readonly memoryEntries: Map<string, MemoryEntryDetail>;
@@ -1776,12 +2066,142 @@ class DemoDocGenClient implements DocGenApiClient {
     return this.applyDemoTransition(taskId, 'RESUMED', input?.note);
   }
 
+  async executeTask(taskId: string): Promise<DataEnvelope<ExecutionDetail>> {
+    const task = this.tasks.get(taskId);
+    if (!task) {
+      throw new ApiError({
+        kind: 'NOT_FOUND',
+        status: 404,
+        code: 'TASK_NOT_FOUND',
+        message: `Task "${taskId}" was not found.`,
+        retryable: false,
+      });
+    }
+    const now = new Date().toISOString();
+    const existingForTask = Array.from(this.executions.values()).filter(
+      (exec) => exec.taskId === taskId,
+    );
+    const execId = `exec-demo-${Date.now()}`;
+    const execution: ExecutionDetail = {
+      id: execId,
+      taskId: task.id,
+      taskTitle: task.title,
+      projectId: task.projectId,
+      projectName: task.projectName,
+      number: existingForTask.length + 1,
+      planVersion: task.plan?.version ?? 1,
+      agent: 'Executor',
+      status: 'RUNNING',
+      startedAt: now,
+      finishedAt: null,
+      durationMs: null,
+      summary: `Run #${existingForTask.length + 1} (Plan v${task.plan?.version ?? 1}) started in Demo Mode`,
+      result: null,
+      errorMessage: null,
+      steps: task.steps.map((s) => ({
+        id: `${execId}-step-${s.order}`,
+        order: s.order,
+        origin: s.origin ?? 'PLAN',
+        title: s.title,
+        files: s.files,
+        status: s.order === 1 ? 'RUNNING' : 'PENDING',
+        startedAt: s.order === 1 ? now : null,
+        finishedAt: null,
+        durationMs: null,
+        detail: s.description,
+      })),
+      logs: [
+        {
+          id: 'seq-1',
+          sequence: 1,
+          timestamp: now,
+          level: 'INFO',
+          message: `Execution ${existingForTask.length + 1} of plan version ${task.plan?.version ?? 1} started (Demo Mode)`,
+          source: 'Executor',
+        },
+      ],
+    };
+    this.executions.set(execId, execution);
+    task.status = 'EXECUTING';
+    task.updatedAt = now;
+    task.allowedActions = {
+      canApprove: false,
+      canReject: false,
+      canExecute: false,
+      canCancel: true,
+      canResume: false,
+      canReplan: false,
+      canDebug: false,
+    };
+    return { data: structuredClone(execution), source: 'demo' };
+  }
+
+  async replanTask(taskId: string): Promise<DataEnvelope<TaskDetail>> {
+    const task = this.tasks.get(taskId);
+    if (!task) {
+      throw new ApiError({
+        kind: 'NOT_FOUND',
+        status: 404,
+        code: 'TASK_NOT_FOUND',
+        message: `Task "${taskId}" was not found.`,
+        retryable: false,
+      });
+    }
+    task.status = 'PLANNING';
+    task.failure = null;
+    task.updatedAt = new Date().toISOString();
+    task.allowedActions = {
+      canApprove: false,
+      canReject: false,
+      canExecute: false,
+      canCancel: true,
+      canResume: false,
+      canReplan: false,
+      canDebug: false,
+    };
+    return { data: structuredClone(task), source: 'demo' };
+  }
+
+  async debugTask(taskId: string): Promise<DataEnvelope<TaskDetail>> {
+    const task = this.tasks.get(taskId);
+    if (!task) {
+      throw new ApiError({
+        kind: 'NOT_FOUND',
+        status: 404,
+        code: 'TASK_NOT_FOUND',
+        message: `Task "${taskId}" was not found.`,
+        retryable: false,
+      });
+    }
+    task.status = 'EXECUTING';
+    task.failure = null;
+    task.updatedAt = new Date().toISOString();
+    task.allowedActions = {
+      canApprove: false,
+      canReject: false,
+      canExecute: false,
+      canCancel: true,
+      canResume: false,
+      canReplan: false,
+      canDebug: false,
+    };
+    return { data: structuredClone(task), source: 'demo' };
+  }
+
+  async listTaskExecutions(taskId: string): Promise<DataEnvelope<ExecutionSummary[]>> {
+    const items = Array.from(this.executions.values())
+      .filter((exec) => exec.taskId === taskId)
+      .map(toExecutionSummary);
+    return { data: items, source: 'demo' };
+  }
+
   async listExecutions(
     filters?: ExecutionFilterParams,
   ): Promise<DataEnvelope<ExecutionSummary[]>> {
     const query = filters?.query?.trim().toLowerCase() ?? '';
     const items = Array.from(this.executions.values())
       .filter((exec) => !filters?.projectId || exec.projectId === filters.projectId)
+      .filter((exec) => !filters?.taskId || exec.taskId === filters.taskId)
       .filter(
         (exec) => !filters?.status || filters.status === 'ALL' || exec.status === filters.status,
       )
@@ -1813,6 +2233,28 @@ class DemoDocGenClient implements DocGenApiClient {
       });
     }
     return { data: structuredClone(execution), source: 'demo' };
+  }
+
+  async getExecutionLog(
+    executionId: string,
+    options?: { after?: number; limit?: number },
+  ): Promise<DataEnvelope<ExecutionLogEntry[]>> {
+    const execution = this.executions.get(executionId);
+    if (!execution) {
+      throw new ApiError({
+        kind: 'NOT_FOUND',
+        status: 404,
+        code: 'EXECUTION_NOT_FOUND',
+        message: `Execution "${executionId}" was not found.`,
+        retryable: false,
+      });
+    }
+    const after = options?.after ?? 0;
+    const logs = execution.logs
+      .map((entry, idx) => ({ ...entry, sequence: entry.sequence ?? idx + 1 }))
+      .filter((entry) => entry.sequence > after)
+      .slice(0, options?.limit ?? 100);
+    return { data: structuredClone(logs), source: 'demo' };
   }
 
   async listAgents(): Promise<DataEnvelope<AgentDetail[]>> {
@@ -1912,6 +2354,156 @@ class DemoDocGenClient implements DocGenApiClient {
     };
     this.reviewsByTask.set(taskId, [...existing, created]);
     return { data: structuredClone(created), source: 'demo' };
+  }
+
+  async getProjectCommands(projectId: string): Promise<DataEnvelope<ProjectCommandPolicy>> {
+    if (!this.projects.has(projectId)) {
+      throw new ApiError({
+        kind: 'NOT_FOUND',
+        status: 404,
+        code: 'PROJECT_NOT_FOUND',
+        message: `Project "${projectId}" was not found.`,
+        retryable: false,
+      });
+    }
+    return {
+      data: {
+        enabled: true,
+        commands: [
+          {
+            name: 'test',
+            line: ['./mvnw', '-q', 'test'],
+            timeoutSeconds: 600,
+            verification: true,
+            preapproved: false,
+            updatedAt: '2026-12-22T14:58:31Z',
+          },
+        ],
+      },
+      source: 'demo',
+    };
+  }
+
+  async listProjectAnalyses(projectId: string): Promise<DataEnvelope<ProjectAnalysis[]>> {
+    if (!this.projects.has(projectId)) {
+      throw new ApiError({
+        kind: 'NOT_FOUND',
+        status: 404,
+        code: 'PROJECT_NOT_FOUND',
+        message: `Project "${projectId}" was not found.`,
+        retryable: false,
+      });
+    }
+    const items = (this.analysesByProject.get(projectId) ?? []).map((a) => ({
+      ...structuredClone(a),
+      report: null,
+    }));
+    return { data: items, source: 'demo' };
+  }
+
+  async startProjectAnalysis(
+    projectId: string,
+    input?: StartProjectAnalysisInput,
+  ): Promise<DataEnvelope<ProjectAnalysis>> {
+    if (!this.projects.has(projectId)) {
+      throw new ApiError({
+        kind: 'NOT_FOUND',
+        status: 404,
+        code: 'PROJECT_NOT_FOUND',
+        message: `Project "${projectId}" was not found.`,
+        retryable: false,
+      });
+    }
+    const now = new Date().toISOString();
+    const id = `analysis-demo-${Date.now()}`;
+    const model = input?.model?.trim() || 'qwen3:8b';
+    const created: ProjectAnalysis = {
+      id,
+      projectId,
+      state: 'SUCCEEDED',
+      model,
+      createdAt: now,
+      startedAt: now,
+      finishedAt: now,
+      progress: null,
+      failure: null,
+      report: {
+        id: `report-${id}`,
+        projectId,
+        operationId: id,
+        createdAt: now,
+        model,
+        promptVersion: '1',
+        narrative: {
+          summary: 'Demo architectural analysis summary (synthetic fixture).',
+          architecture: 'Modular layered architecture with clear API, core, and GUI boundaries.',
+          components: [
+            {
+              name: 'Core',
+              description: 'Domain state machine and persistence layer.',
+              paths: ['docgen-backend'],
+            },
+          ],
+          observations: ['All declared secrets are redacted before leaving the repository boundary.'],
+        },
+        facts: {
+          languages: [{ name: 'Java', files: 42, lines: 3800 }],
+          manifests: [],
+          technologies: [{ name: 'Spring Boot', evidence: ['pom.xml'] }],
+        },
+        analyzedFiles: ['README.md', 'pom.xml'],
+        chunks: 1,
+        context: {
+          included: [
+            { path: 'README.md', bytes: 1240, redactions: 0 },
+            { path: 'pom.xml', bytes: 2048, redactions: 0 },
+          ],
+          excluded: [{ path: '.env', reason: 'SENSITIVE_FILE' }],
+          bytes: 3288,
+          truncated: false,
+          redactions: 0,
+        },
+      },
+    };
+    const existing = this.analysesByProject.get(projectId) ?? [];
+    this.analysesByProject.set(projectId, [created, ...existing]);
+    return { data: structuredClone(created), source: 'demo' };
+  }
+
+  async getProjectAnalysis(
+    projectId: string,
+    analysisId: string,
+  ): Promise<DataEnvelope<ProjectAnalysis>> {
+    const found = (this.analysesByProject.get(projectId) ?? []).find((a) => a.id === analysisId);
+    if (!found) {
+      throw new ApiError({
+        kind: 'NOT_FOUND',
+        status: 404,
+        code: 'NOT_FOUND',
+        message: `Analysis "${analysisId}" was not found.`,
+        retryable: false,
+      });
+    }
+    return { data: structuredClone(found), source: 'demo' };
+  }
+
+  async cancelProjectAnalysis(
+    projectId: string,
+    analysisId: string,
+  ): Promise<DataEnvelope<ProjectAnalysis>> {
+    const found = (this.analysesByProject.get(projectId) ?? []).find((a) => a.id === analysisId);
+    if (!found) {
+      throw new ApiError({
+        kind: 'NOT_FOUND',
+        status: 404,
+        code: 'NOT_FOUND',
+        message: `Analysis "${analysisId}" was not found.`,
+        retryable: false,
+      });
+    }
+    found.state = 'CANCELLED';
+    found.finishedAt = new Date().toISOString();
+    return { data: structuredClone(found), source: 'demo' };
   }
 
   async getProjectArchitecture(projectId: string): Promise<DataEnvelope<ProjectArchitectureView>> {
