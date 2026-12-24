@@ -86,35 +86,42 @@ A construção do Frontend segue entregas incrementais pequenas, verificáveis e
   - **Tasks & Agents (B7.1 `0.5.0-draft`):** criação de tarefas via `POST /tasks` (`CreateTaskDialog` com suporte a `model` opcional e recuperação de `409 MODEL_NOT_CHOSEN`), painel `Agent Activity` (`GET /tasks/{id}/activity` revalidado ao vivo por eventos SSE `agent.activity`/`tool.result`), diferenciação visual de riscos `[DocGen]` conferidos pelo Java e listagem ao vivo de `GET /agents` (`Orchestrator` e `Planner`) sem fabricar agentes pendentes.
   - Validação ponta a ponta ao vivo contra o servidor Java B7.1 real (`docgen serve --port 0`, contrato `0.5.0-draft`).
 
-### Etapa 9 — Aprovação humana contextualizada (`P1-01`) e Revisões por tarefa (`P2-01`) para `0.6.0-draft` / `0.7.0-draft`
+### Etapa 9 — Aprovação humana contextualizada (`P1-01` / `P1-02`), compatibilidade `0.6.0`/`0.7.0` (`P2-01`), comunicação de pré-aprovações (`P2-02`) e Revisões por tarefa
 - **Escopo:**
-  - **P1-01 — Aprovações contextualizadas e fail-closed (`PLAN` vs. `OPERATION`):**
+  - **P1-01 — Aprovações contextualizadas, integridade de diffs e fail-closed (`PLAN` vs. `OPERATION`):**
     - Consulta obrigatória de `GET /api/v1/tasks/{taskId}/operations/{number}` antes de habilitar decisões em operações (`gcTime: 0`, sem persistir/logar diffs).
-    - Fluxos dedicados e textos inequívocos para `PLAN`, `CHANGE_SET` (arquivos `CREATE`/`MODIFY`/`DELETE`, contadores, diffs unificados, avisos do DocGen e alertas de truncamento), `DELETION` (ênfase destrutiva dedicada), `COMMAND` (linha e vetor de argumentos somente leitura, timeout, contexto) e `CORRECTION` (origem `VERIFICATION` vs. `REVIEW`, causa, título, descrição, arquivos relacionados, explicação de etapa adicional sem diff imediato e consequências da recusa).
-    - Proteções fail-closed: bloqueio para tipos desconhecidos (`Operation.kind` futuro), falha ao carregar detalhes, metadados obrigatórios ausentes (sem fabricar `kind: 'PLAN'` ou `version: 1`), alteração da aprovação pendente durante o diálogo aberto, proteção síncrona contra submissões duplicadas e recarga automática em `409 APPROVAL_OUTDATED` / `INVALID_STATE`.
-  - **P2-01 — Revisões alinhadas ao OpenAPI `0.7.0-draft`:**
-    - Migração do cliente HTTP, hooks e telas de `/api/v1/reviews` para `GET /api/v1/tasks/{taskId}/reviews`, `GET /api/v1/tasks/{taskId}/reviews/{number}` e `POST /api/v1/tasks/{taskId}/reviews`.
-    - Identidade composta `(taskId, number)` nas rotas (`/tasks/:taskId/reviews/:reviewNumber`), chaves de cache e listas, evitando colisões entre tarefas diferentes com o mesmo número de revisão.
-    - Apresentação do veredito calculado pelo Backend (`APPROVED` com ressalva explícita de escopo/evidência, `CHANGES_REQUESTED`), distinção visual entre achados determinísticos (`DOCGEN`) e do modelo (`MODEL`, com `path` em texto simples), estados `RUNNING` e `FAILED` ("Not reviewed", nunca "Approved"), solicitação de nova revisão e atualização reativa via evento SSE `review.finished`.
+    - Fluxos dedicados e textos inequívocos para `PLAN`, `CHANGE_SET` (exclusivamente `CREATE`/`MODIFY` com diffs ordenados 1-para-1, contadores e avisos do DocGen), `DELETION` (exclusivamente `DELETE` com diffs ordenados 1-para-1 e ênfase destrutiva dedicada), `COMMAND` (linha e vetor de argumentos somente leitura, timeout, contexto e `outputCut` restrito à saída de comando) e `CORRECTION` (origem `VERIFICATION` vs. `REVIEW`, causa, título, descrição, arquivos relacionados, explicação de etapa adicional sem diff imediato e consequências da recusa).
+    - Bloqueio fail-closed (`INCONSISTENT_OPERATION`) com opção de recarga (`Reload Operation Details`) quando `diffs[]` estiver ausente, vazio para arquivos afetados, com contagem divergente, caminhos/ordem inconsistentes ou ações contraditórias com `Operation.kind`, preservando entradas válidas de arquivo vazio (`diff: ""`).
+    - Bloqueio fail-closed para tipos desconhecidos (`Operation.kind` futuro), falhas de carregamento e metadados obrigatórios ausentes (sem fabricar `kind: 'PLAN'` ou `version: 1`).
+  - **P1-02 — Identidade integral na confirmação humana:**
+    - Snapshot imutável (`ApprovalTarget`) vinculando `taskId`, conexão/modo do workspace (`baseUrl`, `dataMode`), versão e, em operações, `operationId`, `executionId`, `operationKind` e digest em memória não reversível do conteúdo autorizado.
+    - Revalidação contínua (inclusive imediatamente antes do envio HTTP) e fechamento automático em mudança de rota/workspace, impedindo reaproveitamento entre tarefas distintas com mesma versão/número ou envio após falha/cancelamento.
+    - Proteção síncrona contra submissões duplicadas e recarga automática em `409 APPROVAL_OUTDATED` / `INVALID_STATE`.
+  - **P2-01 — Compatibilidade `0.6.0-draft` / `0.7.0-draft` e Revisões por tarefa:**
+    - `TaskOperationSchema` aceita ausência de `correction` em servidores `0.6.0-draft` (normalizando para `null`) mantendo exigência estrita para operações `CORRECTION` da `0.7.0-draft`.
+    - Migração definitiva de `/api/v1/reviews` para `GET /api/v1/tasks/{taskId}/reviews`, `GET /api/v1/tasks/{taskId}/reviews/{number}` e `POST /api/v1/tasks/{taskId}/reviews`, com identidade composta `(taskId, number)`, aviso explícito quando servidores `0.6.0-draft` retornam `404` (sem dados simulados), distinção visual entre achados `DOCGEN` e `MODEL`, estados `RUNNING`/`FAILED` ("Not reviewed") e atualização reativa via SSE `review.finished`.
+  - **P2-02 — Comunicação precisa sobre comandos pré-aprovados:**
+    - Painéis e diálogos de `PLAN` e `CORRECTION` esclarecem que alterações/exclusões de arquivos requerem aprovação individual e que comandos declarados seguem a política de autorização configurada pelo usuário, incluindo comandos já pré-aprovados.
   - **Compatibilidade complementar (`0.6.0-draft` / `0.7.0-draft`):** `ExecutionStep.origin` (`PLAN`/`DOCUMENTATION`/`CORRECTION`), crescimento dinâmico de `Task.progress.totalSteps`, falhas recuperáveis (`ROLLBACK_INCOMPLETE`, `VALIDATION_FAILED`, `ITERATION_LIMIT`), todos os 7 agentes/10 capacidades e eventos SSE `review.finished`, `analysis.state_changed`, `memory.note_changed` e `memory.status_changed`.
 
 ---
 
-## 3. Matriz de acompanhamento (Integração vs. Simulação)
+## 3. Matriz de acompanhamento (Implementação vs. Contrato vs. Simulação vs. Backend Real)
 
-| Domínio | Etapa alvo | Estado atual | Origem de dados atual |
+| Domínio | Etapa alvo | Estado atual | Nível de validação atual |
 |---|---|---|---|
-| Design System, Shell & Acessibilidade | Etapas 1 / 6 | Concluído | Local (UI), skip-link, Escape drawer, modais responsivos, validado em Playwright |
-| Session Auth & Dev Proxy (`§1` / `§2.1`) | Etapas 6 / 7 | Concluído | **Integrado ao vivo (`0.6.0-draft`)** (`runtime/server.json` no proxy Vite em dev; `#code=...` + cookie `HttpOnly` pronto para B9) |
-| Overview & System Status | Etapas 1 / 6–8 | Concluído | **Integrado ao vivo (`0.6.0-draft`)** (`GET /system/status`, `/system/version`, `/memory`, `/projects`, `/tasks`, `/agents`) |
-| Projects (CRUD + File Guardian Inspection) | Etapas 2 / 6 / 7 | Concluído | **Integrado ao vivo (`0.6.0-draft`)** (`GET\|POST /projects`, `GET\|PATCH\|DELETE /projects/{id}`, `GET /projects/{id}/inspection`) |
-| Tasks, Operations & Human Approvals (`P1-01`) | Etapas 2 / 6–9 | Concluído | **Alinhado a `0.6.0-draft` e `0.7.0-draft`** (`GET\|POST /tasks`, `/plan`, `/transitions`, `/executions`, `/activity`, `/operations/{number}`, `approve`/`reject` estritos com fail-closed para `PLAN`, `CHANGE_SET`, `DELETION`, `COMMAND`, `CORRECTION`) |
-| Agents | Etapas 3 / 6–9 | Concluído | **Alinhado a `0.7.0-draft`** (`GET /agents` cobrindo todos os 7 agentes e 10 capacidades) |
-| Reviews (`P2-01`) | Etapas 4 / 9 | Concluído | **Alinhado a `0.7.0-draft`** (`GET/POST /tasks/{taskId}/reviews`, `GET /tasks/{taskId}/reviews/{number}`, identidade `(taskId, number)`, `DOCGEN` vs. `MODEL`, SSE `review.finished`) |
-| Architecture & Code Snippet Search | Etapas 4 / 8 | Concluído | **Integrado ao vivo (B6 `0.4.0-draft`)** (`GET /projects/{id}/architecture(?refresh=true)`, `/architecture/dependencies`, `/snippets` BM25); disparo de `/analyses` pendente |
-| Memory (H2 + Obsidian Vault + Proposals) | Etapas 5 / 8–9 | Concluído | **Integrado ao vivo (B5 + SSE `0.7.0-draft`)** (`GET /memory`, `PUT\|DELETE /memory/vault`, `POST /memory/vault/sync`, `GET /memory/search`, `GET\|POST\|PATCH /memory/notes`, `approve`/`reject`, eventos `memory.*`) |
+| Design System, Shell & Acessibilidade | Etapas 1 / 6 | Concluído | Local (UI), skip-link, Escape drawer, modais responsivos; validado em Vitest + Playwright |
+| Session Auth & Dev Proxy (`§1` / `§2.1`) | Etapas 6 / 7 | Concluído | **Validado ao vivo contra B7.3 real (`0.7.0-draft`)** (`runtime/server.json` no proxy Vite em dev; `#code=...` + cookie `HttpOnly` validado em E2E simulado para B9) |
+| Overview & System Status | Etapas 1 / 6–9 | Concluído | **Validado ao vivo contra B7.3 real (`0.7.0-draft`)** (`GET /system/status`, `/system/version`, `/projects`, `/tasks`, `/agents`) |
+| Projects (CRUD + File Guardian Inspection) | Etapas 2 / 6–9 | Concluído | **Validado ao vivo contra B7.3 real (`0.7.0-draft`)** (`GET\|POST /projects`, `GET\|PATCH\|DELETE /projects/{id}`, `GET /projects/{id}/inspection`) |
+| Tasks, Operations & Human Approvals (`P1-01` / `P1-02` / `P2-02`) | Etapas 2 / 6–9 | Concluído | **Validado em unitários (19), componentes (29), contrato `0.6.0`/`0.7.0` (22) e E2E HTTP simulado**; criação/leitura de tarefa validada contra B7.3 real; fluxo de operações geradas por LLM/Ollama pendente de execução real com modelo local |
+| Agents | Etapas 3 / 6–9 | Concluído | **Validado ao vivo contra B7.3 real (`0.7.0-draft`)** (`GET /agents` retornando todos os 7 agentes reais e 10 capacidades) |
+| Reviews (`P2-01`) | Etapas 4 / 9 | Concluído | **Validado em contrato (`0.7.0` + `404` em `0.6.0`), componentes (6) e E2E simulado**; `GET /tasks/{id}/reviews` vazio validado ao vivo contra B7.3 real; revisão completa com achados do `Reviewer` pendente de execução com Ollama |
+| Architecture & Code Snippet Search | Etapas 4 / 8 | Concluído | **Validado ao vivo (B6 `0.4.0-draft`)** (`GET /projects/{id}/architecture(?refresh=true)`, `/architecture/dependencies`, `/snippets` BM25); disparo de `/analyses` pendente |
+| Memory (H2 + Obsidian Vault + Proposals) | Etapas 5 / 8–9 | Concluído | **Validado ao vivo (B5 + contrato SSE `0.7.0-draft`)** (`GET /memory`, `PUT\|DELETE /memory/vault`, `POST /memory/vault/sync`, `GET /memory/search`, `GET\|POST\|PATCH /memory/notes`, `approve`/`reject`, eventos `memory.*`) |
 | Executions & SSE | Etapas 3 / 6–9 | Em evolução | SSE **alinhado a `0.7.0-draft`** (`review.finished`, `analysis.state_changed`, `memory.*`, `task.step_*`, `execution.log`); tela `ExecutionsPage` ainda aguarda migração para `/tasks/{id}/executions` + `/executions/{id}/log` |
 | Documentation | Etapa 4 | Concluído | `SafeMarkdown` (D-13, validado em Vitest + Playwright) + cliente `live` pronto sobre proposta REST |
 | Models (Ollama via Backend) | Etapa 5 | Concluído | Provedor local exclusivamente via Backend; cliente `live` aguardando fase B8 / `demo` explícito em dev |
 | Settings | Etapa 5 | Concluído | 7 categorias, zero segredos no browser; cliente `live` aguardando fase B8 / `demo` explícito em dev |
-| Suítes Automatizadas (Vitest + Playwright) | Etapas 6–9 | Concluído | 80 testes Vitest/RTL em 20 arquivos (incl. 16 cenários P1-01, 6 suítes P2-01 e contratos `0.6.0`/`0.7.0-draft`) + 10 testes Playwright E2E |
+| Suítes Automatizadas (Vitest + Playwright + Smoke Real B7.3) | Etapas 6–9 | Concluído | **125 testes Vitest/RTL** em 21 arquivos (36 unitários, 67 componentes, 22 contrato `0.6.0`/`0.7.0-draft`) + **10 testes Playwright E2E simulados** + **8/8 verificações ao vivo contra B7.3 real** (sem Ollama) |
+

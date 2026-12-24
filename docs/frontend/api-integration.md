@@ -3,22 +3,33 @@
 | Campo | Valor |
 |---|---|
 | Documento | Camada de comunicação HTTP/SSE e mapeamento de contratos |
-| Status | **Alinhado aos contratos `0.6.0-draft` (em `main`, fase B7.2) e `0.7.0-draft` (PR #61 em revisão, fase B7.3) para aprovações de operações (`PLAN` / `CHANGE_SET` / `DELETION` / `COMMAND` / `CORRECTION`) e revisões por tarefa (`/tasks/{taskId}/reviews`)** |
+| Status | **Compatível com `0.6.0-draft` (B7.2) e `0.7.0-draft` (B7.3, integrado em `main`) para aprovações de operações (`PLAN` / `CHANGE_SET` / `DELETION` / `COMMAND` / `CORRECTION`) e revisões por tarefa (`/tasks/{taskId}/reviews`)** |
 | Relacionados | [Arquitetura do Frontend](architecture.md), [Design System](design-system.md), [Roadmap](implementation-roadmap.md) |
 
 ---
 
-## 1. Situação atual dos contratos no repositório
+## 1. Situação atual dos contratos e matriz de verificação
 
-O contrato oficial da API local publicado em `main` (`docs/api/`) está na versão **`0.6.0-draft`** (fases B4–B7.2), e a branch `backend` (PR #61 em revisão) introduz **`0.7.0-draft`** (fase B7.3):
+O contrato oficial da API local publicado em `main` (`docs/api/openapi.yaml`) encontra-se na versão **`0.7.0-draft`** (fase B7.3 integrada). O cliente e a UI mantêm compatibilidade declarada com servidores **`0.6.0-draft`** (B7.2) e **`0.7.0-draft`** (B7.3):
 
-| Arquivo de contrato | Status | Ação no Frontend |
+| Arquivo / versão de contrato | Status no repositório | Cobertura no Frontend |
 |---|---|---|
-| `docs/api/openapi.yaml` (`0.6.0-draft` em `main`) | **Publicado (B4–B7.2)** — acrescenta Executions, Operations (`GET /tasks/{id}/operations`, `GET /tasks/{id}/operations/{number}`), `kind: OPERATION` em `approve`/`reject` (`CHANGE_SET`, `DELETION`, `COMMAND`), `execute`, `replan`, `commands` (leitura) e agente `executor`. | **Integrado no cliente HTTP, adaptadores Zod e UI de aprovação** (`TaskDetailPage`, `PendingApprovalPanel`, `approvalModel`, `openapiAdapters.ts`, `docgenClient.ts`). |
-| `docs/api/openapi.yaml` (`0.7.0-draft` na branch `backend`, PR #61) | **Em revisão (B7.3)** — acrescenta `Operation.kind: CORRECTION` (`VERIFICATION` / `REVIEW`), `ExecutionStep.origin`, crescimento dinâmico de `Task.progress.totalSteps`, revisões por tarefa (`GET/POST /tasks/{id}/reviews`, `GET /tasks/{id}/reviews/{number}`), `POST /tasks/{id}/debug`, análises iniciadas pelo servidor, 7 agentes completos e eventos `review.finished`, `analysis.state_changed`, `memory.note_changed` e `memory.status_changed`. | **Compatibilidade completa implementada e testada por contrato/integração** (`TaskApprovals.test.tsx`, `ReviewsPage.test.tsx`, `openapiContract.test.ts`, `live-backend.spec.ts`), preservando retrocompatibilidade graciosa quando `/executions` responde `404`. |
+| `docs/api/openapi.yaml` (`0.6.0-draft`, B7.2) | **Versão anterior suportada** — Executions, Operations (`CHANGE_SET`, `DELETION`, `COMMAND` sem propriedade `correction`), `kind: OPERATION` em `approve`/`reject`, sem endpoint `/tasks/{id}/reviews`. | **Implementado e validado por testes de contrato e componentes:** `TaskOperationSchema` aceita ausência de `correction` (normalizando para `null`); telas de revisão exibem aviso explícito quando o servidor responde `404`/`405` em `/tasks/{id}/reviews` (sem fallback simulado). |
+| `docs/api/openapi.yaml` (`0.7.0-draft`, B7.3 em `main`) | **Publicado em `main`** — acrescenta `Operation.kind: CORRECTION` (`VERIFICATION` / `REVIEW`), `ExecutionStep.origin`, crescimento dinâmico de `Task.progress.totalSteps`, revisões por tarefa (`GET/POST /tasks/{id}/reviews`, `GET /tasks/{id}/reviews/{number}`), 7 agentes completos e eventos SSE `review.finished`, `analysis.state_changed`, `memory.*`. | **Implementado, validado em testes unitários/componentes/contrato/E2E simulado e parcialmente validado contra backend Java B7.3 real** (detalhamento na tabela abaixo). |
 | `docs/api/api-conventions.md` | **Publicado** | Erros RFC 9457 (`code`, `traceId`, `errors[]`) com tratamento dedicado para `409` (`APPROVAL_OUTDATED`, `INVALID_STATE`, `MODEL_NOT_CHOSEN`, `WRITE_NOT_ALLOWED`, `RESUME_CONFLICT`, `TASK_ACTIVE`, `NOTE_EXISTS`, `NOTE_CONFLICT`, `NOTE_READ_ONLY`, `VAULT_NOT_CONNECTED`, `VAULT_UNAVAILABLE`, `REPOSITORY_UNAVAILABLE`) e `403 TOKEN_REQUIRED` (sem UI de administração de comandos). |
-| `docs/api/frontend-integration.md` | **Publicado (`0.6.0-draft` em `main` / `0.7.0-draft` em `backend`)** | Regras de consentimento explícito (§6, §11), revisões por tarefa e limites de evidência (§12), eventos SSE (§5.1) e dados não confiáveis/sensíveis (diffs não persistidos nem registrados em log) aplicadas. |
+| `docs/api/frontend-integration.md` | **Publicado (`0.7.0-draft`)** | Regras de consentimento explícito (§6, §11), revisões por tarefa e limites de evidência (§12), eventos SSE (§5.1) e dados não confiáveis/sensíveis (diffs não persistidos nem registrados em log) aplicadas. |
 | `contracts/engine-api/v1/openapi.yaml` | Contrato **interno** Java Backend ↔ Python Engine | **Nunca consumido pela GUI.** |
+
+### Separação transparente dos níveis de validação
+
+| Capacidade | Implementada | Testes de contrato (`openapiContract`) | Unitários / Componentes / E2E HTTP simulado | Backend Java B7.3 real (`0.7.0-draft`) | Pendente de validação real |
+|---|---|---|---|---|---|
+| `Overview`, `SystemStatus`, `SystemVersion` (`0.7.0-draft`) | Sim | Sim | Sim | **Validado ao vivo** (repositório descartável) | — |
+| `Agents` (7 agentes / 10 capacidades B7.3) | Sim | Sim | Sim | **Validado ao vivo** (`GET /api/v1/agents` → 7 agentes) | — |
+| `Projects` (CRUD + File Guardian inspection) | Sim | Sim | Sim | **Validado ao vivo** | — |
+| `Tasks` (criação, detalhes, transições, execuções, atividade) | Sim | Sim | Sim | **Validado ao vivo** (`CREATED` + consultas) | Transições executadas por LLM |
+| Aprovações `PLAN`, `CHANGE_SET`, `DELETION`, `COMMAND`, `CORRECTION` | Sim | Sim (`0.6.0` e `0.7.0`) | Sim (unitários + componentes + E2E simulado) | Pendente (requer Ollama ativo para gerar planos/operações reais) | Fluxo completo com Ollama + servidor `0.6.0-draft` real |
+| Revisões por tarefa (`GET/POST /tasks/{id}/reviews`, `/{number}`) | Sim | Sim (`0.7.0` + `404` em `0.6.0`) | Sim (componentes + E2E simulado) | **Parcialmente validado ao vivo** (`GET /tasks/{id}/reviews` → `200 []` em `TaskDetailPage` e `ReviewsPage`) | Revisão gerada pelo agente `Reviewer` com achados reais + `POST /reviews` com Ollama |
 
 > **Itens adicionais de B7.2–B9 ainda pendentes para etapas futuras:** acionadores de `POST /tasks/{id}/execute`, `POST /tasks/{id}/replan` e `POST /tasks/{id}/debug` na UI; tela de leitura de `GET /projects/{id}/commands` (com instrução CLI, sem escrita pela GUI); disparo/acompanhamento de `POST /projects/{id}/analyses`; migração da tela `ExecutionsPage`/`ExecutionDetailPage` para `GET /tasks/{id}/executions` e `GET /executions/{id}/log`; `Models` e `Settings` REST (fase B8); e `docgen ui` (fase B9).
 
@@ -28,12 +39,15 @@ O contrato oficial da API local publicado em `main` (`docs/api/`) está na vers�
 2. **Consentimento informado e fail-closed em aprovações (`approvalModel.ts` + `PendingApprovalPanel.tsx`):**
    - `PLAN` nunca é confundido com `OPERATION`; os botões, painéis e diálogos de confirmação distinguem explicitamente `PLAN`, `CHANGE_SET`, `DELETION`, `COMMAND` e `CORRECTION` (`VERIFICATION` vs. `REVIEW`).
    - Operações sempre carregam `GET /api/v1/tasks/{taskId}/operations/{number}` antes de habilitar qualquer decisão, com `gcTime: 0` e sem persistência/log de diffs (que podem conter segredos em texto puro, conforme §11).
+   - **Integridade estrita de arquivos e diffs (`validateFileOperationIntegrity`):** `CHANGE_SET` aceita somente ações `CREATE`/`MODIFY` e `DELETION` aceita somente `DELETE`; `diffs[]` deve existir e corresponder 1-para-1 a `files[]` na mesma ordem e com o mesmo `path` (preservando entradas legítimas com `diff: ""` para arquivos vazios e sem confundir `outputCut` — exclusivo de saída de `COMMAND` — com truncamento de diff). Qualquer inconsistência bloqueia decisões (`INCONSISTENT_OPERATION`) e oferece recarga segura (`Reload Operation Details`).
+   - **Vínculo integral de identidade na confirmação (`ApprovalTarget` + `isApprovalTargetStale`):** o diálogo captura `taskId`, `baseUrl`, `dataMode`, `version` e (para operações) `operationId`, `executionId`, `operationKind` e um digest em memória não reversível do conteúdo autorizado. Troca de rota, tarefa, execução, operação, workspace, falha de consulta ou corrupção dos detalhes invalida imediatamente a confirmação e impede o envio de qualquer decisão. A requisição HTTP usa explicitamente o `taskId` capturado no alvo revisado.
+   - **Comunicação precisa de comandos pré-aprovados:** painéis e diálogos de `PLAN` e `CORRECTION` informam que alterações/exclusões de arquivos exigem aprovação individual e que comandos declarados seguem a política de autorização configurada pelo usuário, incluindo eventuais pré-aprovações existentes.
    - Tipos de operação desconhecidos, falhas ao carregar detalhes, divergência de versão/número ou metadados obrigatórios ausentes **bloqueiam** decisões (fail-closed) sem jamais fabricar `kind: 'PLAN'` ou `version: 1`.
-   - O diálogo captura um snapshot imutável do alvo revisado: se SSE ou refetch alterar a aprovação pendente enquanto o modal estiver aberto, a confirmação é bloqueada imediatamente.
    - Proteção síncrona contra submissões duplicadas e recarregamento automático em `409 APPROVAL_OUTDATED` / `INVALID_STATE`.
 3. **Revisões por tarefa (`0.7.0-draft`, §12):**
    - Remoção definitiva das chamadas obsoletas `GET /api/v1/reviews` e `GET /api/v1/reviews/{reviewId}`.
    - Uso exclusivo de `GET /api/v1/tasks/{taskId}/reviews`, `GET /api/v1/tasks/{taskId}/reviews/{number}` e `POST /api/v1/tasks/{taskId}/reviews`.
+   - Em servidores `0.6.0-draft` (onde `/tasks/{id}/reviews` retorna `404`), as telas informam explicitamente que revisões exigem API `0.7.0-draft`, sem recorrer a dados simulados.
    - Identidade composta `(taskId, number)` nas rotas (`/tasks/:taskId/reviews/:reviewNumber`), listas e chaves de cache (`['task-reviews', taskId, ...]` e `['task-review', taskId, reviewNumber, ...]`).
    - Distinção clara entre achados `DOCGEN` (regras determinísticas, informativos) e `MODEL` (texto não confiável; `path` nunca vira link sem verificação), entre `FAILED` ("Not reviewed", nunca "Approved") e `DONE`, e aviso explícito de que `APPROVED` não garante automaticamente validade para alterações posteriores no disco.
 4. **Sessão e proxy local:** cookie `HttpOnly` via `POST /api/v1/session` em produção (B9) e leitura por requisição de `runtime/server.json` apenas no proxy Node de desenvolvimento (`gui/vite.config.ts`), sem exposição ao navegador ou a `gui/dist/`.
