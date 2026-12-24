@@ -117,11 +117,17 @@ describe('createDocGenClient', () => {
     expect(listB.data.find((p) => p.name === 'payments-core')).toBeUndefined();
 
     // Approving a task in WAITING_APPROVAL transitions cleanly and disables repeat approval
-    const approved = await clientA.approveTask('TSK-042', { note: 'Looks solid' });
+    const approved = await clientA.approveTask('TSK-042', {
+      kind: 'PLAN',
+      version: 2,
+      note: 'Looks solid',
+    });
     expect(approved.data.status).toBe('APPROVED');
     expect(approved.data.allowedActions.canApprove).toBe(false);
 
-    await expect(clientA.approveTask('TSK-042')).rejects.toMatchObject({
+    await expect(
+      clientA.approveTask('TSK-042', { kind: 'PLAN', version: 2 }),
+    ).rejects.toMatchObject({
       kind: 'CONFLICT',
       code: 'INVALID_TASK_TRANSITION',
     });

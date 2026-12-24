@@ -239,11 +239,16 @@ export const TaskStepStatusSchema = z.enum([
 ]);
 export type TaskStepStatus = z.infer<typeof TaskStepStatusSchema>;
 
+export const ExecutionStepOriginSchema = z.enum(['PLAN', 'DOCUMENTATION', 'CORRECTION']);
+export type ExecutionStepOrigin = z.infer<typeof ExecutionStepOriginSchema>;
+
 export const TaskStepSchema = z.object({
   id: z.string(),
   order: z.number(),
+  origin: ExecutionStepOriginSchema.optional(),
   title: z.string(),
   description: z.string(),
+  files: z.array(z.string()).optional(),
   agent: AgentRoleSchema,
   status: TaskStepStatusSchema,
   durationMs: z.number().nullable().optional(),
@@ -286,6 +291,13 @@ export const PendingApprovalSchema = z.object({
 });
 export type PendingApproval = z.infer<typeof PendingApprovalSchema>;
 
+export const TaskProgressSchema = z.object({
+  completedSteps: z.number().int().min(0),
+  totalSteps: z.number().int().min(0).nullable(),
+  currentStep: z.string().nullable().optional(),
+});
+export type TaskProgress = z.infer<typeof TaskProgressSchema>;
+
 export const TaskFailureSchema = z.object({
   code: z.string(),
   message: z.string(),
@@ -319,8 +331,11 @@ export type TaskHistoryEvent = z.infer<typeof TaskHistoryEventSchema>;
 export const TaskAllowedActionsSchema = z.object({
   canApprove: z.boolean(),
   canReject: z.boolean().optional(),
+  canExecute: z.boolean().optional(),
   canCancel: z.boolean(),
   canResume: z.boolean(),
+  canReplan: z.boolean().optional(),
+  canDebug: z.boolean().optional(),
 });
 export type TaskAllowedActions = z.infer<typeof TaskAllowedActionsSchema>;
 
@@ -338,6 +353,7 @@ export const TaskDetailSchema = TaskSummarySchema.extend({
   context: z.string(),
   createdAt: z.string(),
   pendingApproval: PendingApprovalSchema.nullable().optional(),
+  progress: TaskProgressSchema.optional(),
   failure: TaskFailureSchema.nullable().optional(),
   plan: TaskPlanSchema.nullable(),
   acceptanceCriteria: z.array(AcceptanceCriterionSchema),
@@ -358,6 +374,12 @@ export interface TaskFilterParams {
   query?: string;
 }
 
+export interface TaskApprovalDecisionInput {
+  kind: ApprovalKind;
+  version: number;
+  note?: string;
+}
+
 export interface TaskActionInput {
   note?: string;
   kind?: ApprovalKind;
@@ -365,10 +387,127 @@ export interface TaskActionInput {
 }
 
 export interface TaskRejectionInput {
-  kind?: ApprovalKind;
-  version?: number;
+  kind: ApprovalKind;
+  version: number;
   comment: string;
 }
+
+// --- B7.2 / B7.3 Operations (`0.6.0-draft` & `0.7.0-draft`) ---
+
+/**
+ * Operation kinds that this GUI knows how to render safely for human consent.
+ * Wire parsing intentionally accepts any non-empty string so unknown future kinds
+ * trigger a fail-closed UI block instead of crashing or silently falling back.
+ */
+export const SUPPORTED_OPERATION_KINDS = [
+  'CHANGE_SET',
+  'DELETION',
+  'COMMAND',
+  'CORRECTION',
+] as const;
+export type SupportedOperationKind = (typeof SUPPORTED_OPERATION_KINDS)[number];
+
+export function isSupportedOperationKind(kind: string): kind is SupportedOperationKind {
+  return (SUPPORTED_OPERATION_KINDS as readonly string[]).includes(kind);
+}
+
+export const OperationStatusSchema = z.enum([
+  'PROPOSED',
+  'WAITING_APPROVAL',
+  'APPROVED',
+  'RUNNING',
+  'DONE',
+  'REJECTED',
+  'WITHDRAWN',
+  'OUTDATED',
+  'FAILED',
+]);
+export type OperationStatus = z.infer<typeof OperationStatusSchema>;
+
+export const OperationFileActionSchema = z.enum(['CREATE', 'MODIFY', 'DELETE']);
+export type OperationFileAction = z.infer<typeof OperationFileActionSchema>;
+
+export const OperationFileSchema = z.object({
+  action: OperationFileActionSchema,
+  path: z.string(),
+  added: z.number().int().min(0),
+  removed: z.number().int().min(0),
+});
+export type OperationFile = z.infer<typeof OperationFileSchema>;
+
+export const OperationCommandOutcomeSchema = z.enum([
+  'EXITED',
+  'TIMED_OUT',
+  'STOPPED',
+  'NOT_STARTED',
+]);
+export type OperationCommandOutcome = z.infer<typeof OperationCommandOutcomeSchema>;
+
+export const OperationCommandSchema = z.object({
+  name: z.string(),
+  line: z.array(z.string()),
+  timeoutSeconds: z.number().int().min(1),
+  preapproved: z.boolean(),
+  outcome: OperationCommandOutcomeSchema.nullable(),
+  exitCode: z.number().int().nullable(),
+  durationMillis: z.number().int().min(0).nullable(),
+});
+export type OperationCommand = z.infer<typeof OperationCommandSchema>;
+
+export const OperationCorrectionSourceSchema = z.enum(['VERIFICATION', 'REVIEW']);
+export type OperationCorrectionSource = z.infer<typeof OperationCorrectionSourceSchema>;
+
+export const OperationCorrectionSchema = z.object({
+  source: OperationCorrectionSourceSchema,
+  cause: z.string(),
+  title: z.string(),
+  description: z.string(),
+  files: z.array(z.string()),
+});
+export type OperationCorrection = z.infer<typeof OperationCorrectionSchema>;
+
+export const FileDiffSchema = z.object({
+  path: z.string(),
+  diff: z.string(),
+});
+export type FileDiff = z.infer<typeof FileDiffSchema>;
+
+/**
+ * Mirrors OpenAPI 0.7.0-draft `Operation` (`GET /api/v1/tasks/{taskId}/operations`).
+ * `kind` and `status` allow extensible strings so unknown backend values can be detected
+ * and handled fail-closed in the UI.
+ */
+export const TaskOperationSchema = z.object({
+  id: z.string(),
+  taskId: z.string(),
+  executionId: z.string(),
+  number: z.number().int().min(1),
+  stepIndex: z.number().int().min(1).nullable(),
+  kind: z.string().min(1),
+  status: z.string().min(1),
+  summary: z.string().nullable(),
+  warnings: z.array(z.string()),
+  files: z.array(OperationFileSchema),
+  command: OperationCommandSchema.nullable(),
+  correction: OperationCorrectionSchema.nullable(),
+  comment: z.string().nullable(),
+  createdAt: z.string(),
+  decidedAt: z.string().nullable(),
+  finishedAt: z.string().nullable(),
+});
+export type TaskOperation = z.infer<typeof TaskOperationSchema>;
+
+/**
+ * Mirrors OpenAPI 0.7.0-draft `OperationDetail` (`GET /api/v1/tasks/{taskId}/operations/{number}`).
+ * SECURITY: `diffs` may contain raw repository contents including secrets so the user can review
+ * what is written; never log, cache to browser storage, or render as HTML.
+ */
+export const TaskOperationDetailSchema = TaskOperationSchema.extend({
+  diffs: z.array(FileDiffSchema),
+  output: z.string().nullable(),
+  outputCut: z.boolean(),
+});
+export type TaskOperationDetail = z.infer<typeof TaskOperationDetailSchema>;
 
 export const ExecutionLogLevelSchema = z.enum(['DEBUG', 'INFO', 'WARN', 'ERROR']);
 export type ExecutionLogLevel = z.infer<typeof ExecutionLogLevelSchema>;
@@ -385,7 +524,9 @@ export type ExecutionLogEntry = z.infer<typeof ExecutionLogEntrySchema>;
 export const ExecutionStepSchema = z.object({
   id: z.string(),
   order: z.number(),
+  origin: ExecutionStepOriginSchema.optional(),
   title: z.string(),
+  files: z.array(z.string()).optional(),
   status: TaskStepStatusSchema,
   startedAt: z.string().nullable().optional(),
   finishedAt: z.string().nullable().optional(),
@@ -480,58 +621,84 @@ export const OpenApiAgentItemSchema = z.object({
 });
 export type OpenApiAgentItem = z.infer<typeof OpenApiAgentItemSchema>;
 
-export const ReviewVerdictSchema = z.enum(['APPROVED', 'CHANGES_REQUESTED', 'FAILED']);
+// --- B7.3 Reviews (`0.7.0-draft`) ---
+
+export const ReviewStateSchema = z.enum(['RUNNING', 'DONE', 'FAILED']);
+export type ReviewState = z.infer<typeof ReviewStateSchema>;
+
+/**
+ * Computed by DocGen Core from MODEL findings when state === 'DONE'.
+ * Null while RUNNING or when FAILED (never treat FAILED as a verdict or as APPROVED).
+ */
+export const ReviewVerdictSchema = z.enum(['APPROVED', 'CHANGES_REQUESTED']);
 export type ReviewVerdict = z.infer<typeof ReviewVerdictSchema>;
 
-export const ReviewCriterionSchema = z.object({
-  id: z.string(),
-  label: z.string(),
-  passed: z.boolean(),
-  notes: z.string().nullable().optional(),
-});
-export type ReviewCriterion = z.infer<typeof ReviewCriterionSchema>;
+export const ReviewFindingSourceSchema = z.enum(['DOCGEN', 'MODEL']);
+export type ReviewFindingSource = z.infer<typeof ReviewFindingSourceSchema>;
 
+export const ReviewFindingCategorySchema = z.enum([
+  'SECURITY',
+  'QUALITY',
+  'ARCHITECTURE',
+  'TESTS',
+]);
+export type ReviewFindingCategory = z.infer<typeof ReviewFindingCategorySchema>;
+
+export const ReviewFindingSeveritySchema = z.enum(['HIGH', 'MEDIUM', 'LOW']);
+export type ReviewFindingSeverity = z.infer<typeof ReviewFindingSeveritySchema>;
+
+export const ReviewFailureSchema = z.object({
+  code: z.string(),
+  message: z.string(),
+});
+export type ReviewFailure = z.infer<typeof ReviewFailureSchema>;
+
+/**
+ * Mirrors OpenAPI 0.7.0-draft `ReviewFinding`.
+ * `source: 'DOCGEN'` is a deterministic rule finding (informational);
+ * `source: 'MODEL'` is model-generated untrusted text (`path` may not exist on disk).
+ */
 export const ReviewFindingSchema = z.object({
-  id: z.string(),
-  severity: TaskIssueSeveritySchema,
-  title: z.string(),
-  description: z.string(),
-  filePath: z.string().nullable().optional(),
-  line: z.number().nullable().optional(),
-  recommendation: z.string().nullable().optional(),
+  source: ReviewFindingSourceSchema,
+  category: ReviewFindingCategorySchema,
+  severity: ReviewFindingSeveritySchema,
+  path: z.string().nullable(),
+  message: z.string(),
+  suggestion: z.string().nullable(),
 });
 export type ReviewFinding = z.infer<typeof ReviewFindingSchema>;
 
-export const ReviewSummarySchema = z.object({
+/**
+ * Mirrors OpenAPI 0.7.0-draft `Review` (`GET /api/v1/tasks/{taskId}/reviews`,
+ * `GET /api/v1/tasks/{taskId}/reviews/{number}`, `POST /api/v1/tasks/{taskId}/reviews`).
+ * Review identity within the GUI is always composite: `(taskId, number)`.
+ */
+export const TaskReviewSchema = z.object({
   id: z.string(),
-  projectId: z.string(),
-  projectName: z.string(),
   taskId: z.string(),
-  taskTitle: z.string(),
-  reviewerAgent: AgentRoleSchema,
-  verdict: ReviewVerdictSchema,
-  summary: z.string(),
-  criticalCount: z.number(),
-  warningCount: z.number(),
-  observationCount: z.number(),
-  createdAt: z.string(),
-});
-export type ReviewSummary = z.infer<typeof ReviewSummarySchema>;
-
-export const ReviewDetailSchema = ReviewSummarySchema.extend({
-  evaluatedCriteria: z.array(ReviewCriterionSchema),
+  executionId: z.string(),
+  number: z.number().int().min(1),
+  requested: z.boolean(),
+  model: z.string(),
+  state: ReviewStateSchema,
+  verdict: ReviewVerdictSchema.nullable(),
+  summary: z.string().nullable(),
   findings: z.array(ReviewFindingSchema),
-  relatedFiles: z.array(z.string()),
-  recommendations: z.array(z.string()),
+  failure: ReviewFailureSchema.nullable(),
+  startedAt: z.string(),
+  finishedAt: z.string().nullable(),
 });
-export type ReviewDetail = z.infer<typeof ReviewDetailSchema>;
+export type TaskReview = z.infer<typeof TaskReviewSchema>;
 
-export interface ReviewFilterParams {
-  projectId?: string | null;
-  taskId?: string | null;
-  verdict?: ReviewVerdict | 'ALL';
-  query?: string;
+/**
+ * Builds a collision-free composite identifier from `(taskId, number)` so reviews
+ * with the same review number across different tasks never collide in state or lists.
+ */
+export function buildTaskReviewKey(taskId: string, reviewNumber: number): string {
+  return `${taskId}::review::${reviewNumber}`;
 }
+
+export type ReviewStateOrVerdictFilter = 'ALL' | ReviewVerdict | 'RUNNING' | 'FAILED';
 
 export const ArchitectureComponentSchema = z.object({
   id: z.string(),
@@ -1049,7 +1216,7 @@ export const OverviewSnapshotSchema = z.object({
 export type OverviewSnapshot = z.infer<typeof OverviewSnapshotSchema>;
 
 /**
- * Known SSE event names from docs/api/openapi.yaml (0.1.0-draft) plus logical aliases.
+ * Known SSE event names from docs/api/openapi.yaml (`0.7.0-draft`) plus legacy logical aliases.
  * RealtimeEventSchema intentionally accepts extensible string types per api-conventions.md §1
  * so new backend event types never break an older GUI client.
  */
@@ -1065,6 +1232,10 @@ export const KNOWN_REALTIME_EVENT_TYPES = [
   'agent.activity',
   'tool.result',
   'execution.log',
+  'review.finished',
+  'analysis.state_changed',
+  'memory.note_changed',
+  'memory.status_changed',
   // Logical aliases from initial roadmap specification
   'task.updated',
   'execution.started',

@@ -4,6 +4,7 @@ import { isApiError } from '@/services/api/errors';
 import type {
   CreateTaskInput,
   TaskActionInput,
+  TaskApprovalDecisionInput,
   TaskFilterParams,
   TaskRejectionInput,
 } from '@/types/domain';
@@ -68,16 +69,52 @@ export function useTaskActivity(taskId: string | undefined) {
   });
 }
 
+/**
+ * Loads the operations list for a task (`GET /api/v1/tasks/{taskId}/operations`).
+ */
+export function useTaskOperations(taskId: string | undefined) {
+  const { apiClient } = useWorkspace();
+
+  return useQuery({
+    queryKey: ['task-operations', taskId, apiClient.mode, apiClient.baseUrl],
+    queryFn: ({ signal }) => apiClient.listTaskOperations(taskId!, signal),
+    enabled: Boolean(taskId),
+  });
+}
+
+/**
+ * Loads a single operation with diffs/output/correction (`GET /api/v1/tasks/{taskId}/operations/{number}`).
+ * Disabled unless both `taskId` and a valid positive integer `operationNumber` are provided.
+ * Uses `gcTime: 0` because diffs may contain raw unredacted repository contents (docs/api/CHANGELOG.md 0.6.0).
+ */
+export function useTaskOperationDetail(
+  taskId: string | undefined,
+  operationNumber: number | null,
+) {
+  const { apiClient } = useWorkspace();
+  const validNumber =
+    operationNumber !== null && Number.isInteger(operationNumber) && operationNumber >= 1;
+
+  return useQuery({
+    queryKey: ['task-operation', taskId, operationNumber, apiClient.mode, apiClient.baseUrl],
+    queryFn: ({ signal }) => apiClient.getTaskOperation(taskId!, operationNumber!, signal),
+    enabled: Boolean(taskId) && validNumber,
+    gcTime: 0,
+    retry: false,
+  });
+}
+
 export type TaskActionPayload =
-  | { action: 'approve' | 'cancel' | 'resume'; input?: TaskActionInput }
-  | { action: 'reject'; input: TaskRejectionInput };
+  | { action: 'approve'; input: TaskApprovalDecisionInput }
+  | { action: 'reject'; input: TaskRejectionInput }
+  | { action: 'cancel' | 'resume'; input?: TaskActionInput };
 
 /**
  * Executes a human-confirmed task lifecycle transition (approve, reject, cancel, or resume)
- * and updates cached task, task list, and overview queries atomically.
+ * and updates cached task, task list, operation, and overview queries atomically.
  *
  * Per docs/api/frontend-integration.md §4: on 409 `INVALID_STATE` or `APPROVAL_OUTDATED`,
- * refreshes task state/plan automatically so the user sees the latest Backend truth.
+ * refreshes task state, plan, and pending operation automatically so the user sees the latest Backend truth.
  */
 export function useTaskAction(taskId: string) {
   const { apiClient } = useWorkspace();
@@ -99,7 +136,10 @@ export function useTaskAction(taskId: string) {
     onSuccess: (envelope) => {
       queryClient.setQueryData(['task', taskId, apiClient.mode, apiClient.baseUrl], envelope);
       void queryClient.invalidateQueries({ queryKey: ['tasks'] });
+      void queryClient.invalidateQueries({ queryKey: ['task', taskId] });
       void queryClient.invalidateQueries({ queryKey: ['task-activity', taskId] });
+      void queryClient.invalidateQueries({ queryKey: ['task-operations', taskId] });
+      void queryClient.invalidateQueries({ queryKey: ['task-operation', taskId] });
       void queryClient.invalidateQueries({ queryKey: ['overview'] });
       void queryClient.invalidateQueries({ queryKey: ['agents'] });
     },
@@ -111,6 +151,8 @@ export function useTaskAction(taskId: string) {
       ) {
         void queryClient.invalidateQueries({ queryKey: ['task', taskId] });
         void queryClient.invalidateQueries({ queryKey: ['tasks'] });
+        void queryClient.invalidateQueries({ queryKey: ['task-operations', taskId] });
+        void queryClient.invalidateQueries({ queryKey: ['task-operation', taskId] });
       }
     },
   });

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   ApprovalKindSchema,
+  ExecutionStepOriginSchema,
   MEMORY_CATEGORIES,
   MemoryCategorySchema,
   MemoryNoteOriginSchema,
@@ -10,6 +11,9 @@ import {
   RepositoryStatusSchema,
   TaskAgentActivitySchema,
   TaskFailureSchema,
+  TaskOperationDetailSchema,
+  TaskOperationSchema,
+  TaskReviewSchema,
   TaskStatusSchema,
   hasDisallowedCommentCharacters,
   type AffectedFile,
@@ -30,17 +34,21 @@ import {
   type TaskFailure,
   type TaskHistoryEvent,
   type TaskIssue,
+  type TaskOperation,
+  type TaskOperationDetail,
+  type TaskReview,
   type TaskStatus,
   type TaskStep,
   type TaskSummary,
 } from '@/types/domain';
 
 /**
- * Zod schemas and pure normalizers aligned to DocGen's local API contract (`0.5.0-draft`,
- * docs/api/openapi.yaml + docs/api/CHANGELOG.md + docs/api/frontend-integration.md).
+ * Zod schemas and pure normalizers aligned to DocGen's local API contract (`0.6.0-draft` and
+ * `0.7.0-draft`, docs/api/openapi.yaml + docs/api/CHANGELOG.md + docs/api/frontend-integration.md).
  *
  * Covers B4 (System, Session, Projects, Tasks, Events), B5 (Memory), B6 (Architecture & Snippets),
- * and B7.1 (POST /tasks, GET /agents, GET /tasks/{taskId}/activity).
+ * B7.1 (POST /tasks, GET /agents, GET /tasks/{taskId}/activity), B7.2 (Operations, Executions),
+ * and B7.3 (CORRECTION operations, task-scoped Reviews, ExecutionStep.origin, growing totalSteps).
  *
  * Unknown fields sent by future Backend versions are ignored by Zod's default strip behavior
  * per docs/api/api-conventions.md §1.
@@ -178,24 +186,64 @@ export const OpenApiPlanSchema = z.object({
 });
 export type OpenApiPlan = z.infer<typeof OpenApiPlanSchema>;
 
-export const OpenApiApprovalDecisionSchema = z.object({
-  kind: ApprovalKindSchema,
-  version: z.number().int().min(1),
-});
+export const OpenApiApprovalDecisionSchema = z
+  .object({
+    kind: ApprovalKindSchema,
+    version: z.number().int().min(1),
+  })
+  .strict();
 
-export const OpenApiRejectionDecisionSchema = z.object({
-  kind: ApprovalKindSchema,
-  version: z.number().int().min(1),
-  comment: z
-    .string()
-    .trim()
-    .min(1, 'Rejection comment must not be blank.')
-    .max(4000, 'Rejection comment must be at most 4000 characters.')
-    .refine(
-      (value) => !hasDisallowedCommentCharacters(value),
-      'Rejection comment cannot contain control or invisible formatting characters.',
-    ),
+export const OpenApiRejectionDecisionSchema = z
+  .object({
+    kind: ApprovalKindSchema,
+    version: z.number().int().min(1),
+    comment: z
+      .string()
+      .trim()
+      .min(1, 'Rejection comment must not be blank.')
+      .max(4000, 'Rejection comment must be at most 4000 characters.')
+      .refine(
+        (value) => !hasDisallowedCommentCharacters(value),
+        'Rejection comment cannot contain control or invisible formatting characters.',
+      ),
+  })
+  .strict();
+
+// --- B7.2 / B7.3 Executions, Operations & Reviews (`0.6.0-draft` / `0.7.0-draft`) ---
+
+export const OpenApiExecutionStepSchema = z.object({
+  index: z.number().int().min(1),
+  origin: ExecutionStepOriginSchema.optional().default('PLAN'),
+  title: z.string(),
+  description: z.string().nullable().optional(),
+  files: z.array(z.string()).optional().default([]),
+  state: z.enum(['PENDING', 'RUNNING', 'SUCCEEDED', 'FAILED', 'SKIPPED']),
+  summary: z.string().nullable().optional(),
+  startedAt: z.string().nullable().optional(),
+  finishedAt: z.string().nullable().optional(),
 });
+export type OpenApiExecutionStep = z.infer<typeof OpenApiExecutionStepSchema>;
+
+export const OpenApiExecutionSchema = z.object({
+  id: z.string(),
+  taskId: z.string(),
+  number: z.number().int().min(1),
+  planVersion: z.number().int().min(1),
+  state: z.enum(['RUNNING', 'SUCCEEDED', 'FAILED', 'CANCELLED']),
+  steps: z.array(OpenApiExecutionStepSchema),
+  startedAt: z.string(),
+  finishedAt: z.string().nullable(),
+});
+export type OpenApiExecution = z.infer<typeof OpenApiExecutionSchema>;
+
+export const OpenApiOperationSchema = TaskOperationSchema;
+export type OpenApiOperation = TaskOperation;
+
+export const OpenApiOperationDetailSchema = TaskOperationDetailSchema;
+export type OpenApiOperationDetail = TaskOperationDetail;
+
+export const OpenApiReviewSchema = TaskReviewSchema;
+export type OpenApiReview = TaskReview;
 
 // --- B5 Memory Engine (`0.3.0-draft`) ---
 
@@ -440,18 +488,25 @@ const EXTENSION_STACK_LABELS: Record<string, string> = {
 
 /**
  * Derives allowed human-in-the-loop actions strictly according to
- * docs/api/frontend-integration.md §6.
+ * docs/api/frontend-integration.md §6 (OpenAPI 0.6.0-draft / 0.7.0-draft).
  */
 export function deriveTaskAllowedActions(
   state: TaskStatus,
   failure?: TaskFailure | null,
+  options?: { hasPlan?: boolean },
 ): TaskAllowedActions {
   const isFinal = state === 'COMPLETED' || state === 'CANCELLED' || state === 'FAILED';
+  const isRecoverableFailure = state === 'FAILED' && failure?.recoverable === true;
   return {
     canApprove: state === 'WAITING_APPROVAL',
     canReject: state === 'WAITING_APPROVAL',
+    canExecute: state === 'APPROVED',
     canCancel: !isFinal,
-    canResume: state === 'FAILED' && failure?.recoverable === true,
+    canResume: isRecoverableFailure,
+    canReplan: isRecoverableFailure && Boolean(options?.hasPlan),
+    canDebug:
+      state === 'FAILED' &&
+      (failure?.code === 'VALIDATION_FAILED' || failure?.code === 'ITERATION_LIMIT'),
   };
 }
 
@@ -644,36 +699,77 @@ export function normalizeOpenApiTaskDetail(
     projectName?: string;
     plan?: OpenApiPlan | null;
     transitions?: OpenApiTaskTransition[];
+    executions?: OpenApiExecution[];
   },
 ): TaskDetail {
   const plan = options?.plan ?? null;
   const transitions = options?.transitions ?? [];
+  const latestExecution =
+    options?.executions && options.executions.length > 0
+      ? options.executions[options.executions.length - 1]
+      : null;
 
   const completedSteps = task.progress.completedSteps;
-  const steps: TaskStep[] = plan
-    ? plan.steps.map((step) => {
-        let status: TaskStep['status'] = 'PENDING';
-        if (step.index <= completedSteps) {
-          status = 'COMPLETED';
-        } else if (
-          step.index === completedSteps + 1 &&
-          (task.state === 'EXECUTING' || task.state === 'VALIDATING')
-        ) {
-          status = 'RUNNING';
-        } else if (step.index === completedSteps + 1 && task.state === 'FAILED') {
-          status = 'FAILED';
-        }
+  const planStepByIndex = new Map((plan?.steps ?? []).map((step) => [step.index, step]));
+
+  // When an execution exists, prefer its step list because B7.3 can dynamically append
+  // DOCUMENTATION and CORRECTION steps beyond the initial Plan steps.
+  const steps: TaskStep[] = latestExecution
+    ? latestExecution.steps.map((execStep) => {
+        const planStep = planStepByIndex.get(execStep.index);
+        const mappedStatus: TaskStep['status'] =
+          execStep.state === 'SUCCEEDED' ? 'COMPLETED' : execStep.state;
+        const agentForOrigin: TaskStep['agent'] =
+          execStep.origin === 'DOCUMENTATION'
+            ? 'Documenter'
+            : execStep.origin === 'CORRECTION'
+              ? 'Executor'
+              : 'Executor';
         return {
-          id: `${task.id}-step-${step.index}`,
-          order: step.index,
-          title: step.title,
-          description: step.description,
-          agent: 'Executor',
-          status,
-          durationMs: null,
+          id: `${task.id}-exec-${latestExecution.number}-step-${execStep.index}`,
+          order: execStep.index,
+          origin: execStep.origin,
+          title: execStep.title,
+          description:
+            execStep.description ??
+            planStep?.description ??
+            execStep.summary ??
+            'Execution step managed by DocGen.',
+          files: execStep.files.length > 0 ? execStep.files : planStep?.files,
+          agent: agentForOrigin,
+          status: mappedStatus,
+          durationMs:
+            execStep.startedAt && execStep.finishedAt
+              ? Math.max(0, Date.parse(execStep.finishedAt) - Date.parse(execStep.startedAt))
+              : null,
         };
       })
-    : [];
+    : plan
+      ? plan.steps.map((step) => {
+          let status: TaskStep['status'] = 'PENDING';
+          if (step.index <= completedSteps) {
+            status = 'COMPLETED';
+          } else if (
+            step.index === completedSteps + 1 &&
+            (task.state === 'EXECUTING' || task.state === 'VALIDATING')
+          ) {
+            status = 'RUNNING';
+          } else if (step.index === completedSteps + 1 && task.state === 'FAILED') {
+            status = 'FAILED';
+          }
+          return {
+            id: `${task.id}-step-${step.index}`,
+            order: step.index,
+            origin: 'PLAN',
+            title: step.title,
+            description: step.description,
+            files: step.files,
+            agent: 'Executor',
+            status,
+            durationMs: null,
+          };
+        })
+      : [];
 
   const fileSet = new Set<string>();
   const affectedFiles: AffectedFile[] = [];
@@ -691,14 +787,40 @@ export function normalizeOpenApiTaskDetail(
       }
     }
   }
+  if (latestExecution) {
+    for (const step of latestExecution.steps) {
+      for (const filePath of step.files) {
+        if (!fileSet.has(filePath)) {
+          fileSet.add(filePath);
+          affectedFiles.push({
+            path: filePath,
+            operation: 'MODIFY',
+            summary: `Added by ${step.origin} step #${step.index}: ${step.title}`,
+          });
+        }
+      }
+    }
+  }
 
   const issues: TaskIssue[] = [];
   if (task.failure) {
+    // Per CHANGELOG 0.6.0-draft, ROLLBACK_INCOMPLETE leaves files modified on disk and must never
+    // be presented as "nothing changed".
+    const failureNote =
+      task.failure.code === 'ROLLBACK_INCOMPLETE'
+        ? ' (rollback incomplete — some files remain modified on disk; resume finishes the write or replan starts from disk state)'
+        : task.failure.code === 'ITERATION_LIMIT'
+          ? ' (correction rounds exhausted — recoverable via resume or debug)'
+          : task.failure.code === 'VALIDATION_FAILED'
+            ? ' (verification command failed — fix files and resume, or run debug)'
+            : task.failure.recoverable
+              ? ' (recoverable via resume)'
+              : '';
     issues.push({
       id: `${task.id}-failure`,
       severity: 'CRITICAL',
       title: `Task failure (${task.failure.code})`,
-      description: `${task.failure.message}${task.failure.recoverable ? ' (recoverable via resume)' : ''}`,
+      description: `${task.failure.message}${failureNote}`,
       filePath: null,
     });
   }
@@ -734,7 +856,12 @@ export function normalizeOpenApiTaskDetail(
       let decision: TaskApprovalRecord['decision'] = 'APPROVED';
       if (transition.to === 'CANCELLED') {
         decision = 'CANCELLED';
-      } else if (transition.from === 'WAITING_APPROVAL' && transition.to === 'PLANNING') {
+      } else if (
+        transition.from === 'WAITING_APPROVAL' &&
+        (transition.to === 'PLANNING' ||
+          transition.to === 'FAILED' ||
+          /\breject/i.test(transition.reason ?? ''))
+      ) {
         decision = 'REJECTED';
       } else if (transition.from === 'FAILED') {
         decision = 'RESUMED';
@@ -761,10 +888,13 @@ export function normalizeOpenApiTaskDetail(
     context: task.progress.currentStep
       ? `Current step: ${task.progress.currentStep}`
       : task.pendingApproval
-        ? `Awaiting ${task.pendingApproval.kind} approval (version ${task.pendingApproval.version}).`
+        ? task.pendingApproval.kind === 'OPERATION'
+          ? `Awaiting approval for Operation #${task.pendingApproval.version}.`
+          : `Awaiting approval for Plan v${task.pendingApproval.version}.`
         : 'Managed by DocGen task state machine.',
     createdAt: task.createdAt,
     pendingApproval: task.pendingApproval ?? null,
+    progress: task.progress,
     failure: task.failure ?? null,
     plan: plan
       ? {
@@ -792,7 +922,7 @@ export function normalizeOpenApiTaskDetail(
     issues,
     approvals,
     history,
-    allowedActions: deriveTaskAllowedActions(task.state, task.failure),
+    allowedActions: deriveTaskAllowedActions(task.state, task.failure, { hasPlan: Boolean(plan) }),
   };
 }
 

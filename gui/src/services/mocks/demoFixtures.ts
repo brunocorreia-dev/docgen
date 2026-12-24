@@ -8,9 +8,10 @@ import type {
   OverviewSnapshot,
   ProjectArchitectureView,
   ProjectDetail,
-  ReviewDetail,
   SettingsSnapshot,
   TaskDetail,
+  TaskOperationDetail,
+  TaskReview,
 } from '@/types/domain';
 
 /**
@@ -1143,130 +1144,100 @@ export const DEMO_AGENT_DETAILS: AgentDetail[] = [
 ];
 
 /**
- * Static review fixtures for development demo mode.
+ * Static task-scoped review fixtures for explicit development demo mode (`0.7.0-draft`).
+ * Notice both `TSK-040` and `TSK-039` have review `#1` to mirror real task-scoped numbering.
  */
-export const DEMO_REVIEW_DETAILS: Record<string, ReviewDetail> = {
-  'REV-021': {
-    id: 'REV-021',
-    projectId: 'proj-docgen-core',
-    projectName: 'docgen-core',
-    taskId: 'TSK-040',
-    taskTitle: 'Validate Ollama fallback behavior on model timeout',
-    reviewerAgent: 'Reviewer',
-    verdict: 'CHANGES_REQUESTED',
-    summary:
-      'Cancellation lock teardown exhibits a race window under 60s timeout stress; critical fix required before release.',
-    criticalCount: 1,
-    warningCount: 1,
-    observationCount: 1,
-    createdAt: '2026-12-18T20:24:00Z',
-    evaluatedCriteria: [
-      {
-        id: 'RC-1',
-        label: 'Stalled stream transitions cleanly to FAILED(TIMEOUT)',
-        passed: true,
-        notes: 'Error envelope code TIMEOUT verified.',
-      },
-      {
-        id: 'RC-2',
-        label: 'Operation lock releases immediately after cancellation completes',
-        passed: false,
-        notes: '1.5s race window caused intermittent 409 OPERATION_ALREADY_RUNNING.',
-      },
-      {
-        id: 'RC-3',
-        label: 'Logs contain no session tokens or full file contents',
-        passed: true,
-        notes: 'Verified operation_id sanitization in cancellation log.',
-      },
-    ],
-    findings: [
-      {
-        id: 'FND-1',
-        severity: 'CRITICAL',
-        title: 'Operation lock held past cancellation acknowledgment',
-        description:
-          'Active operation registry entry is cleared in a background coroutine after returning HTTP 202, permitting immediate retry calls to collide with 409.',
-        filePath: 'docgen-ai/src/docgen_ai/runtime/operations.py',
-        line: 142,
-        recommendation:
-          'Await task cancellation cleanup or mark operation slot releasing atomically before releasing the caller gate.',
-      },
-      {
-        id: 'FND-2',
-        severity: 'WARNING',
-        title: 'Missing explicit timeout unit test with FakeProvider delay > 1000ms',
-        description:
-          'Existing unit suite covers normal cancellation but does not assert consecutive inference after timeout.',
-        filePath: 'docgen-ai/tests/unit/test_operations.py',
-        line: 88,
-        recommendation:
-          'Add a deterministic regression test running a second inference immediately after a timed-out stream.',
-      },
-      {
-        id: 'FND-3',
-        severity: 'OBSERVATION',
-        title: 'Consider emitting elapsed duration in cancellation audit log',
-        description:
-          'Including elapsed milliseconds helps engineers diagnose hardware-constrained local Ollama timeouts.',
-        filePath: 'docgen-ai/src/docgen_ai/api/routes.py',
-        line: 211,
-        recommendation: 'Append duration_ms structured field without user input content.',
-      },
-    ],
-    relatedFiles: [
-      'docgen-ai/src/docgen_ai/runtime/operations.py',
-      'docgen-ai/src/docgen_ai/api/routes.py',
-      'docgen-ai/tests/unit/test_operations.py',
-    ],
-    recommendations: [
-      'Serialize operation slot release before returning final error event on stream teardown.',
-      'Add automated regression test reproducing consecutive run after cancellation.',
-    ],
-  },
-  'REV-020': {
-    id: 'REV-020',
-    projectId: 'proj-docgen-core',
-    projectName: 'docgen-core',
-    taskId: 'TSK-039',
-    taskTitle: 'Refresh architecture overview documentation after engine v1.4',
-    reviewerAgent: 'Reviewer',
-    verdict: 'APPROVED',
-    summary:
-      'Architecture documentation matches engine contract v1.4 with accurate security boundaries and zero critical findings.',
-    criticalCount: 0,
-    warningCount: 0,
-    observationCount: 1,
-    createdAt: '2026-12-18T19:02:00Z',
-    evaluatedCriteria: [
-      {
-        id: 'RC-4',
-        label: 'All contract references updated to engine-api v1.4',
-        passed: true,
-        notes: null,
-      },
-      {
-        id: 'RC-5',
-        label: 'No planned features described as already implemented',
-        passed: true,
-        notes: null,
-      },
-    ],
-    findings: [
-      {
-        id: 'FND-4',
-        severity: 'OBSERVATION',
-        title: 'Cross-link ADR 0010 from document version retention paragraph',
-        description: 'Adding a direct relative link makes version retention rationale easier to locate.',
-        filePath: 'docs/arquitetura/arquitetura-geral.md',
-        line: 274,
-        recommendation: 'Keep link relative to docs/adr/0010-arquivo-substituido-como-versao.md.',
-      },
-    ],
-    relatedFiles: ['docs/arquitetura/arquitetura-geral.md'],
-    recommendations: ['Ready to merge; minor cross-link suggestion is optional.'],
-  },
+export const DEMO_TASK_REVIEWS: Record<string, TaskReview[]> = {
+  'TSK-040': [
+    {
+      id: '6e5d4c3b-2a19-4f8e-8d7c-6b5a4f3e2d1c',
+      taskId: 'TSK-040',
+      executionId: 'EXE-108',
+      number: 1,
+      requested: false,
+      model: 'qwen2.5-coder:14b',
+      state: 'DONE',
+      verdict: 'CHANGES_REQUESTED',
+      summary:
+        'Cancellation lock teardown exhibits a race window under 60s timeout stress; high-severity fix requested before release.',
+      findings: [
+        {
+          source: 'MODEL',
+          category: 'SECURITY',
+          severity: 'HIGH',
+          path: 'docgen-ai/src/docgen_ai/runtime/operations.py',
+          message:
+            'Operation lock held past cancellation acknowledgment: active slot is cleared in a background coroutine after HTTP 202.',
+          suggestion:
+            'Release the operation slot atomically before acknowledging cancellation to prevent 409 lock collisions.',
+        },
+        {
+          source: 'MODEL',
+          category: 'TESTS',
+          severity: 'MEDIUM',
+          path: 'docgen-ai/tests/unit/test_operations.py',
+          message:
+            'Missing explicit timeout regression test exercising consecutive inference immediately after a timed-out stream.',
+          suggestion:
+            'Add a deterministic unit test with FakeProvider delay > 1000ms followed by a new operation.',
+        },
+        {
+          source: 'DOCGEN',
+          category: 'TESTS',
+          severity: 'LOW',
+          path: null,
+          message:
+            '[DocGen] Code changed and no verification command ran on the current files on disk: docgen-ai/src/docgen_ai/runtime/operations.py',
+          suggestion: null,
+        },
+      ],
+      failure: null,
+      startedAt: '2026-12-18T20:23:10Z',
+      finishedAt: '2026-12-18T20:24:00Z',
+    },
+  ],
+  'TSK-039': [
+    {
+      id: '7f6e5d4c-3b2a-4e9f-8c7d-6a5b4e3d2c1b',
+      taskId: 'TSK-039',
+      executionId: 'EXE-107',
+      number: 1,
+      requested: false,
+      model: 'qwen2.5-coder:14b',
+      state: 'DONE',
+      verdict: 'APPROVED',
+      summary:
+        'Architecture documentation matches engine contract v1.4 with accurate security boundaries and no high-severity findings.',
+      findings: [
+        {
+          source: 'MODEL',
+          category: 'QUALITY',
+          severity: 'LOW',
+          path: 'docs/arquitetura/arquitetura-geral.md',
+          message:
+            'Cross-link ADR 0010 from the document version retention paragraph for easier discovery.',
+          suggestion: 'Keep the link relative to docs/adr/0010-arquivo-substituido-como-versao.md.',
+        },
+        {
+          source: 'DOCGEN',
+          category: 'TESTS',
+          severity: 'LOW',
+          path: null,
+          message: '[DocGen] Only documentation files changed; no verification commands were required.',
+          suggestion: null,
+        },
+      ],
+      failure: null,
+      startedAt: '2026-12-18T19:01:12Z',
+      finishedAt: '2026-12-18T19:02:00Z',
+    },
+  ],
 };
+
+/**
+ * Static operation fixtures for explicit development demo mode (`0.6.0-draft` / `0.7.0-draft`).
+ */
+export const DEMO_TASK_OPERATIONS: Record<string, TaskOperationDetail[]> = {};
 
 /**
  * Static project architecture fixtures for development demo mode.
