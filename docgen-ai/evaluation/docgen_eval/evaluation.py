@@ -72,12 +72,17 @@ class Attempt:
     end: Mapping[str, Any] = field(default_factory=dict)
 
 
+def without_details(cause: str) -> str:
+    """What stays the same when the same thing happens again."""
+    return DETAIL.sub("*", cause)
+
+
 def repeated_cause(ended: Sequence[Attempt]) -> str | None:
     """What interrupted the last three attempts, if nothing else happened between them."""
     last = ended[-IN_A_ROW:]
     if len(last) < IN_A_ROW or any(attempt.state != "interrupted" for attempt in last):
         return None
-    causes = [{DETAIL.sub("*", cause) for cause in attempt.causes} for attempt in last]
+    causes = [{without_details(cause) for cause in attempt.causes} for attempt in last]
     return "; ".join(sorted(set.intersection(*causes))) or None
 
 
@@ -112,7 +117,8 @@ class Executions:
         self._journal = journal
         self._attempts: dict[Key, list[Attempt]] = {}
         self._ended: dict[str, list[Attempt]] = {}
-        """The attempts of each evaluation in the order they ended, since it began or resumed."""
+        """The attempts of each evaluation in the order they ended, from when it began or resumed
+        to the one that stopped it."""
         for number, line in journal.lines():
             try:
                 self._check(line)
@@ -121,15 +127,30 @@ class Executions:
             self._take(line)
 
     def _check(self, line: Mapping[str, Any]) -> None:
-        """Raises if the line cannot come after the ones before it."""
+        """Raises if the line cannot come after the ones before it.
+
+        All the rules are here: a new line goes through them before it is written, and an old one
+        before it is believed. The reasons leave out the causes and the corrections, which are
+        free text.
+        """
         match line:
             case {"event": "begin", "key": about, "attempt": int(number)}:
                 key = _key(about)
                 attempts = self.attempts(key)
                 if self.blocked(key.evaluation):
-                    raise EvaluationError(f"{key} cannot begin after an invalid execution")
+                    raise EvaluationError(
+                        f"{key} cannot begin: {key.evaluation} has an invalid execution, and "
+                        "nobody voided it"
+                    )
+                if self._stop(key.evaluation):
+                    raise EvaluationError(
+                        f"{key} cannot begin: {key.evaluation} stopped after {IN_A_ROW} "
+                        "interruptions in a row by the same cause, and nobody resumed it"
+                    )
                 if any(attempt.state in ("running", "concluded") for attempt in attempts):
                     raise EvaluationError(f"{key} is running or already has a result")
+                if self.spent(key):
+                    raise EvaluationError(f"{key} was interrupted too many times")
                 if number != len(attempts) + 1:
                     raise EvaluationError(f"{key}: attempt {number} is not the next one")
             case {
@@ -143,17 +164,34 @@ class Executions:
                 earlier = next((a.state for a in self.attempts(key) if a.number == number), None)
                 if state not in NEXT.get((event, earlier), ()):
                     raise EvaluationError(f"{key}: attempt {number} cannot become {state}")
-                if (state == "concluded") == bool(causes):
+                if (state == "concluded") == bool(causes) or not all(map(str.strip, causes)):
                     raise EvaluationError(
                         "only an execution without a result has a cause, and it needs one"
                     )
-            case {"event": "resume", "evaluation": str(), "cause": str(), "correction": str()}:
-                pass
+                stop = self._stop(key.evaluation, Attempt(number, line["state"], causes))
+                if line.get("stop", stop) != stop:
+                    raise EvaluationError(
+                        f"{key}: attempt {number} did not stop the evaluation by that cause"
+                    )
+            case {
+                "event": "resume",
+                "evaluation": str(evaluation),
+                "cause": str(cause),
+                "correction": str(correction),
+            }:
+                stop = self._stop(evaluation)
+                if stop is None:
+                    raise EvaluationError(f"{evaluation} was not stopped by interruptions")
+                if without_details(cause) != stop:
+                    raise EvaluationError(f"{evaluation} was stopped by another cause")
+                if not correction.strip():
+                    raise EvaluationError("the record needs to say what was corrected")
             case _:
                 raise EvaluationError("it is not a line of the record of the executions")
 
     def _take(self, line: Mapping[str, Any]) -> None:
         if line["event"] == "resume":
+            # Only the count starts again. Invalid executions and spent attempts stay as they are.
             self._ended[line["evaluation"]] = []
             return
         key = Key(**line["key"])
@@ -166,7 +204,9 @@ class Executions:
         attempt.causes = line["causes"]
         if line["event"] == "end":
             attempt.end = line
-            self._ended.setdefault(key.evaluation, []).append(attempt)
+            # What was already running may still end after the stop, and does not undo it.
+            if self._stop(key.evaluation) is None:
+                self._ended.setdefault(key.evaluation, []).append(attempt)
 
     def _write(self, event: str, **fields: Any) -> None:
         at = datetime.now(UTC).isoformat(timespec="milliseconds")
@@ -203,12 +243,16 @@ class Executions:
         """Why nothing of an evaluation may begin until a person acts, if that is so."""
         if self.blocked(evaluation):
             return "there is an invalid execution: correct its cause and void it"
-        if cause := repeated_cause(self._ended.get(evaluation, [])):
+        if cause := self._stop(evaluation):
             return (
                 f"{evaluation} stopped after {IN_A_ROW} interruptions in a row by the same cause "
                 f"({cause}): correct it and resume the evaluation"
             )
         return None
+
+    def _stop(self, evaluation: str, *last: Attempt) -> str | None:
+        """The cause that stopped an evaluation, or that stops it with the attempt that ends now."""
+        return repeated_cause([*self._ended.get(evaluation, []), *last])
 
     def first_request(self, evaluation: str, case: str, product: str) -> str | None:
         """What the first request to the model has to be, for this case and this product."""
@@ -240,10 +284,6 @@ class Executions:
         return [key for key, _ in cut]
 
     def begin(self, key: Key, **about: Any) -> int:
-        if reason := self.stopped(key.evaluation):
-            raise EvaluationError(reason)
-        if self.spent(key):
-            raise EvaluationError(f"{key} was interrupted too many times")
         number = len(self.attempts(key)) + 1
         self._write("begin", key=asdict(key), attempt=number, **about)
         return number
@@ -253,8 +293,7 @@ class Executions:
     ) -> None:
         causes = list(causes)
         # The line of the interruption that stops the evaluation says so, and why.
-        ended = [*self._ended.get(key.evaluation, []), Attempt(attempt, state, causes)]
-        if stop := repeated_cause(ended):
+        if stop := self._stop(key.evaluation, Attempt(attempt, state, causes)):
             result["stop"] = stop
         self._write("end", key=asdict(key), attempt=attempt, state=state, causes=causes, **result)
 
@@ -272,11 +311,7 @@ class Executions:
         The line says what was done, and the count starts again. A key that spent its attempts does
         not get new ones.
         """
-        cause = repeated_cause(self._ended.get(evaluation, []))
-        if cause is None:
-            raise EvaluationError(f"{evaluation} was not stopped by interruptions")
-        if not correction.strip():
-            raise EvaluationError("the record needs to say what was corrected")
+        cause = self._stop(evaluation) or ""
         self._write("resume", evaluation=evaluation, cause=cause, correction=correction)
 
 

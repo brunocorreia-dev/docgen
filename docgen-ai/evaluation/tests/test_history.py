@@ -219,6 +219,8 @@ VOID = {**CAUSED, "event": "void", "state": "void"}
 RESUME = {"event": "resume", "evaluation": "e1", "cause": "a cause", "correction": "a correction"}
 AGAIN = {**BEGIN, "attempt": 2}
 ANOTHER = {**BEGIN, "key": {**KEY, "case": "two"}}
+STOPPED = tuple({**line, "attempt": n} for n in (1, 2, 3) for line in (BEGIN, INTERRUPTED))
+"""Three interruptions by the same cause. The key has no attempts left."""
 
 
 def without(line: dict[str, Any], name: str) -> dict[str, Any]:
@@ -239,7 +241,7 @@ def history(tmp_path: Path, *lines: dict[str, Any]) -> Executions:
         ((BEGIN, INTERRUPTED, AGAIN, {**END, "attempt": 2}), ["interrupted", "concluded"]),
         ((BEGIN, INVALID, VOID, AGAIN), ["void", "running"]),
         ((BEGIN, END, VOID, AGAIN), ["void", "running"]),
-        ((BEGIN, INTERRUPTED, RESUME, AGAIN), ["interrupted", "running"]),
+        ((*STOPPED, RESUME, ANOTHER), ["interrupted"] * 3 + ["running"]),
     ],
     ids=["concluded", "interrupted", "invalid", "taken back", "resumed"],
 )
@@ -265,7 +267,9 @@ NOT_A_HISTORY: dict[str, tuple[dict[str, Any], ...]] = {
     "no causes": (BEGIN, without(END, "causes")),
     "causes that are a text": (BEGIN, {**INTERRUPTED, "causes": "a cause"}),
     "a cause that is not a text": (BEGIN, {**INTERRUPTED, "causes": [1]}),
-    "resumed without a correction": (BEGIN, INTERRUPTED, without(RESUME, "correction")),
+    "resumed without a correction": (*STOPPED, without(RESUME, "correction")),
+    "resumed without a cause": (*STOPPED, without(RESUME, "cause")),
+    "a correction that is not a text": (*STOPPED, {**RESUME, "correction": True}),
     # An end, and nothing that it is the end of.
     "an end alone": (END,),
     "the end of another attempt": (BEGIN, {**END, "attempt": 2}),
@@ -286,6 +290,7 @@ NOT_A_HISTORY: dict[str, tuple[dict[str, Any], ...]] = {
     "taken back while it runs": (BEGIN, VOID),
     "begins again after invalid": (BEGIN, INVALID, AGAIN),
     "another begins after invalid": (BEGIN, INVALID, ANOTHER),
+    "resumed after one interruption": (BEGIN, INTERRUPTED, RESUME),
     # An end that does not say what an end says.
     "ends running": (BEGIN, {**END, "state": "running"}),
     "ends taken back": (BEGIN, {**CAUSED, "state": "void"}),
@@ -300,3 +305,9 @@ def test_what_is_not_a_history_is_refused(
 ) -> None:
     with pytest.raises(JournalError, match=rf"^executions\.jsonl, line {len(lines)}: "):
         history(tmp_path, *lines)
+
+
+def test_the_first_line_that_does_not_fit_is_the_one_told(tmp_path: Path) -> None:
+    """Nothing had stopped the evaluation, so nobody could have resumed it."""
+    with pytest.raises(JournalError, match=r"^executions\.jsonl, line 3: e1 was not stopped"):
+        history(tmp_path, BEGIN, INTERRUPTED, RESUME, AGAIN)

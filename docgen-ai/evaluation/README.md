@@ -41,7 +41,8 @@ de reiniciado. As outras avaliações não são afetadas. Só uma pessoa a liber
 | Uma execução inválida | `executions.void(chaves, causa)`, com todas as execuções que a causa pode ter atingido |
 | Três interrupções seguidas pela mesma causa, na mesma chave ou em chaves diferentes | `executions.resume(avaliação, correção)`, que recomeça a contagem |
 
-- As duas ações viram linhas do registro. Ele é publicado, então o texto não leva caminhos nem nomes da máquina.
+- As duas ações viram linhas do registro, e nele a causa e a correção não podem ficar em branco. Ele é publicado,
+  então o texto não leva caminhos nem nomes da máquina.
 - Liberar não dá novas tentativas: a chave que já gastou as suas três fica sem resultado (plano, seção 6.4).
 - Horários, caminhos e outras palavras com números não contam na comparação entre duas causas.
 
@@ -51,6 +52,13 @@ Uma queda corta no máximo a última linha do registro. Essa linha é reconhecid
 a execução conta como interrompida. Qualquer outra diferença é recusada: uma linha alterada, perdida, repetida
 ou que não combina com as anteriores. O avaliador diz onde ela começa, sem mostrar o conteúdo, não muda o
 arquivo e não roda nada, porque ignorar a linha poderia repetir uma execução que já tem resultado.
+
+Ler segue as mesmas regras de escrever. Um registro com todos os hashes certos também é recusado, com a linha e
+o motivo, se disser o que o avaliador não faria:
+
+- começar uma execução com a avaliação parada;
+- liberar o que não parou, liberar por outra causa ou não dizer o que foi corrigido;
+- dar mais uma tentativa à chave que já gastou as suas.
 
 Não há conserto automático: o que fazer é decisão de uma pessoa. Uma cópia íntegra, como a publicada no fim da
 última sessão, pode voltar para o lugar, com o arquivo danificado guardado para diagnóstico. Se ela for mais
