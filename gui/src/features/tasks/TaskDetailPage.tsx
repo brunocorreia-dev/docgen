@@ -15,7 +15,7 @@ import {
   ShieldCheck,
   Terminal,
 } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useWorkspace } from '@/app/providers/AppProviders';
 import {
@@ -159,13 +159,14 @@ type TaskDialogState =
  */
 export function TaskDetailPage() {
   const { taskId } = useParams<{ taskId: string }>();
-  const { baseUrl } = useWorkspace();
+  const { baseUrl, dataMode } = useWorkspace();
   const taskQuery = useTaskDetail(taskId);
   const taskActivityQuery = useTaskActivity(taskId);
   const taskActionMutation = useTaskAction(taskId ?? '');
 
   const loadedTask = taskQuery.data?.data ?? null;
   const pendingOperationNumber =
+    loadedTask?.id === taskId &&
     loadedTask?.status === 'WAITING_APPROVAL' &&
     loadedTask.pendingApproval?.kind === 'OPERATION'
       ? loadedTask.pendingApproval.version
@@ -179,6 +180,15 @@ export function TaskDetailPage() {
   // Synchronous re-entry lock to prevent duplicate submissions on rapid double-clicks
   // before React re-renders with `taskActionMutation.isPending === true`.
   const submissionLockRef = useRef(false);
+
+  // Immediately close any open confirmation dialog if the route task or workspace connection
+  // changes so an open confirmation from one task can never be reused for another.
+  useEffect(() => {
+    setDialogState(null);
+    setActionNote('');
+    setNoteValidationError(null);
+    submissionLockRef.current = false;
+  }, [taskId, baseUrl, dataMode]);
 
   if (taskQuery.isPending) {
     return (
@@ -217,20 +227,26 @@ export function TaskDetailPage() {
   }
 
   const task = taskQuery.data.data;
-  const currentOperation = operationQuery.data?.data ?? null;
-  const approvalReadiness = evaluateApprovalReadiness(task, {
+  const workspaceContext = { routeTaskId: taskId, baseUrl, dataMode };
+  const operationSnapshot = {
     isPending: operationQuery.isPending,
     isError: operationQuery.isError,
     error: operationQuery.error,
-    operation: currentOperation,
-  });
+    operation: operationQuery.data?.data ?? null,
+  };
+  const approvalReadiness = evaluateApprovalReadiness(task, operationSnapshot, workspaceContext);
 
   const staleCheck =
     dialogState && (dialogState.action === 'approve' || dialogState.action === 'reject')
-      ? isApprovalTargetStale(dialogState.target, task, currentOperation)
+      ? isApprovalTargetStale(dialogState.target, task, operationSnapshot, workspaceContext)
       : { stale: false as const };
 
   function openApprovalDialog(action: 'approve' | 'reject', target: ApprovalTarget) {
+    // Re-check readiness before opening the dialog so stale or invalid targets never open.
+    const freshness = isApprovalTargetStale(target, task, operationSnapshot, workspaceContext);
+    if (freshness.stale) {
+      return;
+    }
     taskActionMutation.reset();
     setNoteValidationError(null);
     setActionNote('');
@@ -245,8 +261,13 @@ export function TaskDetailPage() {
     const trimmedNote = actionNote.trim();
 
     if (dialogState.action === 'approve' || dialogState.action === 'reject') {
-      // Re-verify freshness synchronously immediately before sending to Backend.
-      const freshness = isApprovalTargetStale(dialogState.target, task, currentOperation);
+      // Re-verify full task/operation/diff/workspace freshness synchronously before sending.
+      const freshness = isApprovalTargetStale(
+        dialogState.target,
+        task,
+        operationSnapshot,
+        workspaceContext,
+      );
       if (freshness.stale) {
         return;
       }
@@ -271,6 +292,7 @@ export function TaskDetailPage() {
         if (dialogState.action === 'reject') {
           await taskActionMutation.mutateAsync({
             action: 'reject',
+            taskId: dialogState.target.taskId,
             input: {
               kind: dialogState.target.kind,
               version: dialogState.target.version,
@@ -280,6 +302,7 @@ export function TaskDetailPage() {
         } else {
           await taskActionMutation.mutateAsync({
             action: 'approve',
+            taskId: dialogState.target.taskId,
             input: {
               kind: dialogState.target.kind,
               version: dialogState.target.version,

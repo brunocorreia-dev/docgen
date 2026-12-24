@@ -1,27 +1,44 @@
 import {
   isSupportedOperationKind,
+  type DataMode,
   type SupportedOperationKind,
   type TaskDetail,
   type TaskOperationDetail,
 } from '@/types/domain';
 
+export interface ApprovalWorkspaceContext {
+  routeTaskId?: string;
+  baseUrl?: string;
+  dataMode?: DataMode;
+}
+
 /**
  * Immutable snapshot of the exact item the user reviewed and is deciding on.
- * Capturing this when the confirmation dialog opens prevents SSE updates or background
- * refetches from silently substituting another version or operation before submit.
+ * Captures full identity (taskId, workspace connection, plan version or operationId +
+ * executionId + number + kind + non-secret content digest) so SSE updates, refetches,
+ * or route changes can never silently reuse an open confirmation for another item.
  */
 export type ApprovalTarget =
   | {
       kind: 'PLAN';
+      taskId: string;
       version: number;
       planSummary: string;
       stepCount: number;
+      baseUrl: string;
+      dataMode: DataMode;
     }
   | {
       kind: 'OPERATION';
+      taskId: string;
+      operationId: string;
+      executionId: string;
       version: number;
       operationKind: SupportedOperationKind;
       operation: TaskOperationDetail;
+      contentFingerprint: string;
+      baseUrl: string;
+      dataMode: DataMode;
     };
 
 export interface OperationQuerySnapshot {
@@ -48,6 +65,12 @@ export type ApprovalReadiness =
       reason: string;
     }
   | {
+      status: 'INCONSISTENT_OPERATION';
+      version: number;
+      operationKind: SupportedOperationKind;
+      reason: string;
+    }
+  | {
       status: 'UNSUPPORTED_OPERATION';
       version: number;
       operationKind: string;
@@ -71,18 +94,138 @@ export interface ApprovalActionCopy {
   targetBadgeLabel: string;
 }
 
+const DEFAULT_BASE_URL = '';
+const DEFAULT_DATA_MODE: DataMode = 'live';
+
+/**
+ * Computes a deterministic, non-reversible in-memory 64-bit FNV-1a hex digest of an
+ * operation's authorized payload so drift detection catches silent content mutations
+ * without ever exposing, logging, or persisting raw file/diff contents.
+ */
+export function computeOperationContentFingerprint(op: TaskOperationDetail): string {
+  const canonical = JSON.stringify({
+    id: op.id,
+    taskId: op.taskId,
+    executionId: op.executionId,
+    number: op.number,
+    stepIndex: op.stepIndex,
+    kind: op.kind,
+    warnings: op.warnings,
+    files: op.files.map((f) => [f.action, f.path, f.added, f.removed]),
+    diffs: Array.isArray(op.diffs) ? op.diffs.map((d) => [d.path, d.diff]) : null,
+    command: op.command
+      ? [op.command.name, op.command.line, op.command.timeoutSeconds, op.command.preapproved]
+      : null,
+    correction: op.correction
+      ? [
+          op.correction.source,
+          op.correction.cause,
+          op.correction.title,
+          op.correction.description,
+          op.correction.files,
+        ]
+      : null,
+  });
+
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < canonical.length; i += 1) {
+    const ch = canonical.charCodeAt(i);
+    h1 ^= ch;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= ch + (i & 0xff);
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  return `${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`;
+}
+
+/**
+ * Validates strict contract integrity between `Operation.kind`, `files[]`, and
+ * `OperationDetail.diffs[]` (OpenAPI 0.6.0-draft / 0.7.0-draft, D-48):
+ * - `CHANGE_SET` only creates/modifies files (`CREATE` | `MODIFY`); `DELETE` must be standalone.
+ * - `DELETION` only deletes files (`DELETE`).
+ * - `diffs[]` must exist, contain one entry per item in `files[]`, in the exact same order,
+ *   with matching `path` and string `diff` (where `diff === ""` is valid for an empty file).
+ *
+ * Returns a safe, non-sensitive explanation string when invalid, or `null` when valid.
+ */
+export function validateFileOperationIntegrity(op: TaskOperationDetail): string | null {
+  if (op.kind !== 'CHANGE_SET' && op.kind !== 'DELETION') {
+    return null;
+  }
+
+  const label = op.kind === 'DELETION' ? 'File deletion' : 'File change';
+
+  if (!Array.isArray(op.files) || op.files.length === 0) {
+    return `${label} Operation #${op.number} did not list any affected files to inspect. Approval is blocked until complete operation details are available.`;
+  }
+
+  if (op.kind === 'CHANGE_SET') {
+    const contradictory = op.files.find((f) => f.action !== 'CREATE' && f.action !== 'MODIFY');
+    if (contradictory) {
+      return `Operation #${op.number} is marked CHANGE_SET, but lists file "${contradictory.path}" with action ${contradictory.action}. Under the DocGen contract, file deletions must be requested separately as DELETION.`;
+    }
+  } else {
+    const contradictory = op.files.find((f) => f.action !== 'DELETE');
+    if (contradictory) {
+      return `Operation #${op.number} is marked DELETION, but lists file "${contradictory.path}" with action ${contradictory.action}. Approval is blocked due to contradictory operation data.`;
+    }
+  }
+
+  if (!Array.isArray(op.diffs)) {
+    return `${label} Operation #${op.number} is missing the required diffs collection from the Backend. Approval is blocked so you do not authorize unseen file changes.`;
+  }
+
+  if (op.diffs.length === 0) {
+    return `${label} Operation #${op.number} affects ${op.files.length} file(s), but the Backend returned no diff entries to review. Reload the operation before deciding.`;
+  }
+
+  if (op.diffs.length !== op.files.length) {
+    return `${label} Operation #${op.number} has ${op.files.length} affected file(s), but received ${op.diffs.length} diff entry/entries. Every listed file must have a matching diff entry before approval is allowed.`;
+  }
+
+  for (let i = 0; i < op.files.length; i += 1) {
+    const expectedFile = op.files[i]!;
+    const diffEntry = op.diffs[i];
+    if (
+      !diffEntry ||
+      typeof diffEntry.path !== 'string' ||
+      typeof diffEntry.diff !== 'string'
+    ) {
+      return `${label} Operation #${op.number} has an incomplete diff entry at position #${i + 1} for "${expectedFile.path}". Approval is blocked until complete diffs are available.`;
+    }
+    if (diffEntry.path !== expectedFile.path) {
+      return `${label} Operation #${op.number} has mismatched diff ordering or paths: entry #${i + 1} is for "${diffEntry.path}" instead of expected file "${expectedFile.path}". Reload the operation before deciding.`;
+    }
+  }
+
+  return null;
+}
+
 /**
  * Evaluates whether the current task has complete, verified, and visually supported
  * approval context. Fails closed whenever metadata is absent, operation details fail
- * to load, versions diverge, or the operation kind lacks dedicated UI support.
+ * to load, file/diff correspondence breaks, versions diverge, or the operation kind
+ * lacks dedicated UI support.
  */
 export function evaluateApprovalReadiness(
   task: TaskDetail,
   operationState: OperationQuerySnapshot,
+  workspaceContext?: ApprovalWorkspaceContext,
 ): ApprovalReadiness {
   if (task.status !== 'WAITING_APPROVAL') {
     return { status: 'NONE' };
   }
+
+  if (workspaceContext?.routeTaskId && workspaceContext.routeTaskId !== task.id) {
+    return {
+      status: 'MISSING_METADATA',
+      reason: `Loaded task (${task.id}) does not match the active route (${workspaceContext.routeTaskId}). Reload before deciding.`,
+    };
+  }
+
+  const baseUrl = workspaceContext?.baseUrl ?? DEFAULT_BASE_URL;
+  const dataMode = workspaceContext?.dataMode ?? DEFAULT_DATA_MODE;
 
   const pending = task.pendingApproval;
   if (!pending || !Number.isInteger(pending.version) || pending.version < 1) {
@@ -110,9 +253,12 @@ export function evaluateApprovalReadiness(
       status: 'READY',
       target: {
         kind: 'PLAN',
+        taskId: task.id,
         version: task.plan.version,
         planSummary: task.plan.summary,
         stepCount: task.steps.length,
+        baseUrl,
+        dataMode,
       },
     };
   }
@@ -136,6 +282,13 @@ export function evaluateApprovalReadiness(
       status: 'OPERATION_LOAD_FAILED',
       version: expectedVersion,
       error: new Error(`Operation #${expectedVersion} details were not returned by the Backend.`),
+    };
+  }
+
+  if (!op.id?.trim() || !op.executionId?.trim()) {
+    return {
+      status: 'MISSING_METADATA',
+      reason: `Operation #${expectedVersion} is missing its operation or execution identifier from the Backend. Decisions are blocked until complete metadata is available.`,
     };
   }
 
@@ -169,19 +322,16 @@ export function evaluateApprovalReadiness(
     };
   }
 
-  // Validate required subtype payload before allowing any decision
-  if (op.kind === 'CHANGE_SET' && op.files.length === 0) {
-    return {
-      status: 'MISSING_METADATA',
-      reason: `File change Operation #${op.number} did not include any affected files to inspect. Decisions are blocked until complete details are available.`,
-    };
-  }
-
-  if (op.kind === 'DELETION' && op.files.length === 0) {
-    return {
-      status: 'MISSING_METADATA',
-      reason: `File deletion Operation #${op.number} did not list any target files to delete. Decisions are blocked until complete details are available.`,
-    };
+  if (op.kind === 'CHANGE_SET' || op.kind === 'DELETION') {
+    const fileError = validateFileOperationIntegrity(op);
+    if (fileError) {
+      return {
+        status: 'INCONSISTENT_OPERATION',
+        version: op.number,
+        operationKind: op.kind,
+        reason: fileError,
+      };
+    }
   }
 
   if (op.kind === 'COMMAND' && (!op.command || op.command.line.length === 0)) {
@@ -194,13 +344,14 @@ export function evaluateApprovalReadiness(
   if (
     op.kind === 'CORRECTION' &&
     (!op.correction ||
+      (op.correction.source !== 'VERIFICATION' && op.correction.source !== 'REVIEW') ||
       !op.correction.title.trim() ||
       !op.correction.cause.trim() ||
       !op.correction.description.trim())
   ) {
     return {
       status: 'MISSING_METADATA',
-      reason: `Correction Operation #${op.number} is missing required cause, title, or description fields from the Backend. Decisions are blocked until complete details are available.`,
+      reason: `Correction Operation #${op.number} is missing required source, cause, title, or description details from the Backend. Decisions are blocked until complete details are available.`,
     };
   }
 
@@ -208,42 +359,115 @@ export function evaluateApprovalReadiness(
     status: 'READY',
     target: {
       kind: 'OPERATION',
+      taskId: task.id,
+      operationId: op.id,
+      executionId: op.executionId,
       version: op.number,
       operationKind: op.kind,
       operation: op,
+      contentFingerprint: computeOperationContentFingerprint(op),
+      baseUrl,
+      dataMode,
     },
   };
 }
 
 /**
- * Checks whether a captured dialog target still matches the live task and operation state.
- * Protects against SSE events or background refetches mutating the pending approval while
- * the confirmation modal is open.
+ * Checks whether a captured dialog target still matches the live task, operation,
+ * route, and workspace state. Reuses `evaluateApprovalReadiness()` so every integrity
+ * invariant (including file/diff completeness and operation availability) is enforced
+ * consistently while the dialog is open and immediately before submission.
  */
 export function isApprovalTargetStale(
   captured: ApprovalTarget,
-  currentTask: TaskDetail,
-  currentOperation: TaskOperationDetail | null,
+  currentTask: TaskDetail | null,
+  currentOperationState: OperationQuerySnapshot,
+  workspaceContext?: ApprovalWorkspaceContext,
 ): { stale: false } | { stale: true; reason: string } {
-  if (currentTask.status !== 'WAITING_APPROVAL') {
-    return {
-      stale: true,
-      reason: `This task is no longer waiting for approval (current state: ${currentTask.status}). Close this dialog to view the latest state.`,
-    };
-  }
+  const currentBaseUrl = workspaceContext?.baseUrl ?? DEFAULT_BASE_URL;
+  const currentDataMode = workspaceContext?.dataMode ?? DEFAULT_DATA_MODE;
 
-  const pending = currentTask.pendingApproval;
-  if (!pending) {
+  if (currentBaseUrl !== captured.baseUrl || currentDataMode !== captured.dataMode) {
     return {
       stale: true,
       reason:
-        'Pending approval metadata is no longer present on this task. Close this dialog and reload.',
+        'The workspace Backend connection or data mode changed while this dialog was open. Close this dialog and review the item in the current workspace before deciding.',
     };
   }
 
-  if (pending.kind !== captured.kind || pending.version !== captured.version) {
+  if (workspaceContext?.routeTaskId && workspaceContext.routeTaskId !== captured.taskId) {
+    return {
+      stale: true,
+      reason: `Navigation changed from task ${captured.taskId} to task ${workspaceContext.routeTaskId} while this dialog was open. Close this dialog and review the current task before deciding.`,
+    };
+  }
+
+  if (!currentTask) {
+    return {
+      stale: true,
+      reason: `Task ${captured.taskId} details are no longer loaded. Close this dialog and reload before deciding.`,
+    };
+  }
+
+  if (currentTask.id !== captured.taskId) {
+    return {
+      stale: true,
+      reason: `The active task changed from ${captured.taskId} to ${currentTask.id} while this dialog was open. Close this dialog and review the current task before deciding.`,
+    };
+  }
+
+  if (currentTask.status !== 'WAITING_APPROVAL') {
+    return {
+      stale: true,
+      reason: `Task ${captured.taskId} is no longer waiting for approval (current state: ${currentTask.status}). Close this dialog to view the latest state.`,
+    };
+  }
+
+  const currentReadiness = evaluateApprovalReadiness(
+    currentTask,
+    currentOperationState,
+    workspaceContext,
+  );
+
+  if (currentReadiness.status !== 'READY') {
+    switch (currentReadiness.status) {
+      case 'LOADING_OPERATION':
+        return {
+          stale: true,
+          reason: `Operation #${currentReadiness.version} details are currently reloading. Wait for details to finish loading and review them before confirming.`,
+        };
+      case 'OPERATION_LOAD_FAILED':
+        return {
+          stale: true,
+          reason: `Details for Operation #${currentReadiness.version} are no longer available because loading failed. Close this dialog and reload the operation before deciding.`,
+        };
+      case 'INCONSISTENT_OPERATION':
+      case 'OPERATION_MISMATCH':
+      case 'MISSING_METADATA':
+      case 'UNSUPPORTED_OPERATION':
+        return {
+          stale: true,
+          reason: `The pending approval details became invalid or unavailable while this dialog was open: ${currentReadiness.reason}`,
+        };
+      case 'NONE':
+        return {
+          stale: true,
+          reason: `Task ${captured.taskId} no longer has a pending approval.`,
+        };
+    }
+  }
+
+  const live = currentReadiness.target;
+  if (live.taskId !== captured.taskId) {
+    return {
+      stale: true,
+      reason: `The active task changed from ${captured.taskId} to ${live.taskId} while this dialog was open. Close this dialog and review the current task before deciding.`,
+    };
+  }
+
+  if (live.kind !== captured.kind || live.version !== captured.version) {
     const nextLabel =
-      pending.kind === 'OPERATION' ? `Operation #${pending.version}` : `Plan v${pending.version}`;
+      live.kind === 'OPERATION' ? `Operation #${live.version}` : `Plan v${live.version}`;
     const prevLabel =
       captured.kind === 'OPERATION'
         ? `Operation #${captured.version}`
@@ -254,24 +478,41 @@ export function isApprovalTargetStale(
     };
   }
 
-  if (captured.kind === 'PLAN' && currentTask.plan?.version !== captured.version) {
-    return {
-      stale: true,
-      reason: `The loaded plan version changed while this dialog was open. Close this dialog and review Plan v${currentTask.plan?.version ?? '?'} before deciding.`,
-    };
+  if (captured.kind === 'PLAN' && live.kind === 'PLAN') {
+    if (live.planSummary !== captured.planSummary || live.stepCount !== captured.stepCount) {
+      return {
+        stale: true,
+        reason: `Plan v${captured.version} content changed while this dialog was open. Close this dialog and review the updated plan before deciding.`,
+      };
+    }
+    return { stale: false };
   }
 
-  if (
-    captured.kind === 'OPERATION' &&
-    currentOperation &&
-    (currentOperation.number !== captured.version ||
-      currentOperation.kind !== captured.operationKind ||
-      currentOperation.status !== 'WAITING_APPROVAL')
-  ) {
-    return {
-      stale: true,
-      reason: `Operation #${captured.version} changed (now #${currentOperation.number}, kind ${currentOperation.kind}, state ${currentOperation.status}). Close this dialog and review the updated details.`,
-    };
+  if (captured.kind === 'OPERATION' && live.kind === 'OPERATION') {
+    if (live.operationId !== captured.operationId) {
+      return {
+        stale: true,
+        reason: `Operation #${captured.version} was replaced by a different operation record while this dialog was open. Close this dialog and review the new operation before deciding.`,
+      };
+    }
+    if (live.executionId !== captured.executionId) {
+      return {
+        stale: true,
+        reason: `Operation #${captured.version} now belongs to a different execution (${live.executionId}) than the one you reviewed (${captured.executionId}). Close this dialog and review the current execution before deciding.`,
+      };
+    }
+    if (live.operationKind !== captured.operationKind) {
+      return {
+        stale: true,
+        reason: `Operation #${captured.version} changed kind from ${captured.operationKind} to ${live.operationKind} while this dialog was open. Close this dialog and review the updated operation.`,
+      };
+    }
+    if (live.contentFingerprint !== captured.contentFingerprint) {
+      return {
+        stale: true,
+        reason: `The authorized details of Operation #${captured.version} changed while this dialog was open. Close this dialog and review the updated operation before deciding.`,
+      };
+    }
   }
 
   return { stale: false };
@@ -288,7 +529,7 @@ export function getApprovalCopy(target: ApprovalTarget): ApprovalActionCopy {
       approveButtonLabel: 'Approve Plan',
       rejectButtonLabel: 'Reject Plan',
       approveDialogTitle: 'Approve task plan?',
-      approveDialogDescription: `Confirming approves Plan v${target.version} (${target.stepCount} step(s)) and moves the task to APPROVED. Individual file changes, deletions, commands, and corrections during execution will still require separate approval.`,
+      approveDialogDescription: `Approving Plan v${target.version} (${target.stepCount} step(s)) authorizes the planned workflow and moves the task to APPROVED. File changes and deletions still require individual approval. Declared commands follow your configured authorization policy, including any commands you have already pre-approved.`,
       approveConfirmLabel: 'Approve Plan',
       approveDestructive: false,
       rejectDialogTitle: 'Reject task plan?',
@@ -305,14 +546,13 @@ export function getApprovalCopy(target: ApprovalTarget): ApprovalActionCopy {
   switch (target.operationKind) {
     case 'CHANGE_SET': {
       const fileCount = op.files.length;
-      const hasDeletes = op.files.some((f) => f.action === 'DELETE');
       return {
         approveButtonLabel: 'Approve File Changes',
         rejectButtonLabel: 'Reject File Changes',
         approveDialogTitle: `Approve file changes (Operation #${op.number})?`,
-        approveDialogDescription: `Confirming authorizes the Backend Executor to apply Operation #${op.number} across ${fileCount} file(s) in the local repository exactly as shown in the unified diff.${hasDeletes ? ' This change set includes file deletion(s).' : ''}`,
+        approveDialogDescription: `Confirming authorizes the Backend Executor to apply Operation #${op.number} across ${fileCount} file(s) in the local repository exactly as shown in the unified diffs.`,
         approveConfirmLabel: 'Approve File Changes',
-        approveDestructive: hasDeletes,
+        approveDestructive: false,
         rejectDialogTitle: `Reject file changes (Operation #${op.number})?`,
         rejectDialogDescription: `Rejecting Operation #${op.number} declines these file changes and sends your comment to the Executor so it can propose a new change set with a new operation number.`,
         rejectConfirmLabel: 'Reject File Changes',
@@ -329,7 +569,7 @@ export function getApprovalCopy(target: ApprovalTarget): ApprovalActionCopy {
         approveButtonLabel: 'Approve File Deletion',
         rejectButtonLabel: 'Reject File Deletion',
         approveDialogTitle: `Approve file deletion (Operation #${op.number})?`,
-        approveDialogDescription: `Confirming permanently deletes ${fileCount} file(s) from the local repository as part of Operation #${op.number}. Review every listed path carefully before authorizing removal.`,
+        approveDialogDescription: `Confirming permanently deletes ${fileCount} file(s) from the local repository as part of Operation #${op.number}. Review every listed path and diff carefully before authorizing removal.`,
         approveConfirmLabel: 'Approve File Deletion',
         approveDestructive: true,
         rejectDialogTitle: `Reject file deletion (Operation #${op.number})?`,
@@ -348,7 +588,7 @@ export function getApprovalCopy(target: ApprovalTarget): ApprovalActionCopy {
         approveButtonLabel: 'Approve Command',
         rejectButtonLabel: 'Reject Command',
         approveDialogTitle: `Approve command execution (Operation #${op.number})?`,
-        approveDialogDescription: `Confirming authorizes running the Backend-declared command "${cmd.name}" (Operation #${op.number}) with a ${cmd.timeoutSeconds}s timeout. The command line is read-only and executed directly without a shell.`,
+        approveDialogDescription: `Confirming authorizes running the user-declared command "${cmd.name}" (Operation #${op.number}) with a ${cmd.timeoutSeconds}s timeout. The command line is read-only and executed directly without a shell.`,
         approveConfirmLabel: 'Approve Command',
         approveDestructive: false,
         rejectDialogTitle: `Reject command execution (Operation #${op.number})?`,
@@ -368,7 +608,7 @@ export function getApprovalCopy(target: ApprovalTarget): ApprovalActionCopy {
         approveButtonLabel: 'Approve Correction',
         rejectButtonLabel: 'Reject Correction',
         approveDialogTitle: `Approve correction step (Operation #${op.number})?`,
-        approveDialogDescription: `Confirming adds a new CORRECTION step ("${correction.title}") to the execution. No repository files are modified by accepting this step — every subsequent file change or command will still require separate approval.`,
+        approveDialogDescription: `Approving Operation #${op.number} adds a new CORRECTION step ("${correction.title}") to the execution. No repository files are modified by this decision. Subsequent file changes and deletions require separate approval, while declared commands follow your configured authorization policy, including any existing pre-approvals.`,
         approveConfirmLabel: 'Approve Correction',
         approveDestructive: false,
         rejectDialogTitle: `Reject correction step (Operation #${op.number})?`,

@@ -110,8 +110,6 @@ function WarningsCallout({ warnings }: { warnings: string[] }) {
 function ChangeSetReviewBody({ operation }: { operation: TaskOperationDetail }) {
   const createdCount = operation.files.filter((f) => f.action === 'CREATE').length;
   const modifiedCount = operation.files.filter((f) => f.action === 'MODIFY').length;
-  const deletedCount = operation.files.filter((f) => f.action === 'DELETE').length;
-  const missingDiffCount = Math.max(0, operation.files.length - operation.diffs.length);
 
   return (
     <div className="space-y-4">
@@ -135,11 +133,6 @@ function ChangeSetReviewBody({ operation }: { operation: TaskOperationDetail }) 
         {modifiedCount > 0 && (
           <Badge tone="warning" mono>
             {modifiedCount} MODIFY
-          </Badge>
-        )}
-        {deletedCount > 0 && (
-          <Badge tone="danger" mono>
-            {deletedCount} DELETE
           </Badge>
         )}
       </div>
@@ -185,28 +178,6 @@ function ChangeSetReviewBody({ operation }: { operation: TaskOperationDetail }) 
         </ul>
       </div>
 
-      {(missingDiffCount > 0 || operation.outputCut) && (
-        <div
-          role="note"
-          className="rounded-[var(--dg-radius-md)] border border-[var(--dg-warning-border)] bg-[var(--dg-warning-bg)]/30 p-3 text-[12px] text-[var(--dg-text-secondary)]"
-        >
-          <p className="font-medium text-[var(--dg-text-primary)]">
-            Data completeness / truncation notice
-          </p>
-          {missingDiffCount > 0 && (
-            <p className="mt-1">
-              The Backend returned {operation.diffs.length} diff(s) for {operation.files.length}{' '}
-              affected file(s). Review missing diff entries carefully before deciding.
-            </p>
-          )}
-          {operation.outputCut && (
-            <p className="mt-1">
-              Output associated with this operation was truncated at the start by the Backend.
-            </p>
-          )}
-        </div>
-      )}
-
       <div className="space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--dg-text-muted)]">
@@ -217,17 +188,11 @@ function ChangeSetReviewBody({ operation }: { operation: TaskOperationDetail }) 
             Shown directly from Backend (not logged or stored in browser)
           </span>
         </div>
-        {operation.diffs.length === 0 ? (
-          <p className="rounded-[var(--dg-radius-md)] border border-[var(--dg-border-subtle)] bg-[var(--dg-bg-canvas)] p-3 text-[12px] text-[var(--dg-text-muted)]">
-            No unified diff entries were returned by the Backend for this operation.
-          </p>
-        ) : (
-          <div className="space-y-3">
-            {operation.diffs.map((diff, idx) => (
-              <UnifiedDiffBlock key={`${diff.path}-${idx}`} diff={diff} />
-            ))}
-          </div>
-        )}
+        <div className="space-y-3">
+          {operation.diffs.map((diff, idx) => (
+            <UnifiedDiffBlock key={`${diff.path}-${idx}`} diff={diff} />
+          ))}
+        </div>
       </div>
     </div>
   );
@@ -390,7 +355,9 @@ function CommandReviewBody({ operation }: { operation: TaskOperationDetail }) {
           <div>
             <dt className="text-[11px] text-[var(--dg-text-muted)]">Pre-approved</dt>
             <dd className="font-mono text-[var(--dg-text-primary)]">
-              {command.preapproved ? 'Yes' : 'No (requires approval)'}
+              {command.preapproved
+                ? 'Yes (pre-approved by project policy)'
+                : 'No (requires approval)'}
             </dd>
           </div>
         </dl>
@@ -513,8 +480,9 @@ function CorrectionReviewBody({ operation }: { operation: TaskOperationDetail })
           <p className="mt-1 text-[var(--dg-text-secondary)]">
             Adds one new <span className="font-mono">CORRECTION</span> step to the execution.{' '}
             <strong>No files are modified now</strong> — there is no file diff attached to this
-            proposal, and every file change or command produced by this step will still ask for your
-            separate approval.
+            proposal. Subsequent file changes and deletions still require individual approval.
+            Declared commands follow your configured authorization policy, including any commands
+            you have already pre-approved.
           </p>
         </div>
 
@@ -669,6 +637,52 @@ export function PendingApprovalPanel({
     );
   }
 
+  if (readiness.status === 'INCONSISTENT_OPERATION') {
+    return (
+      <Panel
+        title={`Incomplete or Inconsistent Operation Details (#${readiness.version}) — Approval Blocked`}
+        subtitle="File and diff details do not satisfy the contract required for safe authorization"
+        action={<ShieldAlert aria-hidden="true" className="h-4 w-4 text-[var(--dg-danger)]" />}
+      >
+        <div className="space-y-3 text-[12px]">
+          <div
+            role="alert"
+            className="rounded-[var(--dg-radius-md)] border border-[var(--dg-danger-border)] bg-[var(--dg-danger-bg)]/45 p-3.5"
+          >
+            <div className="flex items-center gap-2 font-semibold text-[var(--dg-text-primary)]">
+              <AlertCircle aria-hidden="true" className="h-4 w-4 shrink-0 text-[var(--dg-danger)]" />
+              <span>
+                Decision blocked: cannot verify complete file diffs for {readiness.operationKind}{' '}
+                Operation #{readiness.version}
+              </span>
+            </div>
+            <p className="mt-1.5 text-[var(--dg-text-secondary)]">{readiness.reason}</p>
+            <p className="mt-2 text-[11px] text-[var(--dg-text-muted)]">
+              Reload the operation details to check whether complete diffs are now available, or
+              cancel the task if you do not wish to proceed.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--dg-border-subtle)] pt-3">
+            <Button size="sm" variant="secondary" onClick={onRetryOperation}>
+              <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />
+              Reload Operation Details
+            </Button>
+            <div className="flex items-center gap-2">
+              <Button size="sm" variant="secondary" disabled>
+                <XCircle aria-hidden="true" className="h-3.5 w-3.5" />
+                Reject Operation
+              </Button>
+              <Button size="sm" variant="primary" disabled>
+                <ShieldCheck aria-hidden="true" className="h-3.5 w-3.5" />
+                Approve Operation
+              </Button>
+            </div>
+          </div>
+        </div>
+      </Panel>
+    );
+  }
+
   if (readiness.status === 'MISSING_METADATA' || readiness.status === 'OPERATION_MISMATCH') {
     return (
       <Panel
@@ -766,9 +780,11 @@ export function PendingApprovalPanel({
                 Scope of plan approval
               </span>
               <p className="mt-1">
-                Approving Plan v{target.version} authorizes the overall execution plan only. It does
-                not execute individual file writes, file deletions, or commands — each operation
-                during execution will still request separate approval.
+                Approving Plan v{target.version} authorizes the planned workflow only. File changes
+                and deletions still require individual approval before anything is written or
+                removed. Declared commands follow your configured authorization policy — commands
+                you have already pre-approved may run without prompting again, while other declared
+                commands require approval.
               </p>
             </div>
           </div>
@@ -809,13 +825,13 @@ export function PendingApprovalPanel({
 
 /**
  * Compact summary card rendered inside `ConfirmDialog` so the user verifies the exact
- * target (version/operation number, files, command line, or correction origin) at the moment
- * of confirmation.
+ * target identity (taskId, executionId, version/operation number, files, command line,
+ * or correction origin) at the moment of confirmation.
  */
 export function ApprovalDialogSummary({ target }: { target: ApprovalTarget }) {
   if (target.kind === 'PLAN') {
     return (
-      <div className="rounded-[var(--dg-radius-md)] border border-[var(--dg-border-subtle)] bg-[var(--dg-bg-canvas)] p-3 text-[12px]">
+      <div className="rounded-[var(--dg-radius-md)] border border-[var(--dg-border-subtle)] bg-[var(--dg-bg-canvas)] p-3 text-[12px] space-y-1.5">
         <div className="flex items-center justify-between gap-2">
           <Badge tone="info" mono>
             PLAN · v{target.version}
@@ -824,7 +840,10 @@ export function ApprovalDialogSummary({ target }: { target: ApprovalTarget }) {
             {target.stepCount} step(s)
           </span>
         </div>
-        <p className="mt-1.5 text-[var(--dg-text-secondary)]">{target.planSummary}</p>
+        <p className="font-mono text-[11px] text-[var(--dg-text-muted)]">
+          Task: {target.taskId}
+        </p>
+        <p className="text-[var(--dg-text-secondary)]">{target.planSummary}</p>
       </div>
     );
   }
@@ -845,6 +864,9 @@ export function ApprovalDialogSummary({ target }: { target: ApprovalTarget }) {
           </span>
         )}
       </div>
+      <p className="font-mono text-[11px] text-[var(--dg-text-muted)]">
+        Task: {target.taskId} · Execution: {target.executionId}
+      </p>
 
       {(target.operationKind === 'CHANGE_SET' || target.operationKind === 'DELETION') && (
         <ul className="space-y-1 font-mono text-[11px] text-[var(--dg-text-secondary)]">
