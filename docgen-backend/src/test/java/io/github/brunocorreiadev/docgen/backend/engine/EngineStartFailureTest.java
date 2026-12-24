@@ -4,12 +4,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.brunocorreiadev.docgen.backend.engine.EngineStatus.State;
 import io.github.brunocorreiadev.docgen.backend.platform.OperatingSystem;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.function.UnaryOperator;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
 /** Start failures, with a stub engine standing in for the broken cases (EP03-T07). */
@@ -96,15 +101,67 @@ class EngineStartFailureTest {
     // The engine runs elsewhere, so the path is resolved before.
     assertThat(command("tools/python", "-m", "docgen_ai"))
         .containsExactly(Path.of("tools", "python").toAbsolutePath().toString(), "-m", "docgen_ai");
-    // A bare name is found in the PATH, and an absolute path is already right.
-    assertThat(command("python", "-m", "docgen_ai")).startsWith("python");
+    // An absolute path is already right.
     String absolute = Path.of("tools", "python").toAbsolutePath().toString();
     assertThat(command(absolute)).containsExactly(absolute);
   }
 
+  @Test
+  @EnabledOnOs(OS.WINDOWS)
+  void aPathThatStartsFromADriveOrItsRootIsRelativeToo() {
+    Path python = Path.of("python").toAbsolutePath();
+    String drive = python.getRoot().toString().substring(0, 2);
+    assertThat(command(drive + "python")).containsExactly(python.toString());
+    assertThat(command("\\python")).containsExactly(python.getRoot() + "python");
+  }
+
+  @Test
+  void aBareNameIsTheProgramOfThePath(@TempDir Path tools) throws Exception {
+    String python = Files.createFile(tools.resolve("python.exe")).toString();
+    UnaryOperator<String> environment = Map.of("PATH", tools.toString())::get;
+
+    // Windows looks in other folders first, so DocGen gives it the program it found.
+    for (String written : List.of("python", "python.exe", "\"python\"", "\"" + python + "\"")) {
+      assertThat(command(OperatingSystem.WINDOWS, environment, written, "-m", "docgen_ai"))
+          .as(written)
+          .containsExactly(python, "-m", "docgen_ai");
+    }
+    // The other systems look only in the PATH.
+    for (OperatingSystem os : List.of(OperatingSystem.LINUX, OperatingSystem.MACOS)) {
+      assertThat(command(os, environment, "python", "-m", "docgen_ai"))
+          .as(os.name())
+          .containsExactly("python", "-m", "docgen_ai");
+    }
+  }
+
+  @Test
+  void onWindowsAProgramThatIsNotInThePathDoesNotStart(@TempDir Path empty) {
+    // The system would find this one by itself: in the PATH of the tests or, on Windows, in the
+    // folder of the JVM they run in. It would start, and exit before the handshake.
+    for (String written : List.of("java", "\"java\"")) {
+      EngineProperties properties =
+          TestEngines.properties(
+              List.of(written), 0, Duration.ofMillis(100), Duration.ofSeconds(30));
+      try (EngineProcessManager engine =
+          new EngineProcessManager(
+              properties, empty, OperatingSystem.WINDOWS, Map.of("PATH", empty.toString())::get)) {
+        EngineStatus status = engine.start();
+
+        assertThat(status.state()).isEqualTo(State.FAILED);
+        assertThat(status.detail())
+            .startsWith("engine could not be launched: Cannot run program \"" + written + "\"")
+            .contains("PATH");
+      }
+    }
+  }
+
   private static List<String> command(String... command) {
-    return EngineCommand.resolve(
-            TestEngines.properties(List.of(command)), OperatingSystem.current())
+    return command(OperatingSystem.current(), System::getenv, command);
+  }
+
+  private static List<String> command(
+      OperatingSystem os, UnaryOperator<String> environment, String... command) {
+    return EngineCommand.resolve(TestEngines.properties(List.of(command)), os, environment)
         .orElseThrow();
   }
 

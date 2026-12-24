@@ -740,6 +740,8 @@ docgen project command enable
 - **Depois de `--`** vem o programa e os argumentos, exatamente como vão rodar, na pasta do projeto. Não
   há shell: `|`, `&&`, `*` e `$VAR` não funcionam. Para isso, declare um script do projeto. O `--` é
   obrigatório; sem ele, uma opção como `--debug` seria do DocGen, e não do programa.
+- **Sem pasta no nome**, como em `python`, o programa é procurado só no `PATH`. Um programa do projeto
+  leva a pasta: `./mvnw`.
 - **No Windows**, escreva a extensão de um script: `.\mvnw.cmd`, e não `./mvnw`, que é o script de Linux
   e macOS. Só a extensão `.exe` pode ficar de fora.
 - **`--verify`** também roda o comando depois da última etapa de cada plano.

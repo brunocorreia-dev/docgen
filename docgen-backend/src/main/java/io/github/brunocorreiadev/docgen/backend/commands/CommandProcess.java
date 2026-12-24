@@ -4,15 +4,19 @@ import io.github.brunocorreiadev.docgen.backend.commands.CommandResult.Outcome;
 import io.github.brunocorreiadev.docgen.backend.files.SecretRedactor;
 import io.github.brunocorreiadev.docgen.backend.logging.SensitiveDataMasker;
 import io.github.brunocorreiadev.docgen.backend.platform.OperatingSystem;
+import io.github.brunocorreiadev.docgen.backend.platform.WindowsPrograms;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskText;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.TimeUnit;
+import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -32,11 +36,16 @@ public final class CommandProcess {
   /** Given to the process and its children to end by themselves before they are killed. */
   private static final Duration GRACE = Duration.ofSeconds(3);
 
+  /** What Windows starts. Of these, it adds only {@code .exe} to a name without an extension. */
+  private static final List<String> WINDOWS_EXTENSIONS = List.of(".exe", ".com", ".bat", ".cmd");
+
   private static final Logger log = LoggerFactory.getLogger(CommandProcess.class);
 
   private final Path directory;
   private final List<String> line;
   private final Duration timeout;
+  private final OperatingSystem os;
+  private final UnaryOperator<String> environment;
 
   // Guarded by this: a stop may arrive before the process starts, or at any time after.
   private Process process;
@@ -46,9 +55,23 @@ public final class CommandProcess {
    * @param directory the project's repository, where the command runs
    */
   public CommandProcess(Path directory, List<String> line, Duration timeout) {
+    this(directory, line, timeout, OperatingSystem.current(), System::getenv);
+  }
+
+  /**
+   * @param environment the variables by name, for the {@code PATH} of Windows
+   */
+  CommandProcess(
+      Path directory,
+      List<String> line,
+      Duration timeout,
+      OperatingSystem os,
+      UnaryOperator<String> environment) {
     this.directory = directory;
     this.line = List.copyOf(line);
     this.timeout = timeout;
+    this.os = os;
+    this.environment = environment;
   }
 
   /** Runs the command and waits for its end, its timeout or {@link #stop}. */
@@ -117,24 +140,44 @@ public final class CommandProcess {
   }
 
   /**
-   * A program with a folder in its name, such as {@code ./mvnw}, is one of the project: made
-   * absolute, because Windows would look for it from DocGen's own folder. A bare name is found in
-   * the {@code PATH}. Windows also runs {@code bin/java} when only {@code java.exe} is there, so
-   * the check does not refuse it.
+   * A program with a folder in its name, such as {@code ./mvnw}, is one of the project. A bare name
+   * is one of the {@code PATH}, where the system finds it, except on Windows: there DocGen does,
+   * because Windows looks in other folders first.
    */
-  private String program() throws IOException {
+  String program() throws IOException {
     String program = line.getFirst();
-    if (program.indexOf('/') < 0 && program.indexOf('\\') < 0) {
-      return program;
+    if (program.indexOf('/') >= 0 || program.indexOf('\\') >= 0) {
+      return programOfTheProject(program).toString();
     }
-    Path file = directory.resolve(program).normalize();
-    if (!Files.isRegularFile(file) && OperatingSystem.current() == OperatingSystem.WINDOWS) {
-      file = file.resolveSibling(file.getFileName() + ".exe");
+    return os == OperatingSystem.WINDOWS ? programOfThePath(program).toString() : program;
+  }
+
+  /**
+   * Made absolute, because Windows would look for it from DocGen's own folder. Windows also runs
+   * {@code bin/java} when only {@code java.exe} is there, so the check does not refuse it.
+   */
+  private Path programOfTheProject(String program) throws IOException {
+    try {
+      Path file = directory.resolve(program).normalize();
+      if (!Files.isRegularFile(file) && os == OperatingSystem.WINDOWS) {
+        file = file.resolveSibling(file.getFileName() + ".exe");
+      }
+      // Still relative when it names another drive, as D:tools\x.exe does: not of the project.
+      if (file.isAbsolute() && Files.isRegularFile(file)) {
+        return file;
+      }
+    } catch (InvalidPathException e) {
+      // No file has this name.
     }
-    if (!Files.isRegularFile(file)) {
-      throw new IOException("no such file");
-    }
-    return file.toString();
+    throw new IOException("no such file");
+  }
+
+  private Path programOfThePath(String name) throws IOException {
+    boolean complete =
+        WINDOWS_EXTENSIONS.stream().anyMatch(name.toLowerCase(Locale.ROOT)::endsWith);
+    String file = complete ? name : name + ".exe";
+    return WindowsPrograms.findFile(file, environment)
+        .orElseThrow(() -> new IOException("no " + file + " in the PATH"));
   }
 
   private static Thread read(Process running, OutputTail tail) {
