@@ -45,6 +45,8 @@ default-groups = ["dev"]
 [tool.ruff]
 line-length = 100
 target-version = "py313"
+# Small projects that the agents work on, written as their authors would.
+extend-exclude = ["evaluation/cases"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC", "RUF", "PT", "SIM"]

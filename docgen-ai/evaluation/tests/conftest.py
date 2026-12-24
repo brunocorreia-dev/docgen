@@ -1,15 +1,18 @@
 import json
 import os
 import secrets
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
 import pytest
 from docgen_eval.calls import AGENT_SCHEMAS, sha256
+from docgen_eval.case import TASKS, Case
 from docgen_eval.cgroups import Limits
-from docgen_eval.fake_ollama import FakeAnswer, FakeOllama
+from docgen_eval.execution import GIB, PROGRAMS_OF_CASES, Bounds, Conditions
+from docgen_eval.fake_ollama import FakeAnswer, FakeModel, FakeOllama
+from docgen_eval.product import IMAGE, Product
 from docgen_eval.relay import Relay, RelaySettings
 from docgen_eval.zone import (
     HOME,
@@ -61,11 +64,15 @@ ANSWERS: Mapping[str, Any] = {
 
 def pytest_configure(config: pytest.Config) -> None:
     config.addinivalue_line("markers", "zones: needs Linux namespaces, so it runs as root")
+    config.addinivalue_line("markers", "product: runs the packaged DocGen (set by its fixture)")
     if os.geteuid() == 0:
         own_mounts()
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    for item in items:
+        if "product" in getattr(item, "fixturenames", ()):
+            item.add_marker("product")
     if os.geteuid() == 0:
         return
     # A test that is skipped where it matters would look like a test that passed.
@@ -178,3 +185,49 @@ def spec(machine: Machine, area: Area) -> ZoneSpec:
         binds=(*machine.binds, Bind(area.folder, WORK, writable=True)),
         links={**machine.links, "/tmp": TEMPORARY},  # noqa: S108 - the zone's own
     )
+
+
+# ---------- the whole product ----------
+
+CHECKOUT = Path(__file__).resolve().parents[3]
+OTHER_MODEL = "other:2b"
+# Another range of users than the one of the zones above.
+PRODUCT_UID = 64000 + os.getpid() % 1000
+
+
+@pytest.fixture(scope="session")
+def product(tmp_path_factory: pytest.TempPathFactory) -> Product:
+    """The package that ``package.sh`` left in this checkout."""
+    if not (CHECKOUT / IMAGE).is_dir():
+        if os.environ.get("CI"):
+            pytest.fail("there is no package of DocGen in this checkout")
+        pytest.skip("needs the package: infrastructure/packaging/desktop/package.sh")
+    return Product.add(tmp_path_factory.mktemp("products"), CHECKOUT)
+
+
+@pytest.fixture(scope="session")
+def validation() -> Case:
+    return Case.load(TASKS / "py-validation")
+
+
+@pytest.fixture(scope="session")
+def conditions(product: Product) -> Callable[..., Conditions]:
+    machine = Machine.with_programs(PROGRAMS_OF_CASES)
+    bounds = Bounds(zone=Limits(memory=3 * GIB, processes=512, cpus=4), disk=512 * MIB)
+
+    def make(ollama: FakeOllama, model: str = MODEL, **options: Any) -> Conditions:
+        return Conditions(
+            product=product,
+            model=model,
+            ollama=ollama.address,
+            machine=machine,
+            uid=PRODUCT_UID,
+            **{"bounds": bounds, **options},
+        )
+
+    return make
+
+
+def two_models(answers: Any = by_agent) -> FakeOllama:
+    """It outlives the executions, as the real one does."""
+    return FakeOllama(answers, (FakeModel(MODEL), FakeModel(OTHER_MODEL, digest="e" * 64)))
