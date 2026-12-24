@@ -17,9 +17,20 @@ rodaria, vê o que chega ao modelo e julga os arquivos que sobram.
 | `docgen_eval/journal.py` | Registros que só crescem, e os corpos das chamadas, legíveis só pelo usuário do avaliador |
 | `docgen_eval/httpd.py` | O servidor HTTP em loopback ou socket Unix que o relé e o Ollama falso usam |
 | `docgen_eval/fake_ollama.py` | Responde como o Ollama, com respostas escritas à mão. Os testes não precisam de modelo |
+| `docgen_eval/zone.py` | Uma zona isolada: sem rede, só com as pastas recebidas, sem privilégios e com limites. Acaba junto com o avaliador, mesmo que ele seja morto |
+| `docgen_eval/zone_init.py` | O primeiro processo da zona. Monta o que ela vê, inicia os programas e encaminha a porta do Ollama até o relé |
+| `docgen_eval/cgroups.py` | Os limites de memória, processos e processador, e quanto foi usado |
+| `docgen_eval/environment.py`, `probe.py` | Testam uma zona por dentro antes de qualquer medida. Se uma propriedade falhar, o avaliador se recusa a rodar |
 
 Falta, na ordem da [seção 11.4](../../docs/implementation/b8-evaluation-plan.md#114-ordem-de-construção-da-b81):
-as zonas isoladas, o estado inicial e a retomada, as aprovações e o juiz, e os casos.
+o estado inicial e a retomada, as aprovações e o juiz, e os casos.
+
+## O que uma zona garante, e o que não
+
+Ela usa os *namespaces* e os grupos de controle do Linux. O código avaliado não tem rede, não vê os arquivos
+nem os processos da máquina, não vira administrador e não passa dos limites. Mas ele ainda usa o mesmo
+**kernel**: uma falha do kernel atravessaria a zona. Por isso o avaliador só roda numa máquina descartável,
+sem credenciais e sem dados pessoais.
 
 ## Testes
 
@@ -30,7 +41,8 @@ uv run mypy --platform linux evaluation/docgen_eval
 ```
 
 ```bash
-uv run pytest evaluation/tests
+sudo --preserve-env=PATH .venv/bin/python -m pytest evaluation/tests
 ```
 
-O `uv run pytest` sem argumentos roda só os testes da engine, nos três sistemas.
+Criar uma zona exige root; dentro dela, nada roda como root. Sem `sudo`, os testes de zona são pulados, menos
+no CI, onde isso é um erro. O `uv run pytest` sem argumentos roda só os testes da engine, nos três sistemas.

@@ -52,4 +52,5 @@ jobs:
       - name: Types (mypy strict)
         run: uv run --locked mypy --platform linux evaluation/docgen_eval
       - name: Tests
-        run: uv run --locked pytest evaluation/tests
+        # Root creates the zones. Nothing inside them runs as root.
+        run: sudo env "PATH=$PATH" CI=true .venv/bin/python -m pytest evaluation/tests -p no:cacheprovider

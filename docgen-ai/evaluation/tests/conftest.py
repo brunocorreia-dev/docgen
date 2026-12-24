@@ -1,4 +1,5 @@
 import json
+import os
 import secrets
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
@@ -7,8 +8,20 @@ from typing import Any
 
 import pytest
 from docgen_eval.calls import AGENT_SCHEMAS, sha256
+from docgen_eval.cgroups import Limits
 from docgen_eval.fake_ollama import FakeAnswer, FakeOllama
 from docgen_eval.relay import Relay, RelaySettings
+from docgen_eval.zone import (
+    HOME,
+    PROGRAMS,
+    TEMPORARY,
+    WORK,
+    Area,
+    Bind,
+    Machine,
+    ZoneSpec,
+    own_mounts,
+)
 from fastapi.testclient import TestClient
 
 from docgen_ai import prompts as engine_prompts
@@ -44,6 +57,23 @@ ANSWERS: Mapping[str, Any] = {
     "documenter": CHANGE,
     "memory": {"notes": []},
 }
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    config.addinivalue_line("markers", "zones: needs Linux namespaces, so it runs as root")
+    if os.geteuid() == 0:
+        own_mounts()
+
+
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    if os.geteuid() == 0:
+        return
+    # A test that is skipped where it matters would look like a test that passed.
+    if os.environ.get("CI"):
+        raise pytest.UsageError("the tests of the evaluator need root: run them with sudo")
+    for item in items:
+        if item.get_closest_marker("zones"):
+            item.add_marker(pytest.mark.skip(reason="a zone needs root"))
 
 
 def product_prompts() -> dict[str, str]:
@@ -108,3 +138,43 @@ def relayed(
         relay_type(settings, ("127.0.0.1", 0), ollama.address, folder) as relay,
     ):
         yield Engine(relay.url), relay, ollama
+
+
+# ---------- zones ----------
+
+# A user of its own for each run of the tests, so that two runs at the same time do not see each
+# other's processes.
+UID = 62000 + os.getpid() % 2000
+MIB = 1024 * 1024
+DISK = 16 * MIB
+ENVIRONMENT = {
+    "PATH": f"{PROGRAMS}:/usr/bin:/bin",
+    "HOME": HOME,
+    "TMPDIR": TEMPORARY,
+    "LC_ALL": "C.UTF-8",
+}
+
+
+@pytest.fixture(scope="session")
+def machine() -> Machine:
+    return Machine.with_programs(["python3", "java", "node"])
+
+
+@pytest.fixture
+def area(tmp_path: Path) -> Iterator[Area]:
+    with Area(tmp_path / "area", DISK) as area:
+        for name in ("home", "temporary"):
+            area.folder_for(name, UID)
+        yield area
+
+
+@pytest.fixture
+def spec(machine: Machine, area: Area) -> ZoneSpec:
+    return ZoneSpec(
+        name=f"test-{os.getpid()}",
+        uid=UID,
+        limits=Limits(memory=192 * MIB, processes=40, cpus=2),
+        environment=ENVIRONMENT,
+        binds=(*machine.binds, Bind(area.folder, WORK, writable=True)),
+        links={**machine.links, "/tmp": TEMPORARY},  # noqa: S108 - the zone's own
+    )
