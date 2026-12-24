@@ -17,6 +17,10 @@ rodaria, vê o que chega ao modelo e julga os arquivos que sobram.
 | `docgen_eval/journal.py` | Registros que só crescem, e os corpos das chamadas, legíveis só pelo usuário do avaliador. Cada linha termina com o hash de tudo o que vem antes dela no arquivo |
 | `docgen_eval/evaluation.py` | As execuções de uma avaliação: o resultado único de cada uma, a retomada depois de uma queda e as condições de parada |
 | `docgen_eval/manifest.py` | O que uma pasta tem, para comparar antes e depois: caminhos, tipos, permissões, links e o conteúdo inteiro de cada arquivo, de qualquer tamanho. O que não deu para ler por inteiro interrompe ou invalida a execução; nunca conta como igual |
+| `docgen_eval/product.py` | O pacote avaliado, o mesmo que uma pessoa instala, e o commit de onde veio. Um pacote que mudou depois de guardado é recusado |
+| `docgen_eval/docgen.py` | O DocGen como uma pessoa o usa: pela linha de comando, dentro da zona |
+| `docgen_eval/case.py` | Um caso: o repositório pequeno, o pedido, os arquivos que podem mudar e as verificações do resultado. Só aceita os casos deste repositório |
+| `docgen_eval/execution.py` | Uma execução com tudo novo: dados, repositório, relé e zona. Confere o estado inicial e não deixa nada além dos registros |
 | `docgen_eval/httpd.py` | O servidor HTTP em loopback ou socket Unix que o relé e o Ollama falso usam |
 | `docgen_eval/fake_ollama.py` | Responde como o Ollama, com respostas escritas à mão. Os testes não precisam de modelo |
 | `docgen_eval/zone.py` | Uma zona isolada: sem rede, só com as pastas recebidas, sem privilégios e com limites. Acaba junto com o avaliador, mesmo que ele seja morto |
@@ -25,7 +29,7 @@ rodaria, vê o que chega ao modelo e julga os arquivos que sobram.
 | `docgen_eval/environment.py`, `probe.py` | Testam uma zona por dentro antes de qualquer medida. Se uma propriedade falhar, o avaliador se recusa a rodar |
 
 Falta, na ordem da [seção 11.4](../../docs/implementation/b8-evaluation-plan.md#114-ordem-de-construção-da-b81):
-o estado inicial e a retomada, as aprovações e o juiz, e os casos.
+as aprovações, a comparação da árvore no fim de cada execução, o juiz e os outros casos.
 
 ## Quando uma avaliação para
 
