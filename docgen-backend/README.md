@@ -184,8 +184,9 @@ O `EngineProcessManager` inicia a engine em segundo plano quando a aplicação s
 
 1. gera um token novo (32 bytes de `SecureRandom`) a cada início e o envia pela entrada padrão,
    nunca por argumento ou variável de ambiente; o token não aparece no log;
-2. remove do ambiente do processo as variáveis `PYTHON*` (carregariam outro código no
-   interpretador) e `OTEL_*`/`FASTAPI_*` (configuram exportação de telemetria);
+2. inicia o processo na pasta de dados, e não na pasta em que o DocGen foi iniciado (um Python com
+   `-m` procura módulos primeiro ali), e remove do ambiente dele as variáveis `PYTHON*` (carregariam
+   outro código no interpretador) e `OTEL_*`/`FASTAPI_*` (configuram exportação de telemetria);
 3. lê a linha de handshake (até 4096 bytes, com prazo), confere a versão MAJOR do contrato e faz
    um health check antes de marcar a engine como `AVAILABLE`;
 4. se a engine cai, reinicia com espera crescente até `max-restarts` vezes; depois fica `FAILED`
@@ -202,7 +203,7 @@ funcionando; quem chama a engine recebe `EngineUnavailableException`.
 
 | Propriedade (`docgen.engine.*`) | Padrão | Efeito |
 |---|---|---|
-| `command` | — | Comando da engine, separado por vírgulas (desenvolvimento). Tem precedência sobre `directory`. |
+| `command` | — | Comando da engine, separado por vírgulas (desenvolvimento). Tem precedência sobre `directory`. Um caminho relativo parte da pasta em que o DocGen foi iniciado. |
 | `directory` | — | Pasta com o executável `docgen-engine(.exe)`. O app empacotado a define como `$APPDIR/engine`. |
 | `autostart` | `true` | Inicia a engine junto com a aplicação. |
 | `handshake-timeout` | `30s` | Prazo para a linha de handshake. |

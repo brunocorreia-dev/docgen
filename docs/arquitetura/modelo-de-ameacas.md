@@ -177,6 +177,7 @@ informação, **D** negação de serviço, **E** elevação de privilégio.
 | T-53 | S, T | Texto num arquivo do projeto convence o Reviewer a aprovar, ou o modelo esconde o que não viu | A revisão não autoriza nada: cada diff já foi aprovado pelo usuário e as verificações rodam à parte. O veredito é calculado pelo Java a partir dos achados; achados `[DocGen]` saem por regra e dizem os arquivos que o modelo não recebeu e as verificações que não valem para os arquivos de agora (D-49) | B7-T6 | — |
 | T-54 | E | A saída de um teste ou um arquivo leva o Debugger ou o Documenter a mudar o que ninguém pediu | A correção é uma operação que o usuário aprova antes de virar etapa, e cada diff dela é aprovado de novo; o Documenter só muda arquivos de documentação, conferido pelo Java; limite de rodadas de correção (D-49) | B7-T6 | R-13 |
 | T-55 | T, I | O modelo grava na memória uma nota falsa ou com segredo, que passa a orientar as próximas tarefas | Notas escritas por modelo são só propostas, fora da busca até o usuário aprovar; o relatório automático é montado pelo Java e só existe se a tarefa terminou; título e corpo passam pela redação de segredos antes de qualquer corte; nota lida é dado, não instrução (D-45, D-49) | B7-T6 | R-11 |
+| T-56 | T, E | Um arquivo da pasta em que o DocGen é iniciado, quase sempre um repositório, muda a configuração dele ou o programa que ele executa | Configuração lida só de dentro do pacote; outra só por propriedade de sistema, variável de ambiente ou argumento de quem inicia o DocGen; a engine roda na pasta de dados | `StartFolderTest` | R-M4 |
 
 ## 6. Riscos aceitos e limitações conhecidas
 
@@ -274,6 +275,12 @@ A análise iniciada pela API não abre um caminho novo até o modelo: é a mesma
 guardião de arquivos e a redação de segredos (T-03). O que muda é quem pode pedir: qualquer cliente
 autenticado. Uma análise por projeto de cada vez impede que uma página encha a fila
 (`AnalysisRunsTest.aProjectIsAnalyzedOnceAtATimeAndAQueuedAnalysisCanBeCancelled`).
+
+### 7.3. Conferência da pasta de início (2026-12-24)
+
+| ID | Situação | Controle conferido | Testes |
+|---|---|---|---|
+| T-56 | Coberto | `DocGenBootstrap` declara de onde lê a configuração: só `classpath:/`, em todos os modos (CLI, servidor e desktop). `EngineProcessManager` inicia a engine na pasta de dados, que só o usuário escreve; um caminho relativo em `docgen.engine.command` vira absoluto antes. Quem inicia o DocGen ainda pode indicar um arquivo próprio com `spring.config.additional-location` | `StartFolderTest`, `EngineStartFailureTest` (`theEngineRunsInTheFolderItIsGiven`, `aRelativeProgramIsTheOneOfTheFolderTheUserWroteItIn`), `DocGenCliProcessTest.theFilesOfTheFolderDocGenIsStartedInChangeNothing` |
 
 ## 8. Manutenção deste documento
 

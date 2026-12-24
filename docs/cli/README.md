@@ -275,6 +275,11 @@ quem inicia e encerra a engine é o servidor.
   ```
 
   A lista é separada por vírgulas. A propriedade `-Ddocgen.engine.command=…` tem o mesmo efeito.
+  Prefira um caminho absoluto: um relativo parte da pasta em que você está ao rodar o `docgen`.
+
+As configurações do DocGen vêm só do pacote, de variáveis de ambiente e de propriedades de sistema.
+Um `application.yml` ou `application.properties` na pasta em que você está é do seu projeto, e o
+DocGen não o lê. A engine também não roda nessa pasta: ela roda na pasta de dados do DocGen.
 
 `analyze` precisa do Ollama em `127.0.0.1:11434` com o modelo escolhido. Sem `--model`, vale o
 modelo configurado nas preferências.
