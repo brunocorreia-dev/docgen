@@ -5,11 +5,13 @@ goes better, and a result is never replaced. The record only grows. What it says
 is what its lines say, read in order.
 """
 
+import errno
 import fcntl
 import hashlib
 import json
+import re
 import traceback
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -22,6 +24,12 @@ from docgen_eval.zone import ZoneError
 
 RETRIES = 2
 """New attempts after an interruption. A key that spends them stays without a result."""
+
+IN_A_ROW = 3
+"""Interruptions by the same cause, one after the other, that stop an evaluation (plan, 11.3)."""
+
+DETAIL = re.compile(r"\S*[\d/\\]\S*")
+"""A word with a number or a path. It changes from one time to the next, so it is not the cause."""
 
 State = Literal["running", "concluded", "interrupted", "invalid", "void"]
 Set = Literal["smoke", "baseline", "controlled", "experiment", "final", "classification"]
@@ -54,6 +62,15 @@ class Attempt:
     end: Mapping[str, Any] = field(default_factory=dict)
 
 
+def repeated_cause(ended: Sequence[Attempt]) -> str | None:
+    """What interrupted the last three attempts, if nothing else happened between them."""
+    last = ended[-IN_A_ROW:]
+    if len(last) < IN_A_ROW or any(attempt.state != "interrupted" for attempt in last):
+        return None
+    causes = [{DETAIL.sub("*", cause) for cause in attempt.causes} for attempt in last]
+    return "; ".join(sorted(set.intersection(*causes))) or None
+
+
 def evaluator_sha256(folder: Path = Path(__file__).parent) -> str:
     """The version of the evaluator: any change to what can change a result."""
     files = {
@@ -80,10 +97,15 @@ class Executions:
     def __init__(self, journal: Journal) -> None:
         self._journal = journal
         self._attempts: dict[Key, list[Attempt]] = {}
+        self._ended: dict[str, list[Attempt]] = {}
+        """The attempts of each evaluation in the order they ended, since it began or resumed."""
         for line in journal:
             self._read(line)
 
     def _read(self, line: Mapping[str, Any]) -> None:
+        if line["event"] == "resume":
+            self._ended[line["evaluation"]] = []
+            return
         key = Key(**line["key"])
         attempts = self._attempts.setdefault(key, [])
         if line["event"] == "begin":
@@ -94,15 +116,11 @@ class Executions:
         attempt.causes = line["causes"]
         if line["event"] == "end":
             attempt.end = line
+            self._ended.setdefault(key.evaluation, []).append(attempt)
 
-    def _write(self, event: str, key: Key, attempt: int, more: Mapping[str, Any]) -> None:
-        line = {
-            "event": event,
-            "at": datetime.now(UTC).isoformat(timespec="milliseconds"),
-            "key": asdict(key),
-            "attempt": attempt,
-            **more,
-        }
+    def _write(self, event: str, **fields: Any) -> None:
+        at = datetime.now(UTC).isoformat(timespec="milliseconds")
+        line = {"event": event, "at": at, **fields}
         self._journal.append(line)
         self._read(line)
 
@@ -126,6 +144,17 @@ class Executions:
             for key, attempts in self._attempts.items()
             if key.evaluation == evaluation and any(a.state == "invalid" for a in attempts)
         ]
+
+    def stopped(self, evaluation: str) -> str | None:
+        """Why nothing of an evaluation may begin until a person acts, if that is so."""
+        if self.blocked(evaluation):
+            return "there is an invalid execution: correct its cause and void it"
+        if cause := repeated_cause(self._ended.get(evaluation, [])):
+            return (
+                f"{evaluation} stopped after {IN_A_ROW} interruptions in a row by the same cause "
+                f"({cause}): correct it and resume the evaluation"
+            )
+        return None
 
     def first_request(self, evaluation: str, case: str, product: str) -> str | None:
         """What the first request to the model has to be, for this case and this product."""
@@ -163,14 +192,14 @@ class Executions:
 
     def begin(self, key: Key, **about: Any) -> int:
         attempts = self.attempts(key)
-        if self.blocked(key.evaluation):
-            raise EvaluationError("there is an invalid execution: correct its cause and void it")
+        if reason := self.stopped(key.evaluation):
+            raise EvaluationError(reason)
         if any(attempt.state in ("running", "concluded") for attempt in attempts):
             raise EvaluationError(f"{key} is running or already has a result")
         if self.spent(key):
             raise EvaluationError(f"{key} was interrupted too many times")
         number = len(attempts) + 1
-        self._write("begin", key, number, about)
+        self._write("begin", key=asdict(key), attempt=number, **about)
         return number
 
     def end(
@@ -184,14 +213,32 @@ class Executions:
             raise EvaluationError(
                 "only an execution without a result has a cause, and it needs one"
             )
-        self._write("end", key, attempt, {"state": state, "causes": causes, **result})
+        # The line of the interruption that stops the evaluation says so, and why.
+        ended = [*self._ended.get(key.evaluation, []), Attempt(attempt, state, causes)]
+        if stop := repeated_cause(ended):
+            result["stop"] = stop
+        self._write("end", key=asdict(key), attempt=attempt, state=state, causes=causes, **result)
 
     def void(self, keys: Iterable[Key], cause: str) -> None:
         """Takes back what a defect may have reached. The lines stay, and the keys run again."""
         for key in keys:
             for attempt in self.attempts(key):
                 if attempt.state in ("concluded", "invalid"):
-                    self._write("void", key, attempt.number, {"state": "void", "causes": [cause]})
+                    about = {"key": asdict(key), "attempt": attempt.number}
+                    self._write("void", **about, state="void", causes=[cause])
+
+    def resume(self, evaluation: str, correction: str) -> None:
+        """Lets an evaluation go on once the cause of its interruptions was corrected.
+
+        The line says what was done, and the count starts again. A key that spent its attempts does
+        not get new ones.
+        """
+        cause = repeated_cause(self._ended.get(evaluation, []))
+        if cause is None:
+            raise EvaluationError(f"{evaluation} was not stopped by interruptions")
+        if not correction.strip():
+            raise EvaluationError("the record needs to say what was corrected")
+        self._write("resume", evaluation=evaluation, cause=cause, correction=correction)
 
 
 # ---------- running them ----------
@@ -201,6 +248,7 @@ class Executions:
 class Outcome:
     state: Literal["concluded", "interrupted", "invalid"]
     causes: tuple[str, ...] = ()
+    """Published, and compared with the ones before: what failed, and never where or when."""
     result: Mapping[str, Any] = field(default_factory=dict)
 
 
@@ -233,9 +281,16 @@ class Workplace:
     def run(
         self, keys: Iterable[Key], execute: Callable[[Key, Path], Outcome]
     ) -> Iterator[tuple[Key, Outcome]]:
-        """Runs what has no result yet. An invalid execution stops everything after it."""
-        for key in self.executions.pending(keys):
-            while self.executions.pending([key]):
+        """Runs what has no result yet. An invalid execution stops everything after it.
+
+        So do three interruptions in a row by the same cause. No outcome says that, so it is
+        raised, and raised again until somebody resumes the evaluation, even with nothing left to
+        run: an evaluation that stopped does not look like one that finished.
+        """
+        for key in keys:
+            while not (reason := self.executions.stopped(key.evaluation)):
+                if not self.executions.pending([key]):
+                    break
                 attempt = self.executions.begin(key)
                 folder = private_folder(self.place(key, attempt))
                 outcome = _outcome(execute, key, folder)
@@ -243,6 +298,8 @@ class Workplace:
                 yield key, outcome
                 if outcome.state == "invalid":
                     return
+            if reason:
+                raise EvaluationError(reason)
 
 
 def _outcome(execute: Callable[[Key, Path], Outcome], key: Key, folder: Path) -> Outcome:
@@ -254,6 +311,11 @@ def _outcome(execute: Callable[[Key, Path], Outcome], key: Key, folder: Path) ->
         # The text of an exception may have paths of the machine, so it is not in the record.
         details = "".join(traceback.format_exception(error))
         write_private(folder / "failure.txt", details.encode())
-        kind = "evaluator" if ours else "infrastructure"
-        cause = f"{kind}: {type(error).__name__}"
+        cause = f"{'evaluator' if ours else 'infrastructure'}: {_name(error)}"
         return Outcome("invalid" if ours else "interrupted", (cause,))
+
+
+def _name(error: Exception) -> str:
+    # The type alone would make a full disk and too many open files the same cause.
+    code = errno.errorcode.get(error.errno or 0) if type(error) is OSError else None
+    return f"{type(error).__name__} {code}" if code else type(error).__name__

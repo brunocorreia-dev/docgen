@@ -25,6 +25,20 @@ rodaria, vê o que chega ao modelo e julga os arquivos que sobram.
 Falta, na ordem da [seção 11.4](../../docs/implementation/b8-evaluation-plan.md#114-ordem-de-construção-da-b81):
 o estado inicial e a retomada, as aprovações e o juiz, e os casos.
 
+## Quando uma avaliação para
+
+O avaliador não insiste sozinho: registra o motivo, avisa e não começa mais nada daquela avaliação, nem depois
+de reiniciado. As outras avaliações não são afetadas. Só uma pessoa a libera, depois de corrigir a causa:
+
+| O que parou | O que libera |
+|---|---|
+| Uma execução inválida | `executions.void(chaves, causa)`, com todas as execuções que a causa pode ter atingido |
+| Três interrupções seguidas pela mesma causa, na mesma chave ou em chaves diferentes | `executions.resume(avaliação, correção)`, que recomeça a contagem |
+
+- As duas ações viram linhas do registro. Ele é publicado, então o texto não leva caminhos nem nomes da máquina.
+- Liberar não dá novas tentativas: a chave que já gastou as suas três fica sem resultado (plano, seção 6.4).
+- Horários, caminhos e outras palavras com números não contam na comparação entre duas causas.
+
 ## O que uma zona garante, e o que não
 
 Ela usa os *namespaces* e os grupos de controle do Linux. O código avaliado não tem rede, não vê os arquivos
