@@ -1364,4 +1364,260 @@ describe('OpenAPI 0.1.1-draft contract compliance', () => {
     expect(requested.data.state).toBe('RUNNING');
     expect(requested.data.verdict).toBeNull();
   });
+
+  describe('OpenAPI 0.6.0-draft vs 0.7.0-draft operation compatibility (P2-01)', () => {
+    const taskId = '9b2e4c11-5d0a-4f7e-8a3b-1c2d3e4f5a6b';
+    const executionId = '5a1d7c3e-8b2f-4e6a-9c0d-1f2e3d4c5b6a';
+
+    /**
+     * Verbatim OpenAPI 0.6.0-draft OperationDetail fixtures (no `correction` property,
+     * as defined in docs/api/openapi.yaml at commit bcd1037 before B7.3).
+     */
+    const op06ChangeSet = {
+      id: '06a1b2c3-0001-4000-8000-000000000001',
+      taskId,
+      executionId,
+      number: 1,
+      stepIndex: 1,
+      kind: 'CHANGE_SET',
+      status: 'WAITING_APPROVAL',
+      summary: 'Adds token expiry check to login filter.',
+      warnings: [],
+      files: [{ action: 'MODIFY', path: 'src/LoginFilter.java', added: 4, removed: 1 }],
+      command: null,
+      comment: null,
+      createdAt: '2026-12-22T15:03:44.870Z',
+      decidedAt: null,
+      finishedAt: null,
+      diffs: [{ path: 'src/LoginFilter.java', diff: '@@ -1,1 +1,4 @@\n-old\n+new\n' }],
+      output: null,
+      outputCut: false,
+    };
+
+    const op06Deletion = {
+      id: '06a1b2c3-0002-4000-8000-000000000002',
+      taskId,
+      executionId,
+      number: 2,
+      stepIndex: 1,
+      kind: 'DELETION',
+      status: 'WAITING_APPROVAL',
+      summary: 'Removes deprecated auth filter.',
+      warnings: [],
+      files: [{ action: 'DELETE', path: 'src/LegacyFilter.java', added: 0, removed: 18 }],
+      command: null,
+      comment: null,
+      createdAt: '2026-12-22T15:04:01.000Z',
+      decidedAt: null,
+      finishedAt: null,
+      diffs: [{ path: 'src/LegacyFilter.java', diff: '@@ -1,2 +0,0 @@\n-class LegacyFilter {}\n' }],
+      output: null,
+      outputCut: false,
+    };
+
+    const op06Command = {
+      id: '06a1b2c3-0003-4000-8000-000000000003',
+      taskId,
+      executionId,
+      number: 3,
+      stepIndex: null,
+      kind: 'COMMAND',
+      status: 'WAITING_APPROVAL',
+      summary: 'Runs unit test suite.',
+      warnings: [],
+      files: [],
+      command: {
+        name: 'test',
+        line: ['./mvnw', '-q', 'test'],
+        timeoutSeconds: 600,
+        preapproved: false,
+        outcome: null,
+        exitCode: null,
+        durationMillis: null,
+      },
+      comment: null,
+      createdAt: '2026-12-22T15:05:00.000Z',
+      decidedAt: null,
+      finishedAt: null,
+      diffs: [],
+      output: null,
+      outputCut: false,
+    };
+
+    function clientServingOperation(payload: unknown, reviewsStatus = 200) {
+      const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        const method = init?.method ?? 'GET';
+        if (method === 'GET' && url.startsWith(`/api/v1/tasks/${taskId}/operations/`)) {
+          return jsonResponse(payload);
+        }
+        if (method === 'GET' && url === `/api/v1/tasks/${taskId}/reviews`) {
+          if (reviewsStatus === 404) {
+            return new Response(
+              JSON.stringify({
+                type: 'https://docgen.local/problems/not-found',
+                title: 'Not Found',
+                status: 404,
+                detail: 'Reviews endpoint is unavailable in 0.6.0-draft.',
+                code: 'NOT_FOUND',
+              }),
+              { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
+            );
+          }
+          return jsonResponse([]);
+        }
+        throw new Error(`Unexpected request: ${method} ${url}`);
+      });
+      return createDocGenClient({ baseUrl: '', dataMode: 'live', requestTimeoutMs: 5_000 }, fetchMock);
+    }
+
+    it('1. accepts 0.6.0-draft CHANGE_SET without correction property and normalizes correction to null', async () => {
+      expect('correction' in op06ChangeSet).toBe(false);
+      const res = await clientServingOperation(op06ChangeSet).getTaskOperation(taskId, 1);
+      expect(res.data.kind).toBe('CHANGE_SET');
+      expect(res.data.correction).toBeNull();
+      expect(res.data.files).toHaveLength(1);
+      expect(res.data.diffs).toHaveLength(1);
+    });
+
+    it('2. accepts 0.6.0-draft DELETION without correction property and normalizes correction to null', async () => {
+      expect('correction' in op06Deletion).toBe(false);
+      const res = await clientServingOperation(op06Deletion).getTaskOperation(taskId, 2);
+      expect(res.data.kind).toBe('DELETION');
+      expect(res.data.correction).toBeNull();
+      expect(res.data.files[0]?.action).toBe('DELETE');
+    });
+
+    it('3. accepts 0.6.0-draft COMMAND without correction property and normalizes correction to null', async () => {
+      expect('correction' in op06Command).toBe(false);
+      const res = await clientServingOperation(op06Command).getTaskOperation(taskId, 3);
+      expect(res.data.kind).toBe('COMMAND');
+      expect(res.data.correction).toBeNull();
+      expect(res.data.command?.line).toEqual(['./mvnw', '-q', 'test']);
+    });
+
+    it('4. accepts 0.7.0-draft CHANGE_SET with correction: null', async () => {
+      const res = await clientServingOperation({ ...op06ChangeSet, correction: null }).getTaskOperation(
+        taskId,
+        1,
+      );
+      expect(res.data.kind).toBe('CHANGE_SET');
+      expect(res.data.correction).toBeNull();
+    });
+
+    it('5. accepts 0.7.0-draft DELETION with correction: null', async () => {
+      const res = await clientServingOperation({ ...op06Deletion, correction: null }).getTaskOperation(
+        taskId,
+        2,
+      );
+      expect(res.data.kind).toBe('DELETION');
+      expect(res.data.correction).toBeNull();
+    });
+
+    it('6. accepts 0.7.0-draft COMMAND with correction: null', async () => {
+      const res = await clientServingOperation({ ...op06Command, correction: null }).getTaskOperation(
+        taskId,
+        3,
+      );
+      expect(res.data.kind).toBe('COMMAND');
+      expect(res.data.correction).toBeNull();
+    });
+
+    it('7. accepts 0.7.0-draft CORRECTION originated by VERIFICATION', async () => {
+      const res = await clientServingOperation({
+        ...op06Command,
+        id: '07a1b2c3-0007-4000-8000-000000000007',
+        number: 7,
+        kind: 'CORRECTION',
+        command: null,
+        correction: {
+          source: 'VERIFICATION',
+          cause: 'LoginTest fails with 401 when test tokens omit exp.',
+          title: 'Add expiry claim to test tokens',
+          description: 'Populate exp on fixture JWTs without weakening the filter.',
+          files: ['src/test/LoginTest.java'],
+        },
+      }).getTaskOperation(taskId, 7);
+      expect(res.data.kind).toBe('CORRECTION');
+      expect(res.data.correction?.source).toBe('VERIFICATION');
+      expect(res.data.correction?.files).toEqual(['src/test/LoginTest.java']);
+    });
+
+    it('8. accepts 0.7.0-draft CORRECTION originated by REVIEW', async () => {
+      const res = await clientServingOperation({
+        ...op06Command,
+        id: '07a1b2c3-0008-4000-8000-000000000008',
+        number: 8,
+        kind: 'CORRECTION',
+        command: null,
+        correction: {
+          source: 'REVIEW',
+          cause: 'Malformed JWT header throws 500 instead of returning 401.',
+          title: 'Catch malformed JWT header',
+          description: 'Treat unparseable tokens as invalid credentials.',
+          files: ['src/LoginFilter.java'],
+        },
+      }).getTaskOperation(taskId, 8);
+      expect(res.data.kind).toBe('CORRECTION');
+      expect(res.data.correction?.source).toBe('REVIEW');
+    });
+
+    it('9. parses CORRECTION missing correction property with correction normalized to null (fail-closed in approval evaluator)', async () => {
+      const res = await clientServingOperation({
+        ...op06Command,
+        number: 9,
+        kind: 'CORRECTION',
+        command: null,
+      }).getTaskOperation(taskId, 9);
+      expect(res.data.kind).toBe('CORRECTION');
+      expect(res.data.correction).toBeNull();
+    });
+
+    it('10. parses CORRECTION with correction: null (fail-closed in approval evaluator)', async () => {
+      const res = await clientServingOperation({
+        ...op06Command,
+        number: 10,
+        kind: 'CORRECTION',
+        command: null,
+        correction: null,
+      }).getTaskOperation(taskId, 10);
+      expect(res.data.kind).toBe('CORRECTION');
+      expect(res.data.correction).toBeNull();
+    });
+
+    it('11. rejects CORRECTION whose correction object is missing required fields (e.g. cause)', async () => {
+      await expect(
+        clientServingOperation({
+          ...op06Command,
+          number: 11,
+          kind: 'CORRECTION',
+          command: null,
+          correction: {
+            source: 'VERIFICATION',
+            title: 'Missing cause field',
+            description: 'Missing required cause must fail schema validation.',
+            files: [],
+          },
+        }).getTaskOperation(taskId, 11),
+      ).rejects.toMatchObject({ kind: 'CONTRACT_MISMATCH' });
+    });
+
+    it('12. parses unknown future operation kind without crashing so GUI can fail-closed', async () => {
+      const res = await clientServingOperation({
+        ...op06Command,
+        number: 12,
+        kind: 'FUTURE_OPERATION_KIND',
+        command: null,
+      }).getTaskOperation(taskId, 12);
+      expect(res.data.kind).toBe('FUTURE_OPERATION_KIND');
+      expect(res.data.correction).toBeNull();
+    });
+
+    it('propagates 404 NOT_FOUND on GET /tasks/{id}/reviews against 0.6.0-draft server without mock fallback', async () => {
+      await expect(
+        clientServingOperation(op06ChangeSet, 404).listTaskReviews(taskId),
+      ).rejects.toMatchObject({ kind: 'NOT_FOUND', status: 404 });
+    });
+  });
 });
+

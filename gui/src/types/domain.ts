@@ -473,14 +473,15 @@ export const FileDiffSchema = z.object({
 export type FileDiff = z.infer<typeof FileDiffSchema>;
 
 /**
- * Mirrors OpenAPI 0.7.0-draft `Operation` (`GET /api/v1/tasks/{taskId}/operations`).
+ * Mirrors OpenAPI `Operation` across `0.6.0-draft` (where `correction` is absent) and
+ * `0.7.0-draft` (where `correction` is `OperationCorrection | null`).
  * `kind` and `status` allow extensible strings so unknown backend values can be detected
  * and handled fail-closed in the UI.
  */
 export const TaskOperationSchema = z.object({
-  id: z.string(),
-  taskId: z.string(),
-  executionId: z.string(),
+  id: z.string().min(1),
+  taskId: z.string().min(1),
+  executionId: z.string().min(1),
   number: z.number().int().min(1),
   stepIndex: z.number().int().min(1).nullable(),
   kind: z.string().min(1),
@@ -489,7 +490,7 @@ export const TaskOperationSchema = z.object({
   warnings: z.array(z.string()),
   files: z.array(OperationFileSchema),
   command: OperationCommandSchema.nullable(),
-  correction: OperationCorrectionSchema.nullable(),
+  correction: OperationCorrectionSchema.nullable().optional().default(null),
   comment: z.string().nullable(),
   createdAt: z.string(),
   decidedAt: z.string().nullable(),

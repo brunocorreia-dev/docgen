@@ -370,6 +370,13 @@ export function ReviewsPage() {
                       message={reviewsQuery.error.message}
                       onRetry={() => void reviewsQuery.refetch()}
                     />
+                  ) : isApiError(reviewsQuery.error) &&
+                    (reviewsQuery.error.kind === 'NOT_FOUND' ||
+                      reviewsQuery.error.status === 405) ? (
+                    <EmptyState
+                      title="Reviews require Backend API 0.7.0-draft (phase B7.3)"
+                      description="The connected server returned 404 for GET /api/v1/tasks/{taskId}/reviews (either the task no longer exists or the server implements an earlier contract such as 0.6.0-draft)."
+                    />
                   ) : (
                     <ErrorState
                       title="Could not load reviews for this task"

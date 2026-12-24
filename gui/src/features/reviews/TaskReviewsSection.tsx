@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/Button';
 import { Panel } from '@/components/ui/Panel';
 import { useRequestTaskReview, useTaskReviews } from '@/hooks/useReviews';
 import { formatShortTimestamp } from '@/lib/format';
+import { isApiError } from '@/services/api/errors';
 import { buildTaskReviewKey, type TaskStatus } from '@/types/domain';
 import { ReviewStatusBadge } from './ReviewComponents';
 
@@ -24,10 +25,14 @@ export function TaskReviewsSection({ taskId, taskStatus }: TaskReviewsSectionPro
 
   const isTaskFinished =
     taskStatus === 'COMPLETED' || taskStatus === 'FAILED' || taskStatus === 'CANCELLED';
+  const reviewsUnavailableOnServer =
+    reviewsQuery.isError &&
+    isApiError(reviewsQuery.error) &&
+    (reviewsQuery.error.kind === 'NOT_FOUND' || reviewsQuery.error.status === 405);
   const reviews = reviewsQuery.data?.data ?? [];
   const hasRunningReview = reviews.some((r) => r.state === 'RUNNING');
   const latestReview = reviews.length > 0 ? reviews[reviews.length - 1] : null;
-  const canRequestReview = isTaskFinished && !hasRunningReview;
+  const canRequestReview = isTaskFinished && !hasRunningReview && !reviewsUnavailableOnServer;
 
   return (
     <Panel
@@ -70,6 +75,11 @@ export function TaskReviewsSection({ taskId, taskStatus }: TaskReviewsSectionPro
 
         {reviewsQuery.isPending ? (
           <LoadingState label="Loading task reviews…" />
+        ) : reviewsUnavailableOnServer ? (
+          <EmptyState
+            title="Reviews endpoint unavailable on this Backend version"
+            description="Task-scoped reviews (GET /api/v1/tasks/{taskId}/reviews) require DocGen API 0.7.0-draft (phase B7.3). Earlier servers (such as 0.6.0-draft) do not expose this endpoint."
+          />
         ) : reviewsQuery.isError ? (
           <ErrorState
             title="Could not load task reviews"
