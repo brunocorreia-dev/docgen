@@ -46,20 +46,54 @@ describe('OpenAPI 0.1.1-draft contract compliance', () => {
     expect(deriveTaskAllowedActions('WAITING_APPROVAL')).toEqual({
       canApprove: true,
       canReject: true,
+      canExecute: false,
       canCancel: true,
       canResume: false,
+      canReplan: false,
+      canDebug: false,
+    });
+    expect(deriveTaskAllowedActions('APPROVED')).toEqual({
+      canApprove: false,
+      canReject: false,
+      canExecute: true,
+      canCancel: true,
+      canResume: false,
+      canReplan: false,
+      canDebug: false,
+    });
+    expect(
+      deriveTaskAllowedActions(
+        'FAILED',
+        {
+          code: 'INTERRUPTED',
+          message: 'Shutdown',
+          recoverable: true,
+        },
+        { hasPlan: true },
+      ),
+    ).toEqual({
+      canApprove: false,
+      canReject: false,
+      canExecute: false,
+      canCancel: false,
+      canResume: true,
+      canReplan: true,
+      canDebug: false,
     });
     expect(
       deriveTaskAllowedActions('FAILED', {
-        code: 'INTERRUPTED',
-        message: 'Shutdown',
+        code: 'ITERATION_LIMIT',
+        message: 'Exhausted correction rounds',
         recoverable: true,
       }),
     ).toEqual({
       canApprove: false,
       canReject: false,
+      canExecute: false,
       canCancel: false,
       canResume: true,
+      canReplan: false,
+      canDebug: true,
     });
     expect(
       deriveTaskAllowedActions('FAILED', {
@@ -70,14 +104,20 @@ describe('OpenAPI 0.1.1-draft contract compliance', () => {
     ).toEqual({
       canApprove: false,
       canReject: false,
+      canExecute: false,
       canCancel: false,
       canResume: false,
+      canReplan: false,
+      canDebug: false,
     });
     expect(deriveTaskAllowedActions('COMPLETED')).toEqual({
       canApprove: false,
       canReject: false,
+      canExecute: false,
       canCancel: false,
       canResume: false,
+      canReplan: false,
+      canDebug: false,
     });
   });
 
@@ -266,6 +306,18 @@ describe('OpenAPI 0.1.1-draft contract compliance', () => {
             at: '2026-12-19T14:10:41Z',
           },
         ]);
+      }
+      if (method === 'GET' && url === `/api/v1/tasks/${taskId}/executions`) {
+        return new Response(
+          JSON.stringify({
+            type: 'https://docgen.local/problems/not-found',
+            title: 'Not Found',
+            status: 404,
+            detail: 'Executions endpoint arrives in 0.6.0-draft.',
+            code: 'NOT_FOUND',
+          }),
+          { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
+        );
       }
       if (method === 'POST' && url === `/api/v1/tasks/${taskId}/reject`) {
         expect(init?.body).toBe(
@@ -962,4 +1014,610 @@ describe('OpenAPI 0.1.1-draft contract compliance', () => {
     expect(activity.data[0]?.tool).toBe('read_file');
     expect(activity.data[0]?.outcome).toBe('SUCCEEDED');
   });
+
+  it('integrates OpenAPI 0.6.0-draft and 0.7.0-draft operations, strict approvals, ExecutionStep.origin, growing totalSteps, and all 7 agents', async () => {
+    const projectId = '3f0c1f8e-2d4b-4c55-9a43-7f0b8f1d2a10';
+    const taskId = '9b2e4c11-5d0a-4f7e-8a3b-1c2d3e4f5a6b';
+    const executionId = '5a1d7c3e-8b2f-4e6a-9c0d-1f2e3d4c5b6a';
+
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = init?.method ?? 'GET';
+
+      if (method === 'GET' && url === `/api/v1/tasks/${taskId}`) {
+        return jsonResponse({
+          id: taskId,
+          projectId,
+          request: 'Harden login filter',
+          model: 'qwen3:8b',
+          state: 'FAILED',
+          pendingApproval: null,
+          progress: { completedSteps: 2, totalSteps: 3, currentStep: 'Correction step' },
+          failure: {
+            code: 'ITERATION_LIMIT',
+            message: 'Verification still fails after 3 correction rounds.',
+            recoverable: true,
+          },
+          createdAt: '2026-12-22T15:00:00Z',
+          updatedAt: '2026-12-22T15:15:00Z',
+        });
+      }
+      if (method === 'GET' && url === `/api/v1/tasks/${taskId}/plan`) {
+        return jsonResponse({
+          taskId,
+          version: 1,
+          summary: 'Add filter',
+          steps: [{ index: 1, title: 'Add login filter', description: 'Check expiry', files: ['src/App.java'] }],
+          risks: [],
+          acceptanceCriteria: ['Expired tokens return 401'],
+          createdAt: '2026-12-22T15:01:00Z',
+        });
+      }
+      if (method === 'GET' && url === `/api/v1/tasks/${taskId}/transitions`) {
+        return jsonResponse([]);
+      }
+      if (method === 'GET' && url === `/api/v1/tasks/${taskId}/executions`) {
+        return jsonResponse([
+          {
+            id: executionId,
+            taskId,
+            number: 1,
+            planVersion: 1,
+            state: 'FAILED',
+            steps: [
+              {
+                index: 1,
+                origin: 'PLAN',
+                title: 'Add login filter',
+                description: null,
+                files: [],
+                state: 'SUCCEEDED',
+                summary: 'Filter added.',
+                startedAt: '2026-12-22T15:02:00Z',
+                finishedAt: '2026-12-22T15:04:00Z',
+              },
+              {
+                index: 2,
+                origin: 'DOCUMENTATION',
+                title: 'Update auth docs',
+                description: 'Document token expiry requirement.',
+                files: ['docs/auth.md'],
+                state: 'SUCCEEDED',
+                summary: 'Docs updated.',
+                startedAt: '2026-12-22T15:04:05Z',
+                finishedAt: '2026-12-22T15:05:00Z',
+              },
+              {
+                index: 3,
+                origin: 'CORRECTION',
+                title: 'Add expiry to test tokens',
+                description: 'Update test fixture tokens.',
+                files: ['src/test/LoginTest.java'],
+                state: 'FAILED',
+                summary: null,
+                startedAt: '2026-12-22T15:08:00Z',
+                finishedAt: '2026-12-22T15:10:00Z',
+              },
+            ],
+            startedAt: '2026-12-22T15:02:00Z',
+            finishedAt: '2026-12-22T15:15:00Z',
+          },
+        ]);
+      }
+      if (method === 'GET' && url === `/api/v1/tasks/${taskId}/operations/1`) {
+        return jsonResponse({
+          id: 'op-1',
+          taskId,
+          executionId,
+          number: 1,
+          stepIndex: 1,
+          kind: 'CHANGE_SET',
+          status: 'WAITING_APPROVAL',
+          summary: 'Checks token expiry',
+          warnings: ['Changes a file the plan did not name, src/App.java'],
+          files: [{ action: 'MODIFY', path: 'src/App.java', added: 1, removed: 1 }],
+          command: null,
+          correction: null,
+          comment: null,
+          createdAt: '2026-12-22T15:03:44.870Z',
+          decidedAt: null,
+          finishedAt: null,
+          diffs: [{ path: 'src/App.java', diff: '@@ -1,1 +1,1 @@\n-old\n+new\n' }],
+          output: null,
+          outputCut: false,
+        });
+      }
+      if (method === 'GET' && url === `/api/v1/tasks/${taskId}/operations/2`) {
+        return jsonResponse({
+          id: 'op-2',
+          taskId,
+          executionId,
+          number: 2,
+          stepIndex: null,
+          kind: 'COMMAND',
+          status: 'DONE',
+          summary: 'Verification test',
+          warnings: [],
+          files: [],
+          command: {
+            name: 'test',
+            line: ['./mvnw', '-q', 'test'],
+            timeoutSeconds: 600,
+            preapproved: false,
+            outcome: 'EXITED',
+            exitCode: 0,
+            durationMillis: 48211,
+          },
+          correction: null,
+          comment: null,
+          createdAt: '2026-12-22T15:05:02.003Z',
+          decidedAt: '2026-12-22T15:05:20.451Z',
+          finishedAt: '2026-12-22T15:06:08.662Z',
+          diffs: [],
+          output: 'Tests run: 42, Failures: 0\n',
+          outputCut: false,
+        });
+      }
+      if (method === 'GET' && url === `/api/v1/tasks/${taskId}/operations/3`) {
+        return jsonResponse({
+          id: 'op-3',
+          taskId,
+          executionId,
+          number: 3,
+          stepIndex: null,
+          kind: 'CORRECTION',
+          status: 'WAITING_APPROVAL',
+          summary: 'Accept tokens without an expiry date in the tests',
+          warnings: [],
+          files: [],
+          command: null,
+          correction: {
+            source: 'VERIFICATION',
+            cause: 'The filter refuses the tokens of the tests, which have no expiry date.',
+            title: 'Accept tokens without an expiry date in the tests',
+            description: 'Give the test tokens an expiry date instead of changing the filter.',
+            files: ['src/test/LoginTest.java'],
+          },
+          comment: null,
+          createdAt: '2026-12-22T15:07:31.118Z',
+          decidedAt: null,
+          finishedAt: null,
+          diffs: [],
+          output: null,
+          outputCut: false,
+        });
+      }
+      if (method === 'GET' && url === `/api/v1/tasks/${taskId}/operations/4`) {
+        // Unknown future operation kind must parse cleanly so UI can fail-closed safely
+        return jsonResponse({
+          id: 'op-4',
+          taskId,
+          executionId,
+          number: 4,
+          stepIndex: 1,
+          kind: 'FUTURE_OPERATION_KIND',
+          status: 'WAITING_APPROVAL',
+          summary: 'Future backend op',
+          warnings: [],
+          files: [],
+          command: null,
+          correction: null,
+          comment: null,
+          createdAt: '2026-12-22T15:08:00Z',
+          decidedAt: null,
+          finishedAt: null,
+          diffs: [],
+          output: null,
+          outputCut: false,
+        });
+      }
+      if (method === 'GET' && url === '/api/v1/agents') {
+        return jsonResponse([
+          { id: 'orchestrator', name: 'Orchestrator', description: 'Coordinates', capabilities: ['COORDINATE_TASKS'], status: 'IDLE', currentTaskId: null },
+          { id: 'planner', name: 'Planner', description: 'Plans', capabilities: ['PROPOSE_PLAN', 'READ_FILES', 'SEARCH_CODE', 'SEARCH_MEMORY'], status: 'IDLE', currentTaskId: null },
+          { id: 'executor', name: 'Executor', description: 'Executes', capabilities: ['PROPOSE_CHANGES', 'READ_FILES', 'RUN_COMMANDS', 'SEARCH_CODE', 'SEARCH_MEMORY'], status: 'IDLE', currentTaskId: null },
+          { id: 'reviewer', name: 'Reviewer', description: 'Reviews', capabilities: ['READ_FILES', 'REVIEW_CHANGES'], status: 'IDLE', currentTaskId: null },
+          { id: 'debugger', name: 'Debugger', description: 'Debugs', capabilities: ['DIAGNOSE_FAILURES', 'READ_FILES', 'SEARCH_CODE'], status: 'IDLE', currentTaskId: null },
+          { id: 'documenter', name: 'Documenter', description: 'Documents', capabilities: ['PROPOSE_CHANGES', 'READ_FILES'], status: 'IDLE', currentTaskId: null },
+          { id: 'memory', name: 'Memory Agent', description: 'Remembers', capabilities: ['PROPOSE_NOTES', 'SEARCH_MEMORY'], status: 'IDLE', currentTaskId: null },
+        ]);
+      }
+
+      throw new Error(`Unexpected 0.7.0 contract request: ${method} ${url}`);
+    });
+
+    const client = createDocGenClient(
+      { baseUrl: '', dataMode: 'live', requestTimeoutMs: 5_000 },
+      fetchMock,
+    );
+
+    // Task detail reflects growing totalSteps (3 > initial 1) and ExecutionStep.origin
+    const detail = await client.getTask(taskId);
+    expect(detail.data.progress?.totalSteps).toBe(3);
+    expect(detail.data.steps.map((s) => s.origin)).toEqual(['PLAN', 'DOCUMENTATION', 'CORRECTION']);
+    expect(detail.data.allowedActions.canResume).toBe(true);
+    expect(detail.data.allowedActions.canReplan).toBe(true);
+    expect(detail.data.allowedActions.canDebug).toBe(true);
+
+    // Operations parse all 0.6.0 / 0.7.0 kinds plus unknown future kinds
+    const opChange = await client.getTaskOperation(taskId, 1);
+    expect(opChange.data.kind).toBe('CHANGE_SET');
+    expect(opChange.data.diffs[0]?.path).toBe('src/App.java');
+
+    const opCmd = await client.getTaskOperation(taskId, 2);
+    expect(opCmd.data.kind).toBe('COMMAND');
+    expect(opCmd.data.command?.line).toEqual(['./mvnw', '-q', 'test']);
+
+    const opCorr = await client.getTaskOperation(taskId, 3);
+    expect(opCorr.data.kind).toBe('CORRECTION');
+    expect(opCorr.data.correction?.source).toBe('VERIFICATION');
+
+    const opUnknown = await client.getTaskOperation(taskId, 4);
+    expect(opUnknown.data.kind).toBe('FUTURE_OPERATION_KIND');
+
+    // Strict client validation: never fabricates default kind or version on missing input
+    const callsBeforeInvalid = fetchMock.mock.calls.length;
+    await expect(
+      client.approveTask(taskId, {} as never),
+    ).rejects.toMatchObject({ kind: 'VALIDATION_ERROR', code: 'VALIDATION_FAILED' });
+    expect(fetchMock.mock.calls.length).toBe(callsBeforeInvalid);
+
+    // All 7 B7.3 agents and new capabilities normalize cleanly
+    const agents = await client.listAgents();
+    expect(agents.data).toHaveLength(7);
+    expect(agents.data.map((a) => a.role)).toEqual([
+      'Orchestrator',
+      'Planner',
+      'Executor',
+      'Reviewer',
+      'Debugger',
+      'Documenter',
+      'Memory Agent',
+    ]);
+    expect(agents.data.find((a) => a.id === 'reviewer')?.capabilities).toContain('REVIEW_CHANGES');
+    expect(agents.data.find((a) => a.id === 'debugger')?.capabilities).toContain('DIAGNOSE_FAILURES');
+    expect(agents.data.find((a) => a.id === 'memory')?.capabilities).toContain('PROPOSE_NOTES');
+  });
+
+  it('integrates OpenAPI 0.7.0-draft task-scoped Reviews endpoints (GET list, GET single, POST request)', async () => {
+    const taskId = '9b2e4c11-5d0a-4f7e-8a3b-1c2d3e4f5a6b';
+    const reviewPayload = {
+      id: '6e5d4c3b-2a19-4f8e-8d7c-6b5a4f3e2d1c',
+      taskId,
+      executionId: '5a1d7c3e-8b2f-4e6a-9c0d-1f2e3d4c5b6a',
+      number: 1,
+      requested: false,
+      model: 'qwen3:8b',
+      state: 'DONE',
+      verdict: 'CHANGES_REQUESTED',
+      summary: 'The filter works, but it answers 500 to a malformed token.',
+      findings: [
+        {
+          source: 'MODEL',
+          category: 'SECURITY',
+          severity: 'HIGH',
+          path: 'src/LoginFilter.java',
+          message: 'A malformed token throws before the request is refused.',
+          suggestion: 'Treat a token that cannot be read as an invalid one.',
+        },
+        {
+          source: 'DOCGEN',
+          category: 'TESTS',
+          severity: 'LOW',
+          path: null,
+          message: '[DocGen] Code changed and no test did: src/LoginFilter.java',
+          suggestion: null,
+        },
+      ],
+      failure: null,
+      startedAt: '2026-12-22T15:06:09.020Z',
+      finishedAt: '2026-12-22T15:06:58.733Z',
+    };
+
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = init?.method ?? 'GET';
+
+      if (method === 'GET' && url === `/api/v1/tasks/${taskId}/reviews`) {
+        return jsonResponse([reviewPayload]);
+      }
+      if (method === 'GET' && url === `/api/v1/tasks/${taskId}/reviews/1`) {
+        return jsonResponse(reviewPayload);
+      }
+      if (method === 'POST' && url === `/api/v1/tasks/${taskId}/reviews`) {
+        return jsonResponse(
+          {
+            ...reviewPayload,
+            id: '8a7b6c5d-4e3f-4a2b-9c1d-0e9f8a7b6c5d',
+            number: 2,
+            requested: true,
+            state: 'RUNNING',
+            verdict: null,
+            summary: null,
+            findings: [],
+            finishedAt: null,
+          },
+          201,
+        );
+      }
+
+      throw new Error(`Unexpected 0.7.0 Review request: ${method} ${url}`);
+    });
+
+    const client = createDocGenClient(
+      { baseUrl: '', dataMode: 'live', requestTimeoutMs: 5_000 },
+      fetchMock,
+    );
+
+    const listed = await client.listTaskReviews(taskId);
+    expect(listed.data).toHaveLength(1);
+    expect(listed.data[0]?.verdict).toBe('CHANGES_REQUESTED');
+    expect(listed.data[0]?.findings[1]?.source).toBe('DOCGEN');
+
+    const single = await client.getTaskReview(taskId, 1);
+    expect(single.data.number).toBe(1);
+    expect(single.data.findings[0]?.category).toBe('SECURITY');
+
+    const requested = await client.requestTaskReview(taskId);
+    expect(requested.data.number).toBe(2);
+    expect(requested.data.requested).toBe(true);
+    expect(requested.data.state).toBe('RUNNING');
+    expect(requested.data.verdict).toBeNull();
+  });
+
+  describe('OpenAPI 0.6.0-draft vs 0.7.0-draft operation compatibility (P2-01)', () => {
+    const taskId = '9b2e4c11-5d0a-4f7e-8a3b-1c2d3e4f5a6b';
+    const executionId = '5a1d7c3e-8b2f-4e6a-9c0d-1f2e3d4c5b6a';
+
+    /**
+     * Verbatim OpenAPI 0.6.0-draft OperationDetail fixtures (no `correction` property,
+     * as defined in docs/api/openapi.yaml at commit bcd1037 before B7.3).
+     */
+    const op06ChangeSet = {
+      id: '06a1b2c3-0001-4000-8000-000000000001',
+      taskId,
+      executionId,
+      number: 1,
+      stepIndex: 1,
+      kind: 'CHANGE_SET',
+      status: 'WAITING_APPROVAL',
+      summary: 'Adds token expiry check to login filter.',
+      warnings: [],
+      files: [{ action: 'MODIFY', path: 'src/LoginFilter.java', added: 4, removed: 1 }],
+      command: null,
+      comment: null,
+      createdAt: '2026-12-22T15:03:44.870Z',
+      decidedAt: null,
+      finishedAt: null,
+      diffs: [{ path: 'src/LoginFilter.java', diff: '@@ -1,1 +1,4 @@\n-old\n+new\n' }],
+      output: null,
+      outputCut: false,
+    };
+
+    const op06Deletion = {
+      id: '06a1b2c3-0002-4000-8000-000000000002',
+      taskId,
+      executionId,
+      number: 2,
+      stepIndex: 1,
+      kind: 'DELETION',
+      status: 'WAITING_APPROVAL',
+      summary: 'Removes deprecated auth filter.',
+      warnings: [],
+      files: [{ action: 'DELETE', path: 'src/LegacyFilter.java', added: 0, removed: 18 }],
+      command: null,
+      comment: null,
+      createdAt: '2026-12-22T15:04:01.000Z',
+      decidedAt: null,
+      finishedAt: null,
+      diffs: [{ path: 'src/LegacyFilter.java', diff: '@@ -1,2 +0,0 @@\n-class LegacyFilter {}\n' }],
+      output: null,
+      outputCut: false,
+    };
+
+    const op06Command = {
+      id: '06a1b2c3-0003-4000-8000-000000000003',
+      taskId,
+      executionId,
+      number: 3,
+      stepIndex: null,
+      kind: 'COMMAND',
+      status: 'WAITING_APPROVAL',
+      summary: 'Runs unit test suite.',
+      warnings: [],
+      files: [],
+      command: {
+        name: 'test',
+        line: ['./mvnw', '-q', 'test'],
+        timeoutSeconds: 600,
+        preapproved: false,
+        outcome: null,
+        exitCode: null,
+        durationMillis: null,
+      },
+      comment: null,
+      createdAt: '2026-12-22T15:05:00.000Z',
+      decidedAt: null,
+      finishedAt: null,
+      diffs: [],
+      output: null,
+      outputCut: false,
+    };
+
+    function clientServingOperation(payload: unknown, reviewsStatus = 200) {
+      const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        const method = init?.method ?? 'GET';
+        if (method === 'GET' && url.startsWith(`/api/v1/tasks/${taskId}/operations/`)) {
+          return jsonResponse(payload);
+        }
+        if (method === 'GET' && url === `/api/v1/tasks/${taskId}/reviews`) {
+          if (reviewsStatus === 404) {
+            return new Response(
+              JSON.stringify({
+                type: 'https://docgen.local/problems/not-found',
+                title: 'Not Found',
+                status: 404,
+                detail: 'Reviews endpoint is unavailable in 0.6.0-draft.',
+                code: 'NOT_FOUND',
+              }),
+              { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
+            );
+          }
+          return jsonResponse([]);
+        }
+        throw new Error(`Unexpected request: ${method} ${url}`);
+      });
+      return createDocGenClient({ baseUrl: '', dataMode: 'live', requestTimeoutMs: 5_000 }, fetchMock);
+    }
+
+    it('1. accepts 0.6.0-draft CHANGE_SET without correction property and normalizes correction to null', async () => {
+      expect('correction' in op06ChangeSet).toBe(false);
+      const res = await clientServingOperation(op06ChangeSet).getTaskOperation(taskId, 1);
+      expect(res.data.kind).toBe('CHANGE_SET');
+      expect(res.data.correction).toBeNull();
+      expect(res.data.files).toHaveLength(1);
+      expect(res.data.diffs).toHaveLength(1);
+    });
+
+    it('2. accepts 0.6.0-draft DELETION without correction property and normalizes correction to null', async () => {
+      expect('correction' in op06Deletion).toBe(false);
+      const res = await clientServingOperation(op06Deletion).getTaskOperation(taskId, 2);
+      expect(res.data.kind).toBe('DELETION');
+      expect(res.data.correction).toBeNull();
+      expect(res.data.files[0]?.action).toBe('DELETE');
+    });
+
+    it('3. accepts 0.6.0-draft COMMAND without correction property and normalizes correction to null', async () => {
+      expect('correction' in op06Command).toBe(false);
+      const res = await clientServingOperation(op06Command).getTaskOperation(taskId, 3);
+      expect(res.data.kind).toBe('COMMAND');
+      expect(res.data.correction).toBeNull();
+      expect(res.data.command?.line).toEqual(['./mvnw', '-q', 'test']);
+    });
+
+    it('4. accepts 0.7.0-draft CHANGE_SET with correction: null', async () => {
+      const res = await clientServingOperation({ ...op06ChangeSet, correction: null }).getTaskOperation(
+        taskId,
+        1,
+      );
+      expect(res.data.kind).toBe('CHANGE_SET');
+      expect(res.data.correction).toBeNull();
+    });
+
+    it('5. accepts 0.7.0-draft DELETION with correction: null', async () => {
+      const res = await clientServingOperation({ ...op06Deletion, correction: null }).getTaskOperation(
+        taskId,
+        2,
+      );
+      expect(res.data.kind).toBe('DELETION');
+      expect(res.data.correction).toBeNull();
+    });
+
+    it('6. accepts 0.7.0-draft COMMAND with correction: null', async () => {
+      const res = await clientServingOperation({ ...op06Command, correction: null }).getTaskOperation(
+        taskId,
+        3,
+      );
+      expect(res.data.kind).toBe('COMMAND');
+      expect(res.data.correction).toBeNull();
+    });
+
+    it('7. accepts 0.7.0-draft CORRECTION originated by VERIFICATION', async () => {
+      const res = await clientServingOperation({
+        ...op06Command,
+        id: '07a1b2c3-0007-4000-8000-000000000007',
+        number: 7,
+        kind: 'CORRECTION',
+        command: null,
+        correction: {
+          source: 'VERIFICATION',
+          cause: 'LoginTest fails with 401 when test tokens omit exp.',
+          title: 'Add expiry claim to test tokens',
+          description: 'Populate exp on fixture JWTs without weakening the filter.',
+          files: ['src/test/LoginTest.java'],
+        },
+      }).getTaskOperation(taskId, 7);
+      expect(res.data.kind).toBe('CORRECTION');
+      expect(res.data.correction?.source).toBe('VERIFICATION');
+      expect(res.data.correction?.files).toEqual(['src/test/LoginTest.java']);
+    });
+
+    it('8. accepts 0.7.0-draft CORRECTION originated by REVIEW', async () => {
+      const res = await clientServingOperation({
+        ...op06Command,
+        id: '07a1b2c3-0008-4000-8000-000000000008',
+        number: 8,
+        kind: 'CORRECTION',
+        command: null,
+        correction: {
+          source: 'REVIEW',
+          cause: 'Malformed JWT header throws 500 instead of returning 401.',
+          title: 'Catch malformed JWT header',
+          description: 'Treat unparseable tokens as invalid credentials.',
+          files: ['src/LoginFilter.java'],
+        },
+      }).getTaskOperation(taskId, 8);
+      expect(res.data.kind).toBe('CORRECTION');
+      expect(res.data.correction?.source).toBe('REVIEW');
+    });
+
+    it('9. parses CORRECTION missing correction property with correction normalized to null (fail-closed in approval evaluator)', async () => {
+      const res = await clientServingOperation({
+        ...op06Command,
+        number: 9,
+        kind: 'CORRECTION',
+        command: null,
+      }).getTaskOperation(taskId, 9);
+      expect(res.data.kind).toBe('CORRECTION');
+      expect(res.data.correction).toBeNull();
+    });
+
+    it('10. parses CORRECTION with correction: null (fail-closed in approval evaluator)', async () => {
+      const res = await clientServingOperation({
+        ...op06Command,
+        number: 10,
+        kind: 'CORRECTION',
+        command: null,
+        correction: null,
+      }).getTaskOperation(taskId, 10);
+      expect(res.data.kind).toBe('CORRECTION');
+      expect(res.data.correction).toBeNull();
+    });
+
+    it('11. rejects CORRECTION whose correction object is missing required fields (e.g. cause)', async () => {
+      await expect(
+        clientServingOperation({
+          ...op06Command,
+          number: 11,
+          kind: 'CORRECTION',
+          command: null,
+          correction: {
+            source: 'VERIFICATION',
+            title: 'Missing cause field',
+            description: 'Missing required cause must fail schema validation.',
+            files: [],
+          },
+        }).getTaskOperation(taskId, 11),
+      ).rejects.toMatchObject({ kind: 'CONTRACT_MISMATCH' });
+    });
+
+    it('12. parses unknown future operation kind without crashing so GUI can fail-closed', async () => {
+      const res = await clientServingOperation({
+        ...op06Command,
+        number: 12,
+        kind: 'FUTURE_OPERATION_KIND',
+        command: null,
+      }).getTaskOperation(taskId, 12);
+      expect(res.data.kind).toBe('FUTURE_OPERATION_KIND');
+      expect(res.data.correction).toBeNull();
+    });
+
+    it('propagates 404 NOT_FOUND on GET /tasks/{id}/reviews against 0.6.0-draft server without mock fallback', async () => {
+      await expect(
+        clientServingOperation(op06ChangeSet, 404).listTaskReviews(taskId),
+      ).rejects.toMatchObject({ kind: 'NOT_FOUND', status: 404 });
+    });
+  });
 });
+

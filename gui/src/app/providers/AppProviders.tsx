@@ -73,12 +73,47 @@ export function handleRealtimeEvent(queryClient: QueryClient, event: RealtimeEve
       void queryClient.invalidateQueries({ queryKey: ['tasks'] });
       void queryClient.invalidateQueries({ queryKey: ['task'] });
       void queryClient.invalidateQueries({ queryKey: ['task-activity'] });
+      void queryClient.invalidateQueries({ queryKey: ['task-operations'] });
+      void queryClient.invalidateQueries({ queryKey: ['task-operation'] });
+      void queryClient.invalidateQueries({ queryKey: ['task-reviews'] });
+      void queryClient.invalidateQueries({ queryKey: ['task-review'] });
       void queryClient.invalidateQueries({ queryKey: ['executions'] });
       void queryClient.invalidateQueries({ queryKey: ['execution'] });
       void queryClient.invalidateQueries({ queryKey: ['agents'] });
-      void queryClient.invalidateQueries({ queryKey: ['reviews'] });
+      void queryClient.invalidateQueries({ queryKey: ['architecture'] });
+      void queryClient.invalidateQueries({ queryKey: ['memory'] });
+      void queryClient.invalidateQueries({ queryKey: ['memory-entries'] });
+      void queryClient.invalidateQueries({ queryKey: ['memory-entry'] });
       void queryClient.invalidateQueries({ queryKey: ['documents'] });
       break;
+    case 'review.finished':
+    case 'review.completed': {
+      void queryClient.invalidateQueries({ queryKey: ['overview'] });
+      void queryClient.invalidateQueries({ queryKey: ['tasks'] });
+      void queryClient.invalidateQueries({ queryKey: ['agents'] });
+      const reviewNumber =
+        typeof event.payload?.review === 'number' && Number.isInteger(event.payload.review)
+          ? event.payload.review
+          : null;
+      if (event.taskId) {
+        void queryClient.invalidateQueries({ queryKey: ['task', event.taskId] });
+        void queryClient.invalidateQueries({ queryKey: ['task-reviews', event.taskId] });
+        if (reviewNumber !== null) {
+          void queryClient.invalidateQueries({
+            queryKey: ['task-review', event.taskId, reviewNumber],
+          });
+        } else {
+          void queryClient.invalidateQueries({ queryKey: ['task-review', event.taskId] });
+        }
+      } else {
+        void queryClient.invalidateQueries({ queryKey: ['task-reviews'] });
+        void queryClient.invalidateQueries({ queryKey: ['task-review'] });
+      }
+      if (event.executionId) {
+        void queryClient.invalidateQueries({ queryKey: ['execution', event.executionId] });
+      }
+      break;
+    }
     case 'task.created':
     case 'task.state_changed':
     case 'task.updated':
@@ -88,17 +123,18 @@ export function handleRealtimeEvent(queryClient: QueryClient, event: RealtimeEve
     case 'task.progress':
     case 'task.failed':
     case 'task.completed':
-    case 'review.completed':
       void queryClient.invalidateQueries({ queryKey: ['overview'] });
       void queryClient.invalidateQueries({ queryKey: ['tasks'] });
       void queryClient.invalidateQueries({ queryKey: ['executions'] });
       void queryClient.invalidateQueries({ queryKey: ['agents'] });
-      if (event.type === 'review.completed') {
-        void queryClient.invalidateQueries({ queryKey: ['reviews'] });
-      }
       if (event.taskId) {
         void queryClient.invalidateQueries({ queryKey: ['task', event.taskId] });
         void queryClient.invalidateQueries({ queryKey: ['task-activity', event.taskId] });
+        void queryClient.invalidateQueries({ queryKey: ['task-operations', event.taskId] });
+        void queryClient.invalidateQueries({ queryKey: ['task-operation', event.taskId] });
+        if (event.type === 'task.completed' || event.type === 'task.failed') {
+          void queryClient.invalidateQueries({ queryKey: ['task-reviews', event.taskId] });
+        }
       }
       if (event.executionId) {
         void queryClient.invalidateQueries({ queryKey: ['execution', event.executionId] });
@@ -116,10 +152,23 @@ export function handleRealtimeEvent(queryClient: QueryClient, event: RealtimeEve
       if (event.taskId) {
         void queryClient.invalidateQueries({ queryKey: ['task', event.taskId] });
         void queryClient.invalidateQueries({ queryKey: ['task-activity', event.taskId] });
+        void queryClient.invalidateQueries({ queryKey: ['task-operations', event.taskId] });
       }
       if (event.executionId) {
         void queryClient.invalidateQueries({ queryKey: ['execution', event.executionId] });
       }
+      break;
+    case 'memory.note_changed':
+    case 'memory.status_changed':
+      void queryClient.invalidateQueries({ queryKey: ['memory'] });
+      void queryClient.invalidateQueries({ queryKey: ['memory-entries'] });
+      void queryClient.invalidateQueries({ queryKey: ['memory-entry'] });
+      void queryClient.invalidateQueries({ queryKey: ['overview'] });
+      break;
+    case 'analysis.state_changed':
+      void queryClient.invalidateQueries({ queryKey: ['architecture'] });
+      void queryClient.invalidateQueries({ queryKey: ['projects'] });
+      void queryClient.invalidateQueries({ queryKey: ['overview'] });
       break;
     case 'execution.log':
       // High-frequency log lines are streamed directly to subscribed log viewers without

@@ -13,8 +13,6 @@ import {
   ProjectArchitectureViewSchema,
   ProjectDetailSchema,
   ProjectSummarySchema,
-  ReviewDetailSchema,
-  ReviewSummarySchema,
   SettingsSnapshotSchema,
   TaskDetailSchema,
   TaskSummarySchema,
@@ -49,15 +47,16 @@ import {
   type ProjectDetail,
   type ProjectSummary,
   type RegisterProjectInput,
-  type ReviewDetail,
-  type ReviewFilterParams,
-  type ReviewSummary,
   type SettingsSnapshot,
   type TaskActionInput,
   type TaskAgentActivity,
+  type TaskApprovalDecisionInput,
   type TaskDetail,
   type TaskFilterParams,
+  type TaskOperation,
+  type TaskOperationDetail,
   type TaskRejectionInput,
+  type TaskReview,
   type TaskSummary,
   type UpdateProjectInput,
 } from '@/types/domain';
@@ -71,9 +70,10 @@ import {
   DEMO_OVERVIEW_SNAPSHOT,
   DEMO_PROJECT_ARCHITECTURES,
   DEMO_PROJECT_DETAILS,
-  DEMO_REVIEW_DETAILS,
   DEMO_SETTINGS_SNAPSHOT,
   DEMO_TASK_DETAILS,
+  DEMO_TASK_OPERATIONS,
+  DEMO_TASK_REVIEWS,
 } from '@/services/mocks/demoFixtures';
 import type { ApiRuntimeConfig } from './config';
 import { ApiError, isApiError } from './errors';
@@ -84,16 +84,20 @@ import {
   OpenApiApprovalDecisionSchema,
   OpenApiArchitectureSchema,
   OpenApiDependencyListSchema,
+  OpenApiExecutionSchema,
   OpenApiMemoryStatusSchema,
   OpenApiNoteCreateSchema,
   OpenApiNoteDetailSchema,
   OpenApiNotePageSchema,
   OpenApiNoteUpdateSchema,
+  OpenApiOperationDetailSchema,
+  OpenApiOperationSchema,
   OpenApiPlanSchema,
   OpenApiProjectInspectionSchema,
   OpenApiProjectPageSchema,
   OpenApiProjectSchema,
   OpenApiRejectionDecisionSchema,
+  OpenApiReviewSchema,
   OpenApiSearchResultSchema,
   OpenApiSnippetResultSchema,
   OpenApiSyncReportSchema,
@@ -115,6 +119,7 @@ import {
   normalizeOpenApiSystemStatus,
   normalizeOpenApiTaskDetail,
   normalizeOpenApiTaskSummary,
+  type OpenApiExecution,
   type OpenApiMemoryStatus,
   type OpenApiPlan,
   type OpenApiProjectInspection,
@@ -147,7 +152,19 @@ export interface DocGenApiClient {
     options?: { after?: number; limit?: number },
     signal?: AbortSignal,
   ): Promise<DataEnvelope<TaskAgentActivity[]>>;
-  approveTask(taskId: string, input?: TaskActionInput): Promise<DataEnvelope<TaskDetail>>;
+  listTaskOperations(
+    taskId: string,
+    signal?: AbortSignal,
+  ): Promise<DataEnvelope<TaskOperation[]>>;
+  getTaskOperation(
+    taskId: string,
+    operationNumber: number,
+    signal?: AbortSignal,
+  ): Promise<DataEnvelope<TaskOperationDetail>>;
+  approveTask(
+    taskId: string,
+    input: TaskApprovalDecisionInput,
+  ): Promise<DataEnvelope<TaskDetail>>;
   rejectTask(taskId: string, input: TaskRejectionInput): Promise<DataEnvelope<TaskDetail>>;
   cancelTask(taskId: string, input?: TaskActionInput): Promise<DataEnvelope<TaskDetail>>;
   resumeTask(taskId: string, input?: TaskActionInput): Promise<DataEnvelope<TaskDetail>>;
@@ -157,11 +174,13 @@ export interface DocGenApiClient {
   ): Promise<DataEnvelope<ExecutionSummary[]>>;
   getExecution(executionId: string, signal?: AbortSignal): Promise<DataEnvelope<ExecutionDetail>>;
   listAgents(signal?: AbortSignal): Promise<DataEnvelope<AgentDetail[]>>;
-  listReviews(
-    filters?: ReviewFilterParams,
+  listTaskReviews(taskId: string, signal?: AbortSignal): Promise<DataEnvelope<TaskReview[]>>;
+  getTaskReview(
+    taskId: string,
+    reviewNumber: number,
     signal?: AbortSignal,
-  ): Promise<DataEnvelope<ReviewSummary[]>>;
-  getReview(reviewId: string, signal?: AbortSignal): Promise<DataEnvelope<ReviewDetail>>;
+  ): Promise<DataEnvelope<TaskReview>>;
+  requestTaskReview(taskId: string): Promise<DataEnvelope<TaskReview>>;
   getProjectArchitecture(
     projectId: string,
     signal?: AbortSignal,
@@ -546,7 +565,7 @@ class HttpDocGenClient implements DocGenApiClient {
       return { data: raw, source: 'live' };
     }
 
-    const [plan, transitions] = await Promise.all([
+    const [plan, transitions, executions] = await Promise.all([
       this.http
         .request<OpenApiPlan>(`/api/v1/tasks/${encodedId}/plan`, {
           method: 'GET',
@@ -567,10 +586,21 @@ class HttpDocGenClient implements DocGenApiClient {
           if (isApiError(error) && error.kind === 'NOT_FOUND') return [];
           throw error;
         }),
+      this.http
+        .request<OpenApiExecution[]>(`/api/v1/tasks/${encodedId}/executions`, {
+          method: 'GET',
+          signal,
+          schema: z.array(OpenApiExecutionSchema),
+        })
+        .catch((error: unknown) => {
+          // Older 0.5.0-draft servers do not expose /executions yet; degrade gracefully.
+          if (isApiError(error) && (error.kind === 'NOT_FOUND' || error.status === 405)) return [];
+          throw error;
+        }),
     ]);
 
     return {
-      data: normalizeOpenApiTaskDetail(raw, { plan, transitions }),
+      data: normalizeOpenApiTaskDetail(raw, { plan, transitions, executions }),
       source: 'live',
     };
   }
@@ -599,15 +629,68 @@ class HttpDocGenClient implements DocGenApiClient {
     return { data, source: 'live' };
   }
 
-  async approveTask(taskId: string, input?: TaskActionInput): Promise<DataEnvelope<TaskDetail>> {
-    // OpenAPI 0.1.1-draft `ApprovalDecision` enforces `additionalProperties: false` with `{ kind, version }`.
-    const body = OpenApiApprovalDecisionSchema.parse({
-      kind: input?.kind ?? 'PLAN',
-      version: input?.version ?? 1,
+  async listTaskOperations(
+    taskId: string,
+    signal?: AbortSignal,
+  ): Promise<DataEnvelope<TaskOperation[]>> {
+    const data = await this.http.request<TaskOperation[]>(
+      `/api/v1/tasks/${encodeURIComponent(taskId)}/operations`,
+      {
+        method: 'GET',
+        signal,
+        schema: z.array(OpenApiOperationSchema),
+      },
+    );
+    return { data, source: 'live' };
+  }
+
+  async getTaskOperation(
+    taskId: string,
+    operationNumber: number,
+    signal?: AbortSignal,
+  ): Promise<DataEnvelope<TaskOperationDetail>> {
+    if (!Number.isInteger(operationNumber) || operationNumber < 1) {
+      throw new ApiError({
+        kind: 'VALIDATION_ERROR',
+        status: 400,
+        code: 'VALIDATION_FAILED',
+        message: 'Operation number must be a positive integer.',
+        retryable: false,
+      });
+    }
+    const data = await this.http.request<TaskOperationDetail>(
+      `/api/v1/tasks/${encodeURIComponent(taskId)}/operations/${operationNumber}`,
+      {
+        method: 'GET',
+        signal,
+        schema: OpenApiOperationDetailSchema,
+      },
+    );
+    return { data, source: 'live' };
+  }
+
+  async approveTask(
+    taskId: string,
+    input: TaskApprovalDecisionInput,
+  ): Promise<DataEnvelope<TaskDetail>> {
+    // OpenAPI `ApprovalDecision` enforces `additionalProperties: false` with explicit `{ kind, version }`.
+    // Never default missing kind or version — sending a guessed consent payload is unsafe.
+    const parsed = OpenApiApprovalDecisionSchema.safeParse({
+      kind: input?.kind,
+      version: input?.version,
     });
+    if (!parsed.success) {
+      throw new ApiError({
+        kind: 'VALIDATION_ERROR',
+        status: 400,
+        code: 'VALIDATION_FAILED',
+        message: 'Explicit approval kind and integer version are required before confirming.',
+        retryable: false,
+      });
+    }
     const raw = await this.http.request(`/api/v1/tasks/${encodeURIComponent(taskId)}/approve`, {
       method: 'POST',
-      body,
+      body: parsed.data,
       schema: TaskSingleResponseSchema,
     });
     const detail = 'allowedActions' in raw ? raw : normalizeOpenApiTaskDetail(raw);
@@ -615,15 +698,25 @@ class HttpDocGenClient implements DocGenApiClient {
   }
 
   async rejectTask(taskId: string, input: TaskRejectionInput): Promise<DataEnvelope<TaskDetail>> {
-    // OpenAPI 0.1.1-draft `RejectionDecision` enforces `{ kind, version, comment }` (1..4000 chars).
-    const body = OpenApiRejectionDecisionSchema.parse({
-      kind: input.kind ?? 'PLAN',
-      version: input.version ?? 1,
-      comment: input.comment,
+    // OpenAPI `RejectionDecision` enforces explicit `{ kind, version, comment }` (1..4000 chars).
+    const parsed = OpenApiRejectionDecisionSchema.safeParse({
+      kind: input?.kind,
+      version: input?.version,
+      comment: input?.comment,
     });
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      throw new ApiError({
+        kind: 'VALIDATION_ERROR',
+        status: 400,
+        code: 'VALIDATION_FAILED',
+        message: issue?.message ?? 'Explicit rejection kind, version, and comment are required.',
+        retryable: false,
+      });
+    }
     const raw = await this.http.request(`/api/v1/tasks/${encodeURIComponent(taskId)}/reject`, {
       method: 'POST',
-      body,
+      body: parsed.data,
       schema: TaskSingleResponseSchema,
     });
     const detail = 'allowedActions' in raw ? raw : normalizeOpenApiTaskDetail(raw);
@@ -696,32 +789,52 @@ class HttpDocGenClient implements DocGenApiClient {
     };
   }
 
-  async listReviews(
-    filters?: ReviewFilterParams,
+  async listTaskReviews(
+    taskId: string,
     signal?: AbortSignal,
-  ): Promise<DataEnvelope<ReviewSummary[]>> {
-    const params = new URLSearchParams();
-    if (filters?.projectId) params.set('projectId', filters.projectId);
-    if (filters?.taskId) params.set('taskId', filters.taskId);
-    if (filters?.verdict && filters.verdict !== 'ALL') params.set('verdict', filters.verdict);
-    if (filters?.query?.trim()) params.set('q', filters.query.trim());
-
-    const querySuffix = params.toString() ? `?${params.toString()}` : '';
-    const data = await this.http.request<ReviewSummary[]>(`/api/v1/reviews${querySuffix}`, {
-      method: 'GET',
-      signal,
-      schema: z.array(ReviewSummarySchema),
-    });
-    return { data, source: 'live' };
-  }
-
-  async getReview(reviewId: string, signal?: AbortSignal): Promise<DataEnvelope<ReviewDetail>> {
-    const data = await this.http.request<ReviewDetail>(
-      `/api/v1/reviews/${encodeURIComponent(reviewId)}`,
+  ): Promise<DataEnvelope<TaskReview[]>> {
+    const data = await this.http.request<TaskReview[]>(
+      `/api/v1/tasks/${encodeURIComponent(taskId)}/reviews`,
       {
         method: 'GET',
         signal,
-        schema: ReviewDetailSchema,
+        schema: z.array(OpenApiReviewSchema),
+      },
+    );
+    return { data, source: 'live' };
+  }
+
+  async getTaskReview(
+    taskId: string,
+    reviewNumber: number,
+    signal?: AbortSignal,
+  ): Promise<DataEnvelope<TaskReview>> {
+    if (!Number.isInteger(reviewNumber) || reviewNumber < 1) {
+      throw new ApiError({
+        kind: 'VALIDATION_ERROR',
+        status: 400,
+        code: 'VALIDATION_FAILED',
+        message: 'Review number must be a positive integer.',
+        retryable: false,
+      });
+    }
+    const data = await this.http.request<TaskReview>(
+      `/api/v1/tasks/${encodeURIComponent(taskId)}/reviews/${reviewNumber}`,
+      {
+        method: 'GET',
+        signal,
+        schema: OpenApiReviewSchema,
+      },
+    );
+    return { data, source: 'live' };
+  }
+
+  async requestTaskReview(taskId: string): Promise<DataEnvelope<TaskReview>> {
+    const data = await this.http.request<TaskReview>(
+      `/api/v1/tasks/${encodeURIComponent(taskId)}/reviews`,
+      {
+        method: 'POST',
+        schema: OpenApiReviewSchema,
       },
     );
     return { data, source: 'live' };
@@ -1171,9 +1284,10 @@ class DemoDocGenClient implements DocGenApiClient {
   readonly baseUrl: string;
   private readonly projects: Map<string, ProjectDetail>;
   private readonly tasks: Map<string, TaskDetail>;
+  private readonly operationsByTask: Map<string, TaskOperationDetail[]>;
   private readonly executions: Map<string, ExecutionDetail>;
   private readonly agents: AgentDetail[];
-  private readonly reviews: Map<string, ReviewDetail>;
+  private readonly reviewsByTask: Map<string, TaskReview[]>;
   private readonly architectures: Map<string, ProjectArchitectureView>;
   private readonly documents: Map<string, DocumentDetail>;
   private readonly memoryEntries: Map<string, MemoryEntryDetail>;
@@ -1188,9 +1302,10 @@ class DemoDocGenClient implements DocGenApiClient {
     this.overviewBase = structuredClone(DEMO_OVERVIEW_SNAPSHOT);
     this.projects = new Map(Object.entries(structuredClone(DEMO_PROJECT_DETAILS)));
     this.tasks = new Map(Object.entries(structuredClone(DEMO_TASK_DETAILS)));
+    this.operationsByTask = new Map(Object.entries(structuredClone(DEMO_TASK_OPERATIONS)));
     this.executions = new Map(Object.entries(structuredClone(DEMO_EXECUTION_DETAILS)));
     this.agents = structuredClone(DEMO_AGENT_DETAILS);
-    this.reviews = new Map(Object.entries(structuredClone(DEMO_REVIEW_DETAILS)));
+    this.reviewsByTask = new Map(Object.entries(structuredClone(DEMO_TASK_REVIEWS)));
     this.architectures = new Map(Object.entries(structuredClone(DEMO_PROJECT_ARCHITECTURES)));
     this.documents = new Map(Object.entries(structuredClone(DEMO_DOCUMENT_DETAILS)));
     this.memoryEntries = new Map(Object.entries(structuredClone(DEMO_MEMORY_ENTRIES)));
@@ -1541,12 +1656,116 @@ class DemoDocGenClient implements DocGenApiClient {
     // No-op in demo mode.
   }
 
-  async approveTask(taskId: string, input?: TaskActionInput): Promise<DataEnvelope<TaskDetail>> {
-    return this.applyDemoTransition(taskId, 'APPROVED', input?.note);
+  async listTaskOperations(taskId: string): Promise<DataEnvelope<TaskOperation[]>> {
+    if (!this.tasks.has(taskId)) {
+      throw new ApiError({
+        kind: 'NOT_FOUND',
+        status: 404,
+        code: 'TASK_NOT_FOUND',
+        message: `Task "${taskId}" was not found.`,
+        retryable: false,
+      });
+    }
+    const items = (this.operationsByTask.get(taskId) ?? []).map((op) => {
+      const { diffs: _diffs, output: _output, outputCut: _outputCut, ...summary } = op;
+      return summary;
+    });
+    return { data: structuredClone(items), source: 'demo' };
+  }
+
+  async getTaskOperation(
+    taskId: string,
+    operationNumber: number,
+  ): Promise<DataEnvelope<TaskOperationDetail>> {
+    if (!this.tasks.has(taskId)) {
+      throw new ApiError({
+        kind: 'NOT_FOUND',
+        status: 404,
+        code: 'TASK_NOT_FOUND',
+        message: `Task "${taskId}" was not found.`,
+        retryable: false,
+      });
+    }
+    const found = (this.operationsByTask.get(taskId) ?? []).find(
+      (op) => op.number === operationNumber,
+    );
+    if (!found) {
+      throw new ApiError({
+        kind: 'NOT_FOUND',
+        status: 404,
+        code: 'NOT_FOUND',
+        message: `Operation #${operationNumber} for task "${taskId}" was not found.`,
+        retryable: false,
+      });
+    }
+    return { data: structuredClone(found), source: 'demo' };
+  }
+
+  async approveTask(
+    taskId: string,
+    input: TaskApprovalDecisionInput,
+  ): Promise<DataEnvelope<TaskDetail>> {
+    const parsed = OpenApiApprovalDecisionSchema.safeParse({
+      kind: input?.kind,
+      version: input?.version,
+    });
+    if (!parsed.success) {
+      throw new ApiError({
+        kind: 'VALIDATION_ERROR',
+        status: 400,
+        code: 'VALIDATION_FAILED',
+        message: 'Explicit approval kind and integer version are required before confirming.',
+        retryable: false,
+      });
+    }
+    const task = this.tasks.get(taskId);
+    if (
+      task?.pendingApproval &&
+      (task.pendingApproval.kind !== parsed.data.kind ||
+        task.pendingApproval.version !== parsed.data.version)
+    ) {
+      throw new ApiError({
+        kind: 'CONFLICT',
+        status: 409,
+        code: 'APPROVAL_OUTDATED',
+        message: `Pending approval changed (expected ${task.pendingApproval.kind} #${task.pendingApproval.version}).`,
+        retryable: false,
+      });
+    }
+    return this.applyDemoTransition(taskId, 'APPROVED', input.note);
   }
 
   async rejectTask(taskId: string, input: TaskRejectionInput): Promise<DataEnvelope<TaskDetail>> {
-    return this.applyDemoTransition(taskId, 'REJECTED', input.comment);
+    const parsed = OpenApiRejectionDecisionSchema.safeParse({
+      kind: input?.kind,
+      version: input?.version,
+      comment: input?.comment,
+    });
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      throw new ApiError({
+        kind: 'VALIDATION_ERROR',
+        status: 400,
+        code: 'VALIDATION_FAILED',
+        message: issue?.message ?? 'Explicit rejection kind, version, and comment are required.',
+        retryable: false,
+      });
+    }
+    const task = this.tasks.get(taskId);
+    if (
+      task?.pendingApproval &&
+      (task.pendingApproval.kind !== parsed.data.kind ||
+        task.pendingApproval.version !== parsed.data.version)
+    ) {
+      throw new ApiError({
+        kind: 'CONFLICT',
+        status: 409,
+        code: 'APPROVAL_OUTDATED',
+        message: `Pending approval changed (expected ${task.pendingApproval.kind} #${task.pendingApproval.version}).`,
+        retryable: false,
+      });
+    }
+    return this.applyDemoTransition(taskId, 'REJECTED', parsed.data.comment);
   }
 
   async cancelTask(taskId: string, input?: TaskActionInput): Promise<DataEnvelope<TaskDetail>> {
@@ -1603,40 +1822,96 @@ class DemoDocGenClient implements DocGenApiClient {
     };
   }
 
-  async listReviews(filters?: ReviewFilterParams): Promise<DataEnvelope<ReviewSummary[]>> {
-    const query = filters?.query?.trim().toLowerCase() ?? '';
-    const items = Array.from(this.reviews.values())
-      .filter((review) => !filters?.projectId || review.projectId === filters.projectId)
-      .filter((review) => !filters?.taskId || review.taskId === filters.taskId)
-      .filter(
-        (review) =>
-          !filters?.verdict || filters.verdict === 'ALL' || review.verdict === filters.verdict,
-      )
-      .filter(
-        (review) =>
-          !query ||
-          review.id.toLowerCase().includes(query) ||
-          review.taskId.toLowerCase().includes(query) ||
-          review.taskTitle.toLowerCase().includes(query) ||
-          review.summary.toLowerCase().includes(query),
-      )
-      .map(toReviewSummary);
-
-    return { data: items, source: 'demo' };
-  }
-
-  async getReview(reviewId: string): Promise<DataEnvelope<ReviewDetail>> {
-    const review = this.reviews.get(reviewId);
-    if (!review) {
+  async listTaskReviews(taskId: string): Promise<DataEnvelope<TaskReview[]>> {
+    if (!this.tasks.has(taskId)) {
       throw new ApiError({
         kind: 'NOT_FOUND',
         status: 404,
-        code: 'REVIEW_NOT_FOUND',
-        message: `Review "${reviewId}" was not found.`,
+        code: 'NOT_FOUND',
+        message: `Task "${taskId}" was not found.`,
         retryable: false,
       });
     }
-    return { data: structuredClone(review), source: 'demo' };
+    const items = this.reviewsByTask.get(taskId) ?? [];
+    return { data: structuredClone(items), source: 'demo' };
+  }
+
+  async getTaskReview(taskId: string, reviewNumber: number): Promise<DataEnvelope<TaskReview>> {
+    if (!this.tasks.has(taskId)) {
+      throw new ApiError({
+        kind: 'NOT_FOUND',
+        status: 404,
+        code: 'NOT_FOUND',
+        message: `Task "${taskId}" was not found.`,
+        retryable: false,
+      });
+    }
+    const found = (this.reviewsByTask.get(taskId) ?? []).find(
+      (review) => review.number === reviewNumber,
+    );
+    if (!found) {
+      throw new ApiError({
+        kind: 'NOT_FOUND',
+        status: 404,
+        code: 'NOT_FOUND',
+        message: `Review #${reviewNumber} for task "${taskId}" was not found.`,
+        retryable: false,
+      });
+    }
+    return { data: structuredClone(found), source: 'demo' };
+  }
+
+  async requestTaskReview(taskId: string): Promise<DataEnvelope<TaskReview>> {
+    const task = this.tasks.get(taskId);
+    if (!task) {
+      throw new ApiError({
+        kind: 'NOT_FOUND',
+        status: 404,
+        code: 'NOT_FOUND',
+        message: `Task "${taskId}" was not found.`,
+        retryable: false,
+      });
+    }
+    const isFinished =
+      task.status === 'COMPLETED' || task.status === 'FAILED' || task.status === 'CANCELLED';
+    if (!isFinished) {
+      throw new ApiError({
+        kind: 'CONFLICT',
+        status: 409,
+        code: 'INVALID_STATE',
+        message: `Task "${taskId}" is not finished (current state: ${task.status}).`,
+        retryable: false,
+      });
+    }
+    const existing = this.reviewsByTask.get(taskId) ?? [];
+    if (existing.some((r) => r.state === 'RUNNING')) {
+      throw new ApiError({
+        kind: 'CONFLICT',
+        status: 409,
+        code: 'INVALID_STATE',
+        message: `Task "${taskId}" already has a review in progress.`,
+        retryable: false,
+      });
+    }
+    const nextNumber = existing.length + 1;
+    const now = new Date().toISOString();
+    const created: TaskReview = {
+      id: `demo-rev-${taskId}-${nextNumber}`,
+      taskId,
+      executionId: `EXE-DEMO-${nextNumber}`,
+      number: nextNumber,
+      requested: true,
+      model: task.model ?? 'qwen2.5-coder:14b',
+      state: 'RUNNING',
+      verdict: null,
+      summary: null,
+      findings: [],
+      failure: null,
+      startedAt: now,
+      finishedAt: null,
+    };
+    this.reviewsByTask.set(taskId, [...existing, created]);
+    return { data: structuredClone(created), source: 'demo' };
   }
 
   async getProjectArchitecture(projectId: string): Promise<DataEnvelope<ProjectArchitectureView>> {
@@ -2383,23 +2658,6 @@ function toExecutionSummary(detail: ExecutionDetail): ExecutionSummary {
     startedAt: detail.startedAt,
     durationMs: detail.durationMs,
     summary: detail.summary,
-  };
-}
-
-function toReviewSummary(detail: ReviewDetail): ReviewSummary {
-  return {
-    id: detail.id,
-    projectId: detail.projectId,
-    projectName: detail.projectName,
-    taskId: detail.taskId,
-    taskTitle: detail.taskTitle,
-    reviewerAgent: detail.reviewerAgent,
-    verdict: detail.verdict,
-    summary: detail.summary,
-    criticalCount: detail.criticalCount,
-    warningCount: detail.warningCount,
-    observationCount: detail.observationCount,
-    createdAt: detail.createdAt,
   };
 }
 

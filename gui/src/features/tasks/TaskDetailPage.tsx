@@ -14,9 +14,8 @@ import {
   Play,
   ShieldCheck,
   Terminal,
-  XCircle,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useWorkspace } from '@/app/providers/AppProviders';
 import {
@@ -36,17 +35,29 @@ import {
   useTaskAction,
   useTaskActivity,
   useTaskDetail,
-  type TaskLifecycleAction,
+  useTaskOperationDetail,
 } from '@/hooks/useTasks';
 import { formatDurationMs, formatShortTimestamp } from '@/lib/format';
 import { isApiError } from '@/services/api/errors';
 import {
   hasDisallowedCommentCharacters,
   type AffectedFile,
+  type ExecutionStepOrigin,
   type TaskAgentActivity,
   type TaskIssueSeverity,
   type TaskStepStatus,
 } from '@/types/domain';
+import { TaskReviewsSection } from '@/features/reviews/TaskReviewsSection';
+import {
+  evaluateApprovalReadiness,
+  getApprovalCopy,
+  isApprovalTargetStale,
+  type ApprovalTarget,
+} from './approvals/approvalModel';
+import {
+  ApprovalDialogSummary,
+  PendingApprovalPanel,
+} from './approvals/PendingApprovalPanel';
 
 function activityOutcomeTone(
   outcome: TaskAgentActivity['outcome'],
@@ -72,6 +83,17 @@ function stepTone(status: TaskStepStatus): NonNullable<BadgeProps['tone']> {
     case 'FAILED':
       return 'danger';
     default:
+      return 'neutral';
+  }
+}
+
+function stepOriginTone(origin: ExecutionStepOrigin): NonNullable<BadgeProps['tone']> {
+  switch (origin) {
+    case 'CORRECTION':
+      return 'warning';
+    case 'DOCUMENTATION':
+      return 'info';
+    case 'PLAN':
       return 'neutral';
   }
 }
@@ -103,24 +125,10 @@ function issueStyle(severity: TaskIssueSeverity): {
   }
 }
 
-const ACTION_DIALOG_COPY: Record<
-  TaskLifecycleAction,
+const LIFECYCLE_DIALOG_COPY: Record<
+  'cancel' | 'resume',
   { title: string; description: string; confirmLabel: string; destructive: boolean }
 > = {
-  approve: {
-    title: 'Approve task plan?',
-    description:
-      'Confirming approval authorizes the Backend orchestrator to proceed with execution according to this plan.',
-    confirmLabel: 'Approve Plan',
-    destructive: false,
-  },
-  reject: {
-    title: 'Reject task plan?',
-    description:
-      'Rejecting sends the task back to PLANNING with your comment as input for the Planner agent.',
-    confirmLabel: 'Reject Plan',
-    destructive: true,
-  },
   cancel: {
     title: 'Cancel task?',
     description:
@@ -137,21 +145,50 @@ const ACTION_DIALOG_COPY: Record<
   },
 };
 
+type TaskDialogState =
+  | { action: 'approve'; target: ApprovalTarget }
+  | { action: 'reject'; target: ApprovalTarget }
+  | { action: 'cancel' }
+  | { action: 'resume' }
+  | null;
+
 /**
  * Full operational detail page for a single task (/tasks/:taskId).
  * Lifecycle action buttons (approve, reject, cancel, resume) are gated strictly by the
- * Backend-advertised allowedActions flags and always require explicit confirmation.
+ * Backend-advertised allowedActions flags and verified approval readiness (PLAN vs OPERATION).
  */
 export function TaskDetailPage() {
   const { taskId } = useParams<{ taskId: string }>();
-  const { baseUrl } = useWorkspace();
+  const { baseUrl, dataMode } = useWorkspace();
   const taskQuery = useTaskDetail(taskId);
   const taskActivityQuery = useTaskActivity(taskId);
   const taskActionMutation = useTaskAction(taskId ?? '');
 
-  const [pendingAction, setPendingAction] = useState<TaskLifecycleAction | null>(null);
+  const loadedTask = taskQuery.data?.data ?? null;
+  const pendingOperationNumber =
+    loadedTask?.id === taskId &&
+    loadedTask?.status === 'WAITING_APPROVAL' &&
+    loadedTask.pendingApproval?.kind === 'OPERATION'
+      ? loadedTask.pendingApproval.version
+      : null;
+
+  const operationQuery = useTaskOperationDetail(taskId, pendingOperationNumber);
+
+  const [dialogState, setDialogState] = useState<TaskDialogState>(null);
   const [actionNote, setActionNote] = useState('');
   const [noteValidationError, setNoteValidationError] = useState<string | null>(null);
+  // Synchronous re-entry lock to prevent duplicate submissions on rapid double-clicks
+  // before React re-renders with `taskActionMutation.isPending === true`.
+  const submissionLockRef = useRef(false);
+
+  // Immediately close any open confirmation dialog if the route task or workspace connection
+  // changes so an open confirmation from one task can never be reused for another.
+  useEffect(() => {
+    setDialogState(null);
+    setActionNote('');
+    setNoteValidationError(null);
+    submissionLockRef.current = false;
+  }, [taskId, baseUrl, dataMode]);
 
   if (taskQuery.isPending) {
     return (
@@ -190,66 +227,156 @@ export function TaskDetailPage() {
   }
 
   const task = taskQuery.data.data;
-  const canReject =
-    task.allowedActions.canReject ??
-    (task.status === 'WAITING_APPROVAL' && task.allowedActions.canApprove);
+  const workspaceContext = { routeTaskId: taskId, baseUrl, dataMode };
+  const operationSnapshot = {
+    isPending: operationQuery.isPending,
+    isError: operationQuery.isError,
+    error: operationQuery.error,
+    operation: operationQuery.data?.data ?? null,
+  };
+  const approvalReadiness = evaluateApprovalReadiness(task, operationSnapshot, workspaceContext);
+
+  const staleCheck =
+    dialogState && (dialogState.action === 'approve' || dialogState.action === 'reject')
+      ? isApprovalTargetStale(dialogState.target, task, operationSnapshot, workspaceContext)
+      : { stale: false as const };
+
+  function openApprovalDialog(action: 'approve' | 'reject', target: ApprovalTarget) {
+    // Re-check readiness before opening the dialog so stale or invalid targets never open.
+    const freshness = isApprovalTargetStale(target, task, operationSnapshot, workspaceContext);
+    if (freshness.stale) {
+      return;
+    }
+    taskActionMutation.reset();
+    setNoteValidationError(null);
+    setActionNote('');
+    setDialogState({ action, target });
+  }
 
   async function handleConfirmAction() {
-    if (!pendingAction) return;
+    if (!dialogState || submissionLockRef.current || taskActionMutation.isPending) {
+      return;
+    }
+
     const trimmedNote = actionNote.trim();
 
-    // OpenAPI 0.2.0-draft `RejectionDecision`: non-blank comment without control/bidi chars.
-    if (pendingAction === 'reject') {
-      if (!trimmedNote) {
-        setNoteValidationError('A comment explaining what should change is required to reject a plan.');
+    if (dialogState.action === 'approve' || dialogState.action === 'reject') {
+      // Re-verify full task/operation/diff/workspace freshness synchronously before sending.
+      const freshness = isApprovalTargetStale(
+        dialogState.target,
+        task,
+        operationSnapshot,
+        workspaceContext,
+      );
+      if (freshness.stale) {
         return;
       }
-      if (hasDisallowedCommentCharacters(trimmedNote)) {
-        setNoteValidationError(
-          'Rejection comments cannot contain control characters or invisible formatting characters.',
-        );
-        return;
+
+      if (dialogState.action === 'reject') {
+        const copy = getApprovalCopy(dialogState.target);
+        if (!trimmedNote) {
+          setNoteValidationError(copy.rejectCommentRequiredError);
+          return;
+        }
+        if (hasDisallowedCommentCharacters(trimmedNote)) {
+          setNoteValidationError(
+            'Rejection comments cannot contain control characters or invisible formatting characters.',
+          );
+          return;
+        }
       }
+
+      setNoteValidationError(null);
+      submissionLockRef.current = true;
+      try {
+        if (dialogState.action === 'reject') {
+          await taskActionMutation.mutateAsync({
+            action: 'reject',
+            taskId: dialogState.target.taskId,
+            input: {
+              kind: dialogState.target.kind,
+              version: dialogState.target.version,
+              comment: trimmedNote,
+            },
+          });
+        } else {
+          await taskActionMutation.mutateAsync({
+            action: 'approve',
+            taskId: dialogState.target.taskId,
+            input: {
+              kind: dialogState.target.kind,
+              version: dialogState.target.version,
+              ...(trimmedNote ? { note: trimmedNote } : {}),
+            },
+          });
+        }
+        setDialogState(null);
+        setActionNote('');
+      } catch {
+        // Close dialog so inline error/conflict alert and refreshed task state are immediately visible.
+        setDialogState(null);
+      } finally {
+        submissionLockRef.current = false;
+      }
+      return;
     }
 
     setNoteValidationError(null);
-    const approvalKind = task.pendingApproval?.kind ?? 'PLAN';
-    // Per docs/api/frontend-integration.md §6, approve/reject a PLAN using the exact Plan.version
-    // shown to the user rather than guessing a newer unseen version.
-    const approvalVersion =
-      approvalKind === 'PLAN'
-        ? (task.plan?.version ?? task.pendingApproval?.version ?? 1)
-        : (task.pendingApproval?.version ?? 1);
-
+    submissionLockRef.current = true;
     try {
-      if (pendingAction === 'reject') {
-        await taskActionMutation.mutateAsync({
-          action: 'reject',
-          input: {
-            kind: approvalKind,
-            version: approvalVersion,
-            comment: trimmedNote,
-          },
-        });
-      } else {
-        await taskActionMutation.mutateAsync({
-          action: pendingAction,
-          input: {
-            kind: approvalKind,
-            version: approvalVersion,
-            ...(trimmedNote ? { note: trimmedNote } : {}),
-          },
-        });
-      }
-      setPendingAction(null);
+      await taskActionMutation.mutateAsync({
+        action: dialogState.action,
+        input: trimmedNote ? { note: trimmedNote } : undefined,
+      });
+      setDialogState(null);
       setActionNote('');
     } catch {
-      // Close dialog so inline alert displays the Backend rejection clearly.
-      setPendingAction(null);
+      setDialogState(null);
+    } finally {
+      submissionLockRef.current = false;
     }
   }
 
-  const dialogCopy = pendingAction ? ACTION_DIALOG_COPY[pendingAction] : null;
+  const activeDialogCopy = (() => {
+    const currentDialog = dialogState;
+    if (!currentDialog) return null;
+    if (currentDialog.action === 'cancel' || currentDialog.action === 'resume') {
+      return {
+        ...LIFECYCLE_DIALOG_COPY[currentDialog.action],
+        placeholder: 'Document the reason for this decision…',
+        isReject: false,
+        target: null as ApprovalTarget | null,
+      };
+    }
+    const copy = getApprovalCopy(currentDialog.target);
+    if (currentDialog.action === 'reject') {
+      return {
+        title: copy.rejectDialogTitle,
+        description: copy.rejectDialogDescription,
+        confirmLabel: copy.rejectConfirmLabel,
+        destructive: true,
+        placeholder: copy.rejectPlaceholder,
+        isReject: true,
+        target: currentDialog.target,
+      };
+    }
+    return {
+      title: copy.approveDialogTitle,
+      description: copy.approveDialogDescription,
+      confirmLabel: copy.approveConfirmLabel,
+      destructive: copy.approveDestructive,
+      placeholder: 'Document the reason for this decision…',
+      isReject: false,
+      target: currentDialog.target,
+    };
+  })();
+
+  const isConflictError =
+    taskActionMutation.isError &&
+    isApiError(taskActionMutation.error) &&
+    taskActionMutation.error.kind === 'CONFLICT' &&
+    (taskActionMutation.error.code === 'APPROVAL_OUTDATED' ||
+      taskActionMutation.error.code === 'INVALID_STATE');
 
   return (
     <div className="space-y-5">
@@ -286,34 +413,6 @@ export function TaskDetailPage() {
               </Badge>
             )}
             <TaskStateBadge status={task.status} />
-            {task.allowedActions.canApprove && (
-              <Button
-                size="sm"
-                variant="primary"
-                onClick={() => {
-                  taskActionMutation.reset();
-                  setNoteValidationError(null);
-                  setPendingAction('approve');
-                }}
-              >
-                <ShieldCheck aria-hidden="true" className="h-3.5 w-3.5" />
-                Approve Plan
-              </Button>
-            )}
-            {canReject && (
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={() => {
-                  taskActionMutation.reset();
-                  setNoteValidationError(null);
-                  setPendingAction('reject');
-                }}
-              >
-                <XCircle aria-hidden="true" className="h-3.5 w-3.5" />
-                Reject Plan
-              </Button>
-            )}
             {task.allowedActions.canResume && (
               <Button
                 size="sm"
@@ -321,7 +420,8 @@ export function TaskDetailPage() {
                 onClick={() => {
                   taskActionMutation.reset();
                   setNoteValidationError(null);
-                  setPendingAction('resume');
+                  setActionNote('');
+                  setDialogState({ action: 'resume' });
                 }}
               >
                 <Play aria-hidden="true" className="h-3.5 w-3.5" />
@@ -335,7 +435,8 @@ export function TaskDetailPage() {
                 onClick={() => {
                   taskActionMutation.reset();
                   setNoteValidationError(null);
-                  setPendingAction('cancel');
+                  setActionNote('');
+                  setDialogState({ action: 'cancel' });
                 }}
               >
                 <Ban aria-hidden="true" className="h-3.5 w-3.5" />
@@ -348,8 +449,36 @@ export function TaskDetailPage() {
 
       {taskActionMutation.isError && (
         <ErrorState
-          title="Task action rejected by Backend"
+          title={
+            isConflictError
+              ? 'Approval conflict — latest task state reloaded'
+              : 'Task action rejected by Backend'
+          }
           error={taskActionMutation.error}
+          onRetry={() => {
+            void taskQuery.refetch();
+            if (pendingOperationNumber !== null) {
+              void operationQuery.refetch();
+            }
+          }}
+        />
+      )}
+
+      {/* Kind-aware Pending Approval review surface (PLAN vs CHANGE_SET / DELETION / COMMAND / CORRECTION) */}
+      {task.status === 'WAITING_APPROVAL' && (
+        <PendingApprovalPanel
+          task={task}
+          readiness={approvalReadiness}
+          disabled={taskActionMutation.isPending}
+          onApproveClick={(target) => openApprovalDialog('approve', target)}
+          onRejectClick={(target) => openApprovalDialog('reject', target)}
+          onRetryOperation={() => void operationQuery.refetch()}
+          onReloadTask={() => {
+            void taskQuery.refetch();
+            if (pendingOperationNumber !== null) {
+              void operationQuery.refetch();
+            }
+          }}
         />
       )}
 
@@ -482,10 +611,46 @@ export function TaskDetailPage() {
         </Panel>
       </div>
 
-      {/* Planned & Executed Steps */}
+      {/* Planned & Executed Steps (supports dynamic DOCUMENTATION / CORRECTION steps in B7.3) */}
       <Panel
         title="Steps"
-        subtitle={`${task.steps.length} planned step(s)`}
+        subtitle={
+          task.progress && task.progress.totalSteps !== null
+            ? `${task.progress.completedSteps} of ${task.progress.totalSteps} step(s) completed${task.steps.length > 0 ? ` · ${task.steps.length} listed` : ''}`
+            : `${task.steps.length} step(s)`
+        }
+        action={
+          task.progress &&
+          task.progress.totalSteps !== null &&
+          task.progress.totalSteps > 0 ? (
+            <div className="flex items-center gap-2 font-mono text-[11px] tabular-nums text-[var(--dg-text-muted)]">
+              <span>
+                {Math.min(
+                  100,
+                  Math.round(
+                    (task.progress.completedSteps / Math.max(1, task.progress.totalSteps)) * 100,
+                  ),
+                )}
+                %
+              </span>
+              <div
+                role="progressbar"
+                aria-label="Task step progress"
+                aria-valuenow={task.progress.completedSteps}
+                aria-valuemin={0}
+                aria-valuemax={task.progress.totalSteps}
+                className="h-1.5 w-24 overflow-hidden rounded-full bg-[var(--dg-bg-subtle)]"
+              >
+                <div
+                  className="h-full bg-[var(--dg-accent)] transition-all"
+                  style={{
+                    width: `${Math.min(100, (task.progress.completedSteps / Math.max(1, task.progress.totalSteps)) * 100)}%`,
+                  }}
+                />
+              </div>
+            </div>
+          ) : undefined
+        }
       >
         {task.steps.length === 0 ? (
           <EmptyState
@@ -500,13 +665,18 @@ export function TaskDetailPage() {
                 className="flex flex-wrap items-start justify-between gap-3 py-3 first:pt-0 last:pb-0"
               >
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="font-mono text-[11px] text-[var(--dg-text-muted)]">
                       #{step.order}
                     </span>
                     <span className="text-[13px] font-medium text-[var(--dg-text-primary)]">
                       {step.title}
                     </span>
+                    {step.origin && step.origin !== 'PLAN' && (
+                      <Badge tone={stepOriginTone(step.origin)} mono>
+                        {step.origin}
+                      </Badge>
+                    )}
                   </div>
                   <p className="mt-1 text-[12px] text-[var(--dg-text-secondary)]">
                     {step.description}
@@ -697,6 +867,9 @@ export function TaskDetailPage() {
         )}
       </Panel>
 
+      {/* B7.3 Task-Scoped Reviews (GET/POST /api/v1/tasks/{taskId}/reviews) */}
+      <TaskReviewsSection taskId={task.id} taskStatus={task.status} />
+
       {/* Approvals & Lifecycle History */}
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
         <Panel
@@ -784,51 +957,66 @@ export function TaskDetailPage() {
       </div>
 
       {/* Confirmation dialog for human-in-the-loop actions */}
-      {dialogCopy && (
+      {activeDialogCopy && (
         <ConfirmDialog
-          open={Boolean(pendingAction)}
+          open={Boolean(dialogState)}
           onOpenChange={(open) => {
             if (!open) {
-              setPendingAction(null);
+              setDialogState(null);
               setActionNote('');
               setNoteValidationError(null);
             }
           }}
-          title={dialogCopy.title}
-          description={dialogCopy.description}
-          confirmLabel={dialogCopy.confirmLabel}
-          destructive={dialogCopy.destructive}
+          title={activeDialogCopy.title}
+          description={activeDialogCopy.description}
+          confirmLabel={activeDialogCopy.confirmLabel}
+          destructive={activeDialogCopy.destructive}
           pending={taskActionMutation.isPending}
+          confirmDisabled={staleCheck.stale}
+          size={activeDialogCopy.target ? 'lg' : 'md'}
           onConfirm={() => void handleConfirmAction()}
         >
-          <div>
-            <label
-              htmlFor="task-action-note"
-              className="mb-1 block text-[12px] font-medium text-[var(--dg-text-primary)]"
-            >
-              {pendingAction === 'reject'
-                ? 'Rejection comment (required)'
-                : 'Audit note (optional)'}
-            </label>
-            <Input
-              id="task-action-note"
-              value={actionNote}
-              onChange={(event) => {
-                setActionNote(event.target.value);
-                if (noteValidationError) setNoteValidationError(null);
-              }}
-              placeholder={
-                pendingAction === 'reject'
-                  ? 'Describe what the Planner should adjust in the next plan version…'
-                  : 'Document the reason for this decision…'
-              }
-              aria-invalid={Boolean(noteValidationError)}
-            />
-            {noteValidationError && (
-              <p role="alert" className="mt-1 text-[11px] text-[var(--dg-danger)]">
-                {noteValidationError}
-              </p>
+          <div className="space-y-3">
+            {staleCheck.stale && (
+              <div
+                role="alert"
+                className="rounded-[var(--dg-radius-md)] border border-[var(--dg-danger-border)] bg-[var(--dg-danger-bg)]/50 p-3 text-[12px] text-[var(--dg-text-primary)]"
+              >
+                <p className="font-semibold">Pending approval changed — confirmation blocked</p>
+                <p className="mt-1 text-[var(--dg-text-secondary)]">{staleCheck.reason}</p>
+              </div>
             )}
+
+            {activeDialogCopy.target && (
+              <ApprovalDialogSummary target={activeDialogCopy.target} />
+            )}
+
+            <div>
+              <label
+                htmlFor="task-action-note"
+                className="mb-1 block text-[12px] font-medium text-[var(--dg-text-primary)]"
+              >
+                {activeDialogCopy.isReject
+                  ? 'Rejection comment (required)'
+                  : 'Audit note (optional)'}
+              </label>
+              <Input
+                id="task-action-note"
+                value={actionNote}
+                disabled={staleCheck.stale}
+                onChange={(event) => {
+                  setActionNote(event.target.value);
+                  if (noteValidationError) setNoteValidationError(null);
+                }}
+                placeholder={activeDialogCopy.placeholder}
+                aria-invalid={Boolean(noteValidationError)}
+              />
+              {noteValidationError && (
+                <p role="alert" className="mt-1 text-[11px] text-[var(--dg-danger)]">
+                  {noteValidationError}
+                </p>
+              )}
+            </div>
           </div>
         </ConfirmDialog>
       )}
