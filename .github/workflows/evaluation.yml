@@ -1,0 +1,55 @@
+# Tests of the evaluator (docgen-ai/evaluation, D-50): Linux only, with a scripted model provider.
+# No model is downloaded or run here, and nothing of this is part of the product. Actions are
+# pinned to commit SHAs; the tag is in the comment.
+name: evaluation
+
+on:
+  pull_request:
+    paths:
+      - "docgen-ai/**"
+      - ".github/workflows/evaluation.yml"
+  push:
+    branches: [main]
+    paths:
+      - "docgen-ai/**"
+      - ".github/workflows/evaluation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: evaluation-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+    working-directory: docgen-ai
+
+env:
+  UV_VERSION: "0.11.32"
+  UV_PYTHON_DOWNLOADS: automatic
+
+jobs:
+  test:
+    name: evaluator
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: docgen-ai/uv.lock
+      - name: Install the locked environment
+        run: uv sync --locked
+      - name: Lint and format
+        run: |
+          uv run --locked ruff check evaluation
+          uv run --locked ruff format --check evaluation
+      - name: Types (mypy strict)
+        run: uv run --locked mypy --platform linux evaluation/docgen_eval
+      - name: Tests
+        run: uv run --locked pytest evaluation/tests

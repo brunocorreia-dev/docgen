@@ -1,0 +1,36 @@
+# Avaliador do DocGen
+
+Mede o DocGen com modelos reais, pelo [plano de avaliação](../../docs/implementation/b8-evaluation-plan.md)
+([D-50](../../docs/architecture/architecture-decisions.md#d-50)). Roda os mesmos comandos que uma pessoa
+rodaria, vê o que chega ao modelo e julga os arquivos que sobram.
+
+- **Não faz parte do produto.** Fica fora do pacote distribuído, e o DocGen não ganha nenhum modo novo.
+- **Só Linux.** O isolamento usa recursos do próprio sistema.
+- **Só dados sintéticos.** Não aceita o caminho de um projeto real.
+
+## O que já existe
+
+| Arquivo | O que faz |
+|---|---|
+| `docgen_eval/calls.py` | Lê um pedido a caminho do modelo: que agente fez, qual passo e tentativa, e o hash que permite comparar dois pedidos. Deriva as sementes da linha controlada |
+| `docgen_eval/relay.py` | O relé entre a engine e o Ollama. Observa sem mudar um byte, ou controla só o que a seção 7.2 do plano lista |
+| `docgen_eval/journal.py` | Registros que só crescem, e os corpos das chamadas, legíveis só pelo usuário do avaliador |
+| `docgen_eval/httpd.py` | O servidor HTTP em loopback ou socket Unix que o relé e o Ollama falso usam |
+| `docgen_eval/fake_ollama.py` | Responde como o Ollama, com respostas escritas à mão. Os testes não precisam de modelo |
+
+Falta, na ordem da [seção 11.4](../../docs/implementation/b8-evaluation-plan.md#114-ordem-de-construção-da-b81):
+as zonas isoladas, o estado inicial e a retomada, as aprovações e o juiz, e os casos.
+
+## Testes
+
+De `docgen-ai/`:
+
+```bash
+uv run mypy --platform linux evaluation/docgen_eval
+```
+
+```bash
+uv run pytest evaluation/tests
+```
+
+O `uv run pytest` sem argumentos roda só os testes da engine, nos três sistemas.

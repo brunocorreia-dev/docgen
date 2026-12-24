@@ -7,6 +7,7 @@ on:
   pull_request:
     paths:
       - "docgen-ai/**"
+      - "!docgen-ai/evaluation/**" # evaluation.yml
       - "contracts/**"
       - "infrastructure/packaging/engine/**"
       - ".github/workflows/python.yml"
@@ -14,6 +15,7 @@ on:
     branches: [main]
     paths:
       - "docgen-ai/**"
+      - "!docgen-ai/evaluation/**" # evaluation.yml
       - "contracts/**"
       - "infrastructure/packaging/engine/**"
       - ".github/workflows/python.yml"
