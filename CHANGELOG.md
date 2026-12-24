@@ -45,6 +45,11 @@ o Java e a engine tem o seu próprio registro em
 - O instalador traz a CLI como um segundo lançador, `docgen-cli`. Um link `docgen` no `PATH` dá o
   comando curto no Linux e no macOS. No Windows, o comando `docgen` no `PATH` ainda não existe.
 
+### Corrigido
+
+- No Windows, o que acontecia no mesmo milissegundo podia aparecer fora de ordem, como as linhas da
+  execução e da atividade dos agentes. Agora cada registro tem um instante só dele.
+
 ### Segurança
 
 - O DocGen não lê mais `application.yml` e `application.properties` da pasta em que é iniciado. Esses

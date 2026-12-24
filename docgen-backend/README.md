@@ -27,7 +27,7 @@ chegam na Fase 06.
 | `settings` | `SettingsService` e o catálogo `Settings` (configurações globais e por projeto). |
 | `operations` | `OperationService` e a máquina de estados `OperationState`. |
 | `engine` | `EngineProcessManager` (processo da engine), `EngineClient` (HTTP do contrato), `EngineContract` (modelos JSON), `EngineDiagnostics` (eco ponta a ponta registrado como operação). |
-| `shared` | Relógio da aplicação (em microssegundos, a precisão do banco). |
+| `shared` | Relógio da aplicação: em microssegundos, a precisão do banco, e sem repetir um instante, para que os registros voltem na ordem em que foram feitos. |
 
 ## Persistência (ADR 0003)
 
