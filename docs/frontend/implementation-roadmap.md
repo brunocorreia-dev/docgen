@@ -86,6 +86,18 @@ A construção do Frontend segue entregas incrementais pequenas, verificáveis e
   - **Tasks & Agents (B7.1 `0.5.0-draft`):** criação de tarefas via `POST /tasks` (`CreateTaskDialog` com suporte a `model` opcional e recuperação de `409 MODEL_NOT_CHOSEN`), painel `Agent Activity` (`GET /tasks/{id}/activity` revalidado ao vivo por eventos SSE `agent.activity`/`tool.result`), diferenciação visual de riscos `[DocGen]` conferidos pelo Java e listagem ao vivo de `GET /agents` (`Orchestrator` e `Planner`) sem fabricar agentes pendentes.
   - Validação ponta a ponta ao vivo contra o servidor Java B7.1 real (`docgen serve --port 0`, contrato `0.5.0-draft`).
 
+### Etapa 9 — Aprovação humana contextualizada (`P1-01`) e Revisões por tarefa (`P2-01`) para `0.6.0-draft` / `0.7.0-draft`
+- **Escopo:**
+  - **P1-01 — Aprovações contextualizadas e fail-closed (`PLAN` vs. `OPERATION`):**
+    - Consulta obrigatória de `GET /api/v1/tasks/{taskId}/operations/{number}` antes de habilitar decisões em operações (`gcTime: 0`, sem persistir/logar diffs).
+    - Fluxos dedicados e textos inequívocos para `PLAN`, `CHANGE_SET` (arquivos `CREATE`/`MODIFY`/`DELETE`, contadores, diffs unificados, avisos do DocGen e alertas de truncamento), `DELETION` (ênfase destrutiva dedicada), `COMMAND` (linha e vetor de argumentos somente leitura, timeout, contexto) e `CORRECTION` (origem `VERIFICATION` vs. `REVIEW`, causa, título, descrição, arquivos relacionados, explicação de etapa adicional sem diff imediato e consequências da recusa).
+    - Proteções fail-closed: bloqueio para tipos desconhecidos (`Operation.kind` futuro), falha ao carregar detalhes, metadados obrigatórios ausentes (sem fabricar `kind: 'PLAN'` ou `version: 1`), alteração da aprovação pendente durante o diálogo aberto, proteção síncrona contra submissões duplicadas e recarga automática em `409 APPROVAL_OUTDATED` / `INVALID_STATE`.
+  - **P2-01 — Revisões alinhadas ao OpenAPI `0.7.0-draft`:**
+    - Migração do cliente HTTP, hooks e telas de `/api/v1/reviews` para `GET /api/v1/tasks/{taskId}/reviews`, `GET /api/v1/tasks/{taskId}/reviews/{number}` e `POST /api/v1/tasks/{taskId}/reviews`.
+    - Identidade composta `(taskId, number)` nas rotas (`/tasks/:taskId/reviews/:reviewNumber`), chaves de cache e listas, evitando colisões entre tarefas diferentes com o mesmo número de revisão.
+    - Apresentação do veredito calculado pelo Backend (`APPROVED` com ressalva explícita de escopo/evidência, `CHANGES_REQUESTED`), distinção visual entre achados determinísticos (`DOCGEN`) e do modelo (`MODEL`, com `path` em texto simples), estados `RUNNING` e `FAILED` ("Not reviewed", nunca "Approved"), solicitação de nova revisão e atualização reativa via evento SSE `review.finished`.
+  - **Compatibilidade complementar (`0.6.0-draft` / `0.7.0-draft`):** `ExecutionStep.origin` (`PLAN`/`DOCUMENTATION`/`CORRECTION`), crescimento dinâmico de `Task.progress.totalSteps`, falhas recuperáveis (`ROLLBACK_INCOMPLETE`, `VALIDATION_FAILED`, `ITERATION_LIMIT`), todos os 7 agentes/10 capacidades e eventos SSE `review.finished`, `analysis.state_changed`, `memory.note_changed` e `memory.status_changed`.
+
 ---
 
 ## 3. Matriz de acompanhamento (Integração vs. Simulação)
@@ -93,16 +105,16 @@ A construção do Frontend segue entregas incrementais pequenas, verificáveis e
 | Domínio | Etapa alvo | Estado atual | Origem de dados atual |
 |---|---|---|---|
 | Design System, Shell & Acessibilidade | Etapas 1 / 6 | Concluído | Local (UI), skip-link, Escape drawer, modais responsivos, validado em Playwright |
-| Session Auth & Dev Proxy (`§1` / `§2.1`) | Etapas 6 / 7 | Concluído | **Integrado ao vivo (`0.5.0-draft`)** (`runtime/server.json` no proxy Vite em dev; `#code=...` + cookie `HttpOnly` pronto para B9) |
-| Overview & System Status | Etapas 1 / 6–8 | Concluído | **Integrado ao vivo (`0.5.0-draft`)** (`GET /system/status`, `/system/version`, `/memory`, `/projects`, `/tasks`, `/agents`) |
-| Projects (CRUD + File Guardian Inspection) | Etapas 2 / 6 / 7 | Concluído | **Integrado ao vivo (`0.5.0-draft`)** (`GET\|POST /projects`, `GET\|PATCH\|DELETE /projects/{id}`, `GET /projects/{id}/inspection`) |
-| Tasks, Approvals, Creation & Activity | Etapas 2 / 6–8 | Concluído | **Integrado ao vivo (`0.5.0-draft`)** (`GET\|POST /tasks`, `Task.model`, `GET /tasks/{id}/activity`, `/plan` com riscos `[DocGen]`, `/transitions`, `approve`/`reject`/`cancel`/`resume`) |
-| Agents | Etapas 3 / 6–8 | Concluído | **Integrado ao vivo (B7.1 `0.5.0-draft`)** (`GET /agents` com Orchestrator e Planner; demais agentes entram automaticamente nas fases B7.2–B7.3) |
-| Architecture & Code Snippet Search | Etapas 4 / 8 | Concluído | **Integrado ao vivo (B6 `0.4.0-draft`)** (`GET /projects/{id}/architecture(?refresh=true)`, `/architecture/dependencies`, `/snippets` BM25) |
-| Memory (H2 + Obsidian Vault + Proposals) | Etapas 5 / 8 | Concluído | **Integrado ao vivo (B5 `0.3.0-draft`)** (`GET /memory`, `PUT\|DELETE /memory/vault`, `POST /memory/vault/sync`, `GET /memory/search`, `GET\|POST\|PATCH /memory/notes`, `approve`/`reject`) |
-| Executions & SSE | Etapas 3 / 6–8 | Concluído | SSE **integrado ao vivo (`0.5.0-draft`)** (`SSE: connected` imediato, IDs 16 dígitos, `agent.activity`, `tool.result`, `stream.reset`); REST Executions aguardando fase B7.2 / `demo` explícito em dev |
-| Reviews | Etapa 4 | Concluído | Cliente `live` pronto sobre proposta REST (aguardando fase B7.3 no OpenAPI) / `demo` explícito em dev |
-| Documentation | Etapa 4 | Concluído | `SafeMarkdown` (D-13, validado em Vitest + Playwright) + cliente `live` pronto sobre proposta REST (aguardando fase B7.3) / `demo` explícito em dev |
-| Models (Ollama via Backend) | Etapa 5 | Concluído | Provedor local exclusivamente via Backend; cliente `live` pronto sobre proposta REST (aguardando fase B8) / `demo` explícito em dev |
-| Settings | Etapa 5 | Concluído | 7 categorias, zero segredos no browser; cliente `live` pronto sobre proposta REST (aguardando fase B8) / `demo` explícito em dev |
-| Suítes Automatizadas (Vitest + Playwright + Live B7.1) | Etapas 6–8 | Concluído | 57 testes Vitest/RTL (incl. `0.3.0`/`0.4.0`/`0.5.0-draft` e `serverDiscovery`) + 9 testes Playwright E2E + smoke test ao vivo contra `docgen serve` B7.1 real |
+| Session Auth & Dev Proxy (`§1` / `§2.1`) | Etapas 6 / 7 | Concluído | **Integrado ao vivo (`0.6.0-draft`)** (`runtime/server.json` no proxy Vite em dev; `#code=...` + cookie `HttpOnly` pronto para B9) |
+| Overview & System Status | Etapas 1 / 6–8 | Concluído | **Integrado ao vivo (`0.6.0-draft`)** (`GET /system/status`, `/system/version`, `/memory`, `/projects`, `/tasks`, `/agents`) |
+| Projects (CRUD + File Guardian Inspection) | Etapas 2 / 6 / 7 | Concluído | **Integrado ao vivo (`0.6.0-draft`)** (`GET\|POST /projects`, `GET\|PATCH\|DELETE /projects/{id}`, `GET /projects/{id}/inspection`) |
+| Tasks, Operations & Human Approvals (`P1-01`) | Etapas 2 / 6–9 | Concluído | **Alinhado a `0.6.0-draft` e `0.7.0-draft`** (`GET\|POST /tasks`, `/plan`, `/transitions`, `/executions`, `/activity`, `/operations/{number}`, `approve`/`reject` estritos com fail-closed para `PLAN`, `CHANGE_SET`, `DELETION`, `COMMAND`, `CORRECTION`) |
+| Agents | Etapas 3 / 6–9 | Concluído | **Alinhado a `0.7.0-draft`** (`GET /agents` cobrindo todos os 7 agentes e 10 capacidades) |
+| Reviews (`P2-01`) | Etapas 4 / 9 | Concluído | **Alinhado a `0.7.0-draft`** (`GET/POST /tasks/{taskId}/reviews`, `GET /tasks/{taskId}/reviews/{number}`, identidade `(taskId, number)`, `DOCGEN` vs. `MODEL`, SSE `review.finished`) |
+| Architecture & Code Snippet Search | Etapas 4 / 8 | Concluído | **Integrado ao vivo (B6 `0.4.0-draft`)** (`GET /projects/{id}/architecture(?refresh=true)`, `/architecture/dependencies`, `/snippets` BM25); disparo de `/analyses` pendente |
+| Memory (H2 + Obsidian Vault + Proposals) | Etapas 5 / 8–9 | Concluído | **Integrado ao vivo (B5 + SSE `0.7.0-draft`)** (`GET /memory`, `PUT\|DELETE /memory/vault`, `POST /memory/vault/sync`, `GET /memory/search`, `GET\|POST\|PATCH /memory/notes`, `approve`/`reject`, eventos `memory.*`) |
+| Executions & SSE | Etapas 3 / 6–9 | Em evolução | SSE **alinhado a `0.7.0-draft`** (`review.finished`, `analysis.state_changed`, `memory.*`, `task.step_*`, `execution.log`); tela `ExecutionsPage` ainda aguarda migração para `/tasks/{id}/executions` + `/executions/{id}/log` |
+| Documentation | Etapa 4 | Concluído | `SafeMarkdown` (D-13, validado em Vitest + Playwright) + cliente `live` pronto sobre proposta REST |
+| Models (Ollama via Backend) | Etapa 5 | Concluído | Provedor local exclusivamente via Backend; cliente `live` aguardando fase B8 / `demo` explícito em dev |
+| Settings | Etapa 5 | Concluído | 7 categorias, zero segredos no browser; cliente `live` aguardando fase B8 / `demo` explícito em dev |
+| Suítes Automatizadas (Vitest + Playwright) | Etapas 6–9 | Concluído | 80 testes Vitest/RTL em 20 arquivos (incl. 16 cenários P1-01, 6 suítes P2-01 e contratos `0.6.0`/`0.7.0-draft`) + 10 testes Playwright E2E |
