@@ -144,8 +144,10 @@ class AgentToolsTest {
   void searchMemoryHidesTheReportOfTheTaskAtWorkOnly() {
     MemoryService memory = backend.bean(MemoryService.class);
     UUID other = backend.bean(TaskService.class).create(project.id(), "Sell less").id();
-    memory.taskReport(project.id(), task, "Shelving of this task", "- test: passed");
-    memory.taskReport(project.id(), other, "Shelving of another", "- lint: passed");
+    memory.endOfTask(
+        project.id(), task, notes -> notes.report("Shelving of this task", "- test: passed"));
+    memory.endOfTask(
+        project.id(), other, notes -> notes.report("Shelving of another", "- lint: passed"));
 
     assertThat(run(SearchMemoryTool.class, "shelving").text())
         .contains("Shelving of another")

@@ -545,24 +545,38 @@ class ExecutionFlow {
   }
 
   /**
-   * Ends the task, saying what is known of the files it leaves. The memory comes before the end:
-   * after it, nothing would pick up an interrupted run.
+   * Ends the task, saying what is known of the files it leaves. The Memory Agent comes before the
+   * end: after it, nothing would pick up an interrupted run. What it answers is kept with the end,
+   * not before: until then the task may still be cancelled.
    */
   private void complete(
       AgentRun run, TaskInfo task, ProjectInfo project, String how, Supplier<String> model) {
     UUID id = task.id();
-    ResultEvidence.Known known = evidence.about(project, current(id));
-    String ending = how;
+    List<NoteDraft> drafts = memory.ask(run, task, project, ending(id, project, how), model);
+    run.check();
+    // Read again: the model may have taken minutes, and the user goes on working.
+    ClosingMemory.Ending ending = ending(id, project, how);
+    memory.keep(
+        run,
+        task,
+        project,
+        ending,
+        drafts,
+        () -> workflow.advance(id, TaskState.COMPLETED, ending.text()));
+    log.info("Task {} is completed", id);
+  }
+
+  private ClosingMemory.Ending ending(UUID id, ProjectInfo project, String how) {
+    ExecutionInfo execution = current(id);
+    ResultEvidence.Known known = evidence.about(project, execution);
+    String text = how;
     if (known.reviewOutdated()) {
-      ending += "; the files may have changed after the review";
+      text += "; the files may have changed after the review";
     }
     if (!known.verifications().shortfall().isEmpty()) {
-      ending += "; " + known.verifications().shortfall();
+      text += "; " + known.verifications().shortfall();
     }
-    memory.keep(run, task, project, known, ending, model);
-    run.check();
-    workflow.advance(id, TaskState.COMPLETED, ending);
-    log.info("Task {} is completed", id);
+    return new ClosingMemory.Ending(execution, known, text);
   }
 
   private ExecutionInfo current(UUID taskId) {

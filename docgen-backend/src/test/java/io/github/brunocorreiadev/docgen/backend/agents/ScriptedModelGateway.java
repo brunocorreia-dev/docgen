@@ -12,6 +12,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.function.BiFunction;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Primary;
@@ -67,7 +68,7 @@ public class ScriptedModelGateway implements AgentModelGateway {
       new LinkedBlockingQueue<>();
   private final BlockingQueue<Supplier<AgentStep<ChangeDraft>>> documentation =
       new LinkedBlockingQueue<>();
-  private final BlockingQueue<Supplier<AgentStep<List<NoteDraft>>>> notes =
+  private final BlockingQueue<Function<AgentRun, List<NoteDraft>>> notes =
       new LinkedBlockingQueue<>();
   private final Map<String, List<StepInput>> helpersSeen = new ConcurrentHashMap<>();
 
@@ -88,17 +89,34 @@ public class ScriptedModelGateway implements AgentModelGateway {
 
   @Override
   public List<NoteDraft> memoryNotes(StepInput input, AgentRun run) {
-    return helper("memory", input, notes, List.<NoteDraft>of()).outcome();
+    helpersSeen.computeIfAbsent("memory", a -> new CopyOnWriteArrayList<>()).add(input);
+    Function<AgentRun, List<NoteDraft>> scripted = notes.poll();
+    return scripted == null ? List.of() : scripted.apply(run);
   }
 
   ScriptedModelGateway memoryProposes(NoteDraft... proposed) {
-    notes.add(() -> new AgentStep<>(List.of(), List.of(proposed)));
+    return memoryProposesAfter(() -> {}, proposed);
+  }
+
+  /** Proposes after {@code meanwhile}: what happens while the model is answering. */
+  ScriptedModelGateway memoryProposesAfter(Runnable meanwhile, NoteDraft... proposed) {
+    notes.add(run -> {
+      meanwhile.run();
+      return List.of(proposed);
+    });
     return this;
   }
 
   ScriptedModelGateway memoryFails(RuntimeException failure) {
-    notes.add(() -> {
+    return memoryProposesAfter(() -> {
       throw failure;
+    });
+  }
+
+  /** The Memory Agent waits for its model until it is stopped; opens {@code reached} first. */
+  ScriptedModelGateway memoryHangs(CountDownLatch reached) {
+    notes.add(run -> {
+      throw stoppedAfterWaiting(run, reached);
     });
     return this;
   }
@@ -210,17 +228,21 @@ public class ScriptedModelGateway implements AgentModelGateway {
    */
   ScriptedModelGateway thenHang(CountDownLatch reached) {
     script.add((input, run) -> {
-      CountDownLatch stopped = new CountDownLatch(1);
-      run.waitingFor(stopped::countDown);
-      reached.countDown();
-      try {
-        stopped.await();
-      } catch (InterruptedException e) {
-        Thread.currentThread().interrupt();
-      }
-      throw new AgentRun.Stopped();
+      throw stoppedAfterWaiting(run, reached);
     });
     return this;
+  }
+
+  private static AgentRun.Stopped stoppedAfterWaiting(AgentRun run, CountDownLatch reached) {
+    CountDownLatch stopped = new CountDownLatch(1);
+    run.waitingFor(stopped::countDown);
+    reached.countDown();
+    try {
+      stopped.await();
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+    }
+    return new AgentRun.Stopped();
   }
 
   private ScriptedModelGateway then(AgentStep<PlanDraft> step) {

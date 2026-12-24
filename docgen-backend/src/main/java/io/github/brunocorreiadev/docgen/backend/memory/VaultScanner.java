@@ -259,11 +259,18 @@ class VaultScanner {
     if (owner != null && scan.present.contains(owner)) {
       return false; // a copy
     }
-    if (owner == null && notes.existsById(managed.id())) {
+    MemoryNote kept = owner == null ? notes.findById(managed.id()).orElse(null) : null;
+    boolean unrecorded = kept != null && isFileOf(kept, managed);
+    if (kept != null && !unrecorded) {
       return false; // the id belongs to a note kept elsewhere (the database): this file is a copy
     }
     if (row != null) {
       forget(scan, key, row);
+    }
+    if (unrecorded) {
+      update(scan, kept, managed, projectId, frontmatter, found, facts);
+      scan.managedAt.put(managed.id(), key);
+      return true;
     }
     if (owner != null) {
       // Moved or renamed in the vault: same note, new path.
@@ -285,6 +292,17 @@ class VaultScanner {
     scan.known.put(key, known(note));
     scan.added++;
     return true;
+  }
+
+  /**
+   * Whether a file is the one DocGen wrote for a note the database still has, and stopped before it
+   * recorded where: it was written with the very text of the note. The user may have edited it
+   * since.
+   */
+  private static boolean isFileOf(MemoryNote note, Frontmatter.Managed managed) {
+    return note.store() == NoteStore.INTERNAL
+        && note.state() == NoteState.ACTIVE
+        && note.bodyHash().equals(managed.writtenHash());
   }
 
   private void update(

@@ -2,6 +2,7 @@ package io.github.brunocorreiadev.docgen.backend.memory;
 
 import static io.github.brunocorreiadev.docgen.backend.memory.MemoryServiceTest.refused;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 
 import io.github.brunocorreiadev.docgen.backend.BackendContext;
@@ -10,19 +11,26 @@ import io.github.brunocorreiadev.docgen.backend.audit.AuditService;
 import io.github.brunocorreiadev.docgen.backend.events.EventLog;
 import io.github.brunocorreiadev.docgen.backend.events.EventRecord;
 import io.github.brunocorreiadev.docgen.backend.memory.MemoryException.Reason;
+import io.github.brunocorreiadev.docgen.backend.tasks.TaskException;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskService;
+import io.github.brunocorreiadev.docgen.backend.tasks.TaskState;
+import io.github.brunocorreiadev.docgen.backend.tasks.TaskWorkflow;
 import io.github.brunocorreiadev.docgen.backend.workspace.ProjectService;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
  * Controlled writing (D-45, 4 and 5): the user writes against the version they read, agents write
@@ -199,8 +207,8 @@ class MemoryWritingTest {
     Path vault = newVault();
     memory.connect(new VaultConnection(vault.toString(), List.of(), false));
 
-    NoteDetail report = memory.taskReport(project, task, "Task 1: limits", "Interrupted.");
-    NoteDetail again = memory.taskReport(project, task, "Task 1: limits", "Completed.");
+    NoteDetail report = report(project, task, "Interrupted.");
+    NoteDetail again = report(project, task, "Completed.");
 
     assertThat(report.info().origin()).isEqualTo(NoteOrigin.TASK);
     assertThat(report.info().state()).isEqualTo(NoteState.ACTIVE);
@@ -212,9 +220,142 @@ class MemoryWritingTest {
 
     Files.writeString(file, Files.readString(file).replace("Completed.", "Completed, by me."));
     memory.sync();
-    assertThat(memory.taskReport(project, task, "Task 1: limits", "Reviewed.").body())
-        .isEqualTo("Completed, by me.");
+    assertThat(report(project, task, "Reviewed.").body()).isEqualTo("Completed, by me.");
     assertThat(Files.readString(file)).endsWith("Completed, by me.");
+  }
+
+  /** The same, when no scan saw the edit yet: the file is compared before it is written. */
+  @Test
+  void aReportTheUserIsEditingIsNotWrittenOver() throws IOException {
+    UUID project = newProject("Edited report");
+    UUID task = tasks.create(project, "Add rate limiting").id();
+    Path vault = newVault();
+    memory.connect(new VaultConnection(vault.toString(), List.of(), false));
+    Path file = vault.resolve(report(project, task, "Completed.").info().path());
+
+    memory.sync(); // Recent enough for the next write not to scan again.
+    Files.writeString(file, Files.readString(file).replace("Completed.", "By me."));
+    report(project, task, "Reviewed.");
+
+    assertThat(Files.readString(file)).endsWith("By me.");
+    memory.sync();
+    assertThat(reports(task)).singleElement().matches(NoteInfo::editedOutside);
+  }
+
+  @Test
+  void whatATaskLeavesIsKeptWithItsEndOrNotAtAll() throws Exception {
+    UUID project = newProject("Endings");
+    UUID task = tasks.create(project, "Add rate limiting").id();
+    EventLog events = backend.bean(EventLog.class);
+    TaskWorkflow workflow = backend.bean(TaskWorkflow.class);
+    Path vault = newVault();
+    memory.connect(new VaultConnection(vault.toString(), List.of(), false));
+
+    // The cancellation gets in at the worst moment: after everything was recorded, before the end.
+    long[] cancelled = new long[1];
+    assertThatThrownBy(() ->
+            memory.endOfTask(
+                project,
+                task,
+                notes -> {
+                  notes.report("Task 1: limits", "Completed.");
+                  notes.write(
+                      new NoteContent(MemoryCategory.DECISION, project, "Limits", "Ten a second."));
+                  CompletableFuture.runAsync(() -> tasks.cancel(task)).join();
+                  cancelled[0] = events.newest();
+                  workflow.advance(task, TaskState.ANALYZING, null);
+                }))
+        .isInstanceOf(TaskException.class);
+
+    assertThat(tasks.get(task).state()).isEqualTo(TaskState.CANCELLED);
+    assertThat(reports(task)).isEmpty();
+    assertThat(memory.agentNotes(task)).isEmpty();
+    assertThat(vault.resolve("DocGen/Sessions")).isEmptyDirectory();
+    assertThat(events.newest()).as("nobody was told of a note").isEqualTo(cancelled[0]);
+    assertThat(actions(project)).noneMatch(action -> action.startsWith("MEMORY_NOTE"));
+    // Nothing is left to come back, either: the title is free, and a scan finds no file.
+    memory.sync();
+    assertThat(report(project, task, "Cancelled.").body()).isEqualTo("Cancelled.");
+  }
+
+  @Test
+  void aReportWaitsInTheDatabaseForAVaultThatCannotBeReached() throws IOException {
+    UUID project = newProject("Unplugged");
+    UUID task = tasks.create(project, "Add rate limiting").id();
+    NoteDetail before =
+        memory.create(new NoteContent(MemoryCategory.PRINCIPLE, null, "Older", "Not exported."));
+    Path vault = newVault();
+    memory.connect(new VaultConnection(vault.toString(), List.of(), false));
+    Path away = vault.resolveSibling(vault.getFileName() + "-away");
+    Files.move(vault, away);
+    boolean[] waits = new boolean[1];
+    try {
+      memory.endOfTask(
+          project,
+          task,
+          notes -> {
+            notes.report("Task 1: limits", "Completed.");
+            waits[0] = notes.vaultOutOfReach();
+          });
+      assertThat(waits[0]).isTrue();
+      assertThat(reports(task))
+          .singleElement()
+          .extracting(NoteInfo::store)
+          .isEqualTo(NoteStore.INTERNAL);
+      assertThat(memory.search(MemorySearch.of("limits")).hits())
+          .extracting(hit -> hit.note().taskId())
+          .contains(task);
+    } finally {
+      Files.move(away, vault);
+    }
+
+    memory.sync();
+    NoteInfo placed = reports(task).getFirst();
+    assertThat(placed.store()).isEqualTo(NoteStore.VAULT);
+    assertThat(Files.readString(vault.resolve(placed.path()))).endsWith("Completed.");
+    memory.sync();
+    assertThat(reports(task)).as("placed once").hasSize(1);
+    assertThat(vault.resolve("DocGen/Sessions")).isDirectoryContaining("glob:**.md");
+    assertThat(memory.get(before.info().id()).info().store())
+        .as("a note from before the vault was never meant for it (D-45, 9)")
+        .isEqualTo(NoteStore.INTERNAL);
+  }
+
+  /** DocGen may stop between the file and its row: the file is the report, not a copy of it. */
+  @Test
+  void aReportWrittenButNotRecordedIsFoundByTheScan() throws IOException {
+    UUID project = newProject("Unrecorded");
+    UUID task = tasks.create(project, "Add rate limiting").id();
+    Path vault = newVault();
+    memory.connect(new VaultConnection(vault.toString(), List.of(), false));
+    NoteInfo written = report(project, task, "Completed.").info();
+    backend
+        .bean(JdbcTemplate.class)
+        .update(
+            "UPDATE memory_note SET store = 'INTERNAL', source_id = NULL, path = NULL,"
+                + " file_hash = NULL, file_size = NULL, file_modified = NULL WHERE id = ?",
+            written.id());
+
+    memory.sync();
+
+    List<NoteInfo> all = memory.list(new NoteQuery(project, null, null, null, 50, null)).items();
+    assertThat(all).extracting(NoteInfo::id).containsExactly(written.id());
+    assertThat(all.getFirst().path()).isEqualTo(written.path());
+    assertThat(all.getFirst().store()).isEqualTo(NoteStore.VAULT);
+    try (Stream<Path> files = Files.list(vault.resolve("DocGen/Sessions"))) {
+      assertThat(files).hasSize(1);
+    }
+  }
+
+  private static NoteDetail report(UUID project, UUID task, String body) {
+    memory.endOfTask(project, task, notes -> notes.report("Task 1: limits", body));
+    return memory.get(reports(task).getFirst().id());
+  }
+
+  private static List<NoteInfo> reports(UUID task) {
+    return memory.list(new NoteQuery(null, null, null, null, 100, null)).items().stream()
+        .filter(note -> task.equals(note.taskId()) && note.origin() == NoteOrigin.TASK)
+        .toList();
   }
 
   @Test
@@ -234,7 +375,10 @@ class MemoryWritingTest {
             new NoteContent(
                 MemoryCategory.PROBLEM, project, "Clock skew", "Servers disagree about the time."),
             task);
-    memory.taskReport(project, task, "Task: limit", "The gateway answers 429 to noisy clients.");
+    memory.endOfTask(
+        project,
+        task,
+        notes -> notes.report("Task: limit", "The gateway answers 429 to noisy clients."));
 
     // Same title in another category, almost the same words, and a proposal nobody approved yet.
     assertThat(similar(MemoryCategory.CONTEXT, project, "leaky LIMITER!", "Something else."))
@@ -292,7 +436,13 @@ class MemoryWritingTest {
 
   private static Optional<UUID> similar(
       MemoryCategory category, UUID project, String title, String body) {
-    return memory.similar(new NoteContent(category, project, title, body)).map(NoteInfo::id);
+    List<NoteInfo> found = new ArrayList<>();
+    memory.endOfTask(
+        project,
+        tasks.create(project, "Compare").id(),
+        notes ->
+            notes.similar(new NoteContent(category, project, title, body)).ifPresent(found::add));
+    return found.stream().map(NoteInfo::id).findFirst();
   }
 
   @Test
