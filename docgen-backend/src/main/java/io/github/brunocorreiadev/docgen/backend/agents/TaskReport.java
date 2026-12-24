@@ -21,16 +21,20 @@ import java.util.Locale;
  */
 final class TaskReport {
 
+  private static final int MAX_TITLE = 120;
   private static final int MAX_LINE = 400;
   private static final int MAX_FILES = 100;
   private static final String NOT_KNOWN = "not known to hold for these files";
 
   private TaskReport() {}
 
-  /** Starts with the task's id, so that the same request made twice has two reports. */
+  /**
+   * Starts with the task's id, so that the same request made twice has two reports. The title goes
+   * further than the body: it is also the name of the note's file in the vault.
+   */
   static String title(TaskInfo task) {
-    return TaskText.truncate(
-        "Task " + task.id().toString().substring(0, 8) + ": " + line(task.request()), 120);
+    String start = "Task " + task.id().toString().substring(0, 8) + ": ";
+    return start + line(task.request(), MAX_TITLE - start.length());
   }
 
   /**
@@ -48,7 +52,8 @@ final class TaskReport {
     StringBuilder text = new StringBuilder("Completed: ").append(line(ending)).append(".\n");
 
     text.append("\n## Request\n\n");
-    task.request().lines().forEach(row -> text.append("> ").append(row).append('\n'));
+    // Before the quote marks: they would stand between the name of a secret and its value.
+    redacted(task.request()).lines().forEach(row -> text.append("> ").append(row).append('\n'));
 
     text.append("\n## Steps\n\n");
     for (StepInfo step : execution.steps()) {
@@ -107,7 +112,8 @@ final class TaskReport {
               .append(line(operation.comment()))
               .append("\"\n"));
     }
-    return SecretRedactor.redact(text.toString()).text();
+    // A second look, at what only the whole text shows. Each part was redacted before it was cut.
+    return redacted(text.toString());
   }
 
   /**
@@ -149,8 +155,27 @@ final class TaskReport {
   }
 
   private static String line(String text) {
-    return text == null
-        ? ""
-        : TaskText.truncate(String.join(" ", text.strip().split("\\s+")), MAX_LINE);
+    return line(text, MAX_LINE);
+  }
+
+  /**
+   * One line of text that the user or a model wrote. The order matters: the secrets go first, out
+   * of the text as it was written, because half a value is no longer one the rules know.
+   */
+  private static String line(String text, int max) {
+    if (text == null) {
+      return "";
+    }
+    String line = String.join(" ", redacted(text).strip().split("\\s+"));
+    String cut = TaskText.truncate(line, max);
+    int mark = line.lastIndexOf(SecretRedactor.PLACEHOLDER, cut.length() - 1);
+    if (mark >= 0 && mark + SecretRedactor.PLACEHOLDER.length() > cut.length()) {
+      cut = cut.substring(0, mark); // Not half a placeholder either.
+    }
+    return cut.stripTrailing();
+  }
+
+  private static String redacted(String text) {
+    return SecretRedactor.redact(text).text();
   }
 }

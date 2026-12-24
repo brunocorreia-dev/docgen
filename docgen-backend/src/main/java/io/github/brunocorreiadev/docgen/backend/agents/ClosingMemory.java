@@ -151,7 +151,8 @@ class ClosingMemory {
     records.note(taskId, LogLevel.WARN, what + AgentFailure.of(e).getMessage());
   }
 
+  /** Redacted before it is cut: half a secret is no longer one the rules know. */
   private static String redacted(String text) {
-    return SecretRedactor.redact(TaskText.clean(text, 10_000)).text();
+    return TaskText.clean(SecretRedactor.redact(text).text(), 10_000);
   }
 }
