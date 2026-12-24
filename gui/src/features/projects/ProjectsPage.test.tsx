@@ -117,4 +117,26 @@ describe('Projects feature', () => {
     expect(await screen.findByText(/has active tasks/i)).toBeInTheDocument();
     expect(screen.getByText(/code: task_active/i)).toBeInTheDocument();
   });
+
+  it('displays read-only declared project commands with CLI-only notice and zero write controls', async () => {
+    renderProjectsApp('/projects/proj-docgen-core');
+
+    const main = screen.getByRole('main');
+    expect(await within(main).findByRole('heading', { name: 'docgen-core', level: 1 })).toBeInTheDocument();
+
+    const commandsList = await within(main).findByRole('list', {
+      name: /declared project commands/i,
+    });
+    expect(within(commandsList).getByText('./mvnw -q test')).toBeInTheDocument();
+    expect(within(commandsList).getByText('VERIFICATION')).toBeInTheDocument();
+    expect(within(commandsList).getByText('REQUIRES APPROVAL')).toBeInTheDocument();
+    expect(within(main).getByText('COMMANDS ENABLED')).toBeInTheDocument();
+    expect(within(main).getByText(/403 TOKEN_REQUIRED/i)).toBeInTheDocument();
+
+    // Ensure strictly zero write buttons exist inside the Declared Commands panel
+    const commandsSection = commandsList.closest('section');
+    expect(commandsSection).not.toBeNull();
+    expect(within(commandsSection!).queryAllByRole('button')).toHaveLength(0);
+    expect(within(commandsSection!).queryAllByRole('textbox')).toHaveLength(0);
+  });
 });

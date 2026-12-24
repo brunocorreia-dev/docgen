@@ -318,6 +318,10 @@ test.describe('DocGen GUI strict live production bundle (OpenAPI 0.5.0-draft)', 
       await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
     });
 
+    await page.route(`**/api/v1/tasks/${taskId}/operations`, async (route) => {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+    });
+
     await page.route(`**/api/v1/tasks/${taskId}/operations/3`, async (route) => {
       await route.fulfill({
         status: 200,
@@ -440,5 +444,320 @@ test.describe('DocGen GUI strict live production bundle (OpenAPI 0.5.0-draft)', 
     await expect(page).toHaveURL(new RegExp(`/tasks/${taskId}/reviews/1$`));
     await expect(page.getByText('Model Finding (MODEL)')).toBeVisible();
     await expect(page.getByText('DocGen Rule (DOCGEN)')).toBeVisible();
+  });
+
+  test('loads Executions via per-task /tasks/{id}/executions (never legacy /api/v1/executions), read-only project commands, and AI analyses in production bundle', async ({
+    page,
+  }) => {
+    const executionId = 'e2222222-3333-4444-8555-666677778888';
+    const analysisId = 'a2222222-3333-4444-8555-666677778888';
+    let legacyExecutionsCalled = false;
+
+    await page.route('**/api/v1/events**', async (route) => {
+      await route.fulfill({
+        status: 200,
+        headers: { 'Content-Type': 'text/event-stream; charset=utf-8' },
+        body: ': keep-alive\n\n',
+      });
+    });
+
+    await page.route('**/api/v1/executions', async (route) => {
+      legacyExecutionsCalled = true;
+      await route.fulfill({ status: 404, body: '{}' });
+    });
+
+    await page.route('**/api/v1/projects', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          items: [
+            {
+              id: PROJECT_ID,
+              name: 'docgen',
+              repositoryPath: '/home/ana/code/docgen',
+              repositoryWriteAllowed: false,
+              createdAt: '2026-12-18T10:15:00Z',
+              updatedAt: '2026-12-18T10:15:00Z',
+            },
+          ],
+          nextCursor: null,
+        }),
+      });
+    });
+
+    await page.route(`**/api/v1/projects/${PROJECT_ID}`, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          id: PROJECT_ID,
+          name: 'docgen',
+          repositoryPath: '/home/ana/code/docgen',
+          repositoryWriteAllowed: false,
+          createdAt: '2026-12-18T10:15:00Z',
+          updatedAt: '2026-12-18T10:15:00Z',
+        }),
+      });
+    });
+
+    await page.route(`**/api/v1/projects/${PROJECT_ID}/inspection`, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          projectId: PROJECT_ID,
+          repositoryStatus: 'AVAILABLE',
+          includedFiles: 25,
+          includedBytes: 128000,
+          truncated: false,
+          excluded: { total: 1, byReason: { SENSITIVE_FILE: 1 } },
+          extensions: [{ extension: 'java', files: 20 }],
+          inspectedAt: '2026-12-24T12:00:00Z',
+        }),
+      });
+    });
+
+    await page.route(`**/api/v1/projects/${PROJECT_ID}/commands`, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          enabled: true,
+          commands: [
+            {
+              name: 'test',
+              line: ['./mvnw', '-q', 'test'],
+              timeoutSeconds: 300,
+              verification: true,
+              preapproved: true,
+              createdAt: '2026-12-20T10:00:00Z',
+              updatedAt: '2026-12-24T12:00:00Z',
+            },
+          ],
+        }),
+      });
+    });
+
+    await page.route('**/api/v1/system/status', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          overall: 'UP',
+          components: [{ name: 'database', state: 'UP', detail: null }],
+          projects: 1,
+          activeTasks: 0,
+          checkedAt: '2026-12-24T12:00:00Z',
+        }),
+      });
+    });
+
+    await page.route('**/api/v1/system/version', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          application: '0.7.0',
+          apiContract: '0.7.0-draft',
+          engineContract: '1',
+        }),
+      });
+    });
+
+    await page.route(`**/api/v1/projects/${PROJECT_ID}/architecture**`, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          projectId: PROJECT_ID,
+          generatedAt: '2026-12-24T12:00:00Z',
+          stale: false,
+          truncated: false,
+          files: 25,
+          bytes: 128000,
+          languages: [{ name: 'Java', files: 20, bytes: 100000 }],
+          technologies: [{ name: 'Java', evidence: ['pom.xml'] }],
+          modules: [],
+          entryPoints: [],
+          documentation: [],
+          analysis: null,
+        }),
+      });
+    });
+
+    const completedAnalysis = {
+      id: analysisId,
+      projectId: PROJECT_ID,
+      model: 'qwen3:8b',
+      state: 'SUCCEEDED',
+      progress: null,
+      failure: null,
+      createdAt: '2026-12-24T12:00:00Z',
+      startedAt: '2026-12-24T12:00:01Z',
+      finishedAt: '2026-12-24T12:00:45Z',
+      report: {
+        id: 'rep-e2e-1',
+        projectId: PROJECT_ID,
+        operationId: 'op-an-e2e-1',
+        createdAt: '2026-12-24T12:00:45Z',
+        model: 'qwen3:8b',
+        promptVersion: '2',
+        narrative: {
+          summary: 'Clean modular DocGen architecture.',
+          architecture: 'Local HTTP/SSE backend with strict privacy boundaries.',
+          components: [],
+          observations: [],
+        },
+        facts: { languages: [], manifests: [], technologies: [] },
+        analyzedFiles: ['pom.xml'],
+        chunks: 1,
+        context: {
+          included: [{ path: 'pom.xml', bytes: 1400, redactions: 0 }],
+          excluded: [{ path: '.env', reason: 'SENSITIVE_FILE' }],
+          bytes: 1400,
+          truncated: false,
+          redactions: 1,
+        },
+      },
+    };
+
+    await page.route(`**/api/v1/projects/${PROJECT_ID}/analyses`, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify([{ ...completedAnalysis, report: null }]),
+      });
+    });
+
+    await page.route(`**/api/v1/projects/${PROJECT_ID}/analyses/${analysisId}`, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(completedAnalysis),
+      });
+    });
+
+    const taskItem = {
+      id: TASK_ID,
+      projectId: PROJECT_ID,
+      request: 'Implement JWT authentication',
+      model: 'qwen3:8b',
+      state: 'COMPLETED',
+      pendingApproval: null,
+      progress: { completedSteps: 1, totalSteps: 1, currentStep: null },
+      failure: null,
+      createdAt: '2026-12-24T11:50:00Z',
+      updatedAt: '2026-12-24T12:05:00Z',
+    };
+
+    const executionPayload = {
+      id: executionId,
+      taskId: TASK_ID,
+      number: 1,
+      planVersion: 2,
+      state: 'SUCCEEDED',
+      startedAt: '2026-12-24T12:00:00Z',
+      finishedAt: '2026-12-24T12:02:00Z',
+      steps: [
+        {
+          index: 1,
+          origin: 'DOCUMENTATION',
+          title: 'Update auth docs',
+          description: null,
+          files: ['docs/auth.md'],
+          state: 'SUCCEEDED',
+          startedAt: '2026-12-24T12:00:01Z',
+          finishedAt: '2026-12-24T12:02:00Z',
+          summary: 'Documented auth headers',
+        },
+      ],
+    };
+
+    await page.route('**/api/v1/tasks', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ items: [taskItem], nextCursor: null }),
+      });
+    });
+
+    await page.route(`**/api/v1/tasks/${TASK_ID}`, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(taskItem),
+      });
+    });
+
+    await page.route(`**/api/v1/tasks/${TASK_ID}/executions`, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify([executionPayload]),
+      });
+    });
+
+    await page.route(`**/api/v1/executions/${executionId}`, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(executionPayload),
+      });
+    });
+
+    await page.route(`**/api/v1/executions/${executionId}/log**`, async (route) => {
+      const url = new URL(route.request().url());
+      const after = Number(url.searchParams.get('after') ?? '0');
+      const lines =
+        after >= 1
+          ? [
+              {
+                sequence: 2,
+                level: 'INFO',
+                message: 'Cursor-fetched newer log line',
+                at: '2026-12-24T12:01:55Z',
+              },
+            ]
+          : [
+              {
+                sequence: 1,
+                level: 'INFO',
+                message: 'Initial execution log line',
+                at: '2026-12-24T12:00:01Z',
+              },
+            ];
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(lines),
+      });
+    });
+
+    // 1. Executions list & detail
+    await page.goto(`${LIVE_ORIGIN}/executions`);
+    await expect(page.getByText('Run #1', { exact: true })).toBeVisible();
+    await expect(page.getByText('Plan v2', { exact: true })).toBeVisible();
+    expect(legacyExecutionsCalled).toBe(false);
+
+    await page.getByRole('link', { name: executionId }).click();
+    await expect(page.getByText('DOCUMENTATION', { exact: true })).toBeVisible();
+    await expect(page.getByText('docs/auth.md', { exact: true })).toBeVisible();
+    await expect(page.getByText('Initial execution log line')).toBeVisible();
+
+    await page.getByRole('button', { name: /fetch newer logs/i }).click();
+    await expect(page.getByText('Cursor-fetched newer log line')).toBeVisible();
+
+    // 2. Project read-only declared commands
+    await page.goto(`${LIVE_ORIGIN}/projects/${PROJECT_ID}`);
+    await expect(page.getByText('Declared Commands (Read-Only)')).toBeVisible();
+    await expect(page.getByText('./mvnw -q test')).toBeVisible();
+    await expect(page.getByText('403 TOKEN_REQUIRED')).toBeVisible();
+
+    // 3. Architecture AI Analyses + Context & Privacy Audit
+    await page.goto(`${LIVE_ORIGIN}/architecture`);
+    await expect(page.getByText('Model Context & Privacy Audit')).toBeVisible();
+    await expect(page.getByText('.env (SENSITIVE_FILE)')).toBeVisible();
+    await expect(page.getByText('1 redaction(s)')).toBeVisible();
   });
 });

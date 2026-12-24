@@ -183,4 +183,111 @@ describe('Executions feature', () => {
     });
     expect(await within(main).findByRole('button', { name: /reconnect sse/i })).toBeInTheDocument();
   });
+
+  it('displays 0.7.0-draft Run #N, Plan vM, step origins/files, sequence numbers, and fetches newer logs via ?after= cursor', async () => {
+    const user = userEvent.setup();
+    const liveExecution = {
+      ...structuredClone(DEMO_EXECUTION_DETAILS['EXE-109']!),
+      id: 'exec-v07',
+      number: 3,
+      planVersion: 2,
+      steps: [
+        {
+          id: 'step-1',
+          order: 1,
+          origin: 'DOCUMENTATION' as const,
+          title: 'Update API docs',
+          files: ['docs/api.md'],
+          status: 'COMPLETED' as const,
+          startedAt: '2026-12-24T12:00:00Z',
+          finishedAt: '2026-12-24T12:00:10Z',
+          durationMs: 10_000,
+          detail: 'Documented new endpoint',
+        },
+        {
+          id: 'step-2',
+          order: 2,
+          origin: 'CORRECTION' as const,
+          title: 'Fix failing verification test',
+          files: ['src/test/ApiTest.java'],
+          status: 'COMPLETED' as const,
+          startedAt: '2026-12-24T12:00:11Z',
+          finishedAt: '2026-12-24T12:00:25Z',
+          durationMs: 14_000,
+          detail: 'Updated test fixture',
+        },
+      ],
+      logs: [
+        {
+          id: 'exec-v07-log-1',
+          sequence: 1,
+          timestamp: '2026-12-24T12:00:00Z',
+          level: 'INFO' as const,
+          source: 'Execution',
+          message: 'Initial execution log entry',
+        },
+        {
+          id: 'exec-v07-log-2',
+          sequence: 2,
+          timestamp: '2026-12-24T12:00:10Z',
+          level: 'INFO' as const,
+          source: 'Execution',
+          message: 'Documentation step completed',
+        },
+      ],
+    };
+
+    const getExecutionLog = vi.fn().mockResolvedValue({
+      data: [
+        {
+          id: 'exec-v07-log-3',
+          sequence: 3,
+          timestamp: '2026-12-24T12:00:25Z',
+          level: 'WARN' as const,
+          source: 'Execution',
+          message: 'Incremental log entry fetched via cursor',
+        },
+      ],
+      source: 'live' as const,
+    });
+
+    const liveClient = createStubLiveClient({
+      getExecution: vi.fn().mockResolvedValue({ data: liveExecution, source: 'live' }),
+      getExecutionLog,
+    });
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    render(
+      <AppProviders apiClient={liveClient} queryClient={queryClient} enableRealtime={false}>
+        <MemoryRouter initialEntries={['/executions/exec-v07']}>
+          <AppRoutes />
+        </MemoryRouter>
+      </AppProviders>,
+    );
+
+    const main = screen.getByRole('main');
+    expect(
+      await within(main).findByRole('heading', { name: 'Execution exec-v07', level: 1 }),
+    ).toBeInTheDocument();
+    expect(within(main).getByText('Run #3')).toBeInTheDocument();
+    expect(within(main).getByText('Plan v2')).toBeInTheDocument();
+    expect(within(main).getByText('DOCUMENTATION')).toBeInTheDocument();
+    expect(within(main).getByText('CORRECTION')).toBeInTheDocument();
+    expect(within(main).getByText('docs/api.md')).toBeInTheDocument();
+    expect(within(main).getByText('src/test/ApiTest.java')).toBeInTheDocument();
+    expect(within(main).getAllByText('#2').length).toBeGreaterThanOrEqual(1);
+
+    await user.click(within(main).getByRole('button', { name: /fetch newer logs/i }));
+
+    await waitFor(() => {
+      expect(getExecutionLog).toHaveBeenCalledWith('exec-v07', { after: 2, limit: 200 });
+    });
+    expect(
+      await within(main).findByText('Incremental log entry fetched via cursor'),
+    ).toBeInTheDocument();
+    expect(within(main).getByText('#3')).toBeInTheDocument();
+  });
 });
