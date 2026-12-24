@@ -387,6 +387,9 @@ no meio da execução e retomada.
 
 ### B8 — Serviços Python
 
+**Em planejamento.** O [plano de avaliação](b8-evaluation-plan.md) (D-50, proposta) divide a fase em três
+entregas: medir (B8.1), melhorar (B8.2) e expor modelos e configurações na API (B8.3).
+
 | Tarefa | Entrega |
 |---|---|
 | B8-T1 | Revisão das pipelines `/v1/agents/<papel>/step`, que nascem na B7 com cada agente (D-47): prompts ajustados com modelos reais. |

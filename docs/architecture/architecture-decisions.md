@@ -3,7 +3,7 @@
 | Campo | Valor |
 |---|---|
 | Documento | Decisões propostas para o backend CLI-first |
-| Status | **Decidido** — D-28 a D-43 aprovadas pelo autor em 2026-12-19, sem alterações. D-44 aceita como recomendada em 2026-12-19. D-45 é decisão de implementação da B5 (2026-12-21); D-46, da B6 (2026-12-22); D-47, da B7 (2026-12-22) |
+| Status | **Decidido** — D-28 a D-43 aprovadas pelo autor em 2026-12-19, sem alterações. D-44 aceita como recomendada em 2026-12-19. D-45 é decisão de implementação da B5 (2026-12-21); D-46, da B6 (2026-12-22); D-47 a D-49, da B7 (2026-12-22). **D-50, da B8, é uma proposta e aguarda o autor** |
 | Data | 2026-12-19 |
 | Relacionados | [Arquitetura de destino](target-architecture.md), [Decisões pendentes da v0.1](../arquitetura/decisoes-pendentes.md), [ADRs](../adr/README.md), [Plano de migração](../implementation/migration-plan.md) |
 
@@ -41,6 +41,7 @@ Este documento continua a numeração do [registro de decisões](../arquitetura/
 | [D-47](#d-47) | Laço dos agentes e Planner | Passo único e sem estado na engine; ferramentas só de leitura com um argumento; Orchestrator reage às decisões do usuário; contexto refeito, não guardado | Não (detalha D-37, D-38 e D-42) | Fase B7 | **Decisão de implementação (2026-12-22)** |
 | [D-48](#d-48) | Execução de um plano e comandos | Edições por trecho; uma aprovação por operação, remoção à parte; aplicação tudo ou nada; comandos declarados só pela CLI; replanejar como saída do conflito | Não (detalha D-35, D-36 e D-42) | Fase B7 | **Decisão de implementação (2026-12-22)** |
 | [D-49](#d-49) | Revisão, correção, documentação e memória | Correção e documentação viram etapas próprias; corrigir pede aprovação; veredito calculado pelo Java; agente auxiliar que falha não derruba a tarefa; relatório determinístico, notas só como proposta | Não (detalha D-37, D-38, D-45 e D-48) | Fase B7.3 | **Decisão de implementação (2026-12-22)** |
+| [D-50](#d-50) | Avaliação com modelos reais | Medir antes de mudar prompts; sucesso = testes ocultos passam; casos reservados; aprovação automática só no avaliador, em contêiner | Não (detalha D-47) | Fase B8 | **Proposta (2026-12-24)** |
 
 ---
 
@@ -737,6 +738,30 @@ Este documento continua a numeração do [registro de decisões](../arquitetura/
   lembrar). Num computador lento isso é perceptível, e vai ser medido na B8.
 - **Situação:** decisão de implementação da B7.3 (2026-12-22), dentro das decisões aprovadas D-37, D-38,
   D-45 e D-48. Pode ser revista no PR da B7.3.
+
+### D-50
+**Avaliação com modelos reais (B8)**
+
+- **Contexto:** até a B7, só o provedor falso rodou. Um piloto em 2026-12-24 mostrou um plano válido pelo
+  esquema e inútil, uma alteração correta e uma tarefa perdida por formato. A B8-T4 previa medir a "taxa de
+  planos válidos", que não diria se o DocGen resolve o que foi pedido.
+- **Proposta:** o [plano de avaliação](../implementation/b8-evaluation-plan.md). Em resumo:
+  1. **Três entregas:** medir (B8.1), melhorar (B8.2) e expor na API (B8.3). Nenhum prompt muda antes da
+     linha de base.
+  2. **Métrica principal: tarefa certa.** Testes ocultos passam, nada fora do permitido mudou e ninguém
+     corrigiu. As métricas por agente explicam onde falhou.
+  3. **Casos reservados,** que não servem para ajustar prompts, e critérios de recomendação fixados antes
+     de medir.
+  4. **A aprovação automática fica no avaliador,** que só roda em contêiner descartável, com repositórios
+     próprios. O produto não ganha um modo sem aprovação.
+- **O que foi avaliado e não escolhido:**
+  - Um modelo maior como juiz: erra junto com o avaliado, e os testes ocultos respondem melhor.
+  - Um benchmark público, como o SWE-bench: os repositórios são grandes demais para modelos locais em CPU,
+    e os modelos podem já ter visto as soluções.
+  - Avaliar só as rotas da engine: mais barato, mas não mede o que o usuário recebe.
+- **Custo:** horas de CPU por modelo, e casos que precisam ser mantidos. Com 12 tarefas, só diferenças
+  grandes entre modelos aparecem.
+- **Situação:** proposta, aguarda a decisão do autor.
 
 ---
 
