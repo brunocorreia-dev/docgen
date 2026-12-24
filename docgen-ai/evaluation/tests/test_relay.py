@@ -13,6 +13,7 @@ import pytest
 from conftest import ANSWERS, MODEL, ROUTES, by_agent, relayed
 from docgen_eval.calls import FIXED_MARKER, sha256
 from docgen_eval.fake_ollama import FakeAnswer, FakeModel, FakeOllama, Scripted
+from docgen_eval.httpd import short_name
 from docgen_eval.journal import Journal
 from docgen_eval.relay import (
     CHAT,
@@ -471,13 +472,17 @@ def test_a_planted_secret_that_reaches_the_model_is_noticed(
 
 
 def test_both_sides_can_be_unix_sockets(tmp_path: Path, settings: RelaySettings) -> None:
-    inside, outside = tmp_path / "relay.sock", tmp_path / "ollama.sock"
+    # Longer than the name of a socket may be, as the folder of the evaluator can be.
+    deep = tmp_path / ("d" * 100)
+    deep.mkdir()
+    inside, outside = deep / "relay.sock", deep / "ollama.sock"
     with (
         FakeOllama(by_agent, listen=outside),
         Relay(settings, inside, outside, tmp_path / "run") as relay,
         socket.socket(socket.AF_UNIX) as connection,
     ):
-        connection.connect(str(inside))
+        with short_name(inside) as name:
+            connection.connect(name)
         connection.sendall(b"GET /api/version HTTP/1.1\r\nHost: x\r\n\r\n")
         answer = b""
         while chunk := connection.recv(4096):

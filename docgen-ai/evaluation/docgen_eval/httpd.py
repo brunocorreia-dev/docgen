@@ -2,6 +2,7 @@
 
 import contextlib
 import json
+import os
 import socket
 import socketserver
 import threading
@@ -16,6 +17,17 @@ MAX_REQUEST = 8 * 1024 * 1024
 
 type Address = tuple[str, int] | Path
 """A port on loopback, or a Unix socket."""
+
+
+@contextlib.contextmanager
+def short_name(path: Path) -> Iterator[str]:
+    """Another name for a Unix socket: the system refuses one longer than 107 bytes, and the
+    folder of the evaluator may be anywhere."""
+    folder = os.open(path.parent, os.O_PATH | os.O_DIRECTORY)
+    try:
+        yield f"/proc/self/fd/{folder}/{path.name}"
+    finally:
+        os.close(folder)
 
 
 class RefusedError(Exception):
@@ -121,7 +133,8 @@ class LocalServer:
         self._lock = threading.Lock()
         self._open: set[socket.socket] = set()
         if isinstance(listen, Path):
-            self._server: _TcpServer | _UnixServer = _UnixServer(str(listen), Client)
+            with short_name(listen) as name:
+                self._server: _TcpServer | _UnixServer = _UnixServer(name, Client)
         elif listen[0] == LOOPBACK:
             self._server = _TcpServer(listen, Client)
         else:

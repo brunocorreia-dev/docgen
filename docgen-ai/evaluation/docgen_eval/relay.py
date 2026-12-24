@@ -45,6 +45,7 @@ from docgen_eval.httpd import (
     LocalServer,
     RefusedError,
     cut,
+    short_name,
 )
 from docgen_eval.journal import Journal, private_folder, write_private
 
@@ -217,7 +218,8 @@ class _UnixConnection(http.client.HTTPConnection):
     def connect(self) -> None:
         self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.sock.settimeout(self.timeout)
-        self.sock.connect(str(self._path))
+        with short_name(self._path) as name:
+            self.sock.connect(name)
 
 
 class Relay:
