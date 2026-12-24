@@ -387,9 +387,9 @@ no meio da execução e retomada.
 
 ### B8 — Serviços Python
 
-**Em planejamento.** O [plano de avaliação](b8-evaluation-plan.md) (D-50, proposta) divide a fase em três
-entregas: medir (B8.1), melhorar (B8.2) e expor modelos e configurações na API (B8.3). Os critérios de cada
-uma estão na [seção 3](b8-evaluation-plan.md#3-entregas) do plano. Nenhuma começa antes da aprovação do autor.
+**Em andamento, na B8.1.** O [plano de avaliação](b8-evaluation-plan.md) (D-50, aprovado em 2026-12-24) divide a
+fase em três entregas: medir (B8.1), melhorar (B8.2) e expor modelos e configurações na API (B8.3). Os
+critérios de cada uma estão na [seção 3](b8-evaluation-plan.md#3-entregas) do plano.
 
 | Tarefa | Entrega |
 |---|---|
