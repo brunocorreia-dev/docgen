@@ -100,8 +100,9 @@ class TaskWorkflowTest {
   }
 
   @Test
-  void tooManyCorrectionRoundsFailTheTaskForGood() {
+  void tooManyCorrectionRoundsStopTheTaskUntilTheUserAsksForMore() {
     UUID task = executing();
+    workflow.checkpoint(task, new CheckpointDraft("step-1", 1, Map.of(), Map.of()));
     for (int round = 1; round <= 2; round++) {
       workflow.advance(task, TaskState.VALIDATING, "tests");
       assertThat(workflow.advance(task, TaskState.EXECUTING, "fix " + round).state())
@@ -116,10 +117,25 @@ class TaskWorkflowTest {
     assertThat(failed.failure())
         .isEqualTo(
             new TaskInfo.Failure(
-                TaskWorkflow.ITERATION_LIMIT, "more than 2 correction rounds", false));
-    refused(() -> tasks.resume(task), Reason.INVALID_STATE);
+                TaskWorkflow.ITERATION_LIMIT, "more than 2 correction rounds", true));
     assertThat(tasks.transitions(task).getLast().actor()).isEqualTo(Actor.SYSTEM);
     assertThat(actions(task)).endsWith("TASK_FAILED");
+
+    assertThat(tasks.resume(task).state()).isEqualTo(TaskState.EXECUTING);
+    assertThat(workflow.correctionsLeft(task)).as("a resume is no way around it").isZero();
+    workflow.fail(task, TaskWorkflow.VALIDATION_FAILED, "tests", true, Actor.SYSTEM);
+    assertThat(tasks.debug(task).state()).isEqualTo(TaskState.EXECUTING);
+    assertThat(workflow.correctionsLeft(task)).as("the user asked for more").isEqualTo(2);
+    assertThat(actions(task)).endsWith("TASK_DEBUGGED", "TASK_RESUMED");
+  }
+
+  @Test
+  void onlyATaskWithAFailedVerificationIsDebugged() {
+    UUID task = executing();
+    refused(() -> tasks.debug(task), Reason.INVALID_STATE);
+    workflow.fail(task, "ENGINE_UNAVAILABLE", "down", true, Actor.SYSTEM);
+    refused(() -> tasks.debug(task), Reason.INVALID_STATE);
+    assertThat(tasks.get(task).state()).isEqualTo(TaskState.FAILED);
   }
 
   @Test

@@ -6,6 +6,9 @@ public final class AgentHints {
   public static final String MODEL_NOT_CHOSEN =
       "Pass one with --model <name>; 'ollama list' shows the models you have.";
 
+  public static final String ANALYSIS_RUNNING =
+      "Wait for it to end; 'docgen architecture' shows the latest analysis.";
+
   public static final String WRITE_NOT_ALLOWED =
       "Allow it with 'docgen project allow-writes <project>'. Every change is still shown and asked"
           + " before it is written.";

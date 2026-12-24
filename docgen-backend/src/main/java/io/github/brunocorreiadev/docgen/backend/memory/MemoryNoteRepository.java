@@ -20,6 +20,13 @@ interface MemoryNoteRepository extends JpaRepository<MemoryNote, UUID> {
 
   List<MemoryNote> findByRevisionOf(UUID revisionOf);
 
+  List<MemoryNote> findByTitleKeyAndProjectId(String titleKey, UUID projectId);
+
+  List<MemoryNote> findByTaskIdAndOrigin(UUID taskId, NoteOrigin origin);
+
+  List<MemoryNote> findByTaskIdAndOriginAndCategory(
+      UUID taskId, NoteOrigin origin, MemoryCategory category);
+
   /** Notes with the natural key of D-45 (category, project, folded title). */
   List<MemoryNote> findByTitleKeyAndCategory(String titleKey, MemoryCategory category);
 }

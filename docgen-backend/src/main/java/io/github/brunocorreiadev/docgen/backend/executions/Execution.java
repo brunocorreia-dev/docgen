@@ -66,6 +66,11 @@ class Execution {
     verificationFrom = number;
   }
 
+  /** The files are about to change again: what was verified no longer says anything. */
+  void forgetVerifications() {
+    verificationFrom = null;
+  }
+
   Integer verificationFrom() {
     return verificationFrom;
   }

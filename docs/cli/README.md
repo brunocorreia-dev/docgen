@@ -42,6 +42,8 @@ para a API sem mudar o mapeamento.
 | `docgen operation show <tarefa> <número>` | O diff de cada arquivo, ou o comando e a saída dele | Sim | Não |
 | `docgen operation approve <tarefa> <número>` | Aprova a operação que você leu e acompanha até a próxima decisão | Sim | Sim |
 | `docgen operation reject <tarefa> <número> --comment=<texto>` | Recusa a operação e acompanha até a próxima decisão | Sim | Sim |
+| `docgen review <tarefa> [--again]` | A última revisão do que a tarefa mudou. Sem nenhuma, ou com `--again`, pede outra (seção 13.2) | Sim | Só para pedir outra |
+| `docgen debug <tarefa>` | Procura de novo por que as verificações falham e propõe uma correção (seção 13.1) | Sim | Sim |
 | `docgen agent list` | Os agentes, o que cada um faz e o que pode usar | Sim | Não |
 | `docgen agent status` | Em que tarefa cada agente está trabalhando | Sim | Não |
 | `docgen memory status` | Vault conectado, notas ativas e propostas esperando aprovação, e onde as notas ficam | Sim | Não |
@@ -64,7 +66,7 @@ pasta atual.
 8 primeiros). Um começo que serve para mais de uma tarefa é recusado com o código 2 e a lista das
 candidatas. Só letras de `a` a `f`, dígitos e hífen são aceitos. `<nota>` segue as mesmas regras.
 
-Os outros comandos da visão (`review`, `debug`, `ui`) só aparecem na ajuda quando funcionarem. A fase de cada um está no
+O comando `ui`, da visão, só aparece na ajuda quando funcionar. A fase dele está no
 [roadmap](../implementation/backend-roadmap.md).
 
 `docgen help <comando>` ou `docgen <comando> --help` mostra as opções de cada comando.
@@ -201,8 +203,7 @@ contrato.
 `analyze` devolve o relatório: `narrative` (resumo, arquitetura, componentes, observações), `facts`
 (linguagens, manifestos, tecnologias), `analyzedFiles` e `context`. `context.included` traz `path`,
 `bytes` e `redactions` de cada arquivo enviado ao modelo, e `context.excluded` traz `path` e
-`reason` de cada arquivo deixado de fora. **Este formato é provisório:** o relatório completo entra no
-contrato quando a API puder iniciar uma análise (fase B7), e pode mudar até lá.
+`reason` de cada arquivo deixado de fora. É o schema `AnalysisReport` do contrato.
 
 `architecture` devolve o schema `Architecture`, com o resumo da última análise em `analysis` (`null`
 se não houve nenhuma); com `--dependencies`, o schema `DependencyList`. `project search` devolve
@@ -262,7 +263,8 @@ Os comandos `memory` devolvem os schemas da tag Memory do contrato:
 ## 4. Engine e modelo
 
 `status`, `init`, `analyze` e `architecture --summary` iniciam a engine Python (`docgen-ai`) e a
-encerram quando o comando termina. Nenhum processo fica rodando depois.
+encerram quando o comando termina. Nenhum processo fica rodando depois. Com um `docgen serve` ligado,
+quem inicia e encerra a engine é o servidor.
 
 - **Instalado:** a engine vem no pacote e é encontrada sozinha.
 - **A partir do código:** aponte para o ambiente do `uv`, como no
@@ -286,6 +288,8 @@ terminar em 15 segundos, o DocGen fecha mesmo assim.
 Detalhes que valem para scripts:
 
 - A engine ignora o `SIGINT` do terminal: quem a encerra é o Java, na ordem certa.
+- Com um `docgen serve` ligado, `Ctrl+C` em `analyze`, `architecture --summary` e `review` só deixa de
+  esperar: o servidor continua o trabalho, e o resultado fica guardado.
 - Em `plan "<pedido>"`, `plan reject`, `task resume`, `execute`, `operation approve` e `operation
   reject`, `Ctrl+C` não perde o pedido (seção 12).
 - Numa pergunta, `Ctrl+C` encerra na hora e não conta como resposta: nada é aprovado nem recusado.
@@ -299,10 +303,9 @@ Detalhes que valem para scripts:
 
 - Só um processo abre o banco por vez. Se o aplicativo desktop ou outro comando `docgen` estiver
   usando a mesma pasta de dados, o comando sai com 4 (`INSTANCE_BUSY`). Se quem está usando é um
-  `docgen serve`, os comandos de projeto, tarefa, plano, agente e memória e o `status` enviam o trabalho para ele
-  (seção 9.1). Os que precisam abrir o banco no próprio processo (`init`, `analyze`,
-  `architecture --summary`, outro `serve`) saem com 4 (`SERVER_RUNNING`), e a mensagem diz o endereço
-  e o PID do servidor.
+  `docgen serve`, os outros comandos enviam o trabalho para ele (seção 9.1). Os que precisam abrir o
+  banco no próprio processo (`init` e outro `serve`) saem com 4 (`SERVER_RUNNING`), e a mensagem diz o
+  endereço e o PID do servidor.
 - A pasta de dados é a mesma do aplicativo desktop (veja a
   [seção 6 da instalação](../usuario/instalacao.md)). `--data-dir` ou `DOCGEN_DATA_DIR` escolhem outra.
 - O log fica em `<pasta de dados>/logs/docgen.log`. Segredos são mascarados antes de chegar ao log (ameaça T-09).
@@ -371,7 +374,7 @@ costuma ser mais rápido que esse contêiner, mas isso ainda não foi medido.
 ```text
 $ docgen serve
 DocGen server running at http://127.0.0.1:7311
-API:           http://127.0.0.1:7311/api/v1 (contract 0.6.0-draft)
+API:           http://127.0.0.1:7311/api/v1 (contract 0.7.0-draft)
 PID:           48213
 Data:          /home/ana/.local/share/docgen
 Log:           /home/ana/.local/share/docgen/logs/docgen.log
@@ -396,7 +399,7 @@ Press Ctrl+C to stop it.
   pronto, e nada mais na saída padrão. Um script pode ler essa linha e seguir:
 
   ```json
-  {"url":"http://127.0.0.1:7311","port":7311,"pid":48213,"dataDirectory":"/home/ana/.local/share/docgen","version":"0.1.0","apiContract":"0.6.0-draft"}
+  {"url":"http://127.0.0.1:7311","port":7311,"pid":48213,"dataDirectory":"/home/ana/.local/share/docgen","version":"0.1.0","apiContract":"0.7.0-draft"}
   ```
 
 - O log da API (requisições recusadas, falhas) vai para o mesmo `logs/docgen.log`; o terminal só
@@ -430,9 +433,10 @@ Com um `docgen serve` rodando na mesma pasta de dados, os comandos `project`, `a
   pedido em `Retry-After` (no máximo 5 segundos) e tenta mais uma vez.
 - **Rede.** A CLI ignora configurações de proxy para falar com o servidor local e nunca segue um
   redirecionamento: o token só vai para o endereço do arquivo de descoberta.
-- `init`, `analyze` e `architecture --summary` ainda precisam do banco no próprio processo e, com o
-  servidor ligado, saem com 4 (`SERVER_RUNNING`). A análise pelo servidor ainda não existe; está
-  prevista para a B7.3.
+- `init` prepara a pasta de dados, o que um servidor ligado já fez: com ele, sai com 4
+  (`SERVER_RUNNING`).
+- **Uma análise por projeto de cada vez.** Se o servidor já está analisando o projeto, `analyze` sai com
+  4 (`INVALID_STATE`).
 
 ## 10. Memória (`docgen memory`)
 
@@ -514,8 +518,7 @@ docgen architecture
   número diz que o build pode acrescentar outras (comum em Gradle). `--dependencies` lista todas, com
   versão e escopo. Só entram as declaradas: descobrir as transitivas exigiria executar o build.
 - **Resumo com IA:** o comando mostra a última análise do `docgen analyze`, com a data e o modelo.
-  `--summary` roda uma análise nova antes; precisa da engine e do Ollama, e não funciona com um
-  `docgen serve` ligado (seção 6).
+  `--summary` roda uma análise nova antes; precisa da engine e do Ollama.
 - As tabelas mostram as 30 primeiras linhas; `-o json` traz tudo.
 
 `docgen project search` responde "que partes do código interessam a este pedido?", com a mesma busca
@@ -589,7 +592,7 @@ Para cada etapa ele propõe as alterações, o comando mostra o diff e pergunta:
 
 ```text
 Operation 1 of task 4f0c8a1e: change 1 file (WAITING_APPROVAL)
-For step 1 of the plan
+For step 1
 
 What the model says it does
   Adds the health endpoint.
@@ -611,13 +614,18 @@ Write 1 file as shown (operation 1)? [y/N]
 - **Apagar arquivos** é sempre uma operação separada, com a própria pergunta.
 - **Se um arquivo mudar** entre a pergunta e a escrita, nada é escrito, e o Executor propõe de novo
   sobre o arquivo atual.
-- **Verificações.** Depois da última etapa rodam os comandos declarados com `--verify` (seção 14). Se um
-  falhar, a tarefa fica em `FAILED (VALIDATION_FAILED)` e o comando sai com 1. Leia a saída com `docgen
-  operation show`, corrija os arquivos e rode `docgen task resume <tarefa>`, que só repete as
-  verificações.
+- **Documentação.** Depois da última etapa do plano, se o projeto tem documentação e o código mudou, um
+  agente propõe atualizá-la, com o mesmo diff e a mesma pergunta. Ele só pode mudar arquivos de
+  documentação. Recusada duas vezes, fica de fora.
+- **Verificações.** Depois rodam os comandos declarados com `--verify` (seção 14). Se um falhar, um
+  agente procura a causa (seção 13.1).
+- **Revisão e memória.** No fim, um agente revisa o que mudou (seção 13.2). O DocGen grava um relatório
+  da tarefa na memória, e um agente pode propor até 3 notas, que esperam o seu `docgen memory approve`.
+  Uma tarefa cancelada ou interrompida não deixa nenhum dos dois. Se o vault não puder ser alcançado na
+  hora, o relatório fica no banco do DocGen e vai para o vault na próxima leitura dele.
+  Se um desses passos falhar, a tarefa termina assim mesmo, e o histórico diz o que faltou.
 - **Git.** O DocGen só escreve nos arquivos: não faz commit nem cria branch. Comece com a árvore limpa,
   e `git diff` mostra o que a execução mudou.
-- **Sem revisão automática.** O agente que revisa chega na B7.3. Até lá, quem revisa é você.
 
 **Sem terminal** (scripts, CI, `--non-interactive`, `-o json`), nada é aprovado. O comando sai com 6 e
 mostra como decidir pelo número, que é a prova do que foi lido:
@@ -639,8 +647,80 @@ editado depois, `task resume` sai com 4 (`RESUME_CONFLICT`) e lista os arquivos.
 | `WRITE_NOT_ALLOWED` | O projeto deixou de permitir escrita no meio da execução | 4 |
 | `WRITE_FAILED` | Um arquivo não pôde ser escrito; os escritos antes dele voltaram ao que eram | 1 |
 | `ROLLBACK_INCOMPLETE` | Uma alteração parou no meio e **nem tudo voltou ao que era**. A mensagem diz quais arquivos continuam mudados, e `docgen operation show` guarda a lista. `docgen task resume <tarefa>` termina a escrita; com `--replan`, o plano novo parte dos arquivos como estão | 1 |
+| `ITERATION_LIMIT` | As verificações ainda falham depois de todas as correções permitidas (3 por padrão) | 1 |
 
 As falhas da seção 12 também valem aqui.
+
+### 13.1. Quando uma verificação falha (`docgen debug`)
+
+O agente lê a saída do comando que falhou e os arquivos, e o comando mostra o que ele concluiu:
+
+```text
+Operation 4 of task 4f0c8a1e: correct what made a verification fail (WAITING_APPROVAL)
+
+What is wrong, as the model sees it
+  The test expects the version field, which the endpoint does not return.
+
+The step it would add
+  Return the version
+  Add the version to the answer of the health endpoint.
+
+Files:         src/Health.java
+
+Yes changes no file: each change of the step is shown and asked, as the others.
+No stops the task as FAILED, which you can resume after solving it yourself.
+
+Go on with this correction (operation 4)? [y/N]
+```
+
+- **"Sim"** só acrescenta uma etapa. Cada alteração dela ainda aparece como diff e é pedida, e as
+  verificações rodam de novo no fim.
+- **"Não"** para a tarefa em `FAILED (VALIDATION_FAILED)` e o comando sai com 1. Leia a saída com
+  `docgen operation show`, corrija você mesmo e rode `docgen task resume <tarefa>`, que repete só as
+  verificações.
+- **`docgen debug <tarefa>`** faz o mesmo que retomar e devolve todas as rodadas de correção. Use quando
+  quiser que o agente tente de novo, ou depois de `ITERATION_LIMIT`.
+- O agente também pode concluir que mudar os arquivos não resolve, como quando falta um programa. A
+  tarefa para, e a causa que ele aponta fica no log da execução.
+
+### 13.2. Revisão (`docgen review`)
+
+A revisão compara os arquivos de antes da execução com os que estão no disco. O comando `execute` mostra
+o resultado no fim, e `docgen review <tarefa>` mostra de novo:
+
+```text
+Review 1 of task 4f0c8a1e, by qwen3:8b
+It asks for changes.
+  The endpoint works, but anyone can call it.
+
+HIGH SECURITY src/Health.java
+  The endpoint tells the version to anyone.
+  Suggestion: Ask for the session first.
+
+MEDIUM TESTS (a rule of DocGen)
+  [DocGen] No verification ran on this result.
+```
+
+- **O veredito vem dos achados.** Um achado `HIGH` do modelo pede mudanças, e o comando pergunta se você
+  quer a correção, como na seção 13.1. Aqui, "não" termina a tarefa em `COMPLETED`, com os achados
+  abertos.
+- **"Nothing serious was found" não é garantia.** Um modelo deixa passar problemas e aponta outros que
+  não existem. Os achados marcados `(a rule of DocGen)` não vieram do modelo.
+- **`--again`** revisa os arquivos como estão agora, por exemplo depois de uma correção sua. Só vale para
+  uma tarefa que terminou e mudou arquivos, e não muda a tarefa.
+- **Um teste que passou só vale para os arquivos em que rodou.** Se algum arquivo do projeto mudou
+  depois, por você ou por um comando, o resultado antigo deixa de contar e a revisão diz isso:
+
+  ```text
+  [DocGen] No verification is known to have run on the files as they are now. Earlier results do not count for them: check.
+  ```
+
+  `--again` não roda as verificações: rode os testes você mesmo. Se a mensagem aparece sem você ter
+  mudado nada, a própria verificação escreve no projeto. O log da execução diz quais arquivos; se são
+  gerados, ponha-os no `.gitignore`. Uma mudança em arquivo ignorado ou em `.env` não é percebida,
+  porque o DocGen não lê esses arquivos.
+- **Em scripts:** o código de saída diz se há uma revisão, não o que ela achou. Leia `verdict` com
+  `-o json`.
 
 ## 14. Comandos do projeto (`docgen project command`)
 

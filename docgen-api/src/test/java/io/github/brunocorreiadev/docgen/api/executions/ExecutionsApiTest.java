@@ -9,13 +9,23 @@ import io.github.brunocorreiadev.docgen.api.RawHttp.Response;
 import io.github.brunocorreiadev.docgen.api.SseClient;
 import io.github.brunocorreiadev.docgen.api.TestServer;
 import io.github.brunocorreiadev.docgen.api.security.ApiCredentials;
+import io.github.brunocorreiadev.docgen.backend.audit.Actor;
 import io.github.brunocorreiadev.docgen.backend.commands.CommandDraft;
 import io.github.brunocorreiadev.docgen.backend.commands.CommandService;
 import io.github.brunocorreiadev.docgen.backend.executions.ChangeAction;
 import io.github.brunocorreiadev.docgen.backend.executions.ChangeDraft;
 import io.github.brunocorreiadev.docgen.backend.executions.ChangePreparer;
 import io.github.brunocorreiadev.docgen.backend.executions.ChangeSetRunner;
+import io.github.brunocorreiadev.docgen.backend.executions.CorrectionInfo;
+import io.github.brunocorreiadev.docgen.backend.executions.CorrectionSource;
 import io.github.brunocorreiadev.docgen.backend.executions.ExecutionWorkflow;
+import io.github.brunocorreiadev.docgen.backend.reviews.Finding;
+import io.github.brunocorreiadev.docgen.backend.reviews.FindingCategory;
+import io.github.brunocorreiadev.docgen.backend.reviews.FindingSeverity;
+import io.github.brunocorreiadev.docgen.backend.reviews.FindingSource;
+import io.github.brunocorreiadev.docgen.backend.reviews.ReviewWorkflow;
+import io.github.brunocorreiadev.docgen.backend.settings.Settings;
+import io.github.brunocorreiadev.docgen.backend.settings.SettingsService;
 import io.github.brunocorreiadev.docgen.backend.tasks.ApprovalKind;
 import io.github.brunocorreiadev.docgen.backend.tasks.PlanDraft;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskService;
@@ -135,6 +145,120 @@ class ExecutionsApiTest {
     }
   }
 
+  /** A review tells what it found through the API, and only that it is over through the events. */
+  @Test
+  void aFinishedTaskIsReviewedAgainWithoutChanging() throws Exception {
+    allowWrites();
+    problem(send("POST", "/tasks/" + task + "/reviews", null), 409, "MODEL_NOT_CHOSEN");
+    server.bean(SettingsService.class).set(Settings.AI_MODEL, "qwen3:8b");
+    problem(send("POST", "/tasks/" + task + "/reviews", null), 409, "INVALID_STATE");
+    assertThat(ok(send("GET", "/tasks/" + task + "/reviews", null), 200)).isEmpty();
+    complete();
+
+    try (SseClient events =
+        SseClient.open(
+            server.port(),
+            "/api/v1/events?taskId=" + task,
+            Map.of("Cookie", ApiCredentials.SESSION_COOKIE + "=" + session))) {
+      Response asked = send("POST", "/tasks/" + task + "/reviews", null);
+      JsonNode review = ok(asked, 201);
+      assertThat(asked.header("Location")).hasValue("/api/v1/tasks/" + task + "/reviews/1");
+      assertThat(review.get("state").asString()).isEqualTo("RUNNING");
+      assertThat(review.get("requested").asBoolean()).isTrue();
+      problem(send("POST", "/tasks/" + task + "/reviews", null), 409, "INVALID_STATE");
+
+      server
+          .bean(ReviewWorkflow.class)
+          .finish(
+              UUID.fromString(review.get("id").asString()),
+              "Shouts",
+              List.of(
+                  new Finding(
+                      FindingSource.MODEL,
+                      FindingCategory.QUALITY,
+                      FindingSeverity.HIGH,
+                      "a.txt",
+                      "Too loud",
+                      null)),
+              null);
+
+      JsonNode over =
+          events.drain(Duration.ofMillis(700)).stream()
+              .map(message -> JSON.readTree(message.data()))
+              .filter(event -> event.get("type").asString().equals("review.finished"))
+              .findFirst()
+              .orElseThrow();
+      assertThat(over.get("payload").toString())
+          .contains("\"review\":1", "\"verdict\":\"CHANGES_REQUESTED\"", "\"findings\":1")
+          .doesNotContain("loud", "Shouts");
+    }
+
+    JsonNode found = ok(send("GET", "/tasks/" + task + "/reviews/1", null), 200);
+    assertThat(found.get("findings").get(0).get("message").asString()).isEqualTo("Too loud");
+    assertThat(ok(send("GET", "/tasks/" + task, null), 200).get("state").asString())
+        .as("whatever a review of a finished task finds, the task stays as it was")
+        .isEqualTo("COMPLETED");
+    problem(send("GET", "/tasks/" + task + "/reviews/2", null), 404, "NOT_FOUND");
+  }
+
+  /** The user reads the cause, accepts it, and sees the step it became. */
+  @Test
+  void aFailedVerificationAsksForACorrectionWhichBecomesAStep() throws IOException {
+    allowWrites();
+    String execution =
+        ok(send("POST", "/tasks/" + task + "/execute", null), 201).get("id").asString();
+    changeTheFile();
+    agents.nextVerification(task, List.of()); // the round the correction belongs to
+    server.bean(TaskWorkflow.class).advance(task, TaskState.VALIDATING, "every step is done");
+    agents.proposeCorrection(
+        task,
+        "a verification failed",
+        new CorrectionInfo(
+            CorrectionSource.VERIFICATION,
+            "The test expects lower case",
+            "Go back to lower case",
+            "Write two instead of TWO",
+            List.of("a.txt")));
+
+    JsonNode pending = ok(send("GET", "/tasks/" + task, null), 200).get("pendingApproval");
+    String number = pending.get("version").toString();
+    JsonNode operation = ok(send("GET", "/tasks/" + task + "/operations/" + number, null), 200);
+    assertThat(operation.get("kind").asString()).isEqualTo("CORRECTION");
+    assertThat(operation.get("correction").get("source").asString()).isEqualTo("VERIFICATION");
+    assertThat(operation.get("correction").get("cause").asString())
+        .isEqualTo("The test expects lower case");
+    assertThat(operation.get("files")).as("nothing changes by accepting it").isEmpty();
+    String decision = "{\"kind\":\"OPERATION\",\"version\":" + number + "}";
+    ok(send("POST", "/tasks/" + task + "/approve", decision), 200);
+    agents.settleCorrection(task);
+
+    JsonNode steps = ok(send("GET", "/executions/" + execution, null), 200).get("steps");
+    assertThat(steps)
+        .extracting(step -> step.get("origin").asString() + " " + step.get("state").asString())
+        .containsExactly("PLAN SUCCEEDED", "CORRECTION PENDING");
+    assertThat(steps.get(1).get("files").get(0).asString()).isEqualTo("a.txt");
+    JsonNode progress = ok(send("GET", "/tasks/" + task, null), 200).get("progress");
+    assertThat(progress.get("completedSteps").asInt()).isOne();
+    assertThat(progress.get("totalSteps").asInt()).isEqualTo(2);
+  }
+
+  @Test
+  void onlyATaskWhoseVerificationsFailedIsDebugged() throws IOException {
+    allowWrites();
+    problem(send("POST", "/tasks/" + task + "/debug", null), 409, "INVALID_STATE");
+    problem(send("POST", "/tasks/" + UUID.randomUUID() + "/debug", null), 404, "NOT_FOUND");
+    ok(send("POST", "/tasks/" + task + "/execute", null), 201);
+    changeTheFile();
+    TaskWorkflow workflow = server.bean(TaskWorkflow.class);
+    workflow.advance(task, TaskState.VALIDATING, "every step is done");
+    workflow.fail(task, TaskWorkflow.ITERATION_LIMIT, "test still fails", true, Actor.AGENT);
+
+    JsonNode resumed = ok(send("POST", "/tasks/" + task + "/debug", null), 200);
+
+    assertThat(resumed.get("state").asString()).isEqualTo("EXECUTING");
+    assertThat(resumed.get("failure").isNull()).isTrue();
+  }
+
   /** T-51: whoever steals a session cannot choose what runs, nor learn what is there. */
   @Test
   void aSessionReadsTheCommandsButCannotChangeThem() throws IOException {
@@ -217,6 +341,23 @@ class ExecutionsApiTest {
     ProjectService projects = server.bean(ProjectService.class);
     projects.setRepositoryWriteAllowed(project.id(), true);
     project = projects.open(project.id()).project();
+  }
+
+  /** Carries out the plan's only step, for real. */
+  private void changeTheFile() {
+    proposeChange();
+    server.bean(TaskService.class).approve(task, ApprovalKind.OPERATION, 1);
+    server.bean(ChangeSetRunner.class).run(project, task, 1);
+    agents.finishStep(task, 1);
+  }
+
+  private void complete() throws IOException {
+    ok(send("POST", "/tasks/" + task + "/execute", null), 201);
+    changeTheFile();
+    TaskWorkflow workflow = server.bean(TaskWorkflow.class);
+    workflow.advance(task, TaskState.VALIDATING, "every step is done");
+    workflow.advance(task, TaskState.REVIEWING, "nothing to verify");
+    workflow.advance(task, TaskState.COMPLETED, "no review");
   }
 
   private void proposeChange() {

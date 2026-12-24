@@ -1,4 +1,4 @@
-package io.github.brunocorreiadev.docgen.cli.view;
+package io.github.brunocorreiadev.docgen.api.model;
 
 import io.github.brunocorreiadev.docgen.backend.analysis.AnalysisReportInfo;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract;
@@ -6,18 +6,13 @@ import io.github.brunocorreiadev.docgen.backend.files.ContextPackage;
 import java.util.List;
 
 /**
- * The JSON of {@code docgen analyze}.
- *
- * <p>Provisional: the API returns only the narrative of the latest analysis ({@code
- * ArchitectureView}), so this shape belongs to the CLI. When the server can run analyses (phase B7)
- * and the full report enters {@code docs/api/openapi.yaml}, this view follows its schema and the
- * change is recorded in the CLI documentation. The field names already follow the API conventions
- * (camelCase, ISO 8601 timestamps, ids as strings).
+ * The {@code AnalysisReport} schema: what an analysis of a project found, and what was sent to the
+ * model for it. {@code docgen analyze} prints this same document.
  *
  * <p>Built field by field from the Core's records instead of serializing them, so a change inside
- * the Core or the engine contract cannot change what scripts read.
+ * the Core or the engine contract cannot change what clients read.
  */
-public record AnalysisView(
+public record AnalysisReportView(
     String id,
     String projectId,
     String operationId,
@@ -66,9 +61,9 @@ public record AnalysisView(
 
   public record ExcludedPath(String path, String reason) {}
 
-  public static AnalysisView of(AnalysisReportInfo report) {
+  public static AnalysisReportView of(AnalysisReportInfo report) {
     EngineContract.CodeAnalysisResult result = report.result();
-    return new AnalysisView(
+    return new AnalysisReportView(
         report.id().toString(),
         report.projectId().toString(),
         report.operationId().toString(),

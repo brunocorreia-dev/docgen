@@ -41,6 +41,7 @@ public class ExecutionService {
   private final ExecutionOperationRepository operations;
   private final ExecutionFileRepository files;
   private final ExecutionCommandRepository commands;
+  private final ExecutionCorrectionRepository corrections;
   private final ExecutionLogRepository lines;
   private final ExecutionLog log;
   private final Clock clock;
@@ -54,6 +55,7 @@ public class ExecutionService {
       ExecutionOperationRepository operations,
       ExecutionFileRepository files,
       ExecutionCommandRepository commands,
+      ExecutionCorrectionRepository corrections,
       ExecutionLogRepository lines,
       ExecutionLog log,
       Clock clock) {
@@ -65,6 +67,7 @@ public class ExecutionService {
     this.operations = operations;
     this.files = files;
     this.commands = commands;
+    this.corrections = corrections;
     this.lines = lines;
     this.log = log;
     this.clock = clock;
@@ -197,14 +200,12 @@ public class ExecutionService {
                                 row.getAction(), row.getPath(), row.getAdded(), row.getRemoved()),
                         Collectors.toList())));
     Map<UUID, CommandRun> runs =
-        commands
-            .findAllById(
-                found.stream()
-                    .filter(operation -> operation.kind() == OperationKind.COMMAND)
-                    .map(ExecutionOperation::id)
-                    .toList())
-            .stream()
+        commands.findAllById(ids(found, OperationKind.COMMAND)).stream()
             .collect(Collectors.toMap(ExecutionCommand::operationId, ExecutionCommand::toRun));
+    Map<UUID, CorrectionInfo> asked =
+        corrections.findAllById(ids(found, OperationKind.CORRECTION)).stream()
+            .collect(
+                Collectors.toMap(ExecutionCorrection::operationId, ExecutionCorrection::toInfo));
     return found.stream()
         .map(operation ->
             new OperationInfo(
@@ -219,10 +220,18 @@ public class ExecutionService {
                 JSON.readValue(operation.warnings(), STRINGS),
                 byOperation.getOrDefault(operation.id(), List.of()),
                 runs.get(operation.id()),
+                asked.get(operation.id()),
                 operation.comment(),
                 operation.createdAt(),
                 operation.decidedAt(),
                 operation.finishedAt()))
+        .toList();
+  }
+
+  private static List<UUID> ids(Collection<ExecutionOperation> found, OperationKind kind) {
+    return found.stream()
+        .filter(operation -> operation.kind() == kind)
+        .map(ExecutionOperation::id)
         .toList();
   }
 }

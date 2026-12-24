@@ -2,10 +2,9 @@ package io.github.brunocorreiadev.docgen.cli.command;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import io.github.brunocorreiadev.docgen.backend.files.ContextPackage;
-import io.github.brunocorreiadev.docgen.backend.files.ContextPackage.IncludedFile;
-import io.github.brunocorreiadev.docgen.backend.files.ExcludedEntry;
-import io.github.brunocorreiadev.docgen.backend.files.ExclusionReason;
+import io.github.brunocorreiadev.docgen.api.model.AnalysisReportView.Context;
+import io.github.brunocorreiadev.docgen.api.model.AnalysisReportView.ExcludedPath;
+import io.github.brunocorreiadev.docgen.api.model.AnalysisReportView.IncludedFile;
 import io.github.brunocorreiadev.docgen.cli.output.Output;
 import java.io.PrintWriter;
 import java.io.StringWriter;
@@ -24,14 +23,15 @@ class AnalyzeContextTextTest {
 
   @Test
   void everyFileSentAndEveryPathHeldBackIsListed() {
-    ContextPackage.Report context =
-        new ContextPackage.Report(
+    Context context =
+        new Context(
             List.of(new IncludedFile("src/b.js", 120, 1), new IncludedFile("a.json", 80, 0)),
             List.of(
-                new ExcludedEntry(".env", ExclusionReason.SENSITIVE_FILE),
-                new ExcludedEntry("node_modules", ExclusionReason.DEFAULT_DIRECTORY)),
+                new ExcludedPath(".env", "SENSITIVE_FILE"),
+                new ExcludedPath("node_modules", "DEFAULT_DIRECTORY")),
             200,
-            false);
+            false,
+            1);
 
     AnalyzeCommand.printContext(output, context, 1);
 
@@ -51,8 +51,7 @@ class AnalyzeContextTextTest {
             .mapToObj(i -> new IncludedFile("src/f%02d.js".formatted(i), 10, 0))
             .toList();
 
-    AnalyzeCommand.printContext(
-        output, new ContextPackage.Report(included, List.of(), 250, false), 3);
+    AnalyzeCommand.printContext(output, new Context(included, List.of(), 250, false, 0), 3);
 
     assertThat(out.toString())
         .contains("summarized in 3 parts", "src/f00.js", "src/f19.js")
@@ -63,9 +62,8 @@ class AnalyzeContextTextTest {
   @Test
   void aFileNameCannotDriveTheTerminal() {
     // A repository can hold a file whose name clears the screen when printed raw (T-06).
-    ContextPackage.Report context =
-        new ContextPackage.Report(
-            List.of(new IncludedFile("evil\u001B[2J.js", 10, 0)), List.of(), 10, false);
+    Context context =
+        new Context(List.of(new IncludedFile("evil\u001B[2J.js", 10, 0)), List.of(), 10, false, 0);
 
     AnalyzeCommand.printContext(output, context, 1);
 

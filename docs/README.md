@@ -34,13 +34,13 @@
 ## Transformação CLI-first (aprovada em 2026-12-19)
 
 Auditoria e plano para levar o DocGen de aplicativo desktop JavaFX a plataforma CLI-first com
-API local, agentes e memória. As decisões viraram os ADRs 0011 a 0016. As fases B0 a B6 e a primeira
-entrega da B7 (Orchestrator e Planner) estão prontas; o estado de cada uma está no roadmap do backend.
+API local, agentes e memória. As decisões viraram os ADRs 0011 a 0016. As fases B0 a B7 estão
+prontas; o estado de cada uma está no roadmap do backend.
 
 | Documento | Conteúdo |
 |---|---|
 | [Arquitetura de destino](architecture/target-architecture.md) | Processos, módulos, fluxo e máquina de estados, agentes, memória, conhecimento, API, segurança e distribuição. |
-| [Decisões da transformação CLI-first](architecture/architecture-decisions.md) | D-28 a D-48, cada uma com contexto, opções, recomendação e impacto. |
+| [Decisões da transformação CLI-first](architecture/architecture-decisions.md) | D-28 a D-49, cada uma com contexto, opções, recomendação e impacto. |
 | [Roadmap do backend](implementation/backend-roadmap.md) | Fases B0 a B10, tarefas, critérios de aceitação e mapa dos comandos. |
 | [Plano de migração](implementation/migration-plan.md) | Inventário do que se reaproveita, incompatibilidades, estratégia, dependências e riscos. |
 | [Contrato da API local](api/openapi.yaml) | OpenAPI 3.1 da API `/api/v1` (rascunho), fonte da verdade entre backend e GUI Web. |

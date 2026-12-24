@@ -1,24 +1,16 @@
 package io.github.brunocorreiadev.docgen.cli.command;
 
+import io.github.brunocorreiadev.docgen.api.model.AnalysisReportView;
+import io.github.brunocorreiadev.docgen.api.model.AnalysisView.ProgressView;
 import io.github.brunocorreiadev.docgen.api.model.ProjectView;
-import io.github.brunocorreiadev.docgen.backend.analysis.AnalysisReportInfo;
-import io.github.brunocorreiadev.docgen.backend.analysis.AnalysisService;
-import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.AnalysisNarrative;
-import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ProgressEvent;
-import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ProjectFacts;
-import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.StreamEvent;
-import io.github.brunocorreiadev.docgen.backend.files.ContextPackage;
-import io.github.brunocorreiadev.docgen.backend.files.ExcludedEntry;
 import io.github.brunocorreiadev.docgen.cli.CliContext;
 import io.github.brunocorreiadev.docgen.cli.ExitCodes;
 import io.github.brunocorreiadev.docgen.cli.output.Output;
 import io.github.brunocorreiadev.docgen.cli.output.Output.Style;
-import io.github.brunocorreiadev.docgen.cli.view.AnalysisView;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
-import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
@@ -26,7 +18,7 @@ import picocli.CommandLine.Parameters;
 
 /**
  * {@code docgen analyze}: the technical report of a project (B2-T9), from the Core's existing
- * {@link AnalysisService}.
+ * {@code AnalysisService}.
  *
  * <p>The steps are the desktop's: the file guardian builds the context (ignored, sensitive and
  * oversized files are left out, secrets are redacted), the engine combines its analyzers' facts
@@ -34,7 +26,7 @@ import picocli.CommandLine.Parameters;
  * The command prints that list too, so the user always sees what reached the model.
  *
  * <p>Ctrl+C cancels the analysis in the engine and the command ends with 130; the operation is
- * recorded as cancelled.
+ * recorded as cancelled. An analysis that runs in a server goes on there.
  */
 @Command(
     name = "analyze",
@@ -42,7 +34,8 @@ import picocli.CommandLine.Parameters;
       "Analyze a project with the AI model: summary, architecture, components and observations.",
       "Only files that pass the file guardian are sent, with secrets redacted; the report lists"
           + " them. The report is stored in the project's history.",
-      "Needs the engine and a model provider (Ollama). Ctrl+C cancels the analysis."
+      "Needs the engine and a model provider (Ollama). Ctrl+C cancels the analysis; when a server"
+          + " runs it, Ctrl+C only stops waiting for it."
     })
 public final class AnalyzeCommand implements Callable<Integer> {
 
@@ -69,18 +62,18 @@ public final class AnalyzeCommand implements Callable<Integer> {
   @Override
   public Integer call() {
     AnalysisRunner.Analysis analysis = new AnalysisRunner(context).run(reference, model);
-    AnalysisReportInfo report = analysis.report();
+    AnalysisReportView report = analysis.report();
     Output output = context.output();
     if (output.json()) {
-      output.json(AnalysisView.of(report));
+      output.json(report);
     } else {
       print(output, analysis.project(), report);
     }
     return ExitCodes.OK;
   }
 
-  private static void print(Output output, ProjectView project, AnalysisReportInfo report) {
-    AnalysisNarrative narrative = report.result().narrative();
+  private static void print(Output output, ProjectView project, AnalysisReportView report) {
+    AnalysisReportView.Narrative narrative = report.narrative();
     output.field("Project", project.name() + " (" + project.id() + ")");
     output.field("Model", report.model());
     output.field("Report", report.id() + " (" + report.createdAt() + ")");
@@ -107,11 +100,11 @@ public final class AnalyzeCommand implements Callable<Integer> {
       narrative.observations().forEach(observation -> output.block("- " + observation));
     }
 
-    printFacts(output, report.result().facts());
-    printContext(output, report.context(), report.result().chunks());
+    printFacts(output, report.facts());
+    printContext(output, report.context(), report.chunks());
   }
 
-  private static void printFacts(Output output, ProjectFacts facts) {
+  private static void printFacts(Output output, AnalysisReportView.Facts facts) {
     if (facts == null) {
       return;
     }
@@ -155,7 +148,7 @@ public final class AnalyzeCommand implements Callable<Integer> {
    * redacted from it, and every path held back, with the reason. A large repository lists the first
    * {@value #LISTED} of each; the JSON output has them all.
    */
-  static void printContext(Output output, ContextPackage.Report context, int chunks) {
+  static void printContext(Output output, AnalysisReportView.Context context, int chunks) {
     section(output, "Sent to the model");
     output.field(
         "Included",
@@ -168,9 +161,9 @@ public final class AnalyzeCommand implements Callable<Integer> {
     if (context.truncated()) {
       output.warn("A limit left readable files out of the analysis.");
     }
-    List<ContextPackage.IncludedFile> sent =
+    List<AnalysisReportView.IncludedFile> sent =
         context.included().stream()
-            .sorted(Comparator.comparing(ContextPackage.IncludedFile::path))
+            .sorted(Comparator.comparing(AnalysisReportView.IncludedFile::path))
             .toList();
     printListed(
         output,
@@ -184,8 +177,8 @@ public final class AnalyzeCommand implements Callable<Integer> {
         output,
         List.of("EXCLUDED", "BECAUSE"),
         context.excluded().stream()
-            .sorted(Comparator.comparing(ExcludedEntry::path))
-            .map(entry -> List.of(entry.path(), entry.reason().name()))
+            .sorted(Comparator.comparing(AnalysisReportView.ExcludedPath::path))
+            .map(entry -> List.of(entry.path(), entry.reason()))
             .toList());
   }
 
@@ -214,9 +207,8 @@ public final class AnalyzeCommand implements Callable<Integer> {
   /**
    * Prints the engine's progress on standard error, one line per stage (and per 10 % of a stage
    * that reports a percentage), so a long analysis shows it is alive without flooding the terminal.
-   * Called on the AI lane's thread.
    */
-  static final class ProgressPrinter implements Consumer<StreamEvent> {
+  static final class ProgressPrinter {
 
     private static final Map<String, String> STAGES =
         Map.of(
@@ -238,9 +230,11 @@ public final class AnalyzeCommand implements Callable<Integer> {
       this.output = output;
     }
 
-    @Override
-    public synchronized void accept(StreamEvent event) {
-      if (!(event instanceof ProgressEvent progress)) {
+    /**
+     * @param progress what the engine does now, or null when it has not said yet
+     */
+    void show(ProgressView progress) {
+      if (progress == null) {
         return;
       }
       long tenth = progress.percent() == null ? -1 : (long) (progress.percent() / 10);
@@ -252,7 +246,7 @@ public final class AnalyzeCommand implements Callable<Integer> {
       output.notice(label(progress));
     }
 
-    static String label(ProgressEvent progress) {
+    static String label(ProgressView progress) {
       // An unknown stage (a newer engine) still reads as words.
       String label = STAGES.getOrDefault(progress.stage(), progress.stage().replace('_', ' '));
       return progress.percent() == null

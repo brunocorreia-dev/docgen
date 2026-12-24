@@ -4,6 +4,52 @@ Formato: cada versão lista o motivo, os endpoints afetados e se a mudança é c
 ([convenções §1](api-conventions.md#1-versão-e-compatibilidade)). Toda entrada é avisada ao
 responsável pelo Frontend antes do merge.
 
+## 0.7.0-draft — 2026-12-22 (fase B7, terceira entrega)
+
+Vale a partir da mesclagem da `backend` na `main` (PR da B7.3). **Compatível:** acrescenta operações,
+schemas, campos e valores de enum. Nenhum campo que já existia mudou de formato ou de nome.
+
+**Motivo:** a B7.3 completa o fluxo de engenharia (D-49). O resultado de uma execução passa a ser
+revisado, uma verificação que falha passa a ser investigada, e a correção só acontece se o usuário
+aceitar. Entra também a análise com IA iniciada pelo servidor, que faltava desde a B6.
+
+**Operações novas (todas `x-status: draft`):**
+
+| Operação | O que faz |
+|---|---|
+| `GET /tasks/{taskId}/reviews` e `/reviews/{number}` | Revisões do que a tarefa mudou (`Review`), com os achados |
+| `POST /tasks/{taskId}/reviews` | Pede outra revisão de uma tarefa terminada (`201`, com `Location`). A tarefa não muda |
+| `POST /projects/{projectId}/analyses` | Pede a análise do projeto, a mesma do `docgen analyze` (`201`, com `Location`). A resposta não espera o modelo |
+| `GET /projects/{projectId}/analyses` e `/analyses/{analysisId}` | As 20 análises mais novas, sem o relatório, e uma análise com progresso, falha e relatório (`Analysis`) |
+| `POST /projects/{projectId}/analyses/{analysisId}/cancel` | Cancela a análise (`202`) |
+| `POST /tasks/{taskId}/debug` | Volta a uma tarefa parada em `VALIDATION_FAILED` ou `ITERATION_LIMIT`, com todas as rodadas de correção de volta |
+
+**O que muda no que já existia:**
+
+| Onde | O que muda |
+|---|---|
+| `Operation.kind` | Valor novo `CORRECTION`: propõe mais uma etapa. O campo novo `correction` traz origem, causa, título, descrição e arquivos; é `null` nos outros tipos |
+| `POST /tasks/{taskId}/approve` e `/reject` | Aceitar uma `CORRECTION` só acrescenta a etapa: cada alteração dela ainda é pedida. Recusar encerra a tarefa, em `FAILED` se veio de uma verificação e em `COMPLETED` se veio da revisão |
+| `ExecutionStep` | Campos novos `origin` (`PLAN`, `DOCUMENTATION`, `CORRECTION`), `description` e `files` |
+| `Task.progress.totalSteps` | Pode **crescer** durante a execução, porque etapas são acrescentadas |
+| `GET /agents` | Sete agentes, com as capacidades novas `REVIEW_CHANGES`, `DIAGNOSE_FAILURES` e `PROPOSE_NOTES` |
+| `GET /events` | Tipos novos `review.finished`, `analysis.state_changed`, `memory.note_changed` e `memory.status_changed` |
+| `failure.code` | Valor novo `ITERATION_LIMIT`, recuperável: ainda falha depois de todas as correções permitidas |
+
+**Pontos que o cliente precisa saber:**
+
+- **Trate `CORRECTION` antes de atualizar o servidor.** Um cliente que só conhece os três tipos
+  anteriores mostraria uma pergunta sem diff e sem comando.
+- `verdict: APPROVED` quer dizer "nada grave foi achado", não "está certo". O veredito é calculado pelo
+  DocGen a partir dos achados do modelo, que pode errar.
+- Um projeto tem uma análise de cada vez: pedir outra é `409 INVALID_STATE`. O que falha depois do
+  pedido, como um modelo que não está instalado, vem em `Analysis.failure`, não como erro HTTP.
+- `AnalysisSummary.id` (em `Architecture.analysis`) é o id do **relatório**, que é
+  `Analysis.report.id`, e não o id da análise.
+- Um achado `source: DOCGEN` veio de uma regra, sem modelo, e só informa.
+- Uma tarefa pode terminar em `COMPLETED` com achados abertos ou sem revisão. O motivo está na última
+  transição (`GET /tasks/{taskId}/transitions`) e os achados, na última `Review`.
+
 ## 0.6.0-draft — 2026-12-22 (fase B7, segunda entrega)
 
 Vale a partir da mesclagem da `backend` na `main` (PR da B7.2). **Compatível:** acrescenta operações,
@@ -113,7 +159,7 @@ recuperação dos trechos que interessam a um pedido, sem mandar o repositório 
 - Com o repositório fora do lugar, a resposta é o último mapa com `stale: true`. Sem mapa guardado, é
   `409 REPOSITORY_UNAVAILABLE`. A busca de trechos precisa do repositório e responde sempre `409`.
 - `analysis` é `null` até a primeira análise. Ela ainda só é feita por `docgen analyze`; o endpoint
-  que a inicia chega na B7.
+  que a inicia chegou na `0.7.0-draft`.
 - `Module.error` preenchido é um manifesto que o DocGen não conseguiu ler; os outros módulos continuam
   valendo. `partial: true` é um manifesto com partes que só o build resolveria (comum em Gradle).
 - Nomes, títulos, trechos e o texto da análise são **dados não confiáveis**: exiba como texto.

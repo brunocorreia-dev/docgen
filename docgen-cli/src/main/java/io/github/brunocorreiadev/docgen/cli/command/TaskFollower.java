@@ -3,14 +3,18 @@ package io.github.brunocorreiadev.docgen.cli.command;
 import io.github.brunocorreiadev.docgen.api.model.AgentActivityView;
 import io.github.brunocorreiadev.docgen.api.model.ExecutionLogLineView;
 import io.github.brunocorreiadev.docgen.api.model.ExecutionView;
+import io.github.brunocorreiadev.docgen.api.model.NoteView;
 import io.github.brunocorreiadev.docgen.api.model.OperationDetailView;
 import io.github.brunocorreiadev.docgen.api.model.OperationView;
+import io.github.brunocorreiadev.docgen.api.model.ReviewView;
 import io.github.brunocorreiadev.docgen.api.model.TaskTransitionView;
 import io.github.brunocorreiadev.docgen.api.model.TaskView;
 import io.github.brunocorreiadev.docgen.backend.agents.AgentActivityLog;
 import io.github.brunocorreiadev.docgen.backend.agents.Orchestrator;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineProcessManager;
 import io.github.brunocorreiadev.docgen.backend.executions.ExecutionService;
+import io.github.brunocorreiadev.docgen.backend.memory.NoteState;
+import io.github.brunocorreiadev.docgen.backend.reviews.ReviewState;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskState;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskWorkflow;
 import io.github.brunocorreiadev.docgen.cli.CliContext;
@@ -28,6 +32,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 /**
  * Stays with a task while the agents work on it: shows what they do on standard error and returns
@@ -50,8 +57,13 @@ final class TaskFollower {
           TaskState.VALIDATING,
           TaskState.REVIEWING);
 
-  /** The agent whose work the execution's log already tells, step by step. */
-  private static final String EXECUTOR = "executor";
+  /** The agents whose work the execution's log already tells, step by step. */
+  private static final Set<String> TOLD_BY_THE_LOG = Set.of("executor", "documenter");
+
+  /** The newest proposals of the project, among which the task's own are; it has at most 3. */
+  private static final int PROPOSALS_LOOKED_AT = 20;
+
+  private static final int TITLE_WIDTH = 80;
 
   private static final Duration LOCAL_PAUSE = Duration.ofMillis(250);
   private static final Duration SERVER_PAUSE = Duration.ofMillis(500);
@@ -174,6 +186,35 @@ final class TaskFollower {
             + " --comment \"<why>\"'.");
   }
 
+  /**
+   * Stays until a review the user asked for is over. The task does not change meanwhile.
+   *
+   * @return the review, finished or failed
+   */
+  ReviewView reviewed(ReviewView asked) {
+    boolean here = gateway.server().isEmpty();
+    context.interruptNotice("Stopping...");
+    if (here) {
+      context.interruptReport(
+          "Stopped reviewing task " + id + ".",
+          "Ask again with 'docgen review " + id + " --again'.");
+    } else {
+      context.interruptReport(
+          "Stopped waiting for the review of task " + id + "; the server goes on with it.",
+          "See it with 'docgen review " + id + "'.");
+    }
+    ReviewView review =
+        watch(
+            here,
+            () -> gateway.review(taskId, asked.number()),
+            now -> !now.state().equals(ReviewState.RUNNING.name()),
+            now -> "Still working");
+    if (review.failure() != null && review.failure().code().equals(TaskWorkflow.INTERRUPTED)) {
+      context.checkInterrupted();
+    }
+    return review;
+  }
+
   private int report(TaskView task) {
     Output output = context.output();
     if (output.json()) {
@@ -194,7 +235,7 @@ final class TaskFollower {
           if (TaskFormats.awaitsPlan(task)) {
             PlanCommand.showPending(output, task, gateway.plan(taskId));
           } else if (task.state().equals(TaskState.COMPLETED.name())) {
-            completed(output);
+            completed(output, task);
           } else {
             output.line("Task " + id + " is " + TaskFormats.state(task) + ".");
           }
@@ -204,8 +245,8 @@ final class TaskFollower {
     return ExitCodes.OK;
   }
 
-  /** What the execution did, and who checked it: nobody but the user, until there is a reviewer. */
-  private void completed(Output output) {
+  /** What the execution did, what the review found in it, and what waits for the user now. */
+  private void completed(Output output, TaskView task) {
     output.line(Style.GREEN, "Task " + id + " is COMPLETED.");
     TaskTransitionView last = gateway.transitions(taskId).getLast();
     if (last.reason() != null) {
@@ -221,30 +262,92 @@ final class TaskFollower {
       output.line();
       output.line("The changes are in the project's files. DocGen does not commit them.");
     }
+    List<ReviewView> reviews = gateway.reviews(taskId);
+    if (!reviews.isEmpty()) {
+      output.line();
+      ReviewFormats.print(output, reviews.getLast());
+    }
+    proposals(output, task);
+  }
+
+  /** The notes the Memory Agent proposed; none of them counts until the user approves it. */
+  private void proposals(Output output, TaskView task) {
+    List<NoteView> proposed =
+        gateway
+            .notes(
+                new Gateway.NoteFilter(
+                    UUID.fromString(task.projectId()),
+                    null,
+                    NoteState.PROPOSED,
+                    PROPOSALS_LOOKED_AT,
+                    null))
+            .items()
+            .stream()
+            .filter(note -> task.id().equals(note.taskId()))
+            .toList();
+    if (proposed.isEmpty()) {
+      return;
+    }
+    output.line();
+    output.line(Style.BOLD, "Proposed for the project's memory");
+    for (NoteView note : proposed) {
+      output.line(
+          "  "
+              + Formats.shortId(note.id())
+              + "  "
+              + note.category()
+              + "  "
+              + TaskFormats.firstLine(note.title(), TITLE_WIDTH));
+    }
+    output.line("Read one with 'docgen memory show <note>', then 'docgen memory approve <note>'");
+    output.line("or 'docgen memory reject <note>'.");
   }
 
   private TaskView follow() {
     boolean here = gateway.server().isEmpty();
-    Runnable stop = here ? stopHere() : () -> {};
     explainInterrupt(here);
+    TaskView task =
+        watch(
+            here,
+            () -> gateway.task(taskId),
+            now -> {
+              boolean working = WORKING.contains(TaskState.valueOf(now.state()));
+              worked |= working;
+              return !working;
+            },
+            now ->
+                now.state().equals(TaskState.CREATED.name())
+                    ? "Waiting for its turn"
+                    : "Still working");
+    if (task.failure() != null && task.failure().code().equals(TaskWorkflow.INTERRUPTED)) {
+      context.checkInterrupted();
+    }
+    return task;
+  }
+
+  /**
+   * Looks at something the agents work on until it is over, telling what they do meanwhile.
+   *
+   * @param here whether they work in this process, and stop with it
+   * @param silence what to say when nothing happened for a while
+   */
+  private <T> T watch(
+      boolean here, Supplier<T> look, Predicate<T> over, Function<T, String> silence) {
+    Runnable stop = here ? stopHere() : () -> {};
     started = System.nanoTime();
     lastWords = started;
     try (CliContext.Registration registration = context.onInterrupt(stop)) {
       while (true) {
         // The state first: what the agents did before it changed is then already in the log.
-        TaskView task = gateway.task(taskId);
+        T now = look.get();
         read().forEach(line -> say(line.text()));
-        if (!WORKING.contains(TaskState.valueOf(task.state()))) {
-          if (task.failure() != null && task.failure().code().equals(TaskWorkflow.INTERRUPTED)) {
-            context.checkInterrupted();
-          }
-          return task;
+        if (over.test(now)) {
+          return now;
         }
-        worked = true;
         if (!here) {
           context.checkInterrupted();
         }
-        breakSilence(task);
+        breakSilence(silence.apply(now));
         pause(here ? LOCAL_PAUSE : SERVER_PAUSE);
       }
     }
@@ -318,7 +421,7 @@ final class TaskFollower {
   /** A line of activity for the user, or null when something else already says it. */
   private static String text(AgentActivityView line) {
     return switch (line.kind()) {
-      case "STARTED" -> line.agentId().equals(EXECUTOR) ? null : line.summary() + "...";
+      case "STARTED" -> TOLD_BY_THE_LOG.contains(line.agentId()) ? null : line.summary() + "...";
       case "TOOL" ->
           "  "
               + line.tool()
@@ -332,16 +435,13 @@ final class TaskFollower {
     };
   }
 
-  private void breakSilence(TaskView task) {
+  private void breakSilence(String what) {
     if (System.nanoTime() - lastWords < SILENCE.toNanos()) {
       return;
     }
     String elapsed =
         Formats.count((int) Duration.ofNanos(System.nanoTime() - started).toSeconds(), "second");
-    say(
-        task.state().equals(TaskState.CREATED.name())
-            ? "Waiting for its turn (" + elapsed + ")..."
-            : "Still working (" + elapsed + ")...");
+    say(what + " (" + elapsed + ")...");
   }
 
   private void say(String text) {
@@ -349,7 +449,7 @@ final class TaskFollower {
     lastWords = System.nanoTime();
   }
 
-  private void pause(Duration time) {
+  static void pause(Duration time) {
     try {
       Thread.sleep(time);
     } catch (InterruptedException e) {
@@ -359,20 +459,23 @@ final class TaskFollower {
     }
   }
 
+  /** The exit code the CLI gives a cause elsewhere, for what the agents could not do. */
+  static int exitCode(String failure) {
+    return switch (failure) {
+      case "ENGINE_UNAVAILABLE", "PROVIDER_UNAVAILABLE", "TIMEOUT" -> ExitCodes.UNAVAILABLE;
+      case "MODEL_NOT_FOUND" -> ExitCodes.NOT_FOUND;
+      case "MODEL_NOT_CHOSEN" -> ExitCodes.USAGE;
+      case "REPOSITORY_UNAVAILABLE", "WRITE_NOT_ALLOWED", "NOTHING_TO_REVIEW" -> ExitCodes.CONFLICT;
+      default -> ExitCodes.FAILURE;
+    };
+  }
+
   /**
-   * The failure of a task as the failure of the command: same code, and the exit code the CLI gives
-   * that cause elsewhere. The request is not lost, so every hint ends in resuming the task.
+   * The failure of a task as the failure of the command, with the same code. The request is not
+   * lost, so every hint ends in resuming the task.
    */
   private CliException failed(TaskView task) {
     String code = task.failure().code();
-    int exitCode =
-        switch (code) {
-          case "ENGINE_UNAVAILABLE", "PROVIDER_UNAVAILABLE", "TIMEOUT" -> ExitCodes.UNAVAILABLE;
-          case "MODEL_NOT_FOUND" -> ExitCodes.NOT_FOUND;
-          case "MODEL_NOT_CHOSEN" -> ExitCodes.USAGE;
-          case "REPOSITORY_UNAVAILABLE", "WRITE_NOT_ALLOWED" -> ExitCodes.CONFLICT;
-          default -> ExitCodes.FAILURE;
-        };
     String resume = "'docgen task resume " + id + "'.";
     String hint =
         switch (code) {
@@ -382,13 +485,16 @@ final class TaskFollower {
               "Pull the model with 'ollama pull " + task.model() + "', then run " + resume;
           case "REPOSITORY_UNAVAILABLE" ->
               "Put the repository back where it was registered, then run " + resume;
-          case "VALIDATION_FAILED" ->
+          case TaskWorkflow.VALIDATION_FAILED, TaskWorkflow.ITERATION_LIMIT ->
               "Read its output with 'docgen operation list "
                   + id
                   + "' and 'docgen operation show "
                   + id
                   + " <number>', fix the files, then run "
-                  + resume;
+                  + resume
+                  + " To let the agents look for the cause again, run 'docgen debug "
+                  + id
+                  + "'.";
           case "WRITE_NOT_ALLOWED" ->
               "Allow it with 'docgen project allow-writes <project>', then run " + resume;
           case "ROLLBACK_INCOMPLETE" ->
@@ -401,6 +507,6 @@ final class TaskFollower {
           default -> "Try again with " + resume;
         };
     return new CliException(
-        exitCode, code, "Task " + id + " failed: " + task.failure().message(), hint);
+        exitCode(code), code, "Task " + id + " failed: " + task.failure().message(), hint);
   }
 }

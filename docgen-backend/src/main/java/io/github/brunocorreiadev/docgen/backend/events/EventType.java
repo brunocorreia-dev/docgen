@@ -16,7 +16,11 @@ public enum EventType {
   TASK_COMPLETED("task.completed"),
   AGENT_ACTIVITY("agent.activity"),
   TOOL_RESULT("tool.result"),
-  EXECUTION_LOG("execution.log");
+  EXECUTION_LOG("execution.log"),
+  REVIEW_FINISHED("review.finished"),
+  ANALYSIS_STATE_CHANGED("analysis.state_changed"),
+  MEMORY_NOTE_CHANGED("memory.note_changed"),
+  MEMORY_STATUS_CHANGED("memory.status_changed");
 
   /** Longest wire name the {@code domain_event.type} column accepts. */
   static final int MAX_NAME_LENGTH = 40;

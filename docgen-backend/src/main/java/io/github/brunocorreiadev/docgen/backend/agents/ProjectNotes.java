@@ -5,6 +5,7 @@ import io.github.brunocorreiadev.docgen.backend.memory.MemoryException;
 import io.github.brunocorreiadev.docgen.backend.memory.MemorySearch;
 import io.github.brunocorreiadev.docgen.backend.memory.MemoryService;
 import io.github.brunocorreiadev.docgen.backend.memory.NoteDetail;
+import io.github.brunocorreiadev.docgen.backend.memory.NoteOrigin;
 import io.github.brunocorreiadev.docgen.backend.memory.SearchResult;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskText;
 import java.util.ArrayList;
@@ -34,8 +35,13 @@ class ProjectNotes {
    */
   record Note(UUID id, String contentHash, String title, String body) {}
 
-  /** The best notes that fit {@code maxTokens} together; empty for a text without words. */
-  List<Note> find(UUID projectId, String text, int maxTokens) {
+  /**
+   * The best notes that fit {@code maxTokens} together; empty for a text without words.
+   *
+   * @param taskId the task the agent works for. Its own report is left out: a review asked for
+   *     later would take what the report says of the verifications for something true now
+   */
+  List<Note> find(UUID projectId, UUID taskId, String text, int maxTokens) {
     SearchResult result;
     try {
       result =
@@ -44,7 +50,7 @@ class ProjectNotes {
                   TaskText.truncate(text, MemorySearch.MAX_TEXT_LENGTH),
                   projectId,
                   null,
-                  MAX_NOTES));
+                  MAX_NOTES + 1));
     } catch (MemoryException e) {
       if (e.reason() == MemoryException.Reason.INVALID_INPUT) {
         return List.of();
@@ -54,6 +60,12 @@ class ProjectNotes {
     List<Note> found = new ArrayList<>();
     int left = maxTokens;
     for (SearchResult.Hit hit : result.hits()) {
+      if (found.size() == MAX_NOTES) {
+        break;
+      }
+      if (hit.note().origin() == NoteOrigin.TASK && taskId.equals(hit.note().taskId())) {
+        continue;
+      }
       NoteDetail note;
       try {
         note = memory.get(hit.note().id());

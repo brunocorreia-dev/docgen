@@ -13,10 +13,12 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -174,6 +176,18 @@ public class TaskService {
         .orElseThrow(() -> new TaskException(Reason.PLAN_NOT_FOUND, "task " + id + " has no plan"));
   }
 
+  /** One version of the plan of a task, or {@code PLAN_NOT_FOUND}. */
+  @Transactional(readOnly = true)
+  public PlanInfo plan(UUID id, int version) {
+    load(id);
+    return plans
+        .findByTaskIdAndVersion(id, version)
+        .map(views::plan)
+        .orElseThrow(() ->
+            new TaskException(
+                Reason.PLAN_NOT_FOUND, "task " + id + " has no version " + version + " of a plan"));
+  }
+
   /**
    * The user's answer to the latest plan, when they rejected it: what the next version must take
    * into account. Empty when there is no plan, or its latest version was not rejected.
@@ -316,6 +330,28 @@ public class TaskService {
   }
 
   /**
+   * Resumes a task that stopped because its result did not pass the project's verifications, with
+   * all its correction rounds back (D-49). The verifications run again, on the files as they are
+   * now, and what still fails is investigated. A plain {@link #resume} does the same with the
+   * rounds that are left: a limit that any resume lifted would be no limit.
+   */
+  @Transactional
+  public TaskInfo debug(UUID id) {
+    Task task = loadForUpdate(id);
+    boolean stopped =
+        task.state() == TaskState.FAILED
+            && (TaskWorkflow.VALIDATION_FAILED.equals(task.failureCode())
+                || TaskWorkflow.ITERATION_LIMIT.equals(task.failureCode()));
+    if (!stopped) {
+      throw TaskException.invalidState(id, task.state(), "no verification failed");
+    }
+    task.forgetCorrections();
+    audit.record(
+        Actor.USER, "TASK_DEBUGGED", task.projectId(), id, Map.of("failure", task.failureCode()));
+    return resume(id);
+  }
+
+  /**
    * Takes a task that failed back to {@code PLANNING}, whatever happened to its files (D-48): what
    * is on disk now is the new starting point, and the next plan is made from there. What the
    * earlier steps wrote stays written.
@@ -330,25 +366,12 @@ public class TaskService {
       throw new TaskException(Reason.PLAN_NOT_FOUND, "task " + id + " has no plan to replace");
     }
     List<TaskCheckpoint> all = checkpoints.findByTaskIdOrderBySequenceAsc(id);
-    Map<String, String> now = new LinkedHashMap<>();
-    if (all.stream().anyMatch(checkpoint -> !TaskJson.files(checkpoint.touchedFiles()).isEmpty())) {
-      Path root = repository(task);
-      List<String> unreadable = new ArrayList<>();
-      for (TaskCheckpoint checkpoint : all) {
-        for (String path : TaskJson.files(checkpoint.touchedFiles()).keySet()) {
-          try {
-            now.put(path, files.currentHash(root, path).orElse(null));
-          } catch (WriteRefusedException | UncheckedIOException e) {
-            unreadable.add(path);
-          }
-        }
-      }
-      if (!unreadable.isEmpty()) {
-        throw new TaskException(
-            Reason.RESUME_CONFLICT,
-            unreadable.size() + " file(s) cannot be read",
-            unreadable.stream().distinct().toList());
-      }
+    TouchedFiles now = touchedFilesNow(task);
+    if (!now.unreadable().isEmpty()) {
+      throw new TaskException(
+          Reason.RESUME_CONFLICT,
+          now.unreadable().size() + " file(s) cannot be read",
+          now.unreadable());
     }
     String failure = task.failureCode();
     Instant at = transitions.now();
@@ -361,11 +384,37 @@ public class TaskService {
             "replan",
             0,
             "{}",
-            TaskJson.write(now),
+            TaskJson.write(now.hashes()),
             at));
     transitions.resumed(task, Actor.USER, "planning again after " + failure);
     audit.record(Actor.USER, "TASK_REPLANNED", task.projectId(), id, Map.of("failure", failure));
     return views.info(task);
+  }
+
+  /**
+   * @param hashes of the files the task touched, as they are now; null for one that is not there
+   * @param unreadable the ones that are not files DocGen may read any more
+   */
+  record TouchedFiles(Map<String, String> hashes, List<String> unreadable) {}
+
+  TouchedFiles touchedFilesNow(Task task) {
+    Set<String> paths = new LinkedHashSet<>();
+    for (TaskCheckpoint checkpoint : checkpoints.findByTaskIdOrderBySequenceAsc(task.id())) {
+      paths.addAll(TaskJson.files(checkpoint.touchedFiles()).keySet());
+    }
+    Map<String, String> hashes = new LinkedHashMap<>();
+    List<String> unreadable = new ArrayList<>();
+    if (!paths.isEmpty()) {
+      Path root = repository(task);
+      for (String path : paths) {
+        try {
+          hashes.put(path, files.currentHash(root, path).orElse(null));
+        } catch (WriteRefusedException | UncheckedIOException e) {
+          unreadable.add(path);
+        }
+      }
+    }
+    return new TouchedFiles(hashes, unreadable);
   }
 
   Task load(UUID id) {

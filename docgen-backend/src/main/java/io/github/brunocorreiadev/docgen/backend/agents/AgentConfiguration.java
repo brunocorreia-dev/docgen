@@ -52,4 +52,60 @@ class AgentConfiguration {
             AgentCapability.RUN_COMMANDS),
         properties.executorSteps());
   }
+
+  @Bean
+  @Order(4)
+  AgentDefinition reviewerDefinition(AgentProperties properties) {
+    return new AgentDefinition(
+        "reviewer",
+        "Reviewer",
+        "Looks for problems in what was changed: security, quality, architecture and tests.",
+        Set.of(
+            AgentCapability.READ_FILES,
+            AgentCapability.SEARCH_CODE,
+            AgentCapability.SEARCH_MEMORY,
+            AgentCapability.REVIEW_CHANGES),
+        properties.reviewerSteps());
+  }
+
+  @Bean
+  @Order(5)
+  AgentDefinition debuggerDefinition(AgentProperties properties) {
+    return new AgentDefinition(
+        "debugger",
+        "Debugger",
+        "Finds why a verification failed and proposes a correction, which you accept or refuse.",
+        Set.of(
+            AgentCapability.READ_FILES,
+            AgentCapability.SEARCH_CODE,
+            AgentCapability.SEARCH_MEMORY,
+            AgentCapability.DIAGNOSE_FAILURES),
+        properties.debuggerSteps());
+  }
+
+  @Bean
+  @Order(6)
+  AgentDefinition documenterDefinition(AgentProperties properties) {
+    return new AgentDefinition(
+        "documenter",
+        "Documenter",
+        "Proposes what the documentation needs after a change. Touches no other file.",
+        Set.of(
+            AgentCapability.READ_FILES,
+            AgentCapability.SEARCH_CODE,
+            AgentCapability.SEARCH_MEMORY,
+            AgentCapability.PROPOSE_CHANGES),
+        properties.documenterSteps());
+  }
+
+  @Bean
+  @Order(7)
+  AgentDefinition memoryDefinition() {
+    return new AgentDefinition(
+        "memory",
+        "Memory Agent",
+        "Proposes what a finished task leaves worth remembering. Sees no tool.",
+        Set.of(AgentCapability.PROPOSE_NOTES),
+        1);
+  }
 }

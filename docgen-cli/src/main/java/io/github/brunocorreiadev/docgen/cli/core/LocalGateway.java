@@ -2,6 +2,7 @@ package io.github.brunocorreiadev.docgen.cli.core;
 
 import io.github.brunocorreiadev.docgen.api.model.AgentActivityView;
 import io.github.brunocorreiadev.docgen.api.model.AgentView;
+import io.github.brunocorreiadev.docgen.api.model.AnalysisView;
 import io.github.brunocorreiadev.docgen.api.model.ArchitectureView;
 import io.github.brunocorreiadev.docgen.api.model.CommandDeclaration;
 import io.github.brunocorreiadev.docgen.api.model.CommandPolicyView;
@@ -19,6 +20,7 @@ import io.github.brunocorreiadev.docgen.api.model.OperationDetailView;
 import io.github.brunocorreiadev.docgen.api.model.OperationView;
 import io.github.brunocorreiadev.docgen.api.model.PlanView;
 import io.github.brunocorreiadev.docgen.api.model.ProjectView;
+import io.github.brunocorreiadev.docgen.api.model.ReviewView;
 import io.github.brunocorreiadev.docgen.api.model.SearchResultView;
 import io.github.brunocorreiadev.docgen.api.model.SnippetResultView;
 import io.github.brunocorreiadev.docgen.api.model.StatusView;
@@ -31,6 +33,7 @@ import io.github.brunocorreiadev.docgen.api.model.VaultConnect;
 import io.github.brunocorreiadev.docgen.api.model.VaultConnectedView;
 import io.github.brunocorreiadev.docgen.backend.agents.AgentActivityLog;
 import io.github.brunocorreiadev.docgen.backend.agents.Orchestrator;
+import io.github.brunocorreiadev.docgen.backend.analysis.AnalysisRuns;
 import io.github.brunocorreiadev.docgen.backend.commands.CommandService;
 import io.github.brunocorreiadev.docgen.backend.executions.ExecutionService;
 import io.github.brunocorreiadev.docgen.backend.knowledge.ArchitectureService;
@@ -40,6 +43,7 @@ import io.github.brunocorreiadev.docgen.backend.memory.MemoryCategory;
 import io.github.brunocorreiadev.docgen.backend.memory.MemorySearch;
 import io.github.brunocorreiadev.docgen.backend.memory.MemoryService;
 import io.github.brunocorreiadev.docgen.backend.memory.NoteQuery;
+import io.github.brunocorreiadev.docgen.backend.reviews.ReviewService;
 import io.github.brunocorreiadev.docgen.backend.system.SystemStatusService;
 import io.github.brunocorreiadev.docgen.backend.tasks.ApprovalKind;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskQuery;
@@ -230,6 +234,36 @@ public final class LocalGateway implements Gateway {
   @Override
   public TaskView replan(UUID taskId) {
     return TaskView.of(tasks().replan(taskId));
+  }
+
+  @Override
+  public TaskView debug(UUID taskId) {
+    return TaskView.of(tasks().debug(taskId));
+  }
+
+  @Override
+  public AnalysisView analyze(UUID projectId, String model) {
+    return AnalysisView.of(core.service(AnalysisRuns.class).start(projectId, model));
+  }
+
+  @Override
+  public AnalysisView analysis(UUID projectId, UUID analysisId) {
+    return AnalysisView.of(core.service(AnalysisRuns.class).get(projectId, analysisId));
+  }
+
+  @Override
+  public List<ReviewView> reviews(UUID taskId) {
+    return core.service(ReviewService.class).list(taskId).stream().map(ReviewView::of).toList();
+  }
+
+  @Override
+  public ReviewView review(UUID taskId, int number) {
+    return ReviewView.of(core.service(ReviewService.class).get(taskId, number));
+  }
+
+  @Override
+  public ReviewView requestReview(UUID taskId) {
+    return ReviewView.of(core.service(Orchestrator.class).requestReview(taskId));
   }
 
   @Override

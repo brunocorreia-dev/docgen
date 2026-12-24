@@ -69,7 +69,7 @@ class AnalyzeCommandTest {
     Result result = cliIn(repository).run("analyze", "--model", "bad name;rm");
 
     assertThat(result.exitCode()).isEqualTo(ExitCodes.USAGE);
-    assertThat(result.err()).contains("Invalid model name");
+    assertThat(result.err()).contains("model is not a valid model name");
   }
 
   @Test

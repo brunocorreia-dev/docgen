@@ -5,8 +5,10 @@ import java.time.Clock;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,10 +29,12 @@ public class OperationService {
   private static final Pattern CODE = Pattern.compile("[A-Z][A-Z0-9_]{0,49}");
 
   private final OperationRepository operations;
+  private final ApplicationEventPublisher events;
   private final Clock clock;
 
-  OperationService(OperationRepository operations, Clock clock) {
+  OperationService(OperationRepository operations, ApplicationEventPublisher events, Clock clock) {
     this.operations = operations;
+    this.events = events;
     this.clock = clock;
   }
 
@@ -55,7 +59,7 @@ public class OperationService {
     Operation operation =
         new Operation(UUID.randomUUID(), projectId, type, model, parameters, clock.instant());
     try {
-      return operations.saveAndFlush(operation).toInfo();
+      return changed(operations.saveAndFlush(operation));
     } catch (DataIntegrityViolationException e) {
       throw new IllegalArgumentException("No project " + projectId, e);
     }
@@ -89,7 +93,7 @@ public class OperationService {
     Operation operation = find(id);
     operation.moveTo(OperationState.FAILED, clock.instant());
     operation.recordError(code, truncate(message));
-    return operation.toInfo();
+    return changed(operation);
   }
 
   @Transactional(readOnly = true)
@@ -105,6 +109,25 @@ public class OperationService {
     return operations.findByProjectIdOrderByCreatedAtDesc(projectId).stream()
         .map(Operation::toInfo)
         .toList();
+  }
+
+  /** The project's newest operations of a type, newest first; 20 at most. */
+  @Transactional(readOnly = true)
+  public List<OperationInfo> newest(UUID projectId, String type) {
+    ThreadGuard.requireNotUiThread("read operations");
+    return operations.findTop20ByProjectIdAndTypeOrderByCreatedAtDesc(projectId, type).stream()
+        .map(Operation::toInfo)
+        .toList();
+  }
+
+  /** The operation, or empty when there is none with this id. */
+  @Transactional(readOnly = true)
+  public Optional<OperationInfo> find(UUID projectId, String type, UUID id) {
+    ThreadGuard.requireNotUiThread("read operation");
+    return operations
+        .findById(id)
+        .map(Operation::toInfo)
+        .filter(found -> projectId.equals(found.projectId()) && type.equals(found.type()));
   }
 
   /** The newest operations of every project and outside any project, newest first. */
@@ -127,6 +150,7 @@ public class OperationService {
     for (Operation operation : unfinished) {
       operation.moveTo(OperationState.FAILED, clock.instant());
       operation.recordError(INTERRUPTED, "The application stopped before the operation finished");
+      changed(operation);
     }
     return unfinished.size();
   }
@@ -135,7 +159,13 @@ public class OperationService {
     ThreadGuard.requireNotUiThread("update operation");
     Operation operation = find(id);
     operation.moveTo(next, clock.instant());
-    return operation.toInfo();
+    return changed(operation);
+  }
+
+  private OperationInfo changed(Operation operation) {
+    OperationInfo info = operation.toInfo();
+    events.publishEvent(new OperationChanged(info));
+    return info;
   }
 
   private Operation find(UUID id) {

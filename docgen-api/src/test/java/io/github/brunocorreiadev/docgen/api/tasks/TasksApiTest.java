@@ -351,7 +351,14 @@ class TasksApiTest {
         });
     assertThat(ok(get("/api/v1/agents"), 200))
         .extracting(agent -> agent.get("id").asString() + " " + agent.get("status").asString())
-        .containsExactly("orchestrator IDLE", "planner IDLE", "executor IDLE");
+        .containsExactly(
+            "orchestrator IDLE",
+            "planner IDLE",
+            "executor IDLE",
+            "reviewer IDLE",
+            "debugger IDLE",
+            "documenter IDLE",
+            "memory IDLE");
   }
 
   private UUID waitingForPlan(UUID project) {

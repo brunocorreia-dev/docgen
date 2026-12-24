@@ -7,6 +7,7 @@ import io.github.brunocorreiadev.docgen.backend.commands.CommandResult;
 import io.github.brunocorreiadev.docgen.backend.commands.CommandService;
 import io.github.brunocorreiadev.docgen.backend.commands.CommandText;
 import io.github.brunocorreiadev.docgen.backend.tasks.CheckpointDraft;
+import io.github.brunocorreiadev.docgen.backend.tasks.PlanDraft;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskService;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskState;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskText;
@@ -53,6 +54,7 @@ public class ExecutionWorkflow {
   private final ExecutionOperationRepository operations;
   private final ExecutionFileRepository files;
   private final ExecutionCommandRepository commands;
+  private final ExecutionCorrectionRepository corrections;
   private final CommandService declared;
   private final AuditService audit;
   private final ExecutionLog log;
@@ -66,6 +68,7 @@ public class ExecutionWorkflow {
       ExecutionOperationRepository operations,
       ExecutionFileRepository files,
       ExecutionCommandRepository commands,
+      ExecutionCorrectionRepository corrections,
       CommandService declared,
       AuditService audit,
       ExecutionLog log,
@@ -77,6 +80,7 @@ public class ExecutionWorkflow {
     this.operations = operations;
     this.files = files;
     this.commands = commands;
+    this.corrections = corrections;
     this.declared = declared;
     this.audit = audit;
     this.log = log;
@@ -270,13 +274,128 @@ public class ExecutionWorkflow {
         .toList();
   }
 
+  /** The verifications of this round. */
   private List<ExecutionOperation> round(Execution execution) {
+    return afterTheSteps(execution, OperationKind.COMMAND);
+  }
+
+  private List<ExecutionOperation> afterTheSteps(Execution execution, OperationKind kind) {
     return operations.findByExecutionIdOrderByNumberAsc(execution.id()).stream()
         .filter(operation ->
             operation.stepIndex() == null
+                && operation.kind() == kind
                 && execution.verificationFrom() != null
                 && operation.number() >= execution.verificationFrom())
         .toList();
+  }
+
+  /**
+   * Takes the task back to {@code EXECUTING} and asks the user whether to correct what was found
+   * (D-49). Counts as a correction round even if they say no: the question itself is limited.
+   *
+   * @param reason why, for the task's history
+   * @throws TaskException {@code INVALID_INPUT} when the correction is not one DocGen can take
+   */
+  @Transactional
+  public void proposeCorrection(UUID taskId, String reason, CorrectionInfo correction) {
+    TaskWorkflow.requireValid(
+        new PlanDraft(
+            correction.cause(),
+            List.of(
+                new PlanDraft.Step(
+                    correction.title(), correction.description(), correction.files())),
+            List.of(),
+            List.of()));
+    workflow.advance(taskId, TaskState.EXECUTING, reason);
+    Execution execution = lock(taskId);
+    ExecutionOperation operation =
+        operations.save(
+            new ExecutionOperation(
+                execution,
+                nextNumber(taskId),
+                null,
+                OperationKind.CORRECTION,
+                correction.title(),
+                "[]",
+                clock.instant()));
+    corrections.save(new ExecutionCorrection(operation.id(), correction));
+    ask(taskId, operation.number());
+  }
+
+  /** What the user answered to a correction that nobody acted on yet. */
+  public enum CorrectionAnswer {
+    /** There is no such answer. */
+    NONE,
+    /** Accepted: the execution has one more step now. */
+    ACCEPTED,
+    /** A verification still fails and stays that way. */
+    REFUSED_AFTER_VERIFICATION,
+    /** The result stays as it is, with what the review found in it. */
+    REFUSED_AFTER_REVIEW
+  }
+
+  /** Acts on the user's answer to the correction of this round, if there was one. */
+  @Transactional
+  public CorrectionAnswer settleCorrection(UUID taskId) {
+    Execution execution = lock(taskId);
+    ExecutionOperation operation =
+        afterTheSteps(execution, OperationKind.CORRECTION).stream()
+            .reduce((first, last) -> last)
+            .orElse(null);
+    if (operation == null) {
+      return CorrectionAnswer.NONE;
+    }
+    CorrectionInfo correction = corrections.findById(operation.id()).orElseThrow().toInfo();
+    return switch (operation.state()) {
+      case APPROVED -> {
+        operation.finish(OperationStatus.DONE, null, clock.instant());
+        addStep(
+            execution,
+            StepOrigin.CORRECTION,
+            correction.title(),
+            correction.description(),
+            correction.files());
+        execution.forgetVerifications();
+        yield CorrectionAnswer.ACCEPTED;
+      }
+      case REJECTED ->
+          correction.source() == CorrectionSource.REVIEW
+              ? CorrectionAnswer.REFUSED_AFTER_REVIEW
+              : CorrectionAnswer.REFUSED_AFTER_VERIFICATION;
+      default -> CorrectionAnswer.NONE;
+    };
+  }
+
+  /** Adds the step that keeps the documentation true; the execution has at most one. */
+  @Transactional
+  public void addDocumentationStep(
+      UUID taskId, String title, String description, List<String> files) {
+    addStep(lock(taskId), StepOrigin.DOCUMENTATION, title, description, files);
+  }
+
+  private void addStep(
+      Execution execution,
+      StepOrigin origin,
+      String title,
+      String description,
+      List<String> files) {
+    int index = steps.findByExecutionIdOrderByIndexAsc(execution.id()).size() + 1;
+    workflow.addStep(execution.taskId(), "step-" + index + "-added");
+    steps.save(ExecutionStep.added(execution.id(), index, origin, title, description, files));
+    log.add(execution, LogLevel.INFO, "Step " + index + " added: " + title);
+  }
+
+  /** Whether a round of verifications has begun and its files have not changed since. */
+  @Transactional(readOnly = true)
+  public boolean verifying(UUID taskId) {
+    return latest(taskId).verificationFrom() != null;
+  }
+
+  /** A line in the log of the task's last execution. */
+  @Transactional
+  public void note(UUID taskId, LogLevel level, String message) {
+    workflow.lock(taskId);
+    log.add(latest(taskId), level, message);
   }
 
   /**
@@ -290,7 +409,7 @@ public class ExecutionWorkflow {
    * again.
    */
   @Transactional
-  Optional<CommandRun> beginCommand(UUID taskId, int number) {
+  Optional<StartedCommand> beginCommand(UUID taskId, int number) {
     TaskState state = workflow.lock(taskId);
     if (state != TaskState.VALIDATING) {
       workflow.requireLocked(taskId, TaskState.EXECUTING);
@@ -321,16 +440,27 @@ public class ExecutionWorkflow {
         taskId,
         Map.of("operation", number, "name", command.name()));
     log.add(execution, LogLevel.INFO, "Started. " + describe(operation));
-    return Optional.of(command.toRun());
+    return Optional.of(new StartedCommand(command.toRun(), operation.stepIndex() == null));
   }
 
-  /** Records how a command ended; also when the task was cancelled, which is what stopped it. */
+  /**
+   * @param verification whether it checks the result of the whole execution, instead of being part
+   *     of a step
+   */
+  record StartedCommand(CommandRun command, boolean verification) {}
+
+  /**
+   * Records how a command ended; also when the task was cancelled, which is what stopped it.
+   *
+   * @param contentSha256 for a verification, the content of the project it ran on; null when it is
+   *     not known
+   */
   @Transactional
-  void commandFinished(UUID taskId, int number, CommandResult result) {
+  void commandFinished(UUID taskId, int number, CommandResult result, String contentSha256) {
     workflow.lock(taskId);
     ExecutionOperation operation = operation(taskId, number);
     ExecutionCommand command = commands.findById(operation.id()).orElseThrow();
-    command.finish(result);
+    command.finish(result, contentSha256);
     String how =
         switch (result.outcome()) {
           case EXITED -> "exited with code " + result.exitCode();
@@ -488,18 +618,35 @@ public class ExecutionWorkflow {
     }
   }
 
+  /**
+   * Gives up a step that only helps, so that the ones that were asked for do not depend on it
+   * (D-49).
+   */
+  @Transactional
+  public void skipStep(UUID taskId, int index, String why) {
+    Execution execution = lock(taskId);
+    log.add(execution, LogLevel.WARN, "Step " + index + " was skipped: " + why);
+    close(execution, index, StepState.SKIPPED);
+  }
+
   /** Closes a step whose operations are all decided and done. */
   @Transactional
   public void finishStep(UUID taskId, int index) {
     Execution execution = lock(taskId);
+    close(execution, index, StepState.SUCCEEDED);
+    int total = steps.findByExecutionIdOrderByIndexAsc(execution.id()).size();
+    log.add(execution, LogLevel.INFO, "Step " + index + " of " + total + " finished");
+  }
+
+  private void close(Execution execution, int index, StepState end) {
+    UUID taskId = execution.taskId();
     ExecutionStep step = step(execution, index);
     workflow.checkpoint(
         taskId, new CheckpointDraft("step-" + index, index, Map.of("step", index), Map.of()));
-    step.finish(StepState.SUCCEEDED, clock.instant());
+    step.finish(end, clock.instant());
     int total = steps.findByExecutionIdOrderByIndexAsc(execution.id()).size();
     log.stepCompleted(execution, step);
     log.progress(execution, index, total, step.title());
-    log.add(execution, LogLevel.INFO, "Step " + index + " of " + total + " finished");
   }
 
   /** The answer of the step an operation came from no longer stands, nor what else was in it. */
@@ -527,6 +674,15 @@ public class ExecutionWorkflow {
               + ": "
               + CommandText.of(command.line()),
           TaskService.MAX_COMMENT_LENGTH);
+    }
+    if (operation.kind() == OperationKind.CORRECTION) {
+      CorrectionInfo correction = corrections.findById(operation.id()).orElseThrow().toInfo();
+      return "Operation "
+          + operation.number()
+          + (correction.source() == CorrectionSource.REVIEW
+              ? ": correct what the review found: "
+              : ": correct what made a verification fail: ")
+          + correction.title();
     }
     List<ExecutionFileRepository.Row> rows = files.summaries(List.of(operation.id()));
     List<String> what = new ArrayList<>();
@@ -579,7 +735,7 @@ public class ExecutionWorkflow {
   private ExecutionStep step(Execution execution, int index) {
     return steps
         .findByExecutionIdAndIndex(execution.id(), index)
-        .orElseThrow(() -> new IllegalStateException("The plan has no step " + index));
+        .orElseThrow(() -> new IllegalStateException("The execution has no step " + index));
   }
 
   private ExecutionOperation operation(UUID taskId, int number) {

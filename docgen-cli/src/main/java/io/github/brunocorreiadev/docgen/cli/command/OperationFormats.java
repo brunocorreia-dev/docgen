@@ -4,6 +4,7 @@ import io.github.brunocorreiadev.docgen.api.model.OperationDetailView;
 import io.github.brunocorreiadev.docgen.api.model.OperationView;
 import io.github.brunocorreiadev.docgen.backend.commands.CommandResult;
 import io.github.brunocorreiadev.docgen.backend.commands.CommandText;
+import io.github.brunocorreiadev.docgen.backend.executions.CorrectionSource;
 import io.github.brunocorreiadev.docgen.backend.executions.OperationKind;
 import io.github.brunocorreiadev.docgen.backend.executions.OperationStatus;
 import io.github.brunocorreiadev.docgen.cli.output.Output;
@@ -22,6 +23,8 @@ final class OperationFormats {
   /** Paths named in one table cell. */
   private static final int NAMED_FILES = 3;
 
+  private static final int TITLE_COLUMN = 60;
+
   private OperationFormats() {}
 
   /** One operation, with its diffs or its command. */
@@ -38,12 +41,16 @@ final class OperationFormats {
             + operation.status()
             + ")");
     if (operation.stepIndex() != null) {
-      output.line("For step " + operation.stepIndex() + " of the plan");
+      output.line("For step " + operation.stepIndex());
     } else if (operation.command() != null) {
-      output.line("Verification, after the last step of the plan");
+      output.line("Verification, after the last step");
     }
-    // The summary of a command is DocGen's own and says no more than the title.
+    if (operation.correction() != null) {
+      correction(output, operation.correction());
+    }
+    // The summary of a command is DocGen's own, and the one of a correction is its title.
     if (operation.command() == null
+        && operation.correction() == null
         && operation.summary() != null
         && !operation.summary().isBlank()) {
       output.line();
@@ -82,6 +89,27 @@ final class OperationFormats {
     }
   }
 
+  /** What is wrong, what would be done about it, and what each answer leads to. */
+  private static void correction(Output output, OperationView.CorrectionView correction) {
+    output.line();
+    output.line(Style.BOLD, "What is wrong, as the model sees it");
+    output.block(TaskFormats.indent(correction.cause()));
+    output.line();
+    output.line(Style.BOLD, "The step it would add");
+    output.block(TaskFormats.indent(correction.title()));
+    output.block(TaskFormats.indent(correction.description()));
+    if (!correction.files().isEmpty()) {
+      output.line();
+      output.field("Files", String.join(", ", correction.files()));
+    }
+    output.line();
+    output.line("Yes changes no file: each change of the step is shown and asked, as the others.");
+    output.line(
+        correction.source().equals(CorrectionSource.REVIEW.name())
+            ? "No keeps the result as it is: the task ends as COMPLETED, with these findings open."
+            : "No stops the task as FAILED, which you can resume after solving it yourself.");
+  }
+
   private static void command(Output output, OperationDetailView operation) {
     OperationView.CommandView command = operation.command();
     output.line();
@@ -116,6 +144,7 @@ final class OperationFormats {
           "Write " + Formats.count(operation.files().size(), "file") + " as shown" + number;
       case DELETION -> "DELETE " + Formats.count(operation.files().size(), "file") + number;
       case COMMAND -> "Run '" + operation.command().name() + "'" + number;
+      case CORRECTION -> "Go on with this correction" + number;
     };
   }
 
@@ -134,7 +163,7 @@ final class OperationFormats {
 
   /** Whether the operation changed files of the project. */
   static boolean changedFiles(OperationView operation) {
-    return operation.command() == null && operation.status().equals(OperationStatus.DONE.name());
+    return !operation.files().isEmpty() && operation.status().equals(OperationStatus.DONE.name());
   }
 
   private static String title(OperationDetailView operation) {
@@ -142,6 +171,10 @@ final class OperationFormats {
       case CHANGE_SET -> "change " + Formats.count(operation.files().size(), "file");
       case DELETION -> "delete " + Formats.count(operation.files().size(), "file");
       case COMMAND -> "run " + operation.command().name();
+      case CORRECTION ->
+          operation.correction().source().equals(CorrectionSource.REVIEW.name())
+              ? "correct what the review found"
+              : "correct what made a verification fail";
     };
   }
 
@@ -151,6 +184,9 @@ final class OperationFormats {
       return "run "
           + command.name()
           + (command.outcome() == null ? "" : " (" + ending(command) + ")");
+    }
+    if (operation.correction() != null) {
+      return "add a step: " + TaskFormats.firstLine(operation.correction().title(), TITLE_COLUMN);
     }
     String files =
         operation.files().stream()

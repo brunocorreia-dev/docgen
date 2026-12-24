@@ -1,13 +1,18 @@
 package io.github.brunocorreiadev.docgen.backend.agents;
 
 import io.github.brunocorreiadev.docgen.backend.executions.ChangeDraft;
+import io.github.brunocorreiadev.docgen.backend.reviews.Finding;
 import io.github.brunocorreiadev.docgen.backend.tasks.PlanDraft;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.function.BiFunction;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Primary;
@@ -53,6 +58,124 @@ public class ScriptedModelGateway implements AgentModelGateway {
       throw new IllegalStateException("the executor's script is over");
     }
     return next.get();
+  }
+
+  /** Without a script, the agents that only help find nothing to say. */
+  private final BlockingQueue<Supplier<AgentStep<ReviewDraft>>> reviews =
+      new LinkedBlockingQueue<>();
+
+  private final BlockingQueue<Supplier<AgentStep<DiagnosisDraft>>> diagnoses =
+      new LinkedBlockingQueue<>();
+  private final BlockingQueue<Supplier<AgentStep<ChangeDraft>>> documentation =
+      new LinkedBlockingQueue<>();
+  private final BlockingQueue<Function<AgentRun, List<NoteDraft>>> notes =
+      new LinkedBlockingQueue<>();
+  private final Map<String, List<StepInput>> helpersSeen = new ConcurrentHashMap<>();
+
+  @Override
+  public AgentStep<ReviewDraft> reviewerStep(StepInput input, AgentRun run) {
+    return helper("reviewer", input, reviews, new ReviewDraft("Nothing to say", List.of()));
+  }
+
+  @Override
+  public AgentStep<DiagnosisDraft> debuggerStep(StepInput input, AgentRun run) {
+    return helper("debugger", input, diagnoses, new DiagnosisDraft("No idea", null));
+  }
+
+  @Override
+  public AgentStep<ChangeDraft> documenterStep(StepInput input, AgentRun run) {
+    return helper("documenter", input, documentation, new ChangeDraft("Still true", List.of()));
+  }
+
+  @Override
+  public List<NoteDraft> memoryNotes(StepInput input, AgentRun run) {
+    helpersSeen.computeIfAbsent("memory", a -> new CopyOnWriteArrayList<>()).add(input);
+    Function<AgentRun, List<NoteDraft>> scripted = notes.poll();
+    return scripted == null ? List.of() : scripted.apply(run);
+  }
+
+  ScriptedModelGateway memoryProposes(NoteDraft... proposed) {
+    return memoryProposesAfter(() -> {}, proposed);
+  }
+
+  /** Proposes after {@code meanwhile}: what happens while the model is answering. */
+  ScriptedModelGateway memoryProposesAfter(Runnable meanwhile, NoteDraft... proposed) {
+    notes.add(run -> {
+      meanwhile.run();
+      return List.of(proposed);
+    });
+    return this;
+  }
+
+  ScriptedModelGateway memoryFails(RuntimeException failure) {
+    return memoryProposesAfter(() -> {
+      throw failure;
+    });
+  }
+
+  /** The Memory Agent waits for its model until it is stopped; opens {@code reached} first. */
+  ScriptedModelGateway memoryHangs(CountDownLatch reached) {
+    notes.add(run -> {
+      throw stoppedAfterWaiting(run, reached);
+    });
+    return this;
+  }
+
+  private <T> AgentStep<T> helper(
+      String agent, StepInput input, BlockingQueue<Supplier<AgentStep<T>>> next, T otherwise) {
+    helpersSeen.computeIfAbsent(agent, a -> new CopyOnWriteArrayList<>()).add(input);
+    Supplier<AgentStep<T>> scripted = next.poll();
+    return scripted == null ? new AgentStep<>(List.of(), otherwise) : scripted.get();
+  }
+
+  /** What an agent that works on the changes was shown, one entry for each call. */
+  List<StepInput> seenBy(String agent) {
+    return List.copyOf(helpersSeen.getOrDefault(agent, List.of()));
+  }
+
+  ScriptedModelGateway reviewerFinds(String summary, Finding... findings) {
+    reviews.add(() -> new AgentStep<>(List.of(), new ReviewDraft(summary, List.of(findings))));
+    return this;
+  }
+
+  /** Finds nothing, after {@code meanwhile}: what the user does while the model is reading. */
+  ScriptedModelGateway reviewerApprovesAfter(Runnable meanwhile) {
+    reviews.add(() -> {
+      meanwhile.run();
+      return new AgentStep<>(List.of(), new ReviewDraft("Fine", List.of()));
+    });
+    return this;
+  }
+
+  ScriptedModelGateway reviewerFails(RuntimeException failure) {
+    reviews.add(() -> {
+      throw failure;
+    });
+    return this;
+  }
+
+  ScriptedModelGateway debuggerFinds(String cause, PlanDraft.Step correction) {
+    diagnoses.add(() -> new AgentStep<>(List.of(), new DiagnosisDraft(cause, correction)));
+    return this;
+  }
+
+  ScriptedModelGateway debuggerFails(RuntimeException failure) {
+    diagnoses.add(() -> {
+      throw failure;
+    });
+    return this;
+  }
+
+  ScriptedModelGateway documenterProposes(String summary, ChangeDraft.File... files) {
+    documentation.add(() -> new AgentStep<>(List.of(), new ChangeDraft(summary, List.of(files))));
+    return this;
+  }
+
+  ScriptedModelGateway documenterFails(RuntimeException failure) {
+    documentation.add(() -> {
+      throw failure;
+    });
+    return this;
   }
 
   List<ExecutorInput> executorSeen() {
@@ -105,17 +228,21 @@ public class ScriptedModelGateway implements AgentModelGateway {
    */
   ScriptedModelGateway thenHang(CountDownLatch reached) {
     script.add((input, run) -> {
-      CountDownLatch stopped = new CountDownLatch(1);
-      run.waitingFor(stopped::countDown);
-      reached.countDown();
-      try {
-        stopped.await();
-      } catch (InterruptedException e) {
-        Thread.currentThread().interrupt();
-      }
-      throw new AgentRun.Stopped();
+      throw stoppedAfterWaiting(run, reached);
     });
     return this;
+  }
+
+  private static AgentRun.Stopped stoppedAfterWaiting(AgentRun run, CountDownLatch reached) {
+    CountDownLatch stopped = new CountDownLatch(1);
+    run.waitingFor(stopped::countDown);
+    reached.countDown();
+    try {
+      stopped.await();
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+    }
+    return new AgentRun.Stopped();
   }
 
   private ScriptedModelGateway then(AgentStep<PlanDraft> step) {

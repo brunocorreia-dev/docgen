@@ -221,7 +221,7 @@ real, com a sessão de desenvolvimento.
 Fica para depois:
 
 - `docgen ui`, que emite o código de sessão e abre o navegador, e a GUI servida pelo Java (B9);
-- a análise pelo servidor: `init` e `analyze` continuam exigindo o Core no processo (B7);
+- a análise pelo servidor (feita na B7.3; o `init` continua só no processo);
 - `POST /tasks`, `GET /agents` e os demais tipos de evento, que dependem dos agentes (B7);
 - o cancelamento de uma etapa em andamento, o ator `AGENT`, o replanejamento depois de
   `RESUME_CONFLICT` e as aprovações de operação pela CLI (B7, herdados da B3);
@@ -316,7 +316,7 @@ os trechos a um modelo são os agentes da B7; esse caminho ganha o próprio test
 
 Fica para depois:
 
-- os trechos no contexto dos agentes, e a análise iniciada pela API (B7);
+- os trechos no contexto dos agentes, e a análise iniciada pela API (feitos na B7);
 - a engine receber os fatos do Java, para acabar com as duas tabelas de tecnologias (B8);
 - só dependências declaradas: as transitivas exigiriam executar o build do projeto, o que a D-46
   descarta. Em Gradle, o que não é literal no script marca o módulo como `partial`;
@@ -364,11 +364,22 @@ A fase sai em três entregas, um PR cada, separadas pelo risco do que cada uma p
 Decisões de detalhe: [D-48](../architecture/architecture-decisions.md#d-48). Controles conferidos um a
 um: [modelo de ameaças, seção 7.1](../arquitetura/modelo-de-ameacas.md).
 
-**Falta na fase:** a entrega B7.3 da tabela acima, e os itens herdados: análise iniciada pelo servidor,
-eventos `memory.*`, notas com origem `TASK` e a procura por notas parecidas antes de criar uma.
+#### Estado da B7.3 (2026-12-22)
 
-**Não medido:** a qualidade dos planos e das alterações com um modelo real. Os testes usam a engine de verdade com o
-provedor falso; a avaliação com modelos do Ollama é da B8.
+| Tarefa | Estado |
+|---|---|
+| B7-T6 Reviewer | **Feito.** Revisão ao fim de cada execução e `docgen review`, com veredito calculado pelo Java a partir dos achados |
+| B7-T6 Debugger | **Feito.** Causa provável e correção proposta quando uma verificação falha, e `docgen debug`. Limite de 3 rodadas por padrão |
+| B7-T6 Documenter | **Feito.** Uma etapa de documentação antes das verificações, só em arquivos de documentação |
+| B7-T6 Memory Agent | **Feito.** Até 3 notas propostas por tarefa, depois de procurar notas parecidas, e um relatório da tarefa montado sem modelo |
+| Itens herdados | **Feitos.** Análise iniciada pelo servidor, eventos `memory.*`, notas com origem `TASK` e a procura por notas parecidas |
+| Contratos | API `0.7.0-draft` e engine 1.7, os dois compatíveis com os anteriores |
+
+Decisões de detalhe: [D-49](../architecture/architecture-decisions.md#d-49). Controles conferidos um a
+um: [modelo de ameaças, seção 7.2](../arquitetura/modelo-de-ameacas.md).
+
+**Não medido:** a qualidade dos planos, das alterações, das revisões e das causas apontadas com um modelo
+real. Os testes usam a engine de verdade com o provedor falso; a avaliação com modelos do Ollama é da B8.
 
 **Testes:** fluxos completos com `FakeProvider` roteirizado, incluindo saídas inválidas, pedidos de
 ferramenta proibidos, tentativa de injeção vinda de arquivo/memória, limite de iterações, cancelamento

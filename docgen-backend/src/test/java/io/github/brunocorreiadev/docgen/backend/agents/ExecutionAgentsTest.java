@@ -128,7 +128,7 @@ class ExecutionAgentsTest {
     assertThat(executions.list(id).getFirst().state()).isEqualTo(ExecutionState.SUCCEEDED);
     assertThat(tasks.transitions(id).getLast().reason())
         .as("nothing is claimed that did not happen")
-        .contains("no automatic review", "nothing was verified");
+        .isEqualTo("the review found nothing serious; nothing was verified");
     ExecutorInput first = model.executorSeen().getFirst();
     assertThat(first.tools())
         .as("no command is declared")
@@ -277,7 +277,7 @@ class ExecutionAgentsTest {
     tasks.approve(id, ApprovalKind.OPERATION, 1);
 
     TaskInfo failed = waitFor(id, TaskState.FAILED);
-    assertThat(failed.failure().code()).isEqualTo(ExecutionFlow.VALIDATION_FAILED);
+    assertThat(failed.failure().code()).isEqualTo(TaskWorkflow.VALIDATION_FAILED);
     assertThat(failed.failure().message()).contains("check (exit code 1)");
     assertThat(failed.failure().recoverable()).isTrue();
 

@@ -12,11 +12,13 @@ import io.github.brunocorreiadev.docgen.backend.files.SecretRedactor;
 import io.github.brunocorreiadev.docgen.backend.memory.MemoryCategory;
 import io.github.brunocorreiadev.docgen.backend.memory.MemoryService;
 import io.github.brunocorreiadev.docgen.backend.memory.NoteContent;
+import io.github.brunocorreiadev.docgen.backend.tasks.TaskService;
 import io.github.brunocorreiadev.docgen.backend.workspace.ProjectInfo;
 import io.github.brunocorreiadev.docgen.backend.workspace.ProjectService;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.AfterAll;
@@ -38,6 +40,7 @@ class AgentToolsTest {
 
   private BackendContext backend;
   private ProjectInfo project;
+  private UUID task;
 
   @BeforeAll
   void start() throws IOException {
@@ -53,6 +56,7 @@ class AgentToolsTest {
     write(temp, "outside.txt", "outside");
     backend = BackendContext.start(temp.resolve("data"));
     project = backend.bean(ProjectService.class).create("shop", root.toString());
+    task = backend.bean(TaskService.class).create(project.id(), "Sell more").id();
   }
 
   @AfterAll
@@ -137,6 +141,20 @@ class AgentToolsTest {
   }
 
   @Test
+  void searchMemoryHidesTheReportOfTheTaskAtWorkOnly() {
+    MemoryService memory = backend.bean(MemoryService.class);
+    UUID other = backend.bean(TaskService.class).create(project.id(), "Sell less").id();
+    memory.endOfTask(
+        project.id(), task, notes -> notes.report("Shelving of this task", "- test: passed"));
+    memory.endOfTask(
+        project.id(), other, notes -> notes.report("Shelving of another", "- lint: passed"));
+
+    assertThat(run(SearchMemoryTool.class, "shelving").text())
+        .contains("Shelving of another")
+        .doesNotContain("of this task", "test: passed");
+  }
+
+  @Test
   void everyResultFitsTheRoomItWasGiven() {
     for (int tokens : new int[] {60, 150, 1000}) {
       assertThat(ToolText.tokens(run(ReadFileTool.class, "src/Long.txt", tokens).text()))
@@ -158,7 +176,8 @@ class AgentToolsTest {
     return backend
         .bean(tool)
         .run(
-            new ToolContext(project, inventory, guardian.reader(project, inventory), maxTokens),
+            new ToolContext(
+                project, task, inventory, guardian.reader(project, inventory), maxTokens),
             argument);
   }
 

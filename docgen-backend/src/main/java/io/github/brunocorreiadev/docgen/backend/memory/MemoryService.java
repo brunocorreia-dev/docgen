@@ -2,6 +2,8 @@ package io.github.brunocorreiadev.docgen.backend.memory;
 
 import io.github.brunocorreiadev.docgen.backend.audit.Actor;
 import io.github.brunocorreiadev.docgen.backend.audit.AuditService;
+import io.github.brunocorreiadev.docgen.backend.events.EventLog;
+import io.github.brunocorreiadev.docgen.backend.events.EventType;
 import io.github.brunocorreiadev.docgen.backend.files.AuthorizedWriter;
 import io.github.brunocorreiadev.docgen.backend.files.RepositoryPathException;
 import io.github.brunocorreiadev.docgen.backend.files.RepositoryPathPolicy;
@@ -17,6 +19,7 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -27,8 +30,10 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -42,7 +47,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  * <p>Every change runs under one lock and in one transaction: the catalog row, the file a provider
  * writes and the audit record. A file is written before its row is committed; if the commit then
  * fails, the file carries its own id in the frontmatter, and the next scan of the vault puts it
- * back in the catalog.
+ * back in the catalog. What a task leaves is the exception ({@link #endOfTask}): it must not
+ * outlive a transaction that fails, so its files come after the commit.
  *
  * <p>Who may write what (D-45, 4 and 5): the user writes directly, always against the version they
  * read. An agent writes directly only in the automatic categories, and never over a note the user
@@ -58,6 +64,12 @@ public class MemoryService {
   /** Most folders outside {@code DocGen/} a user may include (D-40). */
   public static final int MAX_INCLUDED_FOLDERS = 20;
 
+  /** Notes with this share of their words in common say the same (D-49). */
+  private static final double SIMILAR = 0.6;
+
+  /** Far more than an agent's note has; bounds the query. */
+  private static final int MAX_COMPARED_TERMS = 1000;
+
   private final MemoryNoteRepository notes;
   private final NoteSearch search;
   private final LexicalIndex index;
@@ -72,6 +84,7 @@ public class MemoryService {
   private final ProjectService projects;
   private final TaskService tasks;
   private final AuditService audit;
+  private final EventLog events;
   private final Clock clock;
   private final TransactionTemplate transactions;
   private final TransactionTemplate reads;
@@ -95,6 +108,7 @@ public class MemoryService {
       ProjectService projects,
       TaskService tasks,
       AuditService audit,
+      EventLog events,
       Clock clock,
       PlatformTransactionManager transactionManager) {
     this.notes = notes;
@@ -111,6 +125,7 @@ public class MemoryService {
     this.projects = projects;
     this.tasks = tasks;
     this.audit = audit;
+    this.events = events;
     this.clock = clock;
     this.transactions = new TransactionTemplate(transactionManager);
     this.reads = new TransactionTemplate(transactionManager);
@@ -166,10 +181,127 @@ public class MemoryService {
   }
 
   /**
-   * Records a note for an agent (the Memory Agent, or the task flow's session report). In an
-   * automatic category ({@code docgen.memory.automatic-categories}) it is part of the memory at
-   * once; in any other category it is a proposal the user approves or rejects. Check the returned
-   * state.
+   * Records what a task leaves in the memory together with the end of the task (D-49). {@code work}
+   * runs in one transaction and ends the task in it: when it throws, because the task was cancelled
+   * first for instance, no note was ever written. So a note never says of a task what did not come
+   * true. Keep the work short: whatever a model has to say was said before.
+   *
+   * <p>A file cannot be taken back with a transaction, so nothing goes to the vault before this one
+   * commits. The notes go there right after it; until then, and when the vault cannot be reached,
+   * the database has them (see {@link #placeWaiting}).
+   */
+  public void endOfTask(UUID projectId, UUID taskId, Consumer<TaskNotes> work) {
+    Objects.requireNonNull(taskId, "taskId");
+    requireTask(taskId);
+    refresh(); // The user may have changed the task's report in the vault.
+    lock.lock();
+    try {
+      EndNotes notes = new EndNotes(projectId, taskId);
+      transactions.executeWithoutResult(status -> work.accept(notes));
+      notes.forVault.forEach(this::placeInVault);
+    } finally {
+      lock.unlock();
+    }
+  }
+
+  /** The caller holds the lock and is in the transaction that also ends the task. */
+  private final class EndNotes implements TaskNotes {
+
+    private final UUID projectId;
+    private final UUID taskId;
+
+    /** What to write in the vault once the transaction has committed. */
+    private final Map<UUID, NoteContent> forVault = new LinkedHashMap<>();
+
+    EndNotes(UUID projectId, UUID taskId) {
+      this.projectId = projectId;
+      this.taskId = taskId;
+    }
+
+    @Override
+    public void report(String title, String body) {
+      NoteContent checked =
+          checked(new NoteContent(MemoryCategory.SESSION, projectId, title, body));
+      MemoryNote report =
+          notes
+              .findByTaskIdAndOriginAndCategory(taskId, NoteOrigin.TASK, MemoryCategory.SESSION)
+              .stream()
+              .findFirst()
+              .orElse(null);
+      if (report == null) {
+        add(checked, Actor.SYSTEM, NoteOrigin.TASK, taskId, this::placeLater);
+        return;
+      }
+      if (report.editedOutside() || checked.equals(report.contentOf())) {
+        return;
+      }
+      if (report.store() == NoteStore.VAULT) {
+        forVault.put(report.id(), checked);
+        return;
+      }
+      report.content(checked);
+      placeAgain(report);
+      report.touched(now());
+      save(report);
+      record(Actor.SYSTEM, "MEMORY_NOTE_UPDATED", report, taskId, Map.of());
+    }
+
+    @Override
+    public Optional<NoteInfo> similar(NoteContent content) {
+      return findSimilar(checked(content));
+    }
+
+    @Override
+    public NoteInfo write(NoteContent content) {
+      return add(checked(content), Actor.AGENT, NoteOrigin.AGENT, taskId, this::placeLater).info();
+    }
+
+    @Override
+    public boolean vaultOutOfReach() {
+      return !forVault.isEmpty() && sources.vault().filter(MemoryService::reachable).isEmpty();
+    }
+
+    /** A new note starts in the database. */
+    private void placeLater(MemoryNote note) {
+      if (sources.vault().isPresent()) {
+        forVault.put(note.id(), note.contentOf());
+      }
+    }
+  }
+
+  /** What {@link TaskNotes#similar} answers; in the caller's transaction. */
+  private Optional<NoteInfo> findSimilar(NoteContent content) {
+    Optional<MemoryNote> named =
+        notes
+            .findByTitleKeyAndProjectId(NoteText.titleKey(content.title()), content.projectId())
+            .stream()
+            .filter(note -> note.revisionOf() == null && note.category() != MemoryCategory.SESSION)
+            .findFirst();
+    if (named.isPresent()) {
+      return named.map(NoteInfo::of);
+    }
+    Set<String> terms =
+        IndexedText.of(content.title(), content.body()).frequencies().keySet().stream()
+            .limit(MAX_COMPARED_TERMS)
+            .collect(Collectors.toSet());
+    // The share of the words of both that they have in common.
+    return index.sharing(terms, content.projectId()).stream()
+        .filter(other -> other.shared() >= SIMILAR * (terms.size() + other.own() - other.shared()))
+        .max(Comparator.comparingInt(LexicalIndex.Shared::shared))
+        .flatMap(other -> notes.findById(other.noteId()))
+        .map(NoteInfo::of);
+  }
+
+  /** The notes agents proposed or wrote while they worked on a task. */
+  public List<NoteInfo> agentNotes(UUID taskId) {
+    return reads.execute(status ->
+        notes.findByTaskIdAndOrigin(taskId, NoteOrigin.AGENT).stream().map(NoteInfo::of).toList());
+  }
+
+  /**
+   * Records a note for an agent. In an automatic category ({@code
+   * docgen.memory.automatic-categories}) it is part of the memory at once; in any other category it
+   * is a proposal the user approves or rejects. Check the returned state.
    *
    * @param taskId the task the agent is working on, or null outside a task
    * @throws MemoryException {@code NOTE_EXISTS} when a note or a proposal with the same category,
@@ -178,29 +310,36 @@ public class MemoryService {
   public NoteDetail agentWrite(NoteContent content, UUID taskId) {
     NoteContent checked = checked(content);
     requireTask(taskId);
-    return locked(() -> {
-      requireNoDuplicate(checked, null);
-      boolean direct = automatic(checked.category());
-      MemoryNote note =
-          MemoryNote.managed(
-              UUID.randomUUID(),
-              direct ? NoteState.ACTIVE : NoteState.PROPOSED,
-              checked,
-              NoteOrigin.AGENT,
-              taskId,
-              now());
-      if (direct) {
-        placeNew(note);
-      }
-      save(note);
-      record(
-          Actor.AGENT,
-          direct ? "MEMORY_NOTE_CREATED" : "MEMORY_NOTE_PROPOSED",
-          note,
-          taskId,
-          Map.of());
-      return NoteDetail.of(note);
-    });
+    return locked(() -> add(checked, Actor.AGENT, NoteOrigin.AGENT, taskId, this::placeNew));
+  }
+
+  /**
+   * A new note nobody typed: part of the memory at once only in an automatic category.
+   *
+   * @param place decides where a note that is part of the memory goes
+   */
+  private NoteDetail add(
+      NoteContent checked,
+      Actor actor,
+      NoteOrigin origin,
+      UUID taskId,
+      Consumer<MemoryNote> place) {
+    requireNoDuplicate(checked, null);
+    boolean direct = automatic(checked.category());
+    MemoryNote note =
+        MemoryNote.managed(
+            UUID.randomUUID(),
+            direct ? NoteState.ACTIVE : NoteState.PROPOSED,
+            checked,
+            origin,
+            taskId,
+            now());
+    if (direct) {
+      place.accept(note);
+    }
+    save(note);
+    record(actor, direct ? "MEMORY_NOTE_CREATED" : "MEMORY_NOTE_PROPOSED", note, taskId, Map.of());
+    return NoteDetail.of(note);
   }
 
   /**
@@ -438,6 +577,7 @@ public class MemoryService {
         detail.put("includedFolders", included.size());
         detail.put("exported", exported);
         audit.record(Actor.USER, "MEMORY_VAULT_CONNECTED", null, null, detail);
+        events.append(EventType.MEMORY_STATUS_CHANGED, null, Map.of("connected", true));
         return new VaultConnected(statusNow(), exported, sync);
       });
     } finally {
@@ -460,6 +600,7 @@ public class MemoryService {
       Map<String, Object> detail = new LinkedHashMap<>();
       detail.put("forgottenNotes", forgotten);
       audit.record(Actor.USER, "MEMORY_VAULT_DISCONNECTED", null, null, detail);
+      events.append(EventType.MEMORY_STATUS_CHANGED, null, Map.of("connected", false));
       return statusNow();
     });
   }
@@ -475,7 +616,9 @@ public class MemoryService {
     try {
       VaultState vault =
           reads.execute(status -> sources.vault()).orElseThrow(MemoryService::notConnected);
-      return scanner.scan(vault);
+      SyncReport report = scanner.scan(vault);
+      placeWaiting(vault);
+      return report;
     } finally {
       lock.unlock();
     }
@@ -683,12 +826,53 @@ public class MemoryService {
         return;
       }
       scanner.scan(vault.get());
+      placeWaiting(vault.get());
     } catch (MemoryException e) {
       log.warn("memory: the vault was not scanned ({}); answering from the catalog", e.reason());
     } catch (UncheckedIOException e) {
       log.warn("memory: the vault was not scanned; answering from the catalog");
     } finally {
       lock.unlock();
+    }
+  }
+
+  /**
+   * Writes the notes that were meant for the vault and are still in the database, because it could
+   * not be reached or DocGen stopped at that moment. They are the ones made while it was connected:
+   * older ones were never meant for it, and stay unless the user exports them (D-45, 9).
+   *
+   * <p>Comes after a scan, which finds the files that were written and not recorded.
+   */
+  private void placeWaiting(VaultState vault) {
+    Map<UUID, NoteContent> waiting = new LinkedHashMap<>();
+    reads.executeWithoutResult(status ->
+        notes.findByStoreAndState(NoteStore.INTERNAL, NoteState.ACTIVE).stream()
+            .filter(note -> note.createdAt().isAfter(vault.connectedAt()))
+            .forEach(note -> waiting.put(note.id(), note.contentOf())));
+    waiting.forEach(this::placeInVault);
+  }
+
+  /**
+   * Writes a note the database has to the vault, with {@code content}. Not being able to is no
+   * failure of whoever wrote the note: it is kept, and {@link #placeWaiting} tries again.
+   */
+  private void placeInVault(UUID id, NoteContent content) {
+    try {
+      transactions.executeWithoutResult(status -> {
+        MemoryNote note = load(id);
+        note.content(content);
+        write(note, Placement.of(note), vaultProvider);
+        note.touched(now());
+        save(note);
+        record(
+            Actor.SYSTEM,
+            "MEMORY_NOTE_UPDATED",
+            note,
+            note.taskId(),
+            Map.of("store", NoteStore.VAULT.name()));
+      });
+    } catch (RuntimeException e) {
+      log.warn("memory: note {} was not written to the vault: {}", id, e.getMessage());
     }
   }
 
@@ -824,7 +1008,7 @@ public class MemoryService {
     return notes.findById(id).orElseThrow(() -> MemoryException.notFound(id));
   }
 
-  /** The audit trail keeps what happened to which note, never the note's text. */
+  /** The audit trail and the event say what happened to which note, never the note's text. */
   private void record(
       Actor actor, String action, MemoryNote note, UUID taskId, Map<String, Object> more) {
     Map<String, Object> detail = new LinkedHashMap<>();
@@ -833,6 +1017,12 @@ public class MemoryService {
     detail.put("store", note.store().name());
     detail.putAll(more);
     audit.record(actor, action, note.projectId(), taskId, detail);
+    Map<String, Object> changed = new LinkedHashMap<>();
+    changed.put("noteId", note.id().toString());
+    changed.put("projectId", note.projectId() == null ? null : note.projectId().toString());
+    // MEMORY_NOTE_CREATED, MEMORY_PROPOSAL_APPROVED: the last word is the change.
+    changed.put("change", action.substring(action.lastIndexOf('_') + 1));
+    events.append(EventType.MEMORY_NOTE_CHANGED, taskId, changed);
   }
 
   private Instant now() {

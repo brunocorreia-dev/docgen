@@ -1,6 +1,7 @@
 package io.github.brunocorreiadev.docgen.api.model;
 
 import io.github.brunocorreiadev.docgen.backend.executions.CommandRun;
+import io.github.brunocorreiadev.docgen.backend.executions.CorrectionInfo;
 import io.github.brunocorreiadev.docgen.backend.executions.OperationInfo;
 import java.util.List;
 
@@ -21,6 +22,7 @@ public record OperationView(
     List<String> warnings,
     List<FileView> files,
     CommandView command,
+    CorrectionView correction,
     String comment,
     String createdAt,
     String decidedAt,
@@ -51,6 +53,20 @@ public record OperationView(
     }
   }
 
+  /** The {@code OperationCorrection} schema: one more step, which exists only once accepted. */
+  public record CorrectionView(
+      String source, String cause, String title, String description, List<String> files) {
+
+    static CorrectionView of(CorrectionInfo correction) {
+      return new CorrectionView(
+          correction.source().name(),
+          correction.cause(),
+          correction.title(),
+          correction.description(),
+          correction.files());
+    }
+  }
+
   public static OperationView of(OperationInfo operation) {
     return new OperationView(
         operation.id().toString(),
@@ -67,6 +83,7 @@ public record OperationView(
                 new FileView(file.action().name(), file.path(), file.added(), file.removed()))
             .toList(),
         operation.command() == null ? null : CommandView.of(operation.command()),
+        operation.correction() == null ? null : CorrectionView.of(operation.correction()),
         operation.comment(),
         ExecutionView.text(operation.createdAt()),
         ExecutionView.text(operation.decidedAt()),

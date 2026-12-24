@@ -1,4 +1,4 @@
-"""Routes of contract engine-api v1.6. Every route sits behind ``SecurityGuard``."""
+"""Routes of contract engine-api v1.7. Every route sits behind ``SecurityGuard``."""
 
 import logging
 from collections.abc import AsyncIterator, Callable
@@ -13,6 +13,7 @@ from starlette.types import ASGIApp
 
 from docgen_ai import CONTRACT_VERSION, ENGINE_VERSION
 from docgen_ai.contract import (
+    AgentStepRequest,
     CancelResponse,
     ChatRequest,
     CodeAnalysisRequest,
@@ -24,6 +25,7 @@ from docgen_ai.contract import (
     ExecutorStepRequest,
     HealthResponse,
     InferenceTestRequest,
+    MemoryNotesRequest,
     ModelDeleteResponse,
     ModelDetails,
     ModelListResponse,
@@ -38,13 +40,17 @@ from docgen_ai.operations import OperationAlreadyRunningError, OperationRegistry
 from docgen_ai.pipelines import (
     chat,
     code_analysis,
+    debugger,
+    documenter,
     documents,
     echo,
     executor,
     inference_test,
+    memory_notes,
     model_pull,
     planner,
     requirements_review,
+    reviewer,
     runner,
 )
 from docgen_ai.providers.base import ModelNotFoundError, ModelProvider, ProviderError
@@ -323,7 +329,7 @@ def build_api(
             lambda emitter: requirements_review.run(request, models, emitter),
         )
 
-    # ---------- agents (1.5, executor in 1.6) ----------
+    # ---------- agents (1.5 to 1.7) ----------
 
     @api.post(
         "/v1/agents/planner/step",
@@ -345,6 +351,50 @@ def build_api(
     async def run_executor_step(request: ExecutorStepRequest) -> StreamingResponse | JSONResponse:
         return operation(
             request.operation_id, lambda emitter: executor.run(request, models, emitter)
+        )
+
+    @api.post(
+        "/v1/agents/reviewer/step",
+        response_class=StreamingResponse,
+        response_model=None,
+        responses=_STREAM,
+    )
+    async def run_reviewer_step(request: AgentStepRequest) -> StreamingResponse | JSONResponse:
+        return operation(
+            request.operation_id, lambda emitter: reviewer.run(request, models, emitter)
+        )
+
+    @api.post(
+        "/v1/agents/debugger/step",
+        response_class=StreamingResponse,
+        response_model=None,
+        responses=_STREAM,
+    )
+    async def run_debugger_step(request: AgentStepRequest) -> StreamingResponse | JSONResponse:
+        return operation(
+            request.operation_id, lambda emitter: debugger.run(request, models, emitter)
+        )
+
+    @api.post(
+        "/v1/agents/documenter/step",
+        response_class=StreamingResponse,
+        response_model=None,
+        responses=_STREAM,
+    )
+    async def run_documenter_step(request: AgentStepRequest) -> StreamingResponse | JSONResponse:
+        return operation(
+            request.operation_id, lambda emitter: documenter.run(request, models, emitter)
+        )
+
+    @api.post(
+        "/v1/agents/memory/notes",
+        response_class=StreamingResponse,
+        response_model=None,
+        responses=_STREAM,
+    )
+    async def propose_memory_notes(request: MemoryNotesRequest) -> StreamingResponse | JSONResponse:
+        return operation(
+            request.operation_id, lambda emitter: memory_notes.run(request, models, emitter)
         )
 
     return api

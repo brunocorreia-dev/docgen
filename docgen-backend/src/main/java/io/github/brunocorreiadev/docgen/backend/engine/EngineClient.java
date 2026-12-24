@@ -200,6 +200,31 @@ public final class EngineClient implements AutoCloseable {
     return stream(streamRequest("/v1/agents/executor/step", step), step.operationId(), onEvent);
   }
 
+  /** One step of the reviewer (1.7): its tool calls, or a review. */
+  public ResultEvent reviewerStep(
+      EngineContract.AgentStepRequest step, Consumer<StreamEvent> onEvent) {
+    return stream(streamRequest("/v1/agents/reviewer/step", step), step.operationId(), onEvent);
+  }
+
+  /** One step of the debugger (1.7): its tool calls, or a diagnosis. */
+  public ResultEvent debuggerStep(
+      EngineContract.AgentStepRequest step, Consumer<StreamEvent> onEvent) {
+    return stream(streamRequest("/v1/agents/debugger/step", step), step.operationId(), onEvent);
+  }
+
+  /** One step of the documenter (1.7): its tool calls, or a change set. */
+  public ResultEvent documenterStep(
+      EngineContract.AgentStepRequest step, Consumer<StreamEvent> onEvent) {
+    return stream(streamRequest("/v1/agents/documenter/step", step), step.operationId(), onEvent);
+  }
+
+  /** The notes the memory agent proposes for a finished task (1.7): a single call. */
+  public ResultEvent memoryNotes(
+      EngineContract.MemoryNotesRequest request, Consumer<StreamEvent> onEvent) {
+    return stream(
+        streamRequest("/v1/agents/memory/notes", request), request.operationId(), onEvent);
+  }
+
   public ResultEvent chat(ChatRequest chat, Consumer<StreamEvent> onEvent) {
     return stream(streamRequest("/v1/pipelines/chat", chat), chat.operationId(), onEvent);
   }

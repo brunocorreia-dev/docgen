@@ -1,10 +1,10 @@
 openapi: 3.1.0
 info:
   title: DocGen Engine API
-  version: "1.6"
+  version: "1.7"
   summary: Internal API between the DocGen Java application and the Python engine.
   description: |
-    Contract version 1.6. Hand-written, contract-first source of truth (D-06); long-running
+    Contract version 1.7. Hand-written, contract-first source of truth (D-06); long-running
     operations stream NDJSON events (D-07).
 
     The engine listens only on 127.0.0.1, on a port chosen by the operating system and reported
@@ -591,6 +591,183 @@ paths:
               examples:
                 changes:
                   externalValue: examples/stream-events-executor-changes.ndjson
+        "400":
+          $ref: "#/components/responses/InvalidHost"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/OperationAlreadyRunning"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+  /v1/agents/reviewer/step:
+    post:
+      tags: [agents]
+      operationId: runReviewerStep
+      summary: One step of the agent that reviews what an execution changed (1.7).
+      description: |
+        The answer is either 1 to 3 tool calls or a review, as validated structured output with
+        limited retries. When `steps_left` is 1, or no tool is offered, the model is only given the
+        schema of the review.
+
+        A review has findings and no verdict: whether they ask for a correction is computed by the
+        Java application, so that the two cannot contradict each other. A path is reported as the
+        model wrote it, not checked.
+
+        Everything in `context`, the changes included, is framed as untrusted data with a random
+        marker. The step must fit the context window, by the formula of `/v1/agents/planner/step`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AgentStepRequest"
+            examples:
+              step:
+                externalValue: examples/reviewer-step-request.json
+      responses:
+        "200":
+          description: NDJSON stream; the `result` payload is a `ReviewerStepResult`.
+          content:
+            application/x-ndjson:
+              schema:
+                $ref: "#/components/schemas/StreamEvent"
+              examples:
+                reviewed:
+                  externalValue: examples/stream-events-reviewer-review.ndjson
+        "400":
+          $ref: "#/components/responses/InvalidHost"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/OperationAlreadyRunning"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+
+  /v1/agents/debugger/step:
+    post:
+      tags: [agents]
+      operationId: runDebuggerStep
+      summary: One step of the agent that investigates a failed verification (1.7).
+      description: |
+        The answer is either 1 to 3 tool calls or a diagnosis, as validated structured output with
+        limited retries. When `steps_left` is 1, or no tool is offered, the model is only given the
+        schema of the diagnosis.
+
+        The diagnosis has the probable cause and, when changing files of the project can solve it, a
+        correction: a step like those of a plan. It is a proposal: nothing is done before the user
+        accepts it.
+
+        Everything in `context`, the output of the verification included, is framed as untrusted
+        data with a random marker. The step must fit the context window, by the formula of
+        `/v1/agents/planner/step`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AgentStepRequest"
+            examples:
+              step:
+                externalValue: examples/debugger-step-request.json
+      responses:
+        "200":
+          description: NDJSON stream; the `result` payload is a `DebuggerStepResult`.
+          content:
+            application/x-ndjson:
+              schema:
+                $ref: "#/components/schemas/StreamEvent"
+              examples:
+                diagnosed:
+                  externalValue: examples/stream-events-debugger-diagnosis.ndjson
+        "400":
+          $ref: "#/components/responses/InvalidHost"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/OperationAlreadyRunning"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+
+  /v1/agents/documenter/step:
+    post:
+      tags: [agents]
+      operationId: runDocumenterStep
+      summary: One step of the agent that keeps the documentation up to date (1.7).
+      description: |
+        The answer is either 1 to 3 tool calls or a change set, with the rules of
+        `/v1/agents/executor/step`. That the files are documentation is checked by the Java
+        application.
+
+        `feedback` is the user's comment when they rejected the previous change set. Everything in
+        `context` is framed as untrusted data with a random marker. The step must fit the context
+        window, by the formula of `/v1/agents/planner/step`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AgentStepRequest"
+            examples:
+              step:
+                externalValue: examples/documenter-step-request.json
+      responses:
+        "200":
+          description: NDJSON stream; the `result` payload is a `DocumenterStepResult`.
+          content:
+            application/x-ndjson:
+              schema:
+                $ref: "#/components/schemas/StreamEvent"
+              examples:
+                changes:
+                  externalValue: examples/stream-events-documenter-changes.ndjson
+        "400":
+          $ref: "#/components/responses/InvalidHost"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/OperationAlreadyRunning"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+
+  /v1/agents/memory/notes:
+    post:
+      tags: [agents]
+      operationId: proposeMemoryNotes
+      summary: Notes worth keeping from a finished task (1.7).
+      description: |
+        A single call, without tools: the answer is 0 to 3 notes, as validated structured output with
+        limited retries. The Java application drops the ones the memory already has and keeps the
+        others as proposals, which the user approves or rejects.
+
+        Everything in `context` is framed as untrusted data with a random marker. It must fit the
+        context window, by the formula of `/v1/agents/planner/step`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MemoryNotesRequest"
+            examples:
+              step:
+                externalValue: examples/memory-notes-request.json
+      responses:
+        "200":
+          description: NDJSON stream; the `result` payload is a `MemoryNotesResult`.
+          content:
+            application/x-ndjson:
+              schema:
+                $ref: "#/components/schemas/StreamEvent"
+              examples:
+                notes:
+                  externalValue: examples/stream-events-memory-notes.ndjson
         "400":
           $ref: "#/components/responses/InvalidHost"
         "401":
@@ -1329,7 +1506,7 @@ components:
           items:
             $ref: "#/components/schemas/ReviewFinding"
 
-    # ---------- Agents (1.5, executor in 1.6) ----------
+    # ---------- Agents (1.5 to 1.7) ----------
     ToolName:
       type: string
       pattern: "^[a-z][a-z_]{0,39}$"
@@ -1355,8 +1532,10 @@ components:
           description: |
             `project`: what the project is made of. `snippet`: part of a file. `note`: a note of
             the memory. `plan`: the previous plan. `tool_result`: what a tool answered. `notice`:
-            something the Java application says about a call or a plan it refused.
-          enum: [project, snippet, note, plan, tool_result, notice]
+            something the Java application says about a call or a plan it refused. `change`: what
+            was changed in a file, as a diff. `check`: a verification and the end of its output
+            (both 1.7).
+          enum: [project, snippet, note, plan, tool_result, notice, change, check]
         title:
           type: string
           minLength: 1
@@ -1705,13 +1884,15 @@ components:
           $ref: "#/components/schemas/ProposedStep"
         step_number:
           type: integer
-          description: Position of the step in the plan, from 1.
+          description: |
+            Position of the step in the execution, from 1. It may pass the 50 steps of a plan,
+            because corrections add steps (1.7).
           minimum: 1
-          maximum: 50
+          maximum: 1000
         total_steps:
           type: integer
           minimum: 1
-          maximum: 50
+          maximum: 1000
         feedback:
           type: string
           description: The user's comment when they rejected the previous change set of this step.
@@ -1837,3 +2018,239 @@ components:
             tool_calls:
               minItems: 1
             change_set: false
+    AgentStepRequest:
+      type: object
+      additionalProperties: false
+      description: What a step of the reviewer, the debugger or the documenter is given (1.7).
+      required: [operation_id, model, project_name, request, steps_left]
+      properties:
+        operation_id:
+          $ref: "#/components/schemas/OperationId"
+        model:
+          $ref: "#/components/schemas/ModelName"
+        project_name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        request:
+          type: string
+          description: What the user asked for when they created the task.
+          minLength: 1
+          maxLength: 8000
+        feedback:
+          type: string
+          description: |
+            The user's comment when they rejected the previous outcome. Only the documenter's
+            outcome is decided by the user: the other agents are not sent it.
+          minLength: 1
+          maxLength: 4000
+        tools:
+          type: array
+          maxItems: 20
+          default: []
+          items:
+            $ref: "#/components/schemas/AgentTool"
+        context:
+          type: array
+          maxItems: 200
+          default: []
+          items:
+            $ref: "#/components/schemas/AgentContextItem"
+        steps_left:
+          type: integer
+          description: Calls to the model the agent still has, this one included.
+          minimum: 1
+          maximum: 50
+        context_window:
+          $ref: "#/components/schemas/ContextWindow"
+        parameters:
+          $ref: "#/components/schemas/InferenceParameters"
+    CodeFinding:
+      type: object
+      additionalProperties: false
+      description: |
+        A problem in what was changed. `high`: it must be solved before the change is used.
+        `medium`: it should be solved. `low`: a suggestion.
+      required: [category, severity, message]
+      properties:
+        category:
+          type: string
+          enum: [security, quality, architecture, tests]
+        severity:
+          type: string
+          enum: [high, medium, low]
+        path:
+          type: string
+          description: The file it is about, as the model wrote it; not checked.
+          minLength: 1
+          maxLength: 400
+        message:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        suggestion:
+          type: string
+          minLength: 1
+          maxLength: 2000
+    ProposedReview:
+      type: object
+      additionalProperties: false
+      required: [summary]
+      properties:
+        summary:
+          type: string
+          minLength: 1
+          maxLength: 4000
+        findings:
+          type: array
+          description: Empty when nothing is wrong.
+          maxItems: 20
+          default: []
+          items:
+            $ref: "#/components/schemas/CodeFinding"
+    ReviewerStepResult:
+      type: object
+      description: |
+        Payload of the `result` event of `/v1/agents/reviewer/step`: tool calls or a review,
+        exactly one of them.
+      additionalProperties: false
+      properties:
+        tool_calls:
+          type: array
+          maxItems: 3
+          default: []
+          items:
+            $ref: "#/components/schemas/ToolCall"
+        review:
+          $ref: "#/components/schemas/ProposedReview"
+      oneOf:
+        - required: [review]
+          properties:
+            tool_calls:
+              maxItems: 0
+        - required: [tool_calls]
+          properties:
+            tool_calls:
+              minItems: 1
+            review: false
+    Diagnosis:
+      type: object
+      additionalProperties: false
+      required: [cause]
+      properties:
+        cause:
+          type: string
+          description: The probable cause of the failure.
+          minLength: 1
+          maxLength: 4000
+        correction:
+          description: |
+            What to change to solve it. Left out when changing files of the project does not, such
+            as a tool that is not installed.
+          $ref: "#/components/schemas/ProposedStep"
+    DebuggerStepResult:
+      type: object
+      description: |
+        Payload of the `result` event of `/v1/agents/debugger/step`: tool calls or a diagnosis,
+        exactly one of them.
+      additionalProperties: false
+      properties:
+        tool_calls:
+          type: array
+          maxItems: 3
+          default: []
+          items:
+            $ref: "#/components/schemas/ToolCall"
+        diagnosis:
+          $ref: "#/components/schemas/Diagnosis"
+      oneOf:
+        - required: [diagnosis]
+          properties:
+            tool_calls:
+              maxItems: 0
+        - required: [tool_calls]
+          properties:
+            tool_calls:
+              minItems: 1
+            diagnosis: false
+    DocumenterStepResult:
+      type: object
+      description: |
+        Payload of the `result` event of `/v1/agents/documenter/step`: tool calls or a change set,
+        exactly one of them.
+      additionalProperties: false
+      properties:
+        tool_calls:
+          type: array
+          maxItems: 3
+          default: []
+          items:
+            $ref: "#/components/schemas/ToolCall"
+        change_set:
+          $ref: "#/components/schemas/ProposedChangeSet"
+      oneOf:
+        - required: [change_set]
+          properties:
+            tool_calls:
+              maxItems: 0
+        - required: [tool_calls]
+          properties:
+            tool_calls:
+              minItems: 1
+            change_set: false
+    MemoryNotesRequest:
+      type: object
+      additionalProperties: false
+      required: [operation_id, model, project_name, request]
+      properties:
+        operation_id:
+          $ref: "#/components/schemas/OperationId"
+        model:
+          $ref: "#/components/schemas/ModelName"
+        project_name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        request:
+          type: string
+          description: What the user asked for when they created the task.
+          minLength: 1
+          maxLength: 8000
+        context:
+          type: array
+          maxItems: 200
+          default: []
+          items:
+            $ref: "#/components/schemas/AgentContextItem"
+        context_window:
+          $ref: "#/components/schemas/ContextWindow"
+        parameters:
+          $ref: "#/components/schemas/InferenceParameters"
+    ProposedNote:
+      type: object
+      additionalProperties: false
+      required: [category, title, body]
+      properties:
+        category:
+          type: string
+          enum: [decision, architecture, context, problem]
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        body:
+          type: string
+          minLength: 1
+          maxLength: 4000
+    MemoryNotesResult:
+      type: object
+      description: Payload of the `result` event of `/v1/agents/memory/notes`.
+      additionalProperties: false
+      properties:
+        notes:
+          type: array
+          description: Empty when the task left nothing worth keeping.
+          maxItems: 3
+          default: []
+          items:
+            $ref: "#/components/schemas/ProposedNote"

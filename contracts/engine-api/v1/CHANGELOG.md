@@ -1,5 +1,24 @@
 # Changelog — engine-api v1
 
+## 1.7 (2026-12-22)
+
+Versão MINOR da fase B7.3: só acrescenta; clientes da 1.0 a 1.6 continuam compatíveis.
+
+- Agentes que trabalham depois da última etapa do plano (D-49), com o mesmo pedido (`AgentStepRequest`)
+  e as regras dos outros passos:
+  - `POST /v1/agents/reviewer/step`: chamadas de ferramenta **ou** uma revisão (`ProposedReview`), com
+    achados e sem veredito. O veredito é calculado pelo Java a partir dos achados.
+  - `POST /v1/agents/debugger/step`: chamadas de ferramenta **ou** um diagnóstico (`Diagnosis`): a causa
+    provável e, quando mudar arquivos do projeto resolve, uma correção no formato de uma etapa de plano.
+  - `POST /v1/agents/documenter/step`: chamadas de ferramenta **ou** um conjunto de alterações, com as
+    regras do Executor.
+- `POST /v1/agents/memory/notes`: de 0 a 3 notas propostas a partir de uma tarefa terminada. Uma única
+  chamada, sem ferramentas.
+- `AgentContextItem.kind` ganha `change` (o que mudou num arquivo, como diff) e `check` (uma verificação
+  e o fim da sua saída).
+- `ExecutorStepRequest`: `step_number` e `total_steps` vão até 1000, porque uma correção acrescenta
+  etapas à execução além das 50 de um plano.
+
 ## 1.6 (2026-12-22)
 
 Versão MINOR da fase B7.2: só acrescenta; clientes da 1.0 a 1.5 continuam compatíveis.

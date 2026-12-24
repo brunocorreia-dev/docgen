@@ -3,6 +3,7 @@ package io.github.brunocorreiadev.docgen.cli.command;
 import io.github.brunocorreiadev.docgen.api.model.TaskView;
 import io.github.brunocorreiadev.docgen.backend.tasks.ApprovalKind;
 import io.github.brunocorreiadev.docgen.backend.tasks.TaskState;
+import io.github.brunocorreiadev.docgen.backend.tasks.TaskWorkflow;
 import io.github.brunocorreiadev.docgen.cli.output.Output;
 import io.github.brunocorreiadev.docgen.cli.output.Output.Style;
 import java.time.Instant;
@@ -78,6 +79,13 @@ final class TaskFormats {
         && task.failure().recoverable();
   }
 
+  /** Whether the task stopped because its result did not pass the project's verifications. */
+  static boolean failedVerification(TaskView task) {
+    return task.failure() != null
+        && (task.failure().code().equals(TaskWorkflow.VALIDATION_FAILED)
+            || task.failure().code().equals(TaskWorkflow.ITERATION_LIMIT));
+  }
+
   /** The first line of a text, cut to {@code max} characters, for a table cell. */
   static String firstLine(String text, int max) {
     String line = text.lines().findFirst().orElse("").strip();
@@ -131,8 +139,13 @@ final class TaskFormats {
       output.line("Next: docgen execute " + id);
     } else if (canResume(task)) {
       output.line("Next: docgen task resume " + id);
+      if (failedVerification(task)) {
+        output.line("      or docgen debug " + id + ", to look for the cause again");
+      }
     } else if (!isFinal(task)) {
       output.line("History: docgen task history " + id + "    Cancel: docgen task cancel " + id);
+    } else if (task.state().equals(TaskState.COMPLETED.name())) {
+      output.line("History: docgen task history " + id + "    Review: docgen review " + id);
     } else {
       output.line("History: docgen task history " + id);
     }

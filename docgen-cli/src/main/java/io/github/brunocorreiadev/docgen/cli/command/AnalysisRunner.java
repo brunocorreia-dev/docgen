@@ -1,31 +1,41 @@
 package io.github.brunocorreiadev.docgen.cli.command;
 
+import io.github.brunocorreiadev.docgen.api.model.AnalysisReportView;
+import io.github.brunocorreiadev.docgen.api.model.AnalysisView;
 import io.github.brunocorreiadev.docgen.api.model.ProjectView;
 import io.github.brunocorreiadev.docgen.backend.ai.AiOperations;
-import io.github.brunocorreiadev.docgen.backend.ai.AiTicket;
-import io.github.brunocorreiadev.docgen.backend.ai.ProjectContext;
-import io.github.brunocorreiadev.docgen.backend.analysis.AnalysisReportInfo;
-import io.github.brunocorreiadev.docgen.backend.analysis.AnalysisService;
-import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.StreamEvent;
+import io.github.brunocorreiadev.docgen.backend.analysis.AnalysisException;
+import io.github.brunocorreiadev.docgen.backend.analysis.AnalysisRuns;
+import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ErrorCode;
+import io.github.brunocorreiadev.docgen.backend.engine.EngineException;
+import io.github.brunocorreiadev.docgen.backend.engine.EngineUnavailableException;
+import io.github.brunocorreiadev.docgen.backend.operations.OperationState;
 import io.github.brunocorreiadev.docgen.cli.CliContext;
 import io.github.brunocorreiadev.docgen.cli.CliException;
-import io.github.brunocorreiadev.docgen.cli.core.CoreAccess;
-import io.github.brunocorreiadev.docgen.cli.core.LocalGateway;
+import io.github.brunocorreiadev.docgen.cli.ExitCodes;
+import io.github.brunocorreiadev.docgen.cli.core.Gateway;
+import java.time.Duration;
+import java.util.Arrays;
 import java.util.UUID;
-import java.util.concurrent.CompletionException;
-import java.util.function.Consumer;
 
 /**
- * Runs the AI analysis of a project in this process, for {@code docgen analyze} and {@code docgen
- * architecture --summary}: one analysis, one place where its checks and its cancellation live.
+ * Runs the AI analysis of a project for {@code docgen analyze} and {@code docgen architecture
+ * --summary}: one analysis, one place where its checks and its cancellation live.
+ *
+ * <p>The analysis is asked for and then followed through the gateway, in this process or in a
+ * running server alike. Without a server it ends with the command, so Ctrl+C cancels it; with one,
+ * Ctrl+C only stops waiting, as for a task.
  */
 final class AnalysisRunner {
+
+  private static final Duration LOCAL_PAUSE = Duration.ofMillis(250);
+  private static final Duration SERVER_PAUSE = Duration.ofMillis(500);
 
   /**
    * @param project the project the reference meant
    * @param report the analysis, already stored in the project's history
    */
-  record Analysis(ProjectView project, AnalysisReportInfo report) {}
+  record Analysis(ProjectView project, AnalysisReportView report) {}
 
   private final CliContext context;
 
@@ -38,57 +48,94 @@ final class AnalysisRunner {
    * @param model the {@code --model} option, or null for the model of the settings
    */
   Analysis run(String reference, String model) {
-    CoreAccess core = context.core();
-    // Cheap checks first: a missing model or an unknown project must not wait for the engine.
-    String chosenModel = chooseModel(core.service(ProjectContext.class), model);
-    // The analysis runs only in this process (it streams the engine's events), so it resolves the
-    // project over the local Core even when the gateway of other commands is a server.
+    Gateway gateway = context.gateway();
+    boolean here = gateway.server().isEmpty();
+    if (here) {
+      // Cheap checks first: a missing model or an unknown project must not wait for the engine. A
+      // server does the same, and starts its own engine.
+      context.core().service(AnalysisRuns.class).model(model);
+    }
     ProjectView project =
-        new ProjectResolver(new LocalGateway(core), context.workingDirectory()).resolve(reference);
-    SystemCheck.requireEngine(context);
-
-    context.output().notice("Analyzing " + project.name() + " with " + chosenModel + "...");
-    return new Analysis(
-        project,
-        await(core, project, chosenModel, new AnalyzeCommand.ProgressPrinter(context.output())));
-  }
-
-  /**
-   * The model given with {@code --model}, else the one in the settings. The CLI has no settings
-   * command yet (it comes with the configuration endpoints), so the hint points at the option.
-   */
-  private static String chooseModel(ProjectContext projectContext, String model) {
-    try {
-      return projectContext.model(model);
-    } catch (IllegalStateException e) {
-      throw CliException.usage(
-          "No model chosen for the analysis.",
-          "Pass one with --model <name>; 'ollama list' shows the models you have.");
-    } catch (IllegalArgumentException e) {
-      throw CliException.usage("Invalid model name: " + model, "Use the name 'ollama list' shows.");
+        new ProjectResolver(gateway, context.workingDirectory()).resolve(reference);
+    if (here) {
+      SystemCheck.requireEngine(context);
     }
+    UUID id = UUID.fromString(project.id());
+    AnalysisView asked = gateway.analyze(id, model);
+    context.output().notice("Analyzing " + project.name() + " with " + asked.model() + "...");
+    return new Analysis(project, report(follow(gateway, here, asked)));
   }
 
-  /**
-   * Queues the analysis and waits for it. Ctrl+C asks the Core to cancel it: a queued operation
-   * ends at once, a running one when the engine stops it; either way the result completes with
-   * {@code CANCELLED}.
-   */
-  private AnalysisReportInfo await(
-      CoreAccess core, ProjectView project, String model, Consumer<StreamEvent> onEvent) {
-    AiTicket<AnalysisReportInfo> ticket =
-        core.service(AnalysisService.class).analyze(UUID.fromString(project.id()), model, onEvent);
-    AiOperations ai = core.service(AiOperations.class);
-    try (CliContext.Registration cancel =
-        context.onInterrupt(() -> ai.cancel(ticket.operationId()))) {
-      return ticket.result().join();
-    } catch (CompletionException e) {
-      // The Core's own exception (EngineException, EngineUnavailableException...) carries the
-      // reason the error reporter knows how to explain.
-      if (e.getCause() instanceof RuntimeException cause) {
-        throw cause;
+  /** Stays until the analysis is over, telling what the engine does meanwhile. */
+  private AnalysisView follow(Gateway gateway, boolean here, AnalysisView asked) {
+    UUID project = UUID.fromString(asked.projectId());
+    UUID analysis = UUID.fromString(asked.id());
+    Runnable stop = () -> {};
+    if (here) {
+      stop = cancelling(project, analysis);
+    } else {
+      context.interruptNotice("Stopping...");
+      context.interruptReport(
+          "Stopped waiting for the analysis; the server goes on with it.",
+          "See it later with 'docgen architecture'.");
+    }
+    var progress = new AnalyzeCommand.ProgressPrinter(context.output());
+    try (CliContext.Registration registration = context.onInterrupt(stop)) {
+      while (true) {
+        AnalysisView now = gateway.analysis(project, analysis);
+        if (OperationState.valueOf(now.state()).isFinal()) {
+          return now;
+        }
+        if (!here) {
+          context.checkInterrupted();
+        }
+        progress.show(now.progress());
+        TaskFollower.pause(here ? LOCAL_PAUSE : SERVER_PAUSE);
       }
-      throw e;
     }
+  }
+
+  /**
+   * Cancels the analysis of this process: a queued one ends at once, a running one when the engine
+   * stops it. The services are looked up now because the context opens nothing after Ctrl+C.
+   */
+  private Runnable cancelling(UUID project, UUID analysis) {
+    AnalysisRuns runs = context.core().service(AnalysisRuns.class);
+    return () -> {
+      try {
+        runs.cancel(project, analysis);
+      } catch (AnalysisException alreadyOver) {
+        // It ended while the user pressed Ctrl+C: there is nothing left to stop.
+      }
+    };
+  }
+
+  private AnalysisReportView report(AnalysisView over) {
+    if (over.report() != null) {
+      return over.report();
+    }
+    if (over.failure() != null) {
+      throw failure(over.failure());
+    }
+    context.checkInterrupted();
+    throw new CliException(
+        ExitCodes.CONFLICT, "INVALID_STATE", "The analysis was cancelled.", null);
+  }
+
+  /** The Core's own exception for this failure, which the error reporter knows how to explain. */
+  private static RuntimeException failure(AnalysisView.FailureView failure) {
+    if (failure.code().equals(AiOperations.ENGINE_UNAVAILABLE)) {
+      return new EngineUnavailableException(failure.message());
+    }
+    return Arrays.stream(ErrorCode.values())
+        .filter(code -> code.name().equals(failure.code()))
+        .findFirst()
+        .<RuntimeException>map(code -> new EngineException(code, failure.message()))
+        .orElseGet(() ->
+            new CliException(
+                ExitCodes.FAILURE,
+                failure.code(),
+                "The analysis failed: " + failure.message(),
+                "Run the command again."));
   }
 }

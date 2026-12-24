@@ -56,6 +56,9 @@ class ExecutionCommand {
   @Column(name = "duration_ms")
   private Long durationMillis;
 
+  @Column(name = "content_sha256", length = 64)
+  private String contentSha256;
+
   protected ExecutionCommand() {}
 
   ExecutionCommand(UUID operationId, CommandInfo command) {
@@ -88,7 +91,11 @@ class ExecutionCommand {
     timeoutSeconds = Math.min(timeoutSeconds, Math.toIntExact(timeout.toSeconds()));
   }
 
-  void finish(CommandResult result) {
+  /**
+   * @param contentSha256 the content of the project it ran on, or null
+   */
+  void finish(CommandResult result, String contentSha256) {
+    this.contentSha256 = contentSha256;
     outcome = result.outcome();
     exitCode = result.exitCode();
     output = result.output();
@@ -118,6 +125,7 @@ class ExecutionCommand {
         exitCode,
         output,
         Boolean.TRUE.equals(outputCut),
-        durationMillis == null ? null : Duration.ofMillis(durationMillis));
+        durationMillis == null ? null : Duration.ofMillis(durationMillis),
+        contentSha256);
   }
 }

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.AgentContextItem;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.AgentContextKind;
+import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.AgentStepRequest;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.AgentTool;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ChangeAction;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ChatMessage;
@@ -13,25 +14,34 @@ import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ChatResult
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ChatRole;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.CodeAnalysisRequest;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.CodeAnalysisResult;
+import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.CodeFinding;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ContextFile;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ContextPackage;
+import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.DebuggerStepResult;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.DocumentKind;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.DocumentRequest;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.DocumentResult;
+import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.DocumenterStepResult;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ErrorCode;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ExecutorStepRequest;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ExecutorStepResult;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.FileChange;
+import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.FindingSeverity;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.InferenceParameters;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.InferenceTestRequest;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.InferenceTestResult;
+import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.MemoryNotesRequest;
+import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.MemoryNotesResult;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ModelInfo;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ModelPullRequest;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ModelPullResult;
+import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.NoteCategory;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.PlannerStepRequest;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.PlannerStepResult;
+import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ProposedNote;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ProposedStep;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ResultEvent;
+import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.ReviewerStepResult;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.StreamEvent;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.TextEdit;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineContract.TokenEvent;
@@ -85,7 +95,7 @@ class EngineAiPipelinesTest {
 
   @Test
   void healthReportsTheProvider() {
-    assertThat(client().health().contractVersion()).isEqualTo("1.6");
+    assertThat(client().health().contractVersion()).isEqualTo("1.7");
     assertThat(client().health().providers()).isNotEmpty();
   }
 
@@ -161,6 +171,57 @@ class EngineAiPipelinesTest {
     assertThat(change.action()).isEqualTo(ChangeAction.MODIFY);
     assertThat(change.content()).isNull();
     assertThat(change.edits()).extracting(TextEdit::find).containsExactly("# Sample");
+  }
+
+  @Test
+  void theClosingAgentsAnswerWithTheirOutcomes() {
+    AgentStepRequest request =
+        new AgentStepRequest(
+            UUID.randomUUID(),
+            MODEL,
+            "sample",
+            "Describe the project",
+            null,
+            List.of(new AgentTool("read_file", "Reads a file.")),
+            List.of(
+                new AgentContextItem(AgentContextKind.CHANGE, "README.md", "+Sample"),
+                new AgentContextItem(AgentContextKind.CHECK, "test: exit code 1", "1 failed")),
+            3,
+            8192,
+            null);
+
+    ReviewerStepResult review =
+        EngineContract.payload(
+            client().reviewerStep(request, event -> {}), ReviewerStepResult.class);
+    DebuggerStepResult diagnosis =
+        EngineContract.payload(
+            client().debuggerStep(request, event -> {}), DebuggerStepResult.class);
+    DocumenterStepResult documentation =
+        EngineContract.payload(
+            client().documenterStep(request, event -> {}), DocumenterStepResult.class);
+    MemoryNotesResult memory =
+        EngineContract.payload(
+            client()
+                .memoryNotes(
+                    new MemoryNotesRequest(
+                        UUID.randomUUID(),
+                        MODEL,
+                        "sample",
+                        "Describe the project",
+                        request.context(),
+                        8192,
+                        null),
+                    event -> {}),
+            MemoryNotesResult.class);
+
+    assertThat(review.review().findings())
+        .extracting(CodeFinding::severity)
+        .containsExactly(FindingSeverity.LOW);
+    assertThat(diagnosis.diagnosis().correction().files()).containsExactly("README.md");
+    assertThat(documentation.changeSet().changes()).isEmpty();
+    assertThat(memory.notes())
+        .extracting(ProposedNote::category)
+        .containsExactly(NoteCategory.DECISION);
   }
 
   private static ExecutorStepResult executorStep(List<AgentContextItem> context, int stepsLeft) {

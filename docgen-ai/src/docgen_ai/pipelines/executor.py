@@ -66,19 +66,7 @@ def work(request: ExecutorStepRequest) -> list[str]:
 async def run(
     request: ExecutorStepRequest, provider: ModelProvider, emitter: Emitter
 ) -> tuple[ExecutorStepResult, Provenance]:
-    if agent_step.is_last(request):
-        final, provenance = await agent_step.run(
-            request,
-            provider,
-            emitter,
-            instructions=EXECUTOR,
-            fixed=fixed_texts(request),
-            work=work(request),
-            outcome=OUTCOME,
-            schema=FinalChangeSet,
-        )
-        return ExecutorStepResult(change_set=final.change_set), provenance
-    return await agent_step.run(
+    return await agent_step.run_or_finish(
         request,
         provider,
         emitter,
@@ -86,5 +74,6 @@ async def run(
         fixed=fixed_texts(request),
         work=work(request),
         outcome=OUTCOME,
-        schema=ExecutorStepResult,
+        answer=ExecutorStepResult,
+        final=FinalChangeSet,
     )

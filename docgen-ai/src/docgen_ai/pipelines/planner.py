@@ -37,19 +37,7 @@ def work(request: PlannerStepRequest) -> list[str]:
 async def run(
     request: PlannerStepRequest, provider: ModelProvider, emitter: Emitter
 ) -> tuple[PlannerStepResult, Provenance]:
-    if agent_step.is_last(request):
-        final, provenance = await agent_step.run(
-            request,
-            provider,
-            emitter,
-            instructions=PLANNER,
-            fixed=fixed_texts(request),
-            work=work(request),
-            outcome=OUTCOME,
-            schema=FinalPlan,
-        )
-        return PlannerStepResult(plan=final.plan), provenance
-    return await agent_step.run(
+    return await agent_step.run_or_finish(
         request,
         provider,
         emitter,
@@ -57,5 +45,6 @@ async def run(
         fixed=fixed_texts(request),
         work=work(request),
         outcome=OUTCOME,
-        schema=PlannerStepResult,
+        answer=PlannerStepResult,
+        final=FinalPlan,
     )

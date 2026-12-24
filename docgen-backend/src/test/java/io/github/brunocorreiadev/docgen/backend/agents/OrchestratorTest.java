@@ -287,14 +287,14 @@ class OrchestratorTest {
     UUID bug = orchestrator.submit(project, "x", "named").id();
     assertThat(waitFor(bug, TaskState.FAILED).failure())
         .satisfies(failure -> {
-          assertThat(failure.code()).isEqualTo(Orchestrator.INTERNAL_ERROR);
+          assertThat(failure.code()).isEqualTo(AgentFailure.INTERNAL_ERROR);
           assertThat(failure.message()).doesNotContain("a bug");
         });
 
     Files.move(repository, temp.resolve("moved"));
     UUID gone = orchestrator.submit(project, "x", "named").id();
     assertThat(waitFor(gone, TaskState.FAILED).failure().code())
-        .isEqualTo(Orchestrator.REPOSITORY_UNAVAILABLE);
+        .isEqualTo(AgentFailure.REPOSITORY_UNAVAILABLE);
   }
 
   private List<String> activity(UUID task) {

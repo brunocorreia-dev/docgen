@@ -142,6 +142,12 @@ class TasksController {
     return TaskView.of(tasks.resume(taskId));
   }
 
+  /** Goes on after verifications that failed, with every round of corrections back. */
+  @PostMapping("/{taskId}/debug")
+  TaskView debug(@PathVariable UUID taskId) {
+    return TaskView.of(tasks.debug(taskId));
+  }
+
   /** The way out of a RESUME_CONFLICT: a new plan, made from the files as they are now. */
   @PostMapping("/{taskId}/replan")
   TaskView replan(@PathVariable UUID taskId) {

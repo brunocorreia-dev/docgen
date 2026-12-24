@@ -11,8 +11,9 @@ documents or conversations to external services.
 > application into a command-line platform with a local API, specialized agents and a Web GUI
 > ([ADR 0011](docs/adr/0011-plataforma-cli-first-com-gui-web.md)). Everything in the table below
 > works, and is built and tested in CI on Windows, macOS and Linux. The quality of the plans and of
-> the code changes has not been measured with real models yet, and no agent reviews the changes:
-> you do. The next steps are in the [roadmap](docs/implementation/backend-roadmap.md).
+> the code changes has not been measured with real models yet. An agent reviews each result, but it
+> can miss problems: the decision is always yours. The next steps are in the
+> [roadmap](docs/implementation/backend-roadmap.md).
 
 ## What works today
 
@@ -23,9 +24,10 @@ documents or conversations to external services.
 | Analysis | `docgen analyze` | Writes a report on the project with a local model, and lists the files the model received. |
 | Planning | `docgen plan`, `docgen agent` | Agents read the project and propose a plan with steps, risks and acceptance criteria. You approve it or say what to change. |
 | Execution | `docgen execute`, `docgen operation` | An agent follows the approved plan and shows each change as a diff. Nothing is written until you say yes. |
+| Review and debugging | `docgen review`, `docgen debug` | Agents review the result, and look for the cause when a test fails. A correction only happens if you accept it. |
 | Project commands | `docgen project command` | Declares the commands DocGen may run, such as the tests. Off by default. They run with your privileges: DocGen is not a sandbox. |
 | Tasks | `docgen task` | Keeps every request with its history. An interrupted task can be resumed. |
-| Memory | `docgen memory` | Keeps preferences, decisions and project context in the local database or in an Obsidian vault. |
+| Memory | `docgen memory` | Keeps preferences, decisions and project context in the local database or in an Obsidian vault. Agents can only propose notes. |
 | Local server | `docgen serve` | Serves the REST API and real-time events on `127.0.0.1`. |
 
 ```bash
@@ -36,7 +38,7 @@ docgen project allow-writes
 docgen execute <task>
 ```
 
-Planning, execution and analysis need [Ollama](https://ollama.com) running, with the model already downloaded.
+Planning, execution, review and analysis need [Ollama](https://ollama.com) running, with the model already downloaded.
 To install DocGen or run it from the source code, see the
 [command-line guide](docs/cli/README.md#7-instalação-o-comando-docgen-no-path).
 

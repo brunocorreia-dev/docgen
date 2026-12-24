@@ -40,6 +40,7 @@ Este documento continua a numeração do [registro de decisões](../arquitetura/
 | [D-46](#d-46) | Mapa do projeto e recuperação de trechos | Mapa no Java, sem modelo; snapshot por projeto; índice de trechos em memória; orçamento em tokens | Não (detalha a arquitetura §8) | Fase B6 | **Decisão de implementação** (2026-12-22), revisável no PR |
 | [D-47](#d-47) | Laço dos agentes e Planner | Passo único e sem estado na engine; ferramentas só de leitura com um argumento; Orchestrator reage às decisões do usuário; contexto refeito, não guardado | Não (detalha D-37, D-38 e D-42) | Fase B7 | **Decisão de implementação (2026-12-22)** |
 | [D-48](#d-48) | Execução de um plano e comandos | Edições por trecho; uma aprovação por operação, remoção à parte; aplicação tudo ou nada; comandos declarados só pela CLI; replanejar como saída do conflito | Não (detalha D-35, D-36 e D-42) | Fase B7 | **Decisão de implementação (2026-12-22)** |
+| [D-49](#d-49) | Revisão, correção, documentação e memória | Correção e documentação viram etapas próprias; corrigir pede aprovação; veredito calculado pelo Java; agente auxiliar que falha não derruba a tarefa; relatório determinístico, notas só como proposta | Não (detalha D-37, D-38, D-45 e D-48) | Fase B7.3 | **Decisão de implementação (2026-12-22)** |
 
 ---
 
@@ -589,6 +590,153 @@ Este documento continua a numeração do [registro de decisões](../arquitetura/
 - **Custo:** o banco guarda cópias dos arquivos alterados até a tarefa ser removida com o projeto.
 - **Situação:** decisão de implementação da B7.2 (2026-12-22), dentro das decisões aprovadas D-35, D-36
   e D-42. Pode ser revista no PR da B7.2.
+
+### D-49
+**Revisão, correção, documentação e memória ao fim de uma execução (B7.3)**
+
+- **Contexto:** a arquitetura (§5.1 e §6.2) prevê quatro agentes depois da última etapa do plano:
+  Reviewer, Debugger, Documenter e Memory Agent. Faltava definir o que cada um pode mudar, o que
+  acontece quando um modelo pequeno erra, e como corrigir algo que o plano aprovado não previa. A D-48
+  deixou para cá a correção automática e o revisor.
+- **Decisões:**
+  1. **Nada além do plano sem o usuário.** Uma verificação que falha, ou uma revisão que pede mudanças,
+     não autoriza os agentes a mexer em mais arquivos. O DocGen mostra a causa provável e a correção
+     proposta como uma operação `CORRECTION` e pergunta. Aprovada, ela vira uma etapa nova da execução,
+     feita pelo Executor, e cada diff dela ainda pede a sua aprovação. Recusada: se uma verificação
+     falhou, a tarefa termina em `FAILED(VALIDATION_FAILED)`, retomável, como hoje; se foi a revisão, a
+     tarefa termina em `COMPLETED` e o histórico diz que o usuário manteve o resultado com achados
+     abertos. Isso também protege o usuário de um achado errado do modelo.
+  2. **Etapas acrescentadas.** O plano aprovado não muda. A execução ganha etapas com `origin`: `PLAN`,
+     `DOCUMENTATION` ou `CORRECTION`. O total de etapas da tarefa cresce junto, e uma etapa
+     acrescentada tem as mesmas regras de aprovação, checkpoint e retomada das outras. Uma exceção:
+     ninguém pediu a documentação, então ela não insiste. Recusada uma vez, é escrita de novo com as
+     palavras do usuário; recusada duas vezes, fica de fora e a tarefa segue.
+  3. **O Debugger investiga; o Executor corrige.** O Debugger recebe a saída das verificações que
+     falharam e o que a execução mudou, lê o que precisar e responde com a causa provável e uma
+     correção (título, o que fazer, arquivos) — ou diz que mudar arquivos do projeto não resolve. Ele
+     não roda comandos: quem valida a correção são as mesmas verificações, de novo. Para um pedido da
+     revisão não há investigação: os achados já dizem o que mudar, e a etapa é montada pelo Java.
+  4. **Limite de correções.** `docgen.tasks.max-corrections` (padrão 3) continua valendo para as duas
+     origens. Esgotado com uma verificação falhando → `FAILED(ITERATION_LIMIT)`, que passa a ser
+     **retomável**: o que falta é o usuário corrigir à mão, e perder a tarefa jogaria fora trabalho já
+     aprovado. Esgotado com a revisão pedindo mudanças → a tarefa termina, com os achados abertos.
+  5. **Documentar é uma etapa antes das verificações,** e não depois da revisão como na ordem da §5.1.
+     Assim a documentação também é verificada e revisada, e não conta como correção. O Documenter só
+     pode mudar arquivos que o mapa do projeto reconhece como documentação; o Java recusa os outros.
+     Sem documentação no projeto, ou quando a execução só mudou documentação, a etapa não existe.
+  6. **O Reviewer vê o que mudou de verdade:** cada arquivo antes da execução e como está no disco
+     agora, inclusive o que o usuário corrigiu à mão, com os segredos trocados. O que não cabe na
+     janela do modelo é dito num achado `[DocGen]`, pelo nome do arquivo.
+  7. **Achados e veredito.** Cada achado tem origem (`DOCGEN`, por regra, ou `MODEL`), categoria
+     (`SECURITY`, `QUALITY`, `ARCHITECTURE`, `TESTS`), gravidade (`HIGH`, `MEDIUM`, `LOW`) e, se for o
+     caso, um arquivo. O modelo não dá veredito: o Java calcula. Um achado `HIGH` do modelo →
+     `CHANGES_REQUESTED`; nenhum → `APPROVED`. Um veredito escrito pelo modelo poderia contradizer os
+     próprios achados. Os achados por regra informam (nenhuma verificação rodou, código mudou sem
+     teste, arquivo do plano que não mudou) e não pedem correção.
+  8. **Quem só ajuda não derruba o que foi pedido.** Se o Documenter, o Reviewer ou o Memory Agent não
+     consegue terminar (modelo fora do ar, resposta inválida, limite de passos), a falha é registrada
+     e a tarefa segue. O motivo gravado em `COMPLETED` diz que não houve revisão. Se o Debugger não
+     consegue, a tarefa termina como hoje, em `VALIDATION_FAILED`. Cancelar e interromper continuam
+     parando tudo.
+  9. **`docgen review <tarefa>`** mostra a última revisão. Sem nenhuma, ou com `--again`, pede uma nova
+     para uma tarefa que já terminou e mudou arquivos. É uma decisão do usuário que não muda o estado da
+     tarefa, porque `COMPLETED` é final: o pedido e o resultado ficam na tabela `review`. Serve para
+     depois de uma correção à mão, para uma tarefa anterior à B7.3 e para quando o modelo falhou.
+  10. **`docgen debug <tarefa>`** retoma uma tarefa que parou numa verificação (`VALIDATION_FAILED` ou
+      `ITERATION_LIMIT`): as verificações rodam de novo e, se falharem, o Debugger investiga. A
+      diferença para `task resume` é que o pedido explícito devolve as rodadas de correção.
+  11. **O relatório da tarefa é determinístico.** Ao terminar, o Orchestrator grava uma nota `SESSION`
+      (categoria automática, D-45) com origem `TASK`: pedido, etapas, arquivos, verificações, revisão e
+      achados abertos. Nenhum modelo escreve nela.
+  12. **O Memory Agent propõe no máximo 3 notas** (`DECISION`, `ARCHITECTURE`, `CONTEXT` ou `PROBLEM`),
+      numa única chamada e sem ferramentas. Elas ficam `PROPOSED` até o usuário aprovar. Antes de
+      gravar, o Java procura notas do projeto com o mesmo título ou com palavras muito parecidas; se
+      achar, não cria outra e registra qual já existe.
+  13. **Eventos.** `review.finished`, `memory.note_changed` e `memory.status_changed`, sem o texto da
+      nota nem dos achados: quem recebe lê pela API.
+  14. **Análise iniciada pelo servidor** (herdada da B6). Uma análise é uma operação da fila que já
+      existia, seguida pelo id e pelo evento `analysis.state_changed`; não ganhou tabela nova. Há uma
+      por projeto de cada vez. Quando a vez dela chega, a engine é iniciada se estiver parada. O
+      `docgen analyze` usa o mesmo caminho com e sem servidor. O `docgen init` continua só no processo:
+      ele prepara a pasta de dados, e um servidor ligado já a preparou.
+- **Precisões tomadas na implementação:**
+  - Um plano novo zera a contagem de correções.
+  - Uma correção aprovada que ainda não tinha começado quando o DocGen parou é retirada na retomada, e
+    as verificações recomeçam: a causa pode não ser mais a mesma.
+  - **Um resultado vale para o conteúdo em que rodou, e para nenhum outro** (revisão do PR da B7.3,
+    2026-12-23). Cada verificação, e cada revisão terminada, guarda o hash do conteúdo de todos os
+    arquivos que o guardião deixa ler (V14). Ela só é evidência enquanto esse for o conteúdo no disco,
+    não importa quem mudou o arquivo: o DocGen, o usuário ou um comando. A primeira versão comparava só
+    a ordem das operações do DocGen, e por isso não via uma edição à mão.
+    - Vale o projeto inteiro, e não só os arquivos que a tarefa mudou: um teste pode falhar por causa
+      de outro arquivo. Voltar um arquivo ao que era devolve o valor ao resultado.
+    - Uma verificação durante a qual os arquivos mudaram não vale para eles, mesmo que ela própria os
+      tenha escrito. O log diz quais foram; se são gerados, o lugar deles é o `.gitignore`.
+    - O que não vale aparece com nome, em vez de sumir: num achado `[DocGen]`, no motivo da transição e
+      no relatório, que separa "passed", "passed earlier, not known to hold for these files" e "did not
+      run". O relatório também diz que não fala de mudanças posteriores.
+    - Sem como saber (arquivo ilegível, projeto acima do limite do inventário, resultado anterior à
+      V14), o resultado não conta. Na dúvida, o DocGen diz que não sabe.
+    - Os agentes não recebem o relatório da própria tarefa como nota do projeto.
+    - **Limite:** arquivos ignorados pelo Git ou sensíveis, como `.env`, ficam fora do hash, porque o
+      DocGen não os lê; mudar um deles não tira o valor de um resultado. Acima de 8 MiB, um arquivo é
+      comparado por tamanho e data.
+  - Um arquivo de licença não é documentação para o Documenter, e ele nunca apaga arquivos.
+  - Notas parecidas: mesmo título no projeto, sem contar maiúsculas e acentos, ou 60% ou mais das
+    palavras distintas das duas em comum. Propostas contam; relatórios de tarefa não; notas globais só
+    contam pelas palavras.
+  - **A memória é gravada junto com o fim da tarefa, ou não é gravada** (segunda revisão do PR da B7.3,
+    2026-12-24). A primeira versão gravava o relatório ainda em `REVIEWING`, antes da chamada ao modelo
+    do Memory Agent. Uma tarefa cancelada ou interrompida nesse intervalo deixava na memória um
+    relatório de conclusão que nunca aconteceu.
+    - Primeiro o Memory Agent responde, sem transação aberta e sem nada gravado. Depois as evidências
+      são lidas de novo, porque o usuário pode ter editado arquivos enquanto o modelo pensava. Por fim,
+      uma transação curta grava o relatório, as propostas e `COMPLETED`. Se a tarefa foi cancelada
+      antes, nada disso existe; se terminou antes, o cancelamento é recusado, como em qualquer estado
+      final.
+    - Uma interrupção não deixa registro intermediário. A retomada repete as verificações e a revisão,
+      como já fazia, e o Memory Agent é consultado de novo.
+    - **O vault vem depois do commit,** porque um arquivo não é desfeito com uma transação. Se o vault
+      não responde, ou o DocGen para nesse instante, a nota continua no H2, verdadeira e encontrada pela
+      busca, e a próxima varredura a leva para o vault. Isso só vale para notas criadas com o vault já
+      conectado: as anteriores continuam dependendo do pedido do usuário (D-45, item 9). Um arquivo que
+      foi escrito e não registrado é reconhecido pelo id e pelo hash, e não vira uma segunda nota.
+    - Se a memória não puder ser gravada, a tarefa termina sem ela, com um aviso no log.
+    - Há um relatório por tarefa. Se já existir um, ele é atualizado, a menos que o usuário o tenha
+      editado no vault.
+  - **Segredos saem antes de qualquer corte.** O título do relatório vem do pedido do usuário e também dá
+    nome ao arquivo no vault. Título, campos do relatório e notas propostas passam pela redação no texto
+    original, e só depois perdem as quebras de linha e são cortados: metade de um segredo já não é
+    reconhecida. O pedido continua como o usuário escreveu, no registro da tarefa.
+  - O Memory Agent não roda quando nada mudou, nem quando a tarefa já tem notas propostas por ele, o que
+    só acontece com notas gravadas antes da precisão acima.
+  - Se o usuário tornou uma categoria automática (`docgen.memory.automatic-categories`), a nota dela é
+    gravada direto, como a D-45 já dizia.
+- **O que não muda:** uma rota da engine por agente (contrato 1.7), sem estado; ferramentas só de
+  leitura; tudo o que chega ao modelo passa pelo guardião e pela redação de segredos; o texto do modelo
+  não consegue escrever a marca `[DocGen]`.
+- **Risco aceito:** um texto malicioso num arquivo pode convencer o Reviewer de que está tudo bem. A
+  revisão é uma ajuda, não uma barreira: a barreira é o usuário aprovar cada diff, e as verificações.
+- **Alternativas descartadas:**
+  - Corrigir sem perguntar, já que cada diff é aprovado depois: o usuário não teria como dizer "não
+    corrija", só recusar um diff após o outro.
+  - Mudar o plano aprovado: o histórico deixaria de mostrar o que o usuário aprovou.
+  - Falhar a tarefa quando a revisão falha: com um modelo pequeno, trabalho pronto e verificado nunca
+    terminaria.
+  - Deixar o Debugger rodar comandos: mais aprovações, para um resultado que as verificações já dão.
+  - Voltar de `COMPLETED` para `REVIEWING` numa revisão pedida depois: um estado final deixaria de ser
+    final para quem já o leu.
+  - Rodar as verificações de novo a cada `docgen review --again`: um pedido de leitura passaria a
+    executar comandos, alguns com aprovação, numa tarefa que já terminou.
+  - Comparar datas em vez de conteúdo: um checkout ou um "desfazer" mudaria a data de um arquivo igual.
+  - Gravar o relatório antes e apagá-lo se a tarefa for cancelada: uma queda entre os dois deixaria o
+    relatório falso, e o DocGen não apaga arquivos do vault (D-45, item 8).
+  - Uma transação aberta durante a chamada ao modelo: prenderia a linha da tarefa por minutos, e o
+    usuário não conseguiria cancelar.
+- **Custo:** uma tarefa passa a ter pelo menos mais três chamadas ao modelo (documentar, revisar e
+  lembrar). Num computador lento isso é perceptível, e vai ser medido na B8.
+- **Situação:** decisão de implementação da B7.3 (2026-12-22), dentro das decisões aprovadas D-37, D-38,
+  D-45 e D-48. Pode ser revista no PR da B7.3.
 
 ---
 

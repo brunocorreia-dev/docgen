@@ -365,7 +365,7 @@ class RequirementsReviewResult(_Model):
     findings: Annotated[list[ReviewFinding], Field(max_length=50)]
 
 
-# ---------- Agents (1.5, executor in 1.6) ----------
+# ---------- Agents (1.5 to 1.7) ----------
 
 
 MAX_TOOL_CALLS = 3
@@ -378,7 +378,7 @@ class AgentTool(_Model):
 
 
 class AgentContextItem(_Model):
-    kind: Literal["project", "snippet", "note", "plan", "tool_result", "notice"]
+    kind: Literal["project", "snippet", "note", "plan", "tool_result", "notice", "change", "check"]
     title: Annotated[str, Field(min_length=1, max_length=400)]
     content: Annotated[str, Field(max_length=200_000)]
 
@@ -438,8 +438,8 @@ class ExecutorStepRequest(_Model):
     project_name: Annotated[str, Field(min_length=1, max_length=100)]
     request: Annotated[str, Field(min_length=1, max_length=8000)]
     step: ProposedStep
-    step_number: Annotated[int, Field(ge=1, le=50)]
-    total_steps: Annotated[int, Field(ge=1, le=50)]
+    step_number: Annotated[int, Field(ge=1, le=1000)]
+    total_steps: Annotated[int, Field(ge=1, le=1000)]
     feedback: Annotated[str, Field(min_length=1, max_length=4000)] | None = None
     tools: Annotated[list[AgentTool], Field(max_length=20)] = []
     context: Annotated[list[AgentContextItem], Field(max_length=200)] = []
@@ -488,6 +488,106 @@ class ExecutorStepResult(_Model):
         if bool(self.tool_calls) == (self.change_set is not None):
             raise ValueError("answer with tool_calls or with a change_set, exactly one of them")
         return self
+
+
+class AgentStepRequest(_Model):
+    """What a step of the reviewer, the debugger or the documenter is given."""
+
+    operation_id: UUID
+    model: ModelName
+    project_name: Annotated[str, Field(min_length=1, max_length=100)]
+    request: Annotated[str, Field(min_length=1, max_length=8000)]
+    feedback: Annotated[str, Field(min_length=1, max_length=4000)] | None = None
+    tools: Annotated[list[AgentTool], Field(max_length=20)] = []
+    context: Annotated[list[AgentContextItem], Field(max_length=200)] = []
+    steps_left: Annotated[int, Field(ge=1, le=50)]
+    context_window: ContextWindow = DEFAULT_CONTEXT_WINDOW
+    parameters: InferenceParameters | None = None
+
+
+class CodeFinding(_Model):
+    """A problem in what was changed. Only ``high`` has to be solved before the change is used."""
+
+    category: Literal["security", "quality", "architecture", "tests"]
+    severity: Literal["high", "medium", "low"]
+    path: Annotated[str, Field(min_length=1, max_length=400)] | None = None
+    message: Annotated[str, Field(min_length=1, max_length=2000)]
+    suggestion: Annotated[str, Field(min_length=1, max_length=2000)] | None = None
+
+
+class ProposedReview(_Model):
+    """Findings without a verdict: the Java side computes it, so the two cannot disagree."""
+
+    summary: ShortText
+    findings: Annotated[list[CodeFinding], Field(max_length=20)] = []
+
+
+class ReviewerStepResult(_Model):
+    """One step of the reviewer: tools to run before the next step, or the review. Never both."""
+
+    tool_calls: Annotated[list[ToolCall], Field(max_length=MAX_TOOL_CALLS)] = []
+    review: ProposedReview | None = None
+
+    @model_validator(mode="after")
+    def _one_outcome(self) -> "ReviewerStepResult":
+        if bool(self.tool_calls) == (self.review is not None):
+            raise ValueError("answer with tool_calls or with a review, exactly one of them")
+        return self
+
+
+class Diagnosis(_Model):
+    """No correction means that changing files of the project does not solve the failure."""
+
+    cause: ShortText
+    correction: ProposedStep | None = None
+
+
+class DebuggerStepResult(_Model):
+    """One step of the debugger: tools to run before the next step, or the diagnosis. Never both."""
+
+    tool_calls: Annotated[list[ToolCall], Field(max_length=MAX_TOOL_CALLS)] = []
+    diagnosis: Diagnosis | None = None
+
+    @model_validator(mode="after")
+    def _one_outcome(self) -> "DebuggerStepResult":
+        if bool(self.tool_calls) == (self.diagnosis is not None):
+            raise ValueError("answer with tool_calls or with a diagnosis, exactly one of them")
+        return self
+
+
+class DocumenterStepResult(_Model):
+    """One step of the documenter: tools to run before the next step, or the changes."""
+
+    tool_calls: Annotated[list[ToolCall], Field(max_length=MAX_TOOL_CALLS)] = []
+    change_set: ProposedChangeSet | None = None
+
+    @model_validator(mode="after")
+    def _one_outcome(self) -> "DocumenterStepResult":
+        if bool(self.tool_calls) == (self.change_set is not None):
+            raise ValueError("answer with tool_calls or with a change_set, exactly one of them")
+        return self
+
+
+class MemoryNotesRequest(_Model):
+    operation_id: UUID
+    model: ModelName
+    project_name: Annotated[str, Field(min_length=1, max_length=100)]
+    request: Annotated[str, Field(min_length=1, max_length=8000)]
+    context: Annotated[list[AgentContextItem], Field(max_length=200)] = []
+    context_window: ContextWindow = DEFAULT_CONTEXT_WINDOW
+    parameters: InferenceParameters | None = None
+
+
+class ProposedNote(_Model):
+    category: Literal["decision", "architecture", "context", "problem"]
+    title: Annotated[str, Field(min_length=1, max_length=200)]
+    body: ShortText
+
+
+class MemoryNotesResult(_Model):
+    """No note is an answer too: most tasks leave little worth keeping."""
+
+    notes: Annotated[list[ProposedNote], Field(max_length=3)] = []
 
 
 # ---------- Streaming events (NDJSON) ----------

@@ -10,6 +10,7 @@ import io.github.brunocorreiadev.docgen.backend.settings.SettingsService;
 import io.github.brunocorreiadev.docgen.backend.workspace.ProjectInfo;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
@@ -19,8 +20,10 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -54,6 +57,9 @@ public class FileGuardian {
           "dockerfile",
           "docker-compose.yml",
           "compose.yaml");
+
+  /** A larger file is told by its size and its time, so that a data set is not read again. */
+  private static final long MAX_HASHED_BYTES = 8L * 1024 * 1024;
 
   private final SettingsService settings;
   private final FileLimits limits;
@@ -89,6 +95,40 @@ public class FileGuardian {
     ThreadGuard.requireNotUiThread("repository rules");
     return Optional.ofNullable(
         RepositoryInventory.exclusionOf(project.repositoryPath(), limits, rules(project), path));
+  }
+
+  /**
+   * What the allowed files hold now. Read whole, binary ones too, because any of them may decide
+   * whether a test passes.
+   *
+   * @return empty when it cannot be told: the inventory stopped at a limit, or a file could not be
+   *     read. Whoever compares must then take the files for changed
+   */
+  public Optional<ContentSnapshot> snapshot(ProjectInfo project) {
+    try {
+      Inventory inventory = inventory(project);
+      Path root = project.repositoryPath();
+      Path realRoot = realPath(root);
+      if (inventory.truncated() || realRoot == null) {
+        return Optional.empty();
+      }
+      Map<String, String> marks = new HashMap<>();
+      for (InventoryEntry entry : inventory.files()) {
+        Path file = root.resolve(entry.path());
+        // The folders above a file are followed by the system: see read().
+        if (!insideRoot(file, realRoot)) {
+          return Optional.empty();
+        }
+        marks.put(
+            entry.path(),
+            entry.size() > MAX_HASHED_BYTES
+                ? entry.size() + " " + entry.modifiedNanos()
+                : AuthorizedWriter.hashOf(file));
+      }
+      return Optional.of(new ContentSnapshot(marks));
+    } catch (UncheckedIOException e) {
+      return Optional.empty();
+    }
   }
 
   private IgnoreRules rules(ProjectInfo project) {
