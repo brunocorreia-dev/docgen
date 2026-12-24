@@ -11,8 +11,9 @@ from pathlib import Path
 
 import pytest
 from conftest import MIB, UID
+from docgen_eval import cgroups
 from docgen_eval import zone as zones
-from docgen_eval.cgroups import PARENT, ROOT, Limits, remove_leftovers
+from docgen_eval.cgroups import PARENT, ROOT, ControlGroup, Limits, remove_leftovers
 from docgen_eval.zone import (
     HOME,
     PROGRAMS,
@@ -212,6 +213,34 @@ def test_the_zone_ends_when_the_evaluator_is_killed(tmp_path: Path) -> None:
 
     remove_leftovers()
     assert not [group for group in groups if group.exists()]
+
+
+def test_a_zone_waits_for_the_end_of_the_one_before_it(spec: ZoneSpec) -> None:
+    # Linux takes a moment to end the zone of an evaluator that was killed, and the zone of the
+    # next evaluator has the same name.
+    before = ControlGroup(spec.name, spec.limits)
+    with subprocess.Popen(["/bin/sleep", "0.5"]) as ending:
+        before.add(ending.pid)
+        remove_leftovers()
+        with Zone(spec) as zone:
+            assert zone.run(["/bin/true"], timeout=10).code == 0
+
+
+def test_a_zone_does_not_take_the_place_of_one_in_use(
+    spec: ZoneSpec, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(cgroups, "ENDING", 0.2)
+    used = ControlGroup(spec.name, spec.limits)
+    with subprocess.Popen(["/bin/sleep", "600"]) as program:
+        used.add(program.pid)
+        try:
+            with pytest.raises(FileExistsError):
+                Zone(spec).__enter__()
+            assert program.poll() is None
+            assert used.processes() == [program.pid]
+        finally:
+            program.kill()
+            used.remove()
 
 
 def test_the_report_of_a_zone_can_be_published(spec: ZoneSpec) -> None:

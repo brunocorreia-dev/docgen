@@ -65,7 +65,9 @@ def test_a_killed_evaluator_starts_the_execution_again_from_nothing(
         place = evaluator_child.run(product, ollama.address, PRODUCT_UID, folder)
 
     assert place.recovered == [KEY]
-    first, second = place.executions.attempts(KEY)
+    attempts = place.executions.attempts(KEY)
+    assert [attempt.state for attempt in attempts] == ["interrupted", "concluded"], attempts
+    first, second = attempts
     assert (first.state, first.causes) == ("interrupted", ["the evaluator stopped before the end"])
     assert (second.state, second.end["code"]) == ("concluded", 0)
     # The new attempt asked exactly what the first had asked: it found nothing of it.

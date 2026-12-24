@@ -15,6 +15,8 @@ ROOT = Path("/sys/fs/cgroup")
 PARENT = "docgen-eval"
 CONTROLLERS = ("memory", "pids", "cpu")
 CPU_PERIOD = 100_000
+ENDING = 5.0
+"""Seconds that Linux has to end what is left in a group."""
 
 
 @dataclass(frozen=True)
@@ -36,7 +38,7 @@ class ControlGroup:
         else:
             self._folders = {c: ROOT / c / PARENT / name for c in CONTROLLERS}
         for folder in set(self._folders.values()):
-            folder.mkdir(parents=True)
+            _create(folder)
         self._limit(limits)
 
     def _limit(self, limits: Limits) -> None:
@@ -74,7 +76,7 @@ class ControlGroup:
 
     def remove(self) -> None:
         """Ends whatever is still in the group and removes it."""
-        limit = time.monotonic() + 5
+        limit = time.monotonic() + ENDING
         while True:
             for pid in self.processes():
                 with contextlib.suppress(ProcessLookupError):
@@ -115,6 +117,22 @@ def remove_leftovers() -> None:
         for folder in parent.glob("*/"):
             with contextlib.suppress(OSError):
                 folder.rmdir()
+
+
+def _create(folder: Path) -> None:
+    """A new group. The one of an evaluator that was killed has the same name, and may still be
+    ending. Only an empty group can be removed, so one that is in use stays, and this raises."""
+    limit = time.monotonic() + ENDING
+    while True:
+        with contextlib.suppress(OSError):
+            folder.rmdir()
+        try:
+            folder.mkdir(parents=True)
+            return
+        except FileExistsError:
+            if time.monotonic() > limit:
+                raise
+        time.sleep(0.02)
 
 
 def _enable(folder: Path) -> None:
