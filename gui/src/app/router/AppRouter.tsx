@@ -63,11 +63,12 @@ export function AppRoutes() {
           <Route path="/projects/:projectId" element={<ProjectDetailPage />} />
           <Route path="/tasks" element={<TasksPage />} />
           <Route path="/tasks/:taskId" element={<TaskDetailPage />} />
+          <Route path="/tasks/:taskId/reviews/:reviewNumber" element={<ReviewDetailPage />} />
           <Route path="/executions" element={<ExecutionsPage />} />
           <Route path="/executions/:executionId" element={<ExecutionDetailPage />} />
           <Route path="/agents" element={<AgentsPage />} />
           <Route path="/reviews" element={<ReviewsPage />} />
-          <Route path="/reviews/:reviewId" element={<ReviewDetailPage />} />
+          <Route path="/reviews/:taskId/:reviewNumber" element={<ReviewDetailPage />} />
           <Route path="/architecture" element={<ArchitecturePage />} />
           <Route path="/documentation" element={<DocumentationPage />} />
           <Route path="/documentation/:documentId" element={<DocumentationPage />} />
