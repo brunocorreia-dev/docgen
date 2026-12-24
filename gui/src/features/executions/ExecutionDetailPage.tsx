@@ -8,7 +8,7 @@ import {
   Terminal,
   WifiOff,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useWorkspace } from '@/app/providers/AppProviders';
 import {
@@ -59,35 +59,81 @@ function logLevelTone(level: ExecutionLogLevel): NonNullable<BadgeProps['tone']>
   }
 }
 
+function stepOriginTone(origin: 'PLAN' | 'DOCUMENTATION' | 'CORRECTION'): NonNullable<BadgeProps['tone']> {
+  switch (origin) {
+    case 'CORRECTION':
+      return 'warning';
+    case 'DOCUMENTATION':
+      return 'info';
+    case 'PLAN':
+      return 'neutral';
+  }
+}
+
 /**
  * Detailed execution inspector (/executions/:executionId).
- * Combines authoritative REST step/log state with live deduplicated SSE `execution.log`
- * frames. All log text is rendered strictly as untrusted plain text (never HTML).
+ * Combines authoritative REST step/log state (`GET /executions/{id}` + `/log`) with live
+ * deduplicated SSE `execution.log` frames and incremental `?after=` cursor fetching.
+ * All log text is rendered strictly as untrusted plain text (never HTML).
  */
 export function ExecutionDetailPage() {
   const { executionId } = useParams<{ executionId: string }>();
-  const { baseUrl, sseState, sseReconnectAttempt, reconnectSse } = useWorkspace();
+  const { apiClient, baseUrl, sseState, sseReconnectAttempt, reconnectSse } = useWorkspace();
   const executionQuery = useExecutionDetail(executionId);
   const liveLogs = useLiveExecutionLogs(executionId);
 
+  const [incrementalLogs, setIncrementalLogs] = useState<ExecutionLogEntry[]>([]);
+  const [isLoadingNewerLogs, setIsLoadingNewerLogs] = useState(false);
   const [levelFilter, setLevelFilter] = useState<ExecutionLogLevel | 'ALL'>('ALL');
   const [logSearch, setLogSearch] = useState('');
 
+  useEffect(() => {
+    setIncrementalLogs([]);
+  }, [executionId]);
+
   const mergedLogs = useMemo<ExecutionLogEntry[]>(() => {
     const baseLogs = executionQuery.data?.data.logs ?? [];
-    if (liveLogs.length === 0) {
-      return baseLogs;
-    }
     const seen = new Set(baseLogs.map((entry) => entry.id));
     const combined = [...baseLogs];
-    for (const liveEntry of liveLogs) {
-      if (!seen.has(liveEntry.id)) {
-        seen.add(liveEntry.id);
-        combined.push(liveEntry);
+    for (const extra of [...incrementalLogs, ...liveLogs]) {
+      if (!seen.has(extra.id)) {
+        seen.add(extra.id);
+        combined.push(extra);
       }
     }
     return combined;
-  }, [executionQuery.data?.data.logs, liveLogs]);
+  }, [executionQuery.data?.data.logs, incrementalLogs, liveLogs]);
+
+  const lastSequence = useMemo(() => {
+    let maxSeq = 0;
+    for (const entry of mergedLogs) {
+      if (entry.sequence && entry.sequence > maxSeq) {
+        maxSeq = entry.sequence;
+      }
+    }
+    return maxSeq;
+  }, [mergedLogs]);
+
+  async function handleLoadNewerLogs() {
+    if (!executionId || isLoadingNewerLogs) return;
+    setIsLoadingNewerLogs(true);
+    try {
+      const result = await apiClient.getExecutionLog(executionId, {
+        after: lastSequence,
+        limit: 200,
+      });
+      if (result.data.length > 0) {
+        setIncrementalLogs((prev) => {
+          const seen = new Set(prev.map((e) => e.id));
+          return [...prev, ...result.data.filter((e) => !seen.has(e.id))];
+        });
+      }
+    } catch {
+      // Errors on incremental poll leave existing logs intact; full refresh remains available.
+    } finally {
+      setIsLoadingNewerLogs(false);
+    }
+  }
 
   if (executionQuery.isPending) {
     return (
@@ -159,13 +205,17 @@ export function ExecutionDetailPage() {
           >
             {execution.taskId}
           </Link>
-          <span>·</span>
-          <Link
-            to={`/projects/${execution.projectId}`}
-            className="text-[var(--dg-text-secondary)] hover:text-[var(--dg-accent)] hover:underline"
-          >
-            {execution.projectName}
-          </Link>
+          {execution.projectId && (
+            <>
+              <span>·</span>
+              <Link
+                to={`/projects/${execution.projectId}`}
+                className="text-[var(--dg-text-secondary)] hover:text-[var(--dg-accent)] hover:underline"
+              >
+                {execution.projectName}
+              </Link>
+            </>
+          )}
         </div>
       </div>
 
@@ -174,6 +224,16 @@ export function ExecutionDetailPage() {
         description={execution.taskTitle}
         actions={
           <>
+            {execution.number !== undefined && (
+              <Badge tone="neutral" mono>
+                Run #{execution.number}
+              </Badge>
+            )}
+            {execution.planVersion !== undefined && (
+              <Badge tone="neutral" mono>
+                Plan v{execution.planVersion}
+              </Badge>
+            )}
             <ExecutionStatusBadge status={execution.status} />
             {canReconnect && (
               <Button size="sm" variant="secondary" onClick={reconnectSse}>
@@ -184,7 +244,10 @@ export function ExecutionDetailPage() {
             <Button
               size="sm"
               variant="secondary"
-              onClick={() => void executionQuery.refetch()}
+              onClick={() => {
+                setIncrementalLogs([]);
+                void executionQuery.refetch();
+              }}
               disabled={executionQuery.isFetching}
             >
               <RefreshCw
@@ -216,6 +279,15 @@ export function ExecutionDetailPage() {
                 </Link>
               </dd>
             </div>
+            {execution.planVersion !== undefined && (
+              <div className="flex items-center justify-between gap-2">
+                <dt className="text-[var(--dg-text-muted)]">Plan version</dt>
+                <dd className="font-mono text-[var(--dg-text-primary)]">
+                  v{execution.planVersion}
+                  {execution.number !== undefined ? ` (run #${execution.number})` : ''}
+                </dd>
+              </div>
+            )}
             <div className="flex items-center justify-between gap-2">
               <dt className="text-[var(--dg-text-muted)]">Agent</dt>
               <dd>
@@ -306,7 +378,7 @@ export function ExecutionDetailPage() {
         </Panel>
       </div>
 
-      {/* Execution Steps */}
+      {/* Execution Steps (supports dynamic DOCUMENTATION / CORRECTION origins from B7.3) */}
       <Panel
         title="Steps"
         subtitle={`${execution.steps.length} recorded step(s)`}
@@ -325,18 +397,35 @@ export function ExecutionDetailPage() {
                 className="flex flex-wrap items-start justify-between gap-3 py-2.5 first:pt-0 last:pb-0"
               >
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="font-mono text-[11px] text-[var(--dg-text-muted)]">
                       #{step.order}
                     </span>
                     <span className="text-[13px] font-medium text-[var(--dg-text-primary)]">
                       {step.title}
                     </span>
+                    {step.origin && step.origin !== 'PLAN' && (
+                      <Badge tone={stepOriginTone(step.origin)} mono>
+                        {step.origin}
+                      </Badge>
+                    )}
                   </div>
                   {step.detail && (
-                    <p className="mt-1 text-[12px] text-[var(--dg-text-secondary)]">
+                    <p className="mt-1 whitespace-pre-wrap break-words text-[12px] text-[var(--dg-text-secondary)]">
                       {step.detail}
                     </p>
+                  )}
+                  {step.files && step.files.length > 0 && (
+                    <div className="mt-1.5 flex flex-wrap gap-1">
+                      {step.files.map((filePath) => (
+                        <span
+                          key={filePath}
+                          className="rounded-[var(--dg-radius-sm)] border border-[var(--dg-border-subtle)] bg-[var(--dg-bg-canvas)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--dg-text-muted)]"
+                        >
+                          {filePath}
+                        </span>
+                      ))}
+                    </div>
                   )}
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
@@ -357,7 +446,23 @@ export function ExecutionDetailPage() {
       <Panel
         title="Execution Logs"
         subtitle={`${visibleLogs.length} of ${mergedLogs.length} log line(s) · rendered safely as plain text`}
-        action={<Terminal aria-hidden="true" className="h-4 w-4 text-[var(--dg-text-muted)]" />}
+        action={
+          <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={isLoadingNewerLogs}
+              onClick={() => void handleLoadNewerLogs()}
+            >
+              <RefreshCw
+                aria-hidden="true"
+                className={`h-3 w-3 ${isLoadingNewerLogs ? 'animate-spin' : ''}`}
+              />
+              Fetch Newer Logs
+            </Button>
+            <Terminal aria-hidden="true" className="h-4 w-4 text-[var(--dg-text-muted)]" />
+          </div>
+        }
       >
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <div className="min-w-[200px] flex-1">
@@ -401,6 +506,11 @@ export function ExecutionDetailPage() {
             <ol className="space-y-1.5">
               {visibleLogs.map((entry) => (
                 <li key={entry.id} className="flex items-start gap-2.5 leading-5">
+                  {entry.sequence !== undefined && (
+                    <span className="shrink-0 tabular-nums text-[11px] text-[var(--dg-text-muted)]">
+                      #{entry.sequence}
+                    </span>
+                  )}
                   <span className="shrink-0 tabular-nums text-[11px] text-[var(--dg-text-muted)]">
                     {formatShortTimestamp(entry.timestamp)}
                   </span>

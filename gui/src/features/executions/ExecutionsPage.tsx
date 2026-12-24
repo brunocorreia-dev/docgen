@@ -113,11 +113,13 @@ export function ExecutionsPage() {
   const statusFilter = parseExecutionStatus(searchParams.get('status'));
   const agentFilter = parseAgentRole(searchParams.get('agent'));
   const urlProjectId = searchParams.get('projectId');
+  const urlTaskId = searchParams.get('taskId');
   const effectiveProjectId = urlProjectId ?? activeProjectId ?? null;
   const searchQuery = searchParams.get('q') ?? '';
 
   const executionsQuery = useExecutions({
     projectId: effectiveProjectId,
+    taskId: urlTaskId,
     status: statusFilter,
     agent: agentFilter,
     query: searchQuery,
@@ -386,6 +388,20 @@ export function ExecutionsPage() {
                       >
                         {execution.id}
                       </Link>
+                      {(execution.number !== undefined || execution.planVersion !== undefined) && (
+                        <div className="mt-1 flex flex-wrap gap-1">
+                          {execution.number !== undefined && (
+                            <Badge tone="neutral" mono>
+                              Run #{execution.number}
+                            </Badge>
+                          )}
+                          {execution.planVersion !== undefined && (
+                            <Badge tone="neutral" mono>
+                              Plan v{execution.planVersion}
+                            </Badge>
+                          )}
+                        </div>
+                      )}
                     </td>
                     <td className="py-3 pr-3 align-top">
                       <Link

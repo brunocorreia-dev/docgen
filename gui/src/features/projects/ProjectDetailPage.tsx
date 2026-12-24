@@ -35,6 +35,7 @@ import {
 import { formatBytes, formatShortTimestamp } from '@/lib/format';
 import { isApiError } from '@/services/api/errors';
 import { UpdateProjectInputSchema } from '@/types/domain';
+import { ProjectCommandsSection } from './ProjectCommandsSection';
 
 /**
  * Dedicated context page for a single registered repository.
@@ -400,6 +401,9 @@ export function ProjectDetailPage() {
           </div>
         </Panel>
       )}
+
+      {/* Read-only Declared Commands (OpenAPI 0.6.0/0.7.0-draft GET /projects/{id}/commands) */}
+      <ProjectCommandsSection projectId={project.id} />
 
       <ConfirmDialog
         open={confirmWriteToggleOpen}

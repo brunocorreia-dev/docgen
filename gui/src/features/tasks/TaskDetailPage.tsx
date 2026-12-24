@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   Ban,
   Bot,
+  Bug,
   CheckCircle2,
   Circle,
   FileCode2,
@@ -12,6 +13,7 @@ import {
   Info,
   ListChecks,
   Play,
+  RefreshCw,
   ShieldCheck,
   Terminal,
 } from 'lucide-react';
@@ -31,7 +33,9 @@ import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Input } from '@/components/ui/Input';
 import { Panel } from '@/components/ui/Panel';
+import { useUpdateProject } from '@/hooks/useProjects';
 import {
+  useExecuteTask,
   useTaskAction,
   useTaskActivity,
   useTaskDetail,
@@ -48,6 +52,7 @@ import {
   type TaskStepStatus,
 } from '@/types/domain';
 import { TaskReviewsSection } from '@/features/reviews/TaskReviewsSection';
+import { TaskOperationsHistorySection } from './TaskOperationsHistorySection';
 import {
   evaluateApprovalReadiness,
   getApprovalCopy,
@@ -126,8 +131,14 @@ function issueStyle(severity: TaskIssueSeverity): {
 }
 
 const LIFECYCLE_DIALOG_COPY: Record<
-  'cancel' | 'resume',
-  { title: string; description: string; confirmLabel: string; destructive: boolean }
+  'cancel' | 'resume' | 'execute' | 'replan' | 'debug' | 'enableWritesAndExecute',
+  {
+    title: string;
+    description: string;
+    confirmLabel: string;
+    destructive: boolean;
+    showNoteInput: boolean;
+  }
 > = {
   cancel: {
     title: 'Cancel task?',
@@ -135,6 +146,7 @@ const LIFECYCLE_DIALOG_COPY: Record<
       'Cancelling stops pending work for this task and records the cancellation in the Backend audit history.',
     confirmLabel: 'Cancel Task',
     destructive: true,
+    showNoteInput: true,
   },
   resume: {
     title: 'Resume task?',
@@ -142,6 +154,39 @@ const LIFECYCLE_DIALOG_COPY: Record<
       'Resuming asks the Backend orchestrator to continue this task from its last safe checkpoint.',
     confirmLabel: 'Resume Task',
     destructive: false,
+    showNoteInput: true,
+  },
+  execute: {
+    title: 'Execute approved plan?',
+    description:
+      'Starting execution runs the approved plan step by step. File changes and deletions still require individual approval before anything is written. Declared commands follow your configured authorization policy, including any pre-approved commands.',
+    confirmLabel: 'Start Execution',
+    destructive: false,
+    showNoteInput: false,
+  },
+  replan: {
+    title: 'Create a new plan from current disk state?',
+    description:
+      'Replanning moves this failed task back to PLANNING using what is currently on disk as the new starting point. Earlier written files stay on disk, and the new plan will wait for explicit approval.',
+    confirmLabel: 'Replan Task',
+    destructive: false,
+    showNoteInput: false,
+  },
+  debug: {
+    title: 'Run verification & debugger?',
+    description:
+      'Debugging re-runs the project verification commands on the current files and restores correction rounds so the Debugger can propose a new CORRECTION step if verification still fails.',
+    confirmLabel: 'Start Debug Run',
+    destructive: false,
+    showNoteInput: false,
+  },
+  enableWritesAndExecute: {
+    title: 'Enable repository writes for this project and start execution?',
+    description:
+      'This updates repositoryWriteAllowed to true on the project and immediately calls execute. Individual file changes and deletions will still require your explicit approval.',
+    confirmLabel: 'Enable Writes & Execute',
+    destructive: false,
+    showNoteInput: false,
   },
 };
 
@@ -150,12 +195,16 @@ type TaskDialogState =
   | { action: 'reject'; target: ApprovalTarget }
   | { action: 'cancel' }
   | { action: 'resume' }
+  | { action: 'execute' }
+  | { action: 'replan' }
+  | { action: 'debug' }
+  | { action: 'enableWritesAndExecute' }
   | null;
 
 /**
  * Full operational detail page for a single task (/tasks/:taskId).
- * Lifecycle action buttons (approve, reject, cancel, resume) are gated strictly by the
- * Backend-advertised allowedActions flags and verified approval readiness (PLAN vs OPERATION).
+ * Lifecycle action buttons (approve, reject, execute, cancel, resume, replan, debug) are gated
+ * strictly by Backend-advertised allowedActions flags and verified approval readiness.
  */
 export function TaskDetailPage() {
   const { taskId } = useParams<{ taskId: string }>();
@@ -163,6 +212,8 @@ export function TaskDetailPage() {
   const taskQuery = useTaskDetail(taskId);
   const taskActivityQuery = useTaskActivity(taskId);
   const taskActionMutation = useTaskAction(taskId ?? '');
+  const executeTaskMutation = useExecuteTask(taskId ?? '');
+  const updateProjectMutation = useUpdateProject(taskQuery.data?.data.projectId ?? '');
 
   const loadedTask = taskQuery.data?.data ?? null;
   const pendingOperationNumber =
@@ -178,7 +229,7 @@ export function TaskDetailPage() {
   const [actionNote, setActionNote] = useState('');
   const [noteValidationError, setNoteValidationError] = useState<string | null>(null);
   // Synchronous re-entry lock to prevent duplicate submissions on rapid double-clicks
-  // before React re-renders with `taskActionMutation.isPending === true`.
+  // before React re-renders with `isPending === true`.
   const submissionLockRef = useRef(false);
 
   // Immediately close any open confirmation dialog if the route task or workspace connection
@@ -324,10 +375,18 @@ export function TaskDetailPage() {
     setNoteValidationError(null);
     submissionLockRef.current = true;
     try {
-      await taskActionMutation.mutateAsync({
-        action: dialogState.action,
-        input: trimmedNote ? { note: trimmedNote } : undefined,
-      });
+      if (dialogState.action === 'execute') {
+        await executeTaskMutation.mutateAsync();
+      } else if (dialogState.action === 'enableWritesAndExecute') {
+        await updateProjectMutation.mutateAsync({ repositoryWriteAllowed: true });
+        executeTaskMutation.reset();
+        await executeTaskMutation.mutateAsync();
+      } else {
+        await taskActionMutation.mutateAsync({
+          action: dialogState.action,
+          input: trimmedNote ? { note: trimmedNote } : undefined,
+        });
+      }
       setDialogState(null);
       setActionNote('');
     } catch {
@@ -340,7 +399,14 @@ export function TaskDetailPage() {
   const activeDialogCopy = (() => {
     const currentDialog = dialogState;
     if (!currentDialog) return null;
-    if (currentDialog.action === 'cancel' || currentDialog.action === 'resume') {
+    if (
+      currentDialog.action === 'cancel' ||
+      currentDialog.action === 'resume' ||
+      currentDialog.action === 'execute' ||
+      currentDialog.action === 'replan' ||
+      currentDialog.action === 'debug' ||
+      currentDialog.action === 'enableWritesAndExecute'
+    ) {
       return {
         ...LIFECYCLE_DIALOG_COPY[currentDialog.action],
         placeholder: 'Document the reason for this decision…',
@@ -355,6 +421,7 @@ export function TaskDetailPage() {
         description: copy.rejectDialogDescription,
         confirmLabel: copy.rejectConfirmLabel,
         destructive: true,
+        showNoteInput: true,
         placeholder: copy.rejectPlaceholder,
         isReject: true,
         target: currentDialog.target,
@@ -365,11 +432,17 @@ export function TaskDetailPage() {
       description: copy.approveDialogDescription,
       confirmLabel: copy.approveConfirmLabel,
       destructive: copy.approveDestructive,
+      showNoteInput: true,
       placeholder: 'Document the reason for this decision…',
       isReject: false,
       target: currentDialog.target,
     };
   })();
+
+  const isAnyMutationPending =
+    taskActionMutation.isPending ||
+    executeTaskMutation.isPending ||
+    updateProjectMutation.isPending;
 
   const isConflictError =
     taskActionMutation.isError &&
@@ -377,6 +450,18 @@ export function TaskDetailPage() {
     taskActionMutation.error.kind === 'CONFLICT' &&
     (taskActionMutation.error.code === 'APPROVAL_OUTDATED' ||
       taskActionMutation.error.code === 'INVALID_STATE');
+
+  const isResumeConflictError =
+    taskActionMutation.isError &&
+    isApiError(taskActionMutation.error) &&
+    taskActionMutation.error.kind === 'CONFLICT' &&
+    taskActionMutation.error.code === 'RESUME_CONFLICT';
+
+  const isWriteNotAllowedError =
+    executeTaskMutation.isError &&
+    isApiError(executeTaskMutation.error) &&
+    executeTaskMutation.error.kind === 'CONFLICT' &&
+    executeTaskMutation.error.code === 'WRITE_NOT_ALLOWED';
 
   return (
     <div className="space-y-5">
@@ -413,10 +498,29 @@ export function TaskDetailPage() {
               </Badge>
             )}
             <TaskStateBadge status={task.status} />
+            {task.allowedActions.canExecute && (
+              <Button
+                size="sm"
+                variant="primary"
+                disabled={isAnyMutationPending}
+                onClick={() => {
+                  taskActionMutation.reset();
+                  executeTaskMutation.reset();
+                  updateProjectMutation.reset();
+                  setNoteValidationError(null);
+                  setActionNote('');
+                  setDialogState({ action: 'execute' });
+                }}
+              >
+                <Play aria-hidden="true" className="h-3.5 w-3.5" />
+                Execute Plan
+              </Button>
+            )}
             {task.allowedActions.canResume && (
               <Button
                 size="sm"
                 variant="primary"
+                disabled={isAnyMutationPending}
                 onClick={() => {
                   taskActionMutation.reset();
                   setNoteValidationError(null);
@@ -428,10 +532,43 @@ export function TaskDetailPage() {
                 Resume Task
               </Button>
             )}
+            {task.allowedActions.canDebug && (
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={isAnyMutationPending}
+                onClick={() => {
+                  taskActionMutation.reset();
+                  setNoteValidationError(null);
+                  setActionNote('');
+                  setDialogState({ action: 'debug' });
+                }}
+              >
+                <Bug aria-hidden="true" className="h-3.5 w-3.5" />
+                Debug Verification
+              </Button>
+            )}
+            {task.allowedActions.canReplan && (
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={isAnyMutationPending}
+                onClick={() => {
+                  taskActionMutation.reset();
+                  setNoteValidationError(null);
+                  setActionNote('');
+                  setDialogState({ action: 'replan' });
+                }}
+              >
+                <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />
+                Replan Task
+              </Button>
+            )}
             {task.allowedActions.canCancel && (
               <Button
                 size="sm"
                 variant="danger"
+                disabled={isAnyMutationPending}
                 onClick={() => {
                   taskActionMutation.reset();
                   setNoteValidationError(null);
@@ -447,7 +584,117 @@ export function TaskDetailPage() {
         }
       />
 
-      {taskActionMutation.isError && (
+      {/* Highlighted ROLLBACK_INCOMPLETE alert per docs/api/frontend-integration.md §11 */}
+      {task.failure?.code === 'ROLLBACK_INCOMPLETE' && (
+        <div
+          role="alert"
+          className="rounded-[var(--dg-radius-lg)] border border-[var(--dg-danger-border)] bg-[var(--dg-danger-bg)]/45 p-4 text-[12px]"
+        >
+          <div className="flex items-start gap-2.5">
+            <AlertCircle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-[var(--dg-danger)]" />
+            <div className="space-y-1.5">
+              <p className="font-semibold text-[var(--dg-text-primary)]">
+                Incomplete rollback — repository files were left modified on disk
+              </p>
+              <p className="whitespace-pre-wrap break-words text-[var(--dg-text-primary)]">
+                {task.failure.message}
+              </p>
+              <p className="text-[var(--dg-text-secondary)]">
+                Use <strong>Resume Task</strong> to finish the remaining write, or{' '}
+                <strong>Replan Task</strong> to build a new plan starting from the current disk
+                state.
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Dedicated 409 WRITE_NOT_ALLOWED recovery per docs/api/frontend-integration.md §4 & §11 */}
+      {isWriteNotAllowedError && (
+        <div
+          role="alert"
+          className="rounded-[var(--dg-radius-lg)] border border-[var(--dg-warning-border)] bg-[var(--dg-warning-bg)]/40 p-4 text-[12px]"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="space-y-1">
+              <p className="font-semibold text-[var(--dg-text-primary)]">
+                Repository writes are disabled for this project (WRITE_NOT_ALLOWED)
+              </p>
+              <p className="text-[var(--dg-text-secondary)]">
+                {executeTaskMutation.error.message} Enable repository writes on{' '}
+                <span className="font-mono">{task.projectName}</span> to start execution; every file
+                change and deletion will still require individual approval.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                variant="primary"
+                disabled={isAnyMutationPending}
+                onClick={() => {
+                  updateProjectMutation.reset();
+                  setDialogState({ action: 'enableWritesAndExecute' });
+                }}
+              >
+                Enable Writes &amp; Retry Execute
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {executeTaskMutation.isError && !isWriteNotAllowedError && (
+        <ErrorState
+          title="Could not start task execution"
+          error={executeTaskMutation.error}
+          onRetry={() => void taskQuery.refetch()}
+        />
+      )}
+
+      {updateProjectMutation.isError && (
+        <ErrorState
+          title="Could not enable repository writes"
+          error={updateProjectMutation.error}
+          onRetry={() => updateProjectMutation.reset()}
+        />
+      )}
+
+      {isResumeConflictError && (
+        <div
+          role="alert"
+          className="rounded-[var(--dg-radius-lg)] border border-[var(--dg-warning-border)] bg-[var(--dg-warning-bg)]/40 p-4 text-[12px]"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="space-y-1">
+              <p className="font-semibold text-[var(--dg-text-primary)]">
+                Resume conflict — files written by this task changed on disk (RESUME_CONFLICT)
+              </p>
+              <p className="whitespace-pre-wrap break-words text-[var(--dg-text-secondary)]">
+                {taskActionMutation.error.message}
+              </p>
+              <p className="text-[var(--dg-text-secondary)]">
+                Restore the modified files and retry <strong>Resume Task</strong>, or choose{' '}
+                <strong>Replan Task</strong> to plan from the current disk state.
+              </p>
+            </div>
+            {task.allowedActions.canReplan && (
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => {
+                  taskActionMutation.reset();
+                  setDialogState({ action: 'replan' });
+                }}
+              >
+                <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />
+                Replan Task
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {taskActionMutation.isError && !isResumeConflictError && (
         <ErrorState
           title={
             isConflictError
@@ -469,7 +716,7 @@ export function TaskDetailPage() {
         <PendingApprovalPanel
           task={task}
           readiness={approvalReadiness}
-          disabled={taskActionMutation.isPending}
+          disabled={isAnyMutationPending}
           onApproveClick={(target) => openApprovalDialog('approve', target)}
           onRejectClick={(target) => openApprovalDialog('reject', target)}
           onRetryOperation={() => void operationQuery.refetch()}
@@ -867,6 +1114,9 @@ export function TaskDetailPage() {
         )}
       </Panel>
 
+      {/* B7.2 / B7.3 Task Operations History (GET /api/v1/tasks/{taskId}/operations) */}
+      <TaskOperationsHistorySection taskId={task.id} />
+
       {/* B7.3 Task-Scoped Reviews (GET/POST /api/v1/tasks/{taskId}/reviews) */}
       <TaskReviewsSection taskId={task.id} taskStatus={task.status} />
 
@@ -971,7 +1221,7 @@ export function TaskDetailPage() {
           description={activeDialogCopy.description}
           confirmLabel={activeDialogCopy.confirmLabel}
           destructive={activeDialogCopy.destructive}
-          pending={taskActionMutation.isPending}
+          pending={isAnyMutationPending}
           confirmDisabled={staleCheck.stale}
           size={activeDialogCopy.target ? 'lg' : 'md'}
           onConfirm={() => void handleConfirmAction()}
@@ -991,32 +1241,34 @@ export function TaskDetailPage() {
               <ApprovalDialogSummary target={activeDialogCopy.target} />
             )}
 
-            <div>
-              <label
-                htmlFor="task-action-note"
-                className="mb-1 block text-[12px] font-medium text-[var(--dg-text-primary)]"
-              >
-                {activeDialogCopy.isReject
-                  ? 'Rejection comment (required)'
-                  : 'Audit note (optional)'}
-              </label>
-              <Input
-                id="task-action-note"
-                value={actionNote}
-                disabled={staleCheck.stale}
-                onChange={(event) => {
-                  setActionNote(event.target.value);
-                  if (noteValidationError) setNoteValidationError(null);
-                }}
-                placeholder={activeDialogCopy.placeholder}
-                aria-invalid={Boolean(noteValidationError)}
-              />
-              {noteValidationError && (
-                <p role="alert" className="mt-1 text-[11px] text-[var(--dg-danger)]">
-                  {noteValidationError}
-                </p>
-              )}
-            </div>
+            {activeDialogCopy.showNoteInput && (
+              <div>
+                <label
+                  htmlFor="task-action-note"
+                  className="mb-1 block text-[12px] font-medium text-[var(--dg-text-primary)]"
+                >
+                  {activeDialogCopy.isReject
+                    ? 'Rejection comment (required)'
+                    : 'Audit note (optional)'}
+                </label>
+                <Input
+                  id="task-action-note"
+                  value={actionNote}
+                  disabled={staleCheck.stale}
+                  onChange={(event) => {
+                    setActionNote(event.target.value);
+                    if (noteValidationError) setNoteValidationError(null);
+                  }}
+                  placeholder={activeDialogCopy.placeholder}
+                  aria-invalid={Boolean(noteValidationError)}
+                />
+                {noteValidationError && (
+                  <p role="alert" className="mt-1 text-[11px] text-[var(--dg-danger)]">
+                    {noteValidationError}
+                  </p>
+                )}
+              </div>
+            )}
           </div>
         </ConfirmDialog>
       )}
