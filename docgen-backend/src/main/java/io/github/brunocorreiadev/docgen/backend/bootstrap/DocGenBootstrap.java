@@ -37,6 +37,13 @@ public final class DocGenBootstrap {
 
   private static final String WEB_APPLICATION_TYPE_PROPERTY = "spring.main.web-application-type";
 
+  /**
+   * Where the configuration files are: only inside DocGen. By default Spring Boot also reads {@code
+   * application.yml} and {@code application.properties} from the folder the program is started in,
+   * and DocGen is started inside the user's repositories, where those files belong to the project.
+   */
+  private static final String CONFIGURATION_LOCATION = "classpath:/";
+
   private static final Logger log = LoggerFactory.getLogger(DocGenBootstrap.class);
 
   private DocGenBootstrap() {}
@@ -125,6 +132,9 @@ public final class DocGenBootstrap {
   static Map<String, Object> defaultProperties(
       DataDirectory dataDirectory, String databaseKey, RuntimeMode mode) {
     Map<String, Object> properties = new HashMap<>();
+    // A default too: whoever runs DocGen can still name a file of their own, with a system property
+    // or an environment variable. A file cannot, since none is read before this is known.
+    properties.put("spring.config.location", CONFIGURATION_LOCATION);
     properties.put(DATA_DIR_PROPERTY, dataDirectory.root().toString());
     properties.put(RuntimeMode.PROPERTY, mode.name());
     properties.put("logging.file.name", dataDirectory.logFile().toString());
