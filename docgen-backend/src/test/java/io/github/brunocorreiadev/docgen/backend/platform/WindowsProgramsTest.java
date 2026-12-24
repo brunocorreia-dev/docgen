@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -108,6 +109,32 @@ class WindowsProgramsTest {
   void anEntryCanBeInQuotes() throws IOException {
     Path python = program(second, "python.exe");
     assertThat(find("python", "\"" + second + "\"", PATHEXT)).contains(python);
+  }
+
+  @Test
+  void theNameOfAFileIsTakenAsItIs() throws IOException {
+    Path script = program(first, "npm.cmd");
+    UnaryOperator<String> environment = Map.of("PATH", first.toString())::get;
+
+    assertThat(WindowsPrograms.findFile("npm.cmd", environment)).contains(script);
+    assertThat(WindowsPrograms.findFile("npm", environment)).isEmpty();
+  }
+
+  @Test
+  void aNameThatLeadsOutOfThePathIsNotFound() throws IOException {
+    Path python = program(second, "python.exe");
+    // The last one is not the name of any file.
+    for (String name : List.of(python.toString(), "../second tools/python", "\0")) {
+      assertThat(find(name, first)).as(name).isEmpty();
+    }
+  }
+
+  /** {@code D:pom} is relative to the current folder of that drive. */
+  @Test
+  @EnabledOnOs(OS.WINDOWS)
+  void aNameWithADriveIsNotFound() {
+    String here = Path.of("").toAbsolutePath().toString();
+    assertThat(find(here.substring(0, 2) + "pom", here, ".XML")).isEmpty();
   }
 
   @Test

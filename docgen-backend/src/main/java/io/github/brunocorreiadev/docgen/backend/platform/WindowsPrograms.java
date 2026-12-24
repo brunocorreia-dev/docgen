@@ -33,11 +33,32 @@ public final class WindowsPrograms {
    *     the {@code PATH} when it is written {@code Path}
    */
   public static Optional<Path> find(String name, UnaryOperator<String> environment) {
-    List<String> files = fileNames(name, environment.apply("PATHEXT"));
+    return first(fileNames(name, environment.apply("PATHEXT")), environment);
+  }
+
+  /** The same, for a name that has its extension: {@code PATHEXT} does not count. */
+  public static Optional<Path> findFile(String name, UnaryOperator<String> environment) {
+    return first(List.of(name), environment);
+  }
+
+  private static Optional<Path> first(List<String> files, UnaryOperator<String> environment) {
+    List<String> names = files.stream().filter(WindowsPrograms::isBare).toList();
     return folders(environment.apply("PATH"))
-        .flatMap(folder -> files.stream().map(folder::resolve))
+        .flatMap(folder -> names.stream().map(folder::resolve))
         .filter(WindowsPrograms::isProgram)
         .findFirst();
+  }
+
+  /**
+   * {@code C:python} is not: it leads out of the {@code PATH}, to the current folder of a drive.
+   */
+  private static boolean isBare(String name) {
+    try {
+      Path path = Path.of(name);
+      return path.getRoot() == null && path.getNameCount() == 1;
+    } catch (InvalidPathException e) {
+      return false; // No file has this name.
+    }
   }
 
   /** The name as it is counts only with an extension of a program: {@code python3.12} has none. */
