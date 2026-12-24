@@ -84,6 +84,7 @@ export function handleRealtimeEvent(queryClient: QueryClient, event: RealtimeEve
       void queryClient.invalidateQueries({ queryKey: ['architecture'] });
       void queryClient.invalidateQueries({ queryKey: ['project-analyses'] });
       void queryClient.invalidateQueries({ queryKey: ['project-analysis'] });
+      void queryClient.invalidateQueries({ queryKey: ['projects'] });
       void queryClient.invalidateQueries({ queryKey: ['memory'] });
       void queryClient.invalidateQueries({ queryKey: ['memory-entries'] });
       void queryClient.invalidateQueries({ queryKey: ['memory-entry'] });

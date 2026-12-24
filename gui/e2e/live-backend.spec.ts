@@ -614,7 +614,13 @@ test.describe('DocGen GUI strict live production bundle (OpenAPI 0.5.0-draft)', 
         chunks: 1,
         context: {
           included: [{ path: 'pom.xml', bytes: 1400, redactions: 0 }],
-          excluded: [{ path: '.env', reason: 'SENSITIVE_FILE' }],
+          excluded: [
+            { path: '.env', reason: 'SENSITIVE_FILE' },
+            ...Array.from({ length: 13 }, (_, idx) => ({
+              path: `secrets/token-${idx + 2}.key`,
+              reason: 'SENSITIVE_FILE',
+            })),
+          ],
           bytes: 1400,
           truncated: false,
           redactions: 1,
@@ -754,10 +760,15 @@ test.describe('DocGen GUI strict live production bundle (OpenAPI 0.5.0-draft)', 
     await expect(page.getByText('./mvnw -q test')).toBeVisible();
     await expect(page.getByText('403 TOKEN_REQUIRED')).toBeVisible();
 
-    // 3. Architecture AI Analyses + Context & Privacy Audit
+    // 3. Architecture AI Analyses + complete Context & Privacy Audit (P3-01)
     await page.goto(`${LIVE_ORIGIN}/architecture`);
     await expect(page.getByText('Model Context & Privacy Audit')).toBeVisible();
     await expect(page.getByText('.env (SENSITIVE_FILE)')).toBeVisible();
     await expect(page.getByText('1 redaction(s)')).toBeVisible();
+    await expect(page.getByText(/showing 12 of 14 excluded files/i)).toBeVisible();
+    await page.getByRole('button', { name: /show all 14 excluded files/i }).click();
+    await expect(page.getByText('secrets/token-14.key (SENSITIVE_FILE)')).toBeVisible();
+    await page.getByRole('button', { name: /included files sent to model \(1\)/i }).click();
+    await expect(page.getByRole('list', { name: /included files sent to model/i }).getByText('pom.xml')).toBeVisible();
   });
 });

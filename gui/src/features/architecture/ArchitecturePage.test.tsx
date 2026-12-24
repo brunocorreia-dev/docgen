@@ -197,4 +197,373 @@ describe('Architecture feature', () => {
       expect(cancelProjectAnalysis).toHaveBeenCalledWith(project.id, 'an-active-2');
     });
   });
+
+  it('P2-03: synchronizes PENDING -> RUNNING -> SUCCEEDED without SSE, unlocks Run AI Analysis, preserves report:null in list cache, refreshes architecture map, and stops polling', async () => {
+    const project = DEMO_OVERVIEW_SNAPSHOT.projects[0]!;
+    const arch = DEMO_PROJECT_ARCHITECTURES[project.id]!;
+
+    const baseRun: ProjectAnalysis = {
+      id: 'an-poll-1',
+      projectId: project.id,
+      model: 'qwen3:8b',
+      state: 'PENDING',
+      progress: null,
+      report: null,
+      failure: null,
+      createdAt: '2026-12-24T12:00:00Z',
+      startedAt: null,
+      finishedAt: null,
+    };
+
+    const succeededRun: ProjectAnalysis = {
+      ...baseRun,
+      state: 'SUCCEEDED',
+      progress: null,
+      startedAt: '2026-12-24T12:00:01Z',
+      finishedAt: '2026-12-24T12:00:05Z',
+      report: {
+        id: 'rep-poll-1',
+        projectId: project.id,
+        operationId: 'op-poll-1',
+        createdAt: '2026-12-24T12:00:05Z',
+        model: 'qwen3:8b',
+        promptVersion: '2',
+        narrative: {
+          summary: 'Freshly synced architecture report.',
+          architecture: 'Polling reconciled without SSE.',
+          components: [],
+          observations: [],
+        },
+        facts: { languages: [], manifests: [], technologies: [] },
+        analyzedFiles: ['pom.xml'],
+        chunks: 1,
+        context: {
+          included: [{ path: 'pom.xml', bytes: 512, redactions: 0 }],
+          excluded: [],
+          bytes: 512,
+          truncated: false,
+          redactions: 0,
+        },
+      },
+    };
+
+    let pollCall = 0;
+    let backendListState: ProjectAnalysis['state'] = 'PENDING';
+    const getProjectArchitecture = vi.fn().mockResolvedValue({ data: arch, source: 'live' });
+    const listProjectAnalyses = vi.fn().mockImplementation(async () => ({
+      data: [{ ...baseRun, state: backendListState, report: null }],
+      source: 'live' as const,
+    }));
+    const getProjectAnalysis = vi.fn().mockImplementation(async () => {
+      pollCall += 1;
+      if (pollCall === 1) {
+        backendListState = 'RUNNING';
+        return {
+          data: {
+            ...baseRun,
+            state: 'RUNNING',
+            progress: { stage: 'generating', percent: 55 },
+            startedAt: '2026-12-24T12:00:01Z',
+          },
+          source: 'live' as const,
+        };
+      }
+      backendListState = 'SUCCEEDED';
+      return { data: succeededRun, source: 'live' as const };
+    });
+
+    const liveClient = createStubLiveClient({
+      listProjects: vi.fn().mockResolvedValue({ data: [project], source: 'live' }),
+      getProjectArchitecture,
+      listProjectAnalyses,
+      getProjectAnalysis,
+    });
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+
+    render(
+      <AppProviders apiClient={liveClient} queryClient={queryClient} enableRealtime={false}>
+        <MemoryRouter initialEntries={['/architecture']}>
+          <AppRoutes />
+        </MemoryRouter>
+      </AppProviders>,
+    );
+
+    const main = screen.getByRole('main');
+    // Initially active -> Run button is locked
+    const runningBtn = await within(main).findByRole('button', { name: /analysis running/i });
+    expect(runningBtn).toBeDisabled();
+
+    // After 1.5s poll tick, transitions to SUCCEEDED without SSE -> button unlocks & report renders
+    expect(
+      await within(main).findByText('Freshly synced architecture report.', {}, { timeout: 4000 }),
+    ).toBeInTheDocument();
+
+    const runAgainBtn = await within(main).findByRole('button', { name: /run ai analysis/i });
+    expect(runAgainBtn).toBeEnabled();
+
+    // Architecture map refreshed after SUCCEEDED
+    await waitFor(() => {
+      expect(getProjectArchitecture.mock.calls.length).toBeGreaterThanOrEqual(2);
+    });
+
+    // Cached list preserves contractual `report: null` on list items
+    const cachedList = queryClient.getQueryData<{ data: ProjectAnalysis[] }>([
+      'project-analyses',
+      project.id,
+      'live',
+      'http://127.0.0.1:8080',
+    ]);
+    expect(cachedList?.data[0]?.state).toBe('SUCCEEDED');
+    expect(cachedList?.data[0]?.report).toBeNull();
+
+    // Polling stops cleanly after terminal state (wait briefly and confirm no extra poll calls)
+    const callsAtTerminal = getProjectAnalysis.mock.calls.length;
+    await new Promise((resolve) => setTimeout(resolve, 1700));
+    expect(getProjectAnalysis.mock.calls.length).toBe(callsAtTerminal);
+  }, 10_000);
+
+  it('P2-03: unlocks Run AI Analysis on RUNNING -> FAILED and RUNNING -> CANCELLED without SSE', async () => {
+    const project = DEMO_OVERVIEW_SNAPSHOT.projects[0]!;
+    const arch = DEMO_PROJECT_ARCHITECTURES[project.id]!;
+
+    // Case 1: RUNNING -> FAILED without SSE
+    const runFail: ProjectAnalysis = {
+      id: 'an-fail-1',
+      projectId: project.id,
+      model: 'qwen3:8b',
+      state: 'RUNNING',
+      progress: { stage: 'generating', percent: 40 },
+      report: null,
+      failure: null,
+      createdAt: '2026-12-24T12:00:00Z',
+      startedAt: '2026-12-24T12:00:01Z',
+      finishedAt: null,
+    };
+
+    let failCalls = 0;
+    const liveFailClient = createStubLiveClient({
+      listProjects: vi.fn().mockResolvedValue({ data: [project], source: 'live' }),
+      getProjectArchitecture: vi.fn().mockResolvedValue({ data: arch, source: 'live' }),
+      // Simulate stale list endpoint that hasn't been invalidated yet on first load
+      listProjectAnalyses: vi.fn().mockImplementation(async () => ({
+        data: [failCalls >= 2 ? { ...runFail, state: 'FAILED' as const, progress: null } : runFail],
+        source: 'live' as const,
+      })),
+      getProjectAnalysis: vi.fn().mockImplementation(async () => {
+        failCalls += 1;
+        if (failCalls === 1) {
+          return { data: runFail, source: 'live' as const };
+        }
+        return {
+          data: {
+            ...runFail,
+            state: 'FAILED' as const,
+            progress: null,
+            failure: { code: 'PROVIDER_UNAVAILABLE', message: 'Local Ollama stopped responding.' },
+            finishedAt: '2026-12-24T12:00:04Z',
+          },
+          source: 'live' as const,
+        };
+      }),
+    });
+
+    const qc1 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const first = render(
+      <AppProviders apiClient={liveFailClient} queryClient={qc1} enableRealtime={false}>
+        <MemoryRouter initialEntries={['/architecture']}>
+          <AppRoutes />
+        </MemoryRouter>
+      </AppProviders>,
+    );
+
+    const main1 = screen.getByRole('main');
+    expect(
+      await within(main1).findByText(/analysis failed \(provider_unavailable\)/i, {}, { timeout: 4000 }),
+    ).toBeInTheDocument();
+    expect(await within(main1).findByRole('button', { name: /run ai analysis/i })).toBeEnabled();
+    first.unmount();
+
+    // Case 2: RUNNING -> CANCELLED without SSE
+    const runCancel: ProjectAnalysis = {
+      ...runFail,
+      id: 'an-cancel-1',
+    };
+    let cancelCalls = 0;
+    const liveCancelClient = createStubLiveClient({
+      listProjects: vi.fn().mockResolvedValue({ data: [project], source: 'live' }),
+      getProjectArchitecture: vi.fn().mockResolvedValue({ data: arch, source: 'live' }),
+      listProjectAnalyses: vi.fn().mockImplementation(async () => ({
+        data: [
+          cancelCalls >= 2 ? { ...runCancel, state: 'CANCELLED' as const, progress: null } : runCancel,
+        ],
+        source: 'live' as const,
+      })),
+      getProjectAnalysis: vi.fn().mockImplementation(async () => {
+        cancelCalls += 1;
+        if (cancelCalls === 1) {
+          return { data: runCancel, source: 'live' as const };
+        }
+        return {
+          data: {
+            ...runCancel,
+            state: 'CANCELLED' as const,
+            progress: null,
+            finishedAt: '2026-12-24T12:00:04Z',
+          },
+          source: 'live' as const,
+        };
+      }),
+    });
+
+    const qc2 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <AppProviders apiClient={liveCancelClient} queryClient={qc2} enableRealtime={false}>
+        <MemoryRouter initialEntries={['/architecture']}>
+          <AppRoutes />
+        </MemoryRouter>
+      </AppProviders>,
+    );
+
+    const main2 = screen.getByRole('main');
+    expect(
+      await within(main2).findByText(/this analysis was cancelled before completion/i, {}, { timeout: 4000 }),
+    ).toBeInTheDocument();
+    expect(await within(main2).findByRole('button', { name: /run ai analysis/i })).toBeEnabled();
+  }, 10_000);
+
+  it('P2-03: keeps tracking active analysis in background when user selects a historical run, and isolates project switches', async () => {
+    const user = userEvent.setup();
+    const projectA = DEMO_OVERVIEW_SNAPSHOT.projects[0]!;
+    const projectB = DEMO_OVERVIEW_SNAPSHOT.projects[1]!;
+    const archA = DEMO_PROJECT_ARCHITECTURES[projectA.id]!;
+
+    const historicalRun: ProjectAnalysis = {
+      id: 'an-hist-1',
+      projectId: projectA.id,
+      model: 'qwen3:8b',
+      state: 'SUCCEEDED',
+      progress: null,
+      report: {
+        id: 'rep-hist-1',
+        projectId: projectA.id,
+        operationId: 'op-hist-1',
+        createdAt: '2026-12-23T10:00:00Z',
+        model: 'qwen3:8b',
+        promptVersion: '2',
+        narrative: {
+          summary: 'Historical baseline report.',
+          architecture: 'Baseline architecture.',
+          components: [],
+          observations: [],
+        },
+        facts: { languages: [], manifests: [], technologies: [] },
+        analyzedFiles: ['README.md'],
+        chunks: 1,
+        context: {
+          included: [{ path: 'README.md', bytes: 300, redactions: 0 }],
+          excluded: [],
+          bytes: 300,
+          truncated: false,
+          redactions: 0,
+        },
+      },
+      failure: null,
+      createdAt: '2026-12-23T09:59:00Z',
+      startedAt: '2026-12-23T09:59:01Z',
+      finishedAt: '2026-12-23T10:00:00Z',
+    };
+
+    const activeRun: ProjectAnalysis = {
+      id: 'an-bg-2',
+      projectId: projectA.id,
+      model: 'llama3.2:latest',
+      state: 'RUNNING',
+      progress: { stage: 'summarizing', percent: 50 },
+      report: null,
+      failure: null,
+      createdAt: '2026-12-24T12:00:00Z',
+      startedAt: '2026-12-24T12:00:01Z',
+      finishedAt: null,
+    };
+
+    let activeFinished = false;
+    const liveClient = createStubLiveClient({
+      listProjects: vi.fn().mockResolvedValue({ data: [projectA, projectB], source: 'live' }),
+      getProjectArchitecture: vi.fn().mockImplementation(async (pid) => ({
+        data: pid === projectA.id ? archA : { ...archA, projectId: pid, components: [], relationships: [], modules: [] },
+        source: 'live' as const,
+      })),
+      listProjectAnalyses: vi.fn().mockImplementation(async (pid) => {
+        if (pid === projectB.id) {
+          return { data: [], source: 'live' as const };
+        }
+        return {
+          data: [
+            activeFinished ? { ...activeRun, state: 'SUCCEEDED' as const, progress: null } : activeRun,
+            { ...historicalRun, report: null },
+          ],
+          source: 'live' as const,
+        };
+      }),
+      getProjectAnalysis: vi.fn().mockImplementation(async (pid, aid) => {
+        if (pid === projectA.id && aid === historicalRun.id) {
+          return { data: historicalRun, source: 'live' as const };
+        }
+        if (!activeFinished) {
+          return { data: activeRun, source: 'live' as const };
+        }
+        return {
+          data: {
+            ...activeRun,
+            state: 'SUCCEEDED' as const,
+            progress: null,
+            finishedAt: '2026-12-24T12:01:00Z',
+            report: { ...historicalRun.report!, id: 'rep-bg-2', narrative: { ...historicalRun.report!.narrative, summary: 'Background run done.' } },
+          },
+          source: 'live' as const,
+        };
+      }),
+    });
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    render(
+      <AppProviders apiClient={liveClient} queryClient={queryClient} enableRealtime={false}>
+        <MemoryRouter initialEntries={['/architecture']}>
+          <AppRoutes />
+        </MemoryRouter>
+      </AppProviders>,
+    );
+
+    const main = screen.getByRole('main');
+    // Select historical completed run while an-bg-2 is RUNNING
+    const runsList = await within(main).findByRole('list', { name: /project ai analysis runs/i });
+    const runButtons = within(runsList).getAllByRole('button');
+    expect(runButtons).toHaveLength(2);
+    await user.click(runButtons[1]!);
+
+    // Historical report is displayed while Run AI Analysis stays locked for the active run
+    expect(await within(main).findByText('Historical baseline report.')).toBeInTheDocument();
+    expect(within(main).getByRole('button', { name: /analysis running/i })).toBeDisabled();
+
+    // Now the backend completes an-bg-2 -> background polling detects SUCCEEDED & unlocks button
+    activeFinished = true;
+    expect(
+      await within(main).findByRole('button', { name: /run ai analysis/i }, { timeout: 4000 }),
+    ).toBeEnabled();
+    expect(within(main).getByText('Historical baseline report.')).toBeInTheDocument();
+
+    // Switching to Project B isolates state cleanly (no runs from Project A shown)
+    await user.selectOptions(
+      within(main).getByLabelText('Select project for architecture'),
+      projectB.id,
+    );
+    expect(await within(main).findByText(/no ai analyses recorded yet/i)).toBeInTheDocument();
+    expect(within(main).queryByText('Historical baseline report.')).not.toBeInTheDocument();
+  }, 10_000);
 });

@@ -1,17 +1,19 @@
-import { AlertCircle, Ban, CheckCircle2, Cpu, Play, ShieldCheck } from 'lucide-react';
-import { useEffect, useState, type FormEvent } from 'react';
+import { AlertCircle, Ban, CheckCircle2, Cpu, Play } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { EmptyState, ErrorState, LoadingState } from '@/components/feedback/StateViews';
 import { Badge, type BadgeProps } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Panel } from '@/components/ui/Panel';
+import { AnalysisPrivacyAudit } from '@/features/architecture/AnalysisPrivacyAudit';
 import {
+  isActiveAnalysisState,
   useCancelProjectAnalysis,
   useProjectAnalyses,
   useProjectAnalysis,
   useStartProjectAnalysis,
 } from '@/hooks/useArchitecture';
-import { formatBytes, formatShortTimestamp } from '@/lib/format';
+import { formatShortTimestamp } from '@/lib/format';
 import { isApiError } from '@/services/api/errors';
 import type { AnalysisState } from '@/types/domain';
 
@@ -63,9 +65,11 @@ function failureGuidance(code: string): string | null {
  * - Lists recent runs (`GET /projects/{id}/analyses`) and auto-selects active or newest run.
  * - Starts an analysis (`POST /projects/{id}/analyses`), handling `409 INVALID_STATE` by focusing
  *   the already-running analysis.
- * - Polls active analyses (`GET .../analyses/{id}`) and supports cancellation (`POST .../cancel`).
- * - Displays `report.context` (included files, redactions, excluded paths with reasons) so users
- *   can verify no sensitive files were sent to the model.
+ * - Polls active analyses (`GET .../analyses/{id}`) independently of historical selection and
+ *   synchronizes terminal states (`SUCCEEDED`, `FAILED`, `CANCELLED`) back into the list and
+ *   architecture caches without requiring SSE (P2-03).
+ * - Displays complete `report.context` audit (included files, redactions, excluded paths with
+ *   reasons) so users can verify everything sent to or held back from the model (P3-01).
  */
 export function ProjectAnalysesSection({ projectId }: { projectId: string }) {
   const analysesQuery = useProjectAnalyses(projectId);
@@ -75,19 +79,73 @@ export function ProjectAnalysesSection({ projectId }: { projectId: string }) {
   const [modelInput, setModelInput] = useState('');
   const [selectedAnalysisId, setSelectedAnalysisId] = useState<string | null>(null);
   const [conflictNotice, setConflictNotice] = useState<string | null>(null);
+  const activeProjectRef = useRef(projectId);
+  activeProjectRef.current = projectId;
 
-  const analyses = analysesQuery.data?.data ?? [];
-  const activeRun = analyses.find((a) => a.state === 'RUNNING' || a.state === 'PENDING') ?? null;
+  const rawAnalyses = analysesQuery.data?.data ?? [];
+  const listActiveRun = rawAnalyses.find((a) => isActiveAnalysisState(a.state)) ?? null;
 
   useEffect(() => {
     setSelectedAnalysisId(null);
     setConflictNotice(null);
     setModelInput('');
+    startMutation.reset();
+    cancelMutation.reset();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId]);
 
-  const effectiveAnalysisId = selectedAnalysisId ?? activeRun?.id ?? analyses[0]?.id ?? null;
+  const effectiveAnalysisId = selectedAnalysisId ?? listActiveRun?.id ?? rawAnalyses[0]?.id ?? null;
   const detailQuery = useProjectAnalysis(projectId, effectiveAnalysisId);
-  const selectedAnalysis = detailQuery.data?.data ?? null;
+
+  // Keep polling any active run even when the user inspects a historical analysis (P2-03 §6.3).
+  const backgroundActiveId =
+    listActiveRun && listActiveRun.id !== effectiveAnalysisId ? listActiveRun.id : null;
+  const backgroundActiveQuery = useProjectAnalysis(projectId, backgroundActiveId);
+
+  const detailData =
+    detailQuery.data?.data &&
+    detailQuery.data.data.projectId === projectId &&
+    detailQuery.data.data.id === effectiveAnalysisId
+      ? detailQuery.data.data
+      : null;
+
+  const backgroundActiveData =
+    backgroundActiveQuery.data?.data &&
+    backgroundActiveQuery.data.data.projectId === projectId &&
+    backgroundActiveQuery.data.data.id === backgroundActiveId
+      ? backgroundActiveQuery.data.data
+      : null;
+
+  const analyses = useMemo(() => {
+    const liveById = new Map<string, typeof detailData>();
+    if (detailData) {
+      liveById.set(detailData.id, detailData);
+    }
+    if (backgroundActiveData) {
+      liveById.set(backgroundActiveData.id, backgroundActiveData);
+    }
+    if (liveById.size === 0) {
+      return rawAnalyses;
+    }
+    return rawAnalyses.map((item) => {
+      const fresher = liveById.get(item.id);
+      if (!fresher || fresher.state === item.state) {
+        return item;
+      }
+      return {
+        ...item,
+        state: fresher.state,
+        progress: fresher.progress,
+        failure: fresher.failure,
+        startedAt: fresher.startedAt,
+        finishedAt: fresher.finishedAt,
+        report: null,
+      };
+    });
+  }, [backgroundActiveData, detailData, rawAnalyses]);
+
+  const activeRun = analyses.find((a) => isActiveAnalysisState(a.state)) ?? null;
+  const selectedAnalysis = detailData;
 
   const isUnsupportedEndpoint =
     analysesQuery.isError &&
@@ -96,6 +154,7 @@ export function ProjectAnalysesSection({ projectId }: { projectId: string }) {
 
   async function handleStartAnalysis(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const capturedProjectId = projectId;
     setConflictNotice(null);
     startMutation.reset();
     try {
@@ -103,13 +162,19 @@ export function ProjectAnalysesSection({ projectId }: { projectId: string }) {
       const created = await startMutation.mutateAsync(
         trimmedModel ? { model: trimmedModel } : undefined,
       );
-      setSelectedAnalysisId(created.data.id);
+      if (activeProjectRef.current === capturedProjectId) {
+        setSelectedAnalysisId(created.data.id);
+      }
     } catch (error) {
+      if (activeProjectRef.current !== capturedProjectId) {
+        return;
+      }
       if (isApiError(error) && error.kind === 'CONFLICT' && error.code === 'INVALID_STATE') {
         const refreshed = await analysesQuery.refetch();
-        const running = refreshed.data?.data.find(
-          (a) => a.state === 'RUNNING' || a.state === 'PENDING',
-        );
+        if (activeProjectRef.current !== capturedProjectId) {
+          return;
+        }
+        const running = refreshed.data?.data.find((a) => isActiveAnalysisState(a.state));
         if (running) {
           setSelectedAnalysisId(running.id);
         }
@@ -330,6 +395,16 @@ export function ProjectAnalysesSection({ projectId }: { projectId: string }) {
                         </div>
                       )}
 
+                      {selectedAnalysis.state === 'CANCELLED' && (
+                        <div
+                          role="status"
+                          className="rounded-[var(--dg-radius-md)] border border-[var(--dg-border-subtle)] bg-[var(--dg-bg-surface)] p-3 text-[var(--dg-text-secondary)]"
+                        >
+                          This analysis was cancelled before completion. You can start a new
+                          analysis above.
+                        </div>
+                      )}
+
                       {selectedAnalysis.report && (
                         <div className="space-y-3">
                           <div className="space-y-1.5">
@@ -345,59 +420,11 @@ export function ProjectAnalysesSection({ projectId }: { projectId: string }) {
                             </p>
                           </div>
 
-                          {/* Context & Redaction Audit (`report.context`, docs/api/frontend-integration.md §9) */}
-                          <div className="rounded-[var(--dg-radius-md)] border border-[var(--dg-border-subtle)] bg-[var(--dg-bg-surface)] p-3 space-y-2">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--dg-text-muted)]">
-                                <ShieldCheck aria-hidden="true" className="h-3.5 w-3.5 text-[var(--dg-success)]" />
-                                Model Context &amp; Privacy Audit
-                              </p>
-                              <div className="flex flex-wrap gap-1.5">
-                                <Badge tone="neutral" mono>
-                                  {selectedAnalysis.report.context.included.length} included
-                                </Badge>
-                                <Badge tone="neutral" mono>
-                                  {selectedAnalysis.report.context.excluded.length} excluded
-                                </Badge>
-                                <Badge tone="neutral" mono>
-                                  {formatBytes(selectedAnalysis.report.context.bytes)}
-                                </Badge>
-                                <Badge
-                                  tone={
-                                    selectedAnalysis.report.context.redactions > 0
-                                      ? 'warning'
-                                      : 'success'
-                                  }
-                                  mono
-                                >
-                                  {selectedAnalysis.report.context.redactions} redaction(s)
-                                </Badge>
-                                {selectedAnalysis.report.context.truncated && (
-                                  <Badge tone="warning" mono>
-                                    TRUNCATED
-                                  </Badge>
-                                )}
-                              </div>
-                            </div>
-
-                            {selectedAnalysis.report.context.excluded.length > 0 && (
-                              <div>
-                                <p className="text-[11px] text-[var(--dg-text-muted)]">
-                                  Held back from model ({selectedAnalysis.report.context.excluded.length}):
-                                </p>
-                                <ul className="mt-1 flex flex-wrap gap-1.5">
-                                  {selectedAnalysis.report.context.excluded.slice(0, 12).map((ex) => (
-                                    <li
-                                      key={`${ex.reason}-${ex.path}`}
-                                      className="rounded border border-[var(--dg-border-subtle)] bg-[var(--dg-bg-canvas)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--dg-text-secondary)]"
-                                    >
-                                      {ex.path} ({ex.reason})
-                                    </li>
-                                  ))}
-                                </ul>
-                              </div>
-                            )}
-                          </div>
+                          {/* Context & Redaction Audit (`report.context`, docs/api/frontend-integration.md §9, P3-01) */}
+                          <AnalysisPrivacyAudit
+                            analysisId={selectedAnalysis.id}
+                            context={selectedAnalysis.report.context}
+                          />
                         </div>
                       )}
                     </div>
