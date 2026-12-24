@@ -30,6 +30,7 @@ import {
   type DocumentSummary,
   type ExecutionDetail,
   type ExecutionFilterParams,
+  type ExecutionHistoryPage,
   type ExecutionLogEntry,
   type ExecutionLogLine,
   type ExecutionSummary,
@@ -189,6 +190,11 @@ export interface DocGenApiClient {
     filters?: ExecutionFilterParams,
     signal?: AbortSignal,
   ): Promise<DataEnvelope<ExecutionSummary[]>>;
+  listExecutionsPage(
+    filters?: ExecutionFilterParams,
+    options?: { cursor?: string | null; limit?: number },
+    signal?: AbortSignal,
+  ): Promise<DataEnvelope<ExecutionHistoryPage>>;
   getExecution(executionId: string, signal?: AbortSignal): Promise<DataEnvelope<ExecutionDetail>>;
   getExecutionLog(
     executionId: string,
@@ -553,6 +559,13 @@ class HttpDocGenClient implements DocGenApiClient {
     if (usedServerIdPrefix) {
       params.set('idPrefix', trimmedQuery);
     }
+    if (filters?.cursor) {
+      params.set('cursor', filters.cursor);
+    }
+    if (filters?.limit !== undefined && Number.isFinite(filters.limit)) {
+      const clamped = Math.min(100, Math.max(1, Math.trunc(filters.limit)));
+      params.set('limit', String(clamped));
+    }
 
     const querySuffix = params.toString() ? `?${params.toString()}` : '';
     const raw = await this.http.request(`/api/v1/tasks${querySuffix}`, {
@@ -836,22 +849,24 @@ class HttpDocGenClient implements DocGenApiClient {
     };
   }
 
-  async listExecutions(
-    filters?: ExecutionFilterParams,
+  private async fetchExecutionsForTasks(
+    tasks: Array<{ id: string; title: string; projectId: string; projectName: string }>,
     signal?: AbortSignal,
-  ): Promise<DataEnvelope<ExecutionSummary[]>> {
-    // OpenAPI 0.6.0/0.7.0-draft has no global GET /executions endpoint — executions are listed
-    // per task via GET /api/v1/tasks/{taskId}/executions.
-    const tasksEnvelope = await this.listTasks(
-      { projectId: filters?.projectId ?? undefined },
-      signal,
-    );
-    const targetTasks = filters?.taskId
-      ? tasksEnvelope.data.filter((task) => task.id === filters.taskId)
-      : tasksEnvelope.data;
+    maxConcurrency = 6,
+  ): Promise<ExecutionSummary[]> {
+    if (tasks.length === 0) return [];
+    const results: ExecutionSummary[][] = new Array(tasks.length);
+    let nextIndex = 0;
 
-    const perTaskExecutions = await Promise.all(
-      targetTasks.map(async (task) => {
+    const worker = async () => {
+      while (true) {
+        if (signal?.aborted) {
+          throw new DOMException('The operation was aborted.', 'AbortError');
+        }
+        const current = nextIndex;
+        nextIndex += 1;
+        if (current >= tasks.length) return;
+        const task = tasks[current]!;
         try {
           const raw = await this.http.request<OpenApiExecution[]>(
             `/api/v1/tasks/${encodeURIComponent(task.id)}/executions`,
@@ -861,7 +876,7 @@ class HttpDocGenClient implements DocGenApiClient {
               schema: z.array(OpenApiExecutionSchema),
             },
           );
-          return raw.map((exec) =>
+          results[current] = raw.map((exec) =>
             normalizeOpenApiExecutionSummary(exec, {
               taskTitle: task.title,
               projectId: task.projectId,
@@ -870,16 +885,31 @@ class HttpDocGenClient implements DocGenApiClient {
           );
         } catch (error) {
           if (isApiError(error) && (error.kind === 'NOT_FOUND' || error.status === 405)) {
-            return [];
+            results[current] = [];
+            continue;
           }
           throw error;
         }
-      }),
-    );
+      }
+    };
 
+    const workerCount = Math.min(Math.max(1, maxConcurrency), tasks.length);
+    await Promise.all(Array.from({ length: workerCount }, () => worker()));
+    return results.flat();
+  }
+
+  private filterAndDedupeExecutions(
+    executions: ExecutionSummary[],
+    filters?: ExecutionFilterParams,
+  ): ExecutionSummary[] {
     const query = filters?.query?.trim().toLowerCase() ?? '';
-    const items = perTaskExecutions
-      .flat()
+    const byId = new Map<string, ExecutionSummary>();
+    for (const exec of executions) {
+      if (!byId.has(exec.id)) {
+        byId.set(exec.id, exec);
+      }
+    }
+    return Array.from(byId.values())
       .filter(
         (exec) => !filters?.status || filters.status === 'ALL' || exec.status === filters.status,
       )
@@ -895,7 +925,154 @@ class HttpDocGenClient implements DocGenApiClient {
           exec.agent.toLowerCase().includes(query),
       )
       .sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
+  }
 
+  private async fetchDirectTaskExecutions(
+    taskId: string,
+    filters?: ExecutionFilterParams,
+    signal?: AbortSignal,
+  ): Promise<ExecutionSummary[]> {
+    // Direct lookup per P2-01: never scan task pages when taskId is already known.
+    // Query task metadata first so nonexistent taskId propagates 404 NOT_FOUND distinctly
+    // from an existing task with zero executions, and incompatible projectId returns empty.
+    const rawTask = await this.http.request(`/api/v1/tasks/${encodeURIComponent(taskId)}`, {
+      method: 'GET',
+      signal,
+      schema: TaskSingleResponseSchema,
+    });
+    const taskProjectId = rawTask.projectId;
+    if (filters?.projectId && taskProjectId !== filters.projectId) {
+      return [];
+    }
+    const taskTitle =
+      'request' in rawTask ? rawTask.request : 'title' in rawTask ? rawTask.title : taskId;
+    const projectName =
+      'projectName' in rawTask && typeof rawTask.projectName === 'string'
+        ? rawTask.projectName
+        : taskProjectId;
+
+    let rawExecutions: OpenApiExecution[];
+    try {
+      rawExecutions = await this.http.request<OpenApiExecution[]>(
+        `/api/v1/tasks/${encodeURIComponent(taskId)}/executions`,
+        {
+          method: 'GET',
+          signal,
+          schema: z.array(OpenApiExecutionSchema),
+        },
+      );
+    } catch (error) {
+      if (isApiError(error) && (error.kind === 'NOT_FOUND' || error.status === 405)) {
+        return [];
+      }
+      throw error;
+    }
+
+    const mapped = rawExecutions.map((exec) =>
+      normalizeOpenApiExecutionSummary(exec, {
+        taskTitle,
+        projectId: taskProjectId,
+        projectName,
+      }),
+    );
+    return this.filterAndDedupeExecutions(mapped, filters);
+  }
+
+  async listExecutionsPage(
+    filters?: ExecutionFilterParams,
+    options?: { cursor?: string | null; limit?: number },
+    signal?: AbortSignal,
+  ): Promise<DataEnvelope<ExecutionHistoryPage>> {
+    const trimmedTaskId = filters?.taskId?.trim();
+    if (trimmedTaskId) {
+      const items = await this.fetchDirectTaskExecutions(trimmedTaskId, filters, signal);
+      return {
+        data: { items, nextCursor: null, scannedTasks: 1 },
+        source: 'live',
+        nextCursor: null,
+      };
+    }
+
+    const tasksEnvelope = await this.listTasks(
+      {
+        projectId: filters?.projectId ?? undefined,
+        ...(options?.cursor ? { cursor: options.cursor } : {}),
+        ...(options?.limit !== undefined ? { limit: options.limit } : {}),
+      },
+      signal,
+    );
+
+    const uniqueTasks: TaskSummary[] = [];
+    const seenTaskIds = new Set<string>();
+    for (const task of tasksEnvelope.data) {
+      if (!seenTaskIds.has(task.id)) {
+        seenTaskIds.add(task.id);
+        uniqueTasks.push(task);
+      }
+    }
+
+    const rawItems = await this.fetchExecutionsForTasks(uniqueTasks, signal);
+    const items = this.filterAndDedupeExecutions(rawItems, filters);
+    const nextCursor = tasksEnvelope.nextCursor ?? null;
+
+    return {
+      data: {
+        items,
+        nextCursor,
+        scannedTasks: uniqueTasks.length,
+      },
+      source: 'live',
+      nextCursor,
+    };
+  }
+
+  async listExecutions(
+    filters?: ExecutionFilterParams,
+    signal?: AbortSignal,
+  ): Promise<DataEnvelope<ExecutionSummary[]>> {
+    // OpenAPI 0.6.0/0.7.0-draft has no global GET /executions endpoint — executions are listed
+    // per task via GET /api/v1/tasks/{taskId}/executions.
+    const trimmedTaskId = filters?.taskId?.trim();
+    if (trimmedTaskId) {
+      const items = await this.fetchDirectTaskExecutions(trimmedTaskId, filters, signal);
+      return { data: items, source: 'live' };
+    }
+
+    const allTasks: TaskSummary[] = [];
+    const seenTaskIds = new Set<string>();
+    const seenCursors = new Set<string>();
+    let cursor: string | null = null;
+
+    // Traverse all cursor pages with loop guard so tasks beyond page 1 (default limit 25)
+    // are never silently hidden.
+    while (true) {
+      if (signal?.aborted) {
+        throw new DOMException('The operation was aborted.', 'AbortError');
+      }
+      const page = await this.listTasks(
+        {
+          projectId: filters?.projectId ?? undefined,
+          ...(cursor ? { cursor, limit: 100 } : {}),
+        },
+        signal,
+      );
+      for (const task of page.data) {
+        if (!seenTaskIds.has(task.id)) {
+          seenTaskIds.add(task.id);
+          allTasks.push(task);
+        }
+      }
+
+      const nextCursor = page.nextCursor ?? null;
+      if (!nextCursor || nextCursor.trim().length === 0 || seenCursors.has(nextCursor)) {
+        break;
+      }
+      seenCursors.add(nextCursor);
+      cursor = nextCursor;
+    }
+
+    const rawExecutions = await this.fetchExecutionsForTasks(allTasks, signal);
+    const items = this.filterAndDedupeExecutions(rawExecutions, filters);
     return { data: items, source: 'live' };
   }
 
@@ -904,24 +1081,51 @@ class HttpDocGenClient implements DocGenApiClient {
     signal?: AbortSignal,
   ): Promise<DataEnvelope<ExecutionDetail>> {
     const encodedId = encodeURIComponent(executionId);
+    const fetchAllPersistedLogLines = async (): Promise<ExecutionLogLine[]> => {
+      const MAX_LOG_PAGE = 500;
+      const collected: ExecutionLogLine[] = [];
+      let after = 0;
+
+      while (true) {
+        if (signal?.aborted) {
+          throw new DOMException('The operation was aborted.', 'AbortError');
+        }
+        const query = after > 0 ? `?after=${after}&limit=${MAX_LOG_PAGE}` : `?limit=${MAX_LOG_PAGE}`;
+        const page = await this.http
+          .request<ExecutionLogLine[]>(`/api/v1/executions/${encodedId}/log${query}`, {
+            method: 'GET',
+            signal,
+            schema: z.array(OpenApiExecutionLogLineSchema),
+          })
+          .catch((error: unknown) => {
+            if (
+              after === 0 &&
+              isApiError(error) &&
+              (error.kind === 'NOT_FOUND' || error.status === 405)
+            ) {
+              return [] as ExecutionLogLine[];
+            }
+            throw error;
+          });
+
+        if (page.length === 0) break;
+        collected.push(...page);
+        const maxSeq = page.reduce((acc, line) => (line.sequence > acc ? line.sequence : acc), after);
+        if (page.length < MAX_LOG_PAGE || maxSeq <= after) {
+          break;
+        }
+        after = maxSeq;
+      }
+      return collected;
+    };
+
     const [rawExec, rawLogs] = await Promise.all([
       this.http.request<OpenApiExecution>(`/api/v1/executions/${encodedId}`, {
         method: 'GET',
         signal,
         schema: OpenApiExecutionSchema,
       }),
-      this.http
-        .request<ExecutionLogLine[]>(`/api/v1/executions/${encodedId}/log?limit=500`, {
-          method: 'GET',
-          signal,
-          schema: z.array(OpenApiExecutionLogLineSchema),
-        })
-        .catch((error: unknown) => {
-          if (isApiError(error) && (error.kind === 'NOT_FOUND' || error.status === 405)) {
-            return [];
-          }
-          throw error;
-        }),
+      fetchAllPersistedLogLines(),
     ]);
 
     const taskMeta = await this.http
@@ -961,8 +1165,9 @@ class HttpDocGenClient implements DocGenApiClient {
     if (options?.after !== undefined && options.after > 0) {
       params.set('after', String(options.after));
     }
-    if (options?.limit !== undefined) {
-      params.set('limit', String(options.limit));
+    if (options?.limit !== undefined && Number.isFinite(options.limit)) {
+      const clamped = Math.min(500, Math.max(1, Math.trunc(options.limit)));
+      params.set('limit', String(clamped));
     }
     const querySuffix = params.toString() ? `?${params.toString()}` : '';
     const lines = await this.http.request<ExecutionLogLine[]>(
@@ -2219,6 +2424,21 @@ class DemoDocGenClient implements DocGenApiClient {
       .map(toExecutionSummary);
 
     return { data: items, source: 'demo' };
+  }
+
+  async listExecutionsPage(
+    filters?: ExecutionFilterParams,
+  ): Promise<DataEnvelope<ExecutionHistoryPage>> {
+    const envelope = await this.listExecutions(filters);
+    return {
+      data: {
+        items: envelope.data,
+        nextCursor: null,
+        scannedTasks: new Set(envelope.data.map((e) => e.taskId)).size,
+      },
+      source: 'demo',
+      nextCursor: null,
+    };
   }
 
   async getExecution(executionId: string): Promise<DataEnvelope<ExecutionDetail>> {

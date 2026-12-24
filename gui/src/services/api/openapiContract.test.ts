@@ -1999,6 +1999,215 @@ describe('OpenAPI 0.1.1-draft contract compliance', () => {
       const cancelled = await client.cancelProjectAnalysis(projectId, analysisId);
       expect(cancelled.data.state).toBe('CANCELLED');
     });
+
+    it('P2-01: traverses multi-page task cursors (25, 26, >100 tasks), deduplicates, guards repeated cursors, bounds concurrency (<=6), handles errors/aborts, and supports direct taskId lookup without scanning pages', async () => {
+      const makeRawTask = (idx: number, proj = projectId) => ({
+        id: `task-${idx}`,
+        projectId: proj,
+        request: `Task number ${idx}`,
+        state: 'COMPLETED',
+        pendingApproval: null,
+        progress: { completedSteps: 1, totalSteps: 1, currentStep: null },
+        failure: null,
+        createdAt: '2026-12-24T10:00:00Z',
+        updatedAt: '2026-12-24T10:00:00Z',
+      });
+      const makeRawExec = (idx: number, execId = `exec-${idx}`) => ({
+        id: execId,
+        taskId: `task-${idx}`,
+        number: 1,
+        planVersion: 1,
+        state: 'SUCCEEDED',
+        startedAt: `2026-12-24T10:${String(idx % 60).padStart(2, '0')}:00Z`,
+        finishedAt: `2026-12-24T10:${String(idx % 60).padStart(2, '0')}:30Z`,
+        steps: [],
+      });
+
+      // 1. Direct taskId lookup for Task #26 (page 2) never calls GET /api/v1/tasks list or legacy /api/v1/executions
+      const directUrls: string[] = [];
+      const directClient = createDocGenClient(
+        { baseUrl: '', dataMode: 'live', requestTimeoutMs: 5_000 },
+        vi.fn<typeof fetch>(async (input) => {
+          const url = typeof input === 'string' ? input : input.toString();
+          directUrls.push(url);
+          if (url === '/api/v1/tasks/task-26') return jsonResponse(makeRawTask(26));
+          if (url === '/api/v1/tasks/task-26/executions') return jsonResponse([makeRawExec(26)]);
+          if (url === '/api/v1/tasks/missing-task') {
+            return new Response(
+              JSON.stringify({ status: 404, title: 'Not Found', code: 'TASK_NOT_FOUND', detail: 'Task missing' }),
+              { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
+            );
+          }
+          throw new Error(`Unexpected direct URL: ${url}`);
+        }),
+      );
+
+      const task26Res = await directClient.listExecutions({ taskId: 'task-26' });
+      expect(task26Res.data.map((e) => e.id)).toEqual(['exec-26']);
+      expect(directUrls).toEqual(['/api/v1/tasks/task-26', '/api/v1/tasks/task-26/executions']);
+      // Incompatible projectId filter with explicit taskId returns empty
+      const mismatchedProject = await directClient.listExecutions({
+        taskId: 'task-26',
+        projectId: 'other-project',
+      });
+      expect(mismatchedProject.data).toEqual([]);
+      // Nonexistent taskId propagates 404 NOT_FOUND distinctly from empty executions
+      await expect(directClient.listExecutions({ taskId: 'missing-task' })).rejects.toMatchObject({
+        kind: 'NOT_FOUND',
+        status: 404,
+      });
+
+      // 2. 105 tasks across 3 pages + duplicate execution + concurrency check (<= 6 in flight)
+      let inFlight = 0;
+      let maxInFlight = 0;
+      const requestedListUrls: string[] = [];
+      const multiPageClient = createDocGenClient(
+        { baseUrl: '', dataMode: 'live', requestTimeoutMs: 5_000 },
+        vi.fn<typeof fetch>(async (input) => {
+          const url = typeof input === 'string' ? input : input.toString();
+          if (url === '/api/v1/executions') {
+            throw new Error('Legacy /api/v1/executions must never be called');
+          }
+          if (url.startsWith('/api/v1/tasks') && !url.includes('/executions')) {
+            requestedListUrls.push(url);
+            const parsed = new URL(url, 'http://localhost');
+            const cursor = parsed.searchParams.get('cursor');
+            if (!cursor) {
+              return jsonResponse({
+                items: Array.from({ length: 25 }, (_, i) => makeRawTask(i + 1)),
+                nextCursor: 'cursor-p2',
+              });
+            }
+            if (cursor === 'cursor-p2') {
+              return jsonResponse({
+                items: Array.from({ length: 50 }, (_, i) => makeRawTask(i + 26)),
+                nextCursor: 'cursor-p3',
+              });
+            }
+            // Page 3 includes a repeated cursor in test #3, here terminates cleanly with null
+            return jsonResponse({
+              items: Array.from({ length: 30 }, (_, i) => makeRawTask(i + 76)),
+              nextCursor: null,
+            });
+          }
+          const match = /\/api\/v1\/tasks\/task-(\d+)\/executions$/.exec(url);
+          if (match) {
+            const num = Number(match[1]);
+            inFlight += 1;
+            maxInFlight = Math.max(maxInFlight, inFlight);
+            await new Promise((r) => setTimeout(r, 1));
+            inFlight -= 1;
+            if (num === 26 || num === 105) {
+              // Return duplicate execution id on task 105 to verify deduplication
+              return jsonResponse(
+                num === 105
+                  ? [makeRawExec(105, 'exec-105'), makeRawExec(105, 'exec-105')]
+                  : [makeRawExec(26, 'exec-26')],
+              );
+            }
+            return jsonResponse([]);
+          }
+          throw new Error(`Unexpected URL: ${url}`);
+        }),
+      );
+
+      const fullHistory = await multiPageClient.listExecutions();
+      expect(fullHistory.data.map((e) => e.id).sort()).toEqual(['exec-105', 'exec-26']);
+      expect(requestedListUrls).toHaveLength(3);
+      expect(maxInFlight).toBeLessThanOrEqual(6);
+
+      // 3. Repeated cursor guard prevents infinite loop
+      let repeatedCursorCalls = 0;
+      const loopGuardClient = createDocGenClient(
+        { baseUrl: '', dataMode: 'live', requestTimeoutMs: 5_000 },
+        vi.fn<typeof fetch>(async (input) => {
+          const url = typeof input === 'string' ? input : input.toString();
+          if (url.startsWith('/api/v1/tasks') && !url.includes('/executions')) {
+            repeatedCursorCalls += 1;
+            return jsonResponse({ items: [makeRawTask(1)], nextCursor: 'stuck-cursor' });
+          }
+          return jsonResponse([makeRawExec(1)]);
+        }),
+      );
+      const guarded = await loopGuardClient.listExecutions();
+      expect(guarded.data).toHaveLength(1);
+      expect(repeatedCursorCalls).toBe(2);
+
+      // 4. Intermediate page error propagates explicitly (never silently truncates)
+      const failingPageClient = createDocGenClient(
+        { baseUrl: '', dataMode: 'live', requestTimeoutMs: 5_000 },
+        vi.fn<typeof fetch>(async (input) => {
+          const url = typeof input === 'string' ? input : input.toString();
+          if (url.includes('cursor=bad-p2')) {
+            return new Response(
+              JSON.stringify({ status: 500, title: 'Server Error', detail: 'DB unavailable' }),
+              { status: 500, headers: { 'Content-Type': 'application/problem+json' } },
+            );
+          }
+          return jsonResponse({ items: [makeRawTask(1)], nextCursor: 'bad-p2' });
+        }),
+      );
+      await expect(failingPageClient.listExecutions()).rejects.toMatchObject({
+        kind: 'SERVER_ERROR',
+        status: 500,
+      });
+
+      // 5. AbortSignal cancels pagination immediately
+      const abortController = new AbortController();
+      abortController.abort();
+      await expect(
+        multiPageClient.listExecutions(undefined, abortController.signal),
+      ).rejects.toThrow(/aborted/i);
+    });
+
+    it('P2-02: drains >500 persisted execution log lines across multiple pages in ascending sequence order', async () => {
+      const requestedLogUrls: string[] = [];
+      const fetchMock = vi.fn<typeof fetch>(async (input) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        if (url === `/api/v1/executions/${executionId}`) {
+          return jsonResponse(rawExecution);
+        }
+        if (url === `/api/v1/tasks/${taskId}`) {
+          return jsonResponse(rawTask);
+        }
+        if (url === `/api/v1/executions/${executionId}/log?limit=500`) {
+          requestedLogUrls.push(url);
+          return jsonResponse(
+            Array.from({ length: 500 }, (_, i) => ({
+              sequence: i + 1,
+              level: 'INFO',
+              message: `Log line ${i + 1}`,
+              at: '2026-12-24T12:00:00Z',
+            })),
+          );
+        }
+        if (url === `/api/v1/executions/${executionId}/log?after=500&limit=500`) {
+          requestedLogUrls.push(url);
+          return jsonResponse(
+            Array.from({ length: 25 }, (_, i) => ({
+              sequence: 501 + i,
+              level: 'INFO',
+              message: `Log line ${501 + i}`,
+              at: '2026-12-24T12:01:00Z',
+            })),
+          );
+        }
+        throw new Error(`Unexpected URL: ${url}`);
+      });
+
+      const client = createDocGenClient(
+        { baseUrl: '', dataMode: 'live', requestTimeoutMs: 5_000 },
+        fetchMock,
+      );
+      const detail = await client.getExecution(executionId);
+      expect(requestedLogUrls).toEqual([
+        `/api/v1/executions/${executionId}/log?limit=500`,
+        `/api/v1/executions/${executionId}/log?after=500&limit=500`,
+      ]);
+      expect(detail.data.logs).toHaveLength(525);
+      expect(detail.data.logs[0]?.sequence).toBe(1);
+      expect(detail.data.logs[524]?.sequence).toBe(525);
+    });
   });
 });
 

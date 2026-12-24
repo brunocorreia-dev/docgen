@@ -372,6 +372,8 @@ export interface TaskFilterParams {
   projectId?: string | null;
   status?: TaskStatus | 'ALL';
   query?: string;
+  cursor?: string | null;
+  limit?: number;
 }
 
 export interface TaskApprovalDecisionInput {
@@ -577,6 +579,12 @@ export interface ExecutionFilterParams {
   status?: ExecutionStatus | 'ALL';
   agent?: AgentRole | 'ALL';
   query?: string;
+}
+
+export interface ExecutionHistoryPage {
+  items: ExecutionSummary[];
+  nextCursor: string | null;
+  scannedTasks: number;
 }
 
 // --- B7.2 Project Commands (Read-Only in GUI, `0.6.0-draft` / `0.7.0-draft`) ---

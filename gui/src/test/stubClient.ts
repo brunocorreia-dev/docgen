@@ -34,6 +34,16 @@ export function createStubLiveClient(
     debugTask: unimplemented,
     listTaskExecutions: unimplemented,
     listExecutions: unimplemented,
+    listExecutionsPage: async (filters, _options, signal) => {
+      if (overrides.listExecutions) {
+        const res = await overrides.listExecutions(filters, signal);
+        return {
+          data: { items: res.data, nextCursor: null, scannedTasks: res.data.length },
+          source: res.source,
+        };
+      }
+      return unimplemented();
+    },
     getExecution: unimplemented,
     getExecutionLog: unimplemented,
     listAgents: unimplemented,

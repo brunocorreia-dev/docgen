@@ -8,7 +8,7 @@ import {
   Terminal,
   WifiOff,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useWorkspace } from '@/app/providers/AppProviders';
 import {
@@ -24,11 +24,10 @@ import { Badge, type BadgeProps } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Panel } from '@/components/ui/Panel';
-import { useExecutionDetail, useLiveExecutionLogs } from '@/hooks/useExecutions';
+import { useExecutionDetail, useSynchronizedExecutionLogs } from '@/hooks/useExecutions';
 import { formatDurationMs, formatShortTimestamp } from '@/lib/format';
 import { isApiError } from '@/services/api/errors';
 import type {
-  ExecutionLogEntry,
   ExecutionLogLevel,
   TaskStepStatus,
 } from '@/types/domain';
@@ -70,70 +69,28 @@ function stepOriginTone(origin: 'PLAN' | 'DOCUMENTATION' | 'CORRECTION'): NonNul
   }
 }
 
+const EMPTY_LOGS: readonly never[] = [];
+
 /**
  * Detailed execution inspector (/executions/:executionId).
- * Combines authoritative REST step/log state (`GET /executions/{id}` + `/log`) with live
- * deduplicated SSE `execution.log` frames and incremental `?after=` cursor fetching.
+ * Combines authoritative persisted REST logs (`GET /executions/{id}/log`, keyed and ordered by
+ * `sequence`) with coalesced SSE `execution.log` pull notifications and manual `?after=` sync.
  * All log text is rendered strictly as untrusted plain text (never HTML).
  */
 export function ExecutionDetailPage() {
   const { executionId } = useParams<{ executionId: string }>();
-  const { apiClient, baseUrl, sseState, sseReconnectAttempt, reconnectSse } = useWorkspace();
+  const { baseUrl, sseState, sseReconnectAttempt, reconnectSse } = useWorkspace();
   const executionQuery = useExecutionDetail(executionId);
-  const liveLogs = useLiveExecutionLogs(executionId);
+  const {
+    logs: mergedLogs,
+    isSyncing: isLoadingNewerLogs,
+    syncError,
+    syncNewerLogs,
+    resetIncrementalLogs,
+  } = useSynchronizedExecutionLogs(executionId, executionQuery.data?.data.logs ?? EMPTY_LOGS);
 
-  const [incrementalLogs, setIncrementalLogs] = useState<ExecutionLogEntry[]>([]);
-  const [isLoadingNewerLogs, setIsLoadingNewerLogs] = useState(false);
   const [levelFilter, setLevelFilter] = useState<ExecutionLogLevel | 'ALL'>('ALL');
   const [logSearch, setLogSearch] = useState('');
-
-  useEffect(() => {
-    setIncrementalLogs([]);
-  }, [executionId]);
-
-  const mergedLogs = useMemo<ExecutionLogEntry[]>(() => {
-    const baseLogs = executionQuery.data?.data.logs ?? [];
-    const seen = new Set(baseLogs.map((entry) => entry.id));
-    const combined = [...baseLogs];
-    for (const extra of [...incrementalLogs, ...liveLogs]) {
-      if (!seen.has(extra.id)) {
-        seen.add(extra.id);
-        combined.push(extra);
-      }
-    }
-    return combined;
-  }, [executionQuery.data?.data.logs, incrementalLogs, liveLogs]);
-
-  const lastSequence = useMemo(() => {
-    let maxSeq = 0;
-    for (const entry of mergedLogs) {
-      if (entry.sequence && entry.sequence > maxSeq) {
-        maxSeq = entry.sequence;
-      }
-    }
-    return maxSeq;
-  }, [mergedLogs]);
-
-  async function handleLoadNewerLogs() {
-    if (!executionId || isLoadingNewerLogs) return;
-    setIsLoadingNewerLogs(true);
-    try {
-      const result = await apiClient.getExecutionLog(executionId, {
-        after: lastSequence,
-        limit: 200,
-      });
-      if (result.data.length > 0) {
-        setIncrementalLogs((prev) => {
-          const seen = new Set(prev.map((e) => e.id));
-          return [...prev, ...result.data.filter((e) => !seen.has(e.id))];
-        });
-      }
-    } catch {
-      // Errors on incremental poll leave existing logs intact; full refresh remains available.
-    } finally {
-      setIsLoadingNewerLogs(false);
-    }
-  }
 
   if (executionQuery.isPending) {
     return (
@@ -245,7 +202,7 @@ export function ExecutionDetailPage() {
               size="sm"
               variant="secondary"
               onClick={() => {
-                setIncrementalLogs([]);
+                resetIncrementalLogs();
                 void executionQuery.refetch();
               }}
               disabled={executionQuery.isFetching}
@@ -452,7 +409,7 @@ export function ExecutionDetailPage() {
               size="sm"
               variant="ghost"
               disabled={isLoadingNewerLogs}
-              onClick={() => void handleLoadNewerLogs()}
+              onClick={() => void syncNewerLogs()}
             >
               <RefreshCw
                 aria-hidden="true"
@@ -464,6 +421,16 @@ export function ExecutionDetailPage() {
           </div>
         }
       >
+        {Boolean(syncError) && (
+          <div className="mb-3">
+            <ErrorState
+              title="Could not fetch newer log entries — showing previously loaded logs"
+              error={syncError}
+              onRetry={() => void syncNewerLogs()}
+            />
+          </div>
+        )}
+
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <div className="min-w-[200px] flex-1">
             <Input
