@@ -7,6 +7,7 @@ import signal
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -117,6 +118,16 @@ for _ in range(20): os.wait()
 
     assert zone.usage.memory_kills > 0
     assert zone.usage.peak_memory <= spec.limits.memory
+
+
+def test_a_zone_starts_whichever_of_its_processes_is_faster(
+    spec: ZoneSpec, change_init: Callable[[str, str], None]
+) -> None:
+    """On a busy machine, the one that waits outside may only go on when the zone is ready."""
+    fork = "    if child:\n"
+    change_init(fork, f"{fork}        __import__('time').sleep(0.5)\n")
+    with Zone(spec) as zone:
+        assert zone.run(["/bin/true"], timeout=10).code == 0
 
 
 def test_many_programs_that_end_at_once_do_not_freeze_the_zone(

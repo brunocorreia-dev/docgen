@@ -287,8 +287,8 @@ def _zone(control: socket.socket, spec: dict[str, Any]) -> int:
     )
     child = os.fork()
     if child:
-        # Still outside: this process only waits, so that its end is the end of the zone.
-        control.send(json.dumps({"init": child}).encode())
+        # Still outside: this process only waits, so that its end is the end of the zone. It says
+        # nothing to the evaluator, because either of the two can be the first to go on.
         control.close()
         _, status = os.waitpid(child, 0)
         return min(abs(os.waitstatus_to_exitcode(status)), 255)

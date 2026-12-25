@@ -118,15 +118,9 @@ def test_a_zone_built_wrong_is_refused(
     defect: str,
     spec: ZoneSpec,
     check: Callable[..., list[str]],
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    change_init: Callable[[str, str], None],
 ) -> None:
-    source = zones.INIT.read_text()
-    assert source.count(original) == 1, "the first process changed: update this test"
-    program = tmp_path / "zone_init.py"
-    program.write_text(source.replace(original, broken))
-    monkeypatch.setattr(zones, "INIT", program)
-
+    change_init(original, broken)
     assert any(defect in found for found in check(spec)), check(spec)
 
 

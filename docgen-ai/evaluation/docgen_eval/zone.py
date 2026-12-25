@@ -359,13 +359,12 @@ class Zone:
         self._control.settimeout(START_TIMEOUT)
         # The mount hides this folder inside the zone only, so any empty folder serves.
         self._control.send(json.dumps(self.spec.message(Path("/mnt"))).encode())
-        for expected in ("init", "ready"):
-            waited = time.monotonic()
-            answer = self._receive()
-            if expected not in answer:
-                waited = time.monotonic() - waited
-                reason = "it ended" if waited < START_TIMEOUT else "it did not answer"
-                raise ZoneError(f"the zone did not start: {answer.get('failed', reason)}")
+        waited = time.monotonic()
+        answer = self._receive()
+        if "ready" not in answer:
+            waited = time.monotonic() - waited
+            reason = "it ended" if waited < START_TIMEOUT else "it did not answer"
+            raise ZoneError(f"the zone did not start: {answer.get('failed', reason)}")
         self._control.settimeout(None)
         self._listener.start()
 

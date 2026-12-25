@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from docgen_eval import zone as zones
 from docgen_eval.calls import AGENT_SCHEMAS, sha256
 from docgen_eval.case import TASKS, Case
 from docgen_eval.cgroups import Limits
@@ -217,6 +218,20 @@ def spec(machine: Machine, area: Area) -> ZoneSpec:
         binds=(*machine.binds, Bind(area.folder, WORK, writable=True)),
         links={**machine.links, "/tmp": TEMPORARY},  # noqa: S108 - the zone's own
     )
+
+
+@pytest.fixture
+def change_init(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[[str, str], None]:
+    """Starts the zones of a test with another version of their first process."""
+
+    def change(original: str, other: str) -> None:
+        source = zones.INIT.read_text()
+        assert source.count(original) == 1, "the first process changed: update this test"
+        program = tmp_path / "zone_init.py"
+        program.write_text(source.replace(original, other))
+        monkeypatch.setattr(zones, "INIT", program)
+
+    return change
 
 
 # ---------- the whole product ----------
