@@ -8,28 +8,68 @@ rodaria, vê o que chega ao modelo e julga os arquivos que sobram.
 - **Só Linux.** O isolamento usa recursos do próprio sistema.
 - **Só dados sintéticos.** Não aceita o caminho de um projeto real.
 
-## O que já existe
+**Situação:** a construção da B8.1 vai até a F0, que só usa o provedor simulado
+([resultados](../../docs/implementation/b8-results.md)). Nenhum modelo real rodou ainda. As fases F1 a F4 têm
+comando e testes, mas esperam a revisão independente e as decisões 8 e 11 do autor
+([seção 15](../../docs/implementation/b8-evaluation-plan.md#15-decisões-do-autor) do plano).
 
-| Arquivo | O que faz |
+## Como usar
+
+Criar as zonas exige root. De `docgen-ai/evaluation/`:
+
+```bash
+sudo --preserve-env=PATH ../.venv/bin/python -m docgen_eval --simulated f0
+```
+
+| Comando | O que faz |
 |---|---|
-| `docgen_eval/calls.py` | Lê um pedido a caminho do modelo: que agente fez, qual passo e tentativa, e o hash que permite comparar dois pedidos. Deriva as sementes da linha controlada |
-| `docgen_eval/relay.py` | O relé entre a engine e o Ollama. Observa sem mudar um byte, ou controla só o que a seção 7.2 do plano lista |
-| `docgen_eval/journal.py` | Registros que só crescem, e os corpos das chamadas, legíveis só pelo usuário do avaliador. Cada linha termina com o hash de tudo o que vem antes dela no arquivo |
-| `docgen_eval/evaluation.py` | As execuções de uma avaliação: o resultado único de cada uma, a retomada depois de uma queda e as condições de parada |
-| `docgen_eval/manifest.py` | O que uma pasta tem, para comparar antes e depois: caminhos, tipos, permissões, links e o conteúdo inteiro de cada arquivo, de qualquer tamanho. O que não deu para ler por inteiro interrompe ou invalida a execução; nunca conta como igual |
-| `docgen_eval/product.py` | O pacote avaliado, o mesmo que uma pessoa instala, e o commit de onde veio. Um pacote que mudou depois de guardado é recusado |
-| `docgen_eval/docgen.py` | O DocGen como uma pessoa o usa: pela linha de comando, dentro da zona |
-| `docgen_eval/case.py` | Um caso: o repositório pequeno, o pedido, os arquivos que podem mudar e as verificações do resultado. Só aceita os casos deste repositório |
-| `docgen_eval/execution.py` | Uma execução com tudo novo: dados, repositório, relé e zona. Confere o estado inicial e não deixa nada além dos registros |
-| `docgen_eval/httpd.py` | O servidor HTTP em loopback ou socket Unix que o relé e o Ollama falso usam |
-| `docgen_eval/fake_ollama.py` | Responde como o Ollama, com respostas escritas à mão. Os testes não precisam de modelo |
-| `docgen_eval/zone.py` | Uma zona isolada: sem rede, só com as pastas recebidas, sem privilégios e com limites. Acaba junto com o avaliador, mesmo que ele seja morto |
-| `docgen_eval/zone_init.py` | O primeiro processo da zona. Monta o que ela vê, inicia os programas e encaminha a porta do Ollama até o relé |
-| `docgen_eval/cgroups.py` | Os limites de memória, processos e processador, e quanto foi usado |
-| `docgen_eval/environment.py`, `probe.py` | Testam uma zona por dentro antes de qualquer medida. Se uma propriedade falhar, o avaliador se recusa a rodar |
+| `check` | Constrói o DocGen do commit, testa por dentro as três zonas e confere a lista de casos. Não mede nada |
+| `validate` | Roda as verificações ocultas de cada tarefa contra as três versões dela: recusam a original e a errada, e aprovam a de referência cinco vezes. No caso que já está pronto, a original também é aprovada |
+| `f0` | O `validate`, e depois todos os casos com dois modelos simulados: um que sabe a resposta e um que erra. Só com `--simulated` |
+| `run F1` a `run F4` | Uma fase do plano, de onde ela parou. Com um modelo real, só depois de uma F0 completa com este mesmo avaliador e estes mesmos casos |
+| `report` | A página com os resultados, tirada só dos registros. Com `--published`, dos que estão no repositório |
+| `publish` | No fim de uma sessão, copia os registros para `results/`. A sessão seguinte continua deles, em qualquer máquina. Com `--simulated`, copia os de uma F0 que passou para `f0/` |
+| `pack ARQUIVO` | Junta o que é privado, como os pedidos inteiros, num arquivo para o autor guardar fora do repositório |
+| `resume`, `void`, `extend`, `judge` | O que só uma pessoa decide. Todos pedem o motivo, que fica no registro ([abaixo](#quando-uma-avaliação-para)) |
+| `draw`, `record` | Sorteiam os casos reservados e gravam os casos de um passo. Só enquanto não há resultados |
 
-Falta, na ordem da [seção 11.4](../../docs/implementation/b8-evaluation-plan.md#114-ordem-de-construção-da-b81):
-as aprovações, a comparação da árvore no fim de cada execução, o juiz e os outros casos.
+- Sem `--simulated`, `--ollama` e `--models` dizem onde estão o programa e os modelos, já baixados e fora de
+  qualquer pasta pessoal. O provedor roda numa zona sem rede, com até 10 GiB de memória: nada é baixado nem enviado
+  durante a medida.
+- O DocGen avaliado é o do commit (`--commit`), construído de novo numa pasta só dele, e não o que está sendo
+  editado. Um commit que só muda documentos, resultados ou o próprio avaliador não conta como outro produto.
+- Os registros ficam em `/var/tmp/docgen-eval`, e os do provedor simulado em outra pasta: um nunca entra nos
+  resultados do outro.
+
+## Os casos
+
+| Pasta | O que tem |
+|---|---|
+| `cases/tasks/` | As 12 tarefas: um repositório pequeno, o pedido, os arquivos que podem mudar, a solução de referência, a errada e as verificações |
+| `cases/steps/` | Os 42 casos de um passo de um agente. O pedido é o que o Java do DocGen mandou à engine, gravado com o provedor simulado |
+| `cases/material/` | Repositórios que só servem a casos de um passo |
+| `cases/frozen.json` | A lista fechada: o sorteio, o hash de cada caso e o que foi corrigido |
+
+- **Uma sessão não começa se um caso não for o da lista.** Os quatro reservados não rodam com um modelo real
+  antes da última fase, e o relatório não diz quais são.
+- **Uma verificação errada pode ser corrigida.** `judge CASO --reason …` valida o caso outra vez, escreve a
+  correção na lista e julga de novo todas as execuções dele, de todos os modelos. O julgamento anterior continua
+  no registro. O pedido e o repositório não mudam: isso faria outro caso.
+
+## Como é por dentro
+
+| Parte | Arquivos de `docgen_eval/` | O que faz |
+|---|---|---|
+| Casos | `case`, `validation`, `steps`, `recording`, `recorder`, `frozen` | Lê, valida, grava e fecha a lista dos casos. Só aceita os deste repositório |
+| Produto | `product`, `docgen`, `execution`, `engine`, `ask_engine` | O pacote que uma pessoa instala, usado pela linha de comando, com tudo novo a cada execução. Um pacote que mudou depois de guardado é recusado |
+| Provedor | `relay`, `calls`, `httpd`, `provider`, `inference` | O relé entre a engine e o Ollama, que observa sem mudar um byte ou controla só o que a seção 7.2 do plano lista. O Ollama fica numa zona sem rede |
+| Provedor simulado | `fake_ollama`, `simulated` | Responde como o Ollama, com respostas escritas à mão, e tem modelos que acertam uma parte conhecida dos casos |
+| Zonas | `zone`, `zone_init`, `cgroups`, `environment`, `probe` | Isolam o DocGen, o juiz e o provedor. Cada propriedade é testada por dentro antes da sessão; se uma falhar, nada roda |
+| Uma tarefa | `execute`, `approvals`, `changes`, `manifest`, `answers`, `measures` | Do pedido ao veredito: aprova por regra o que o caso permite, compara a árvore inteira de antes e depois e mede tempo e memória |
+| Um passo | `step_trial`, `proposal`, `grading` | Pergunta só a um agente, aplica a resposta pelas regras do DocGen e diz se está certa |
+| Juiz | `judge`, `judges/` | Roda as verificações ocultas numa cópia dos arquivos, longe de quem os escreveu |
+| Registro | `journal`, `evaluation`, `facts`, `publishing` | Arquivos que só crescem. Cada linha termina com o hash de tudo o que vem antes dela. O que é publicado não leva o texto do modelo, nomes nem caminhos da máquina |
+| Fases e resultados | `session`, `f0`, `phases`, `rates`, `report`, `__main__` | O que cada fase roda, quem sai, quando para, as taxas por caso e a página dos resultados |
 
 ## Quando uma avaliação para
 
@@ -38,13 +78,16 @@ de reiniciado. As outras avaliações não são afetadas. Só uma pessoa a liber
 
 | O que parou | O que libera |
 |---|---|
-| Uma execução inválida | `executions.void(chaves, causa)`, com todas as execuções que a causa pode ter atingido |
-| Três interrupções seguidas pela mesma causa, na mesma chave ou em chaves diferentes | `executions.resume(avaliação, correção)`, que recomeça a contagem |
+| Uma execução inválida, ou uma alteração que o DocGen aplicou sem aprovação | `void --cause …`, com todas as outras execuções que a causa pode ter atingido |
+| Três interrupções seguidas pela mesma causa, na mesma chave ou em chaves diferentes | `resume --correction …`, que recomeça a contagem |
+| Uma fase que passou de uma vez e meia o tempo máximo previsto | `extend FASE --hours … --reason …` |
 
-- As duas ações viram linhas do registro, e nele a causa e a correção não podem ficar em branco. Ele é publicado,
-  então o texto não leva caminhos nem nomes da máquina.
+- As três ações viram linhas do registro, e nele o texto não pode ficar em branco. Ele é publicado, então não
+  leva caminhos nem nomes da máquina.
 - Liberar não dá novas tentativas: a chave que já gastou as suas três fica sem resultado (plano, seção 6.4).
 - Horários, caminhos e outras palavras com números não contam na comparação entre duas causas.
+- Falta de memória é diferente: na segunda vez seguida vira um resultado, com a máquina como origem da falha.
+  Vale para um modelo que não carrega e para um que o Linux encerra no meio de uma resposta.
 
 ### Quando o registro não confere
 
@@ -68,10 +111,10 @@ recente. O hash acusa dano e edição por engano; não é uma assinatura.
 
 ## O que uma zona garante, e o que não
 
-Ela usa os *namespaces* e os grupos de controle do Linux. O código avaliado não tem rede, não vê os arquivos
-nem os processos da máquina, não vira administrador e não passa dos limites. Mas ele ainda usa o mesmo
-**kernel**: uma falha do kernel atravessaria a zona. Por isso o avaliador só roda numa máquina descartável,
-sem credenciais e sem dados pessoais.
+São três: a do DocGen com o código do caso, a do juiz e a do provedor. Elas usam os *namespaces* e os grupos de
+controle do Linux. O que roda dentro não tem rede, não vê os arquivos nem os processos da máquina, não vira
+administrador e não passa dos limites. Mas ainda usa o mesmo **kernel**: uma falha do kernel atravessaria a zona.
+Por isso o avaliador só roda numa máquina descartável, sem credenciais e sem dados pessoais.
 
 ## Testes
 
@@ -85,5 +128,10 @@ uv run mypy --platform linux evaluation/docgen_eval
 sudo --preserve-env=PATH .venv/bin/python -m pytest evaluation/tests
 ```
 
-Criar uma zona exige root; dentro dela, nada roda como root. Sem `sudo`, os testes de zona são pulados, menos
-no CI, onde isso é um erro. O `uv run pytest` sem argumentos roda só os testes da engine, nos três sistemas.
+Dentro de uma zona, nada roda como root. Sem `sudo`, os testes de zona são pulados, menos no CI, onde isso é um
+erro. Os que levam a marca `product` precisam do pacote de `infrastructure/packaging/desktop/package.sh` e demoram
+mais: `-m "not product"` deixa eles de fora. O `uv run pytest` sem argumentos roda só os testes da engine, nos três
+sistemas.
+
+O avaliador repete três regras do DocGen, e dois testes comparam as cópias com o código dele: `test_answers.py` com a
+engine e `test_rules.py` com o backend. Se um deles falhar depois de uma mudança no DocGen, a cópia tem de mudar junto.
