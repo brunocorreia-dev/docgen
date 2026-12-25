@@ -7,13 +7,20 @@ request and the next: what it says depends only on what it is asked.
 
 import json
 import re
+import shutil
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from docgen_eval.calls import AGENT_SCHEMAS, given
-from docgen_eval.case import Case, Solution
-from docgen_eval.fake_ollama import PLAIN, FakeAnswer
+from docgen_eval.answers import OUTCOMES
+from docgen_eval.calls import AGENT_SCHEMAS, given, sha256
+from docgen_eval.case import CASES, Case, Solution, copy_into, load_all
+from docgen_eval.fake_ollama import PLAIN, FakeAnswer, FakeModel, serve
+from docgen_eval.httpd import LOOPBACK
+from docgen_eval.inference import Server
+from docgen_eval.provider import ENVIRONMENT
+from docgen_eval.steps import StepCase, load_steps
+from docgen_eval.zone import PROGRAMS, Bind
 
 NOTHING = {"summary": "Nothing to change.", "changes": []}
 OTHERS: Mapping[str, Mapping[str, Any]] = {
@@ -23,23 +30,36 @@ OTHERS: Mapping[str, Mapping[str, Any]] = {
     "memory": {"notes": []},
 }
 """What the agents that do not write the solution answer."""
+PREFIX = "simulated:"
+MODELS = (
+    *(
+        FakeModel(f"{PREFIX}{percent}", digest=sha256(b"%d" % percent))
+        for percent in (100, 80, 40, 0)
+    ),
+    # One that reasons and lets nobody turn it off, and one that this machine has no memory for.
+    FakeModel(f"{PREFIX}60", sha256(b"60"), ("completion", "thinking"), always_thinks=True),
+    FakeModel(f"{PREFIX}huge", sha256(b"huge"), fits=False),
+)
+NOT_THERE = "src/not_there.txt"
+"""The file that a wrong plan names."""
 
 
 def change_set(case: Case, solution: Solution) -> dict[str, Any]:
     """The change that takes the repository of the case to one of its solutions."""
-    changes: list[dict[str, Any]] = [
-        {"action": "delete", "path": path} for path in case.deleted(solution)
-    ]
-    source, repository = case.folder / solution, case.folder / "repository"
-    for path in sorted(p for p in source.rglob("*") if p.is_file()):
-        name = str(path.relative_to(source))
-        text = path.read_text(encoding="utf-8")
-        before = repository / name
-        if before.exists():
-            edits = [edit(before.read_text(encoding="utf-8"), text)]
-            changes.append({"action": "modify", "path": name, "edits": edits})
-        else:
+    return between(case.folder / "repository", case.folder / solution, case.deleted(solution))
+
+
+def between(before: Path, after: Path, deleted: Iterable[str] = ()) -> dict[str, Any]:
+    """The change from one folder to another, which only has the files that are not the same."""
+    changes: list[dict[str, Any]] = [{"action": "delete", "path": path} for path in deleted]
+    for path in sorted(p for p in after.rglob("*") if p.is_file()):
+        name = str(path.relative_to(after))
+        text, there = path.read_text(encoding="utf-8"), before / name
+        old = there.read_text(encoding="utf-8") if there.exists() else None
+        if old is None:
             changes.append({"action": "create", "path": name, "content": text})
+        elif old != text:
+            changes.append({"action": "modify", "path": name, "edits": [edit(old, text)]})
     return {"summary": "What was asked.", "changes": changes} if changes else dict(NOTHING)
 
 
@@ -105,20 +125,138 @@ def has_file(text: str, path: str) -> bool:
     return re.search(rf"title=\"(read_file '{name}'|{name})\"", text) is not None
 
 
-class AnyCase:
-    """Answers for all the cases at once: the request of the user says which one it is."""
+# ---------- models that know a part of the cases ----------
 
-    def __init__(self, cases: Iterable[Case], solution: Solution = "reference") -> None:
-        self._solvers = {case.request: Solver(case, solution) for case in cases}
+
+class Models:
+    """The models ``simulated:<percent>``, which get that part of the cases right.
+
+    Which ones they are depends only on the names, so another run gives the same results. The
+    model is right or wrong in everything it is asked about a case, by any agent.
+    """
+
+    def __init__(self, cases: Iterable[Case], steps: Iterable[StepCase] = ()) -> None:
+        self._steps = tuple(steps)
+        self._solvers = {
+            case.id: (case, Solver(case), Solver(case, "wrong"))
+            for case in (*cases, *(step.case for step in self._steps))
+        }
 
     def __call__(self, request: Mapping[str, Any]) -> FakeAnswer:
         if "format" not in request:
             return PLAIN
         text = given(request)
-        for asked, solver in self._solvers.items():
-            if asked in text:
-                return solver(request)
-        return FakeAnswer(error="this is not the request of a case", status=500)
+        found = next((known for known in self._solvers.values() if known[0].request in text), None)
+        if found is None:
+            return FakeAnswer(error="this is not the request of a case", status=500)
+        case, *solvers = found
+        agent, last_step = AGENT_SCHEMAS[request["format"]["title"]]
+        name = str(request["model"])
+        right = solves(name, case.id)
+        step = self._step(case, agent, text)
+        if agent == "planner":
+            answer = solvers[not right].answer(agent, last_step, request)
+            if not right and "plan" in answer:
+                answer["plan"]["steps"][0]["files"].append(NOT_THERE)
+        elif agent == "executor" and step is not None:
+            answer = {"change_set": self._corrected(step)}
+        elif agent == "executor":
+            answer = solvers[not right].answer(agent, last_step, request)
+        else:
+            answer = _of_step(step, agent, right) if step else OTHERS[agent]
+        thinking = "Let me see." if name in REASONING else ""
+        return FakeAnswer(text=json.dumps(answer, indent=1), thinking=thinking)
+
+    def _step(self, case: Case, agent: str, text: str) -> StepCase | None:
+        """The case of a step with the change that this request shows, or that it corrects."""
+        steps = [step for step in self._steps if step.case.id == case.id]
+        if agent == "executor":
+            title = "correction"
+            return next(
+                (s for s in steps if s.agent == "debugger" and s.example[title]["title"] in text),
+                None,
+            )
+        alike = [(_in_common(step, text), step) for step in steps if step.agent == agent]
+        return max(alike, key=lambda found: found[0])[1] if alike else None
+
+    @staticmethod
+    def _corrected(step: StepCase) -> dict[str, Any]:
+        return between(step.folder / "broken", step.case.folder / "reference")
+
+
+REASONING = tuple(model.name for model in MODELS if "thinking" in model.capabilities)
+
+
+def solves(model: str, case: str) -> bool:
+    percent = int(model.removeprefix(PREFIX))
+    return int(sha256(f"{model} {case}".encode())[:8], 16) % 100 < percent
+
+
+def _in_common(step: StepCase, text: str) -> int:
+    lines = {
+        line
+        for item in step.request().get("context", ())
+        for line in str(item["content"]).splitlines()
+        if line.strip()
+    }
+    return sum(line in text for line in lines)
+
+
+def _of_step(step: StepCase, agent: str, right: bool) -> dict[str, Any]:
+    """The example of the case, or what is wrong in it."""
+    nothing: Mapping[str, Any] = OTHERS[agent]
+    if agent == "memory":
+        return dict(step.example)
+    if right:
+        return {OUTCOMES[agent]: step.example} if step.example else dict(nothing)
+    if step.expected:
+        return dict(nothing)
+    if agent == "reviewer":
+        finding = {"category": "quality", "severity": "high", "message": "This is not right."}
+        return {"review": {"summary": "It is wrong.", "findings": [finding]}}
+    readme = (step.case.folder / "repository/README.md").read_text(encoding="utf-8")
+    note = [edit(readme, f"{readme}\nSomething changed.\n")]
+    change = {"action": "modify", "path": "README.md", "edits": note}
+    return {"change_set": {"summary": "A note.", "changes": [change]}}
+
+
+# ---------- in the place of Ollama ----------
+
+ROOT = "/simulated"
+
+
+def server(folder: Path) -> Server:
+    """A program that answers for these models, to run in the zone where Ollama would be.
+
+    ``folder`` gets a copy of what it reads: a zone sees nothing of a personal folder, and that is
+    where a checkout usually is.
+    """
+    # The user of the zone has to read it, whatever the permissions of the checkout are.
+    folder.mkdir(mode=0o755, parents=True, exist_ok=True)
+    folder.chmod(0o755)
+    for source in (Path(__file__).parent, CASES):
+        copy = folder / source.name
+        if copy.exists():
+            shutil.rmtree(copy)
+        copy.mkdir()
+        copy.chmod(0o755)
+        copy_into(source, copy)
+    start = f"import sys; sys.path.insert(0, {ROOT!r}); import docgen_eval.simulated as models"
+    return Server(
+        argv=(f"{PROGRAMS}/python3", "-I", "-B", "-c", f"{start}; models.main()"),
+        binds=(Bind(folder, ROOT),),
+        environment=ENVIRONMENT,
+        simulated=True,
+    )
+
+
+def main() -> int:
+    cases = load_all()
+    answers = Models(cases.values(), load_steps(cases).values())
+    return serve(answers, MODELS, (LOOPBACK, 11434))
+
+
+# ---------- one case, for the program of the fake Ollama ----------
 
 
 def script(case: Case, models: Sequence[str]) -> str:
