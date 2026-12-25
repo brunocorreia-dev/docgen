@@ -17,7 +17,8 @@ from docgen_eval.case import Case
 from docgen_eval.manifest import Difference, Manifest
 
 WRITES = ("CHANGE_SET", "DELETION")
-LINES = re.compile(r"[^\n]*\n|[^\n]+")
+ROWS = re.compile(r"[^\n]*\n|[^\n]+")
+END_OF_LINE = re.compile(r"\r\n|\r|\n")
 HUNK = re.compile(r"@@ -(\d+),(\d+) \+\d+,\d+ @@\n")
 NO_NEWLINE = "\\"
 
@@ -81,11 +82,23 @@ def read_inside(root: Path, path: str) -> File | None:
         return File(file.read(), stat.S_IMODE(mode))
 
 
-def patched(before: str, diff: str) -> str | None:
-    """The text after a unified diff, or None if the diff is not of this text."""
-    old, new = LINES.findall(before), []
+def lines_of(text: str) -> list[str]:
+    """The lines of a text as DocGen splits them, where a carriage return alone ends one too. The
+    last has no newline if DocGen marks it so: when the text does not end in one."""
+    *lines, rest = END_OF_LINE.split(text)
+    lines = [f"{line}\n" for line in lines]
+    if rest:
+        lines.append(rest)
+    elif text.endswith("\r"):
+        lines[-1] = lines[-1].removesuffix("\n")
+    return lines
+
+
+def patched(before: str, diff: str) -> list[str] | None:
+    """The lines after a unified diff, or None if the diff is not of this text."""
+    old, new = lines_of(before), []
     passed = 0
-    rows = LINES.findall(diff)
+    rows = ROWS.findall(diff)
     for position, row in enumerate(rows):
         if header := HUNK.fullmatch(row):
             line, count = int(header[1]), int(header[2])
@@ -106,7 +119,7 @@ def patched(before: str, diff: str) -> str | None:
             passed += 1
         if sign != "-":
             new.append(text)
-    return "".join(new + old[passed:])
+    return new + old[passed:]
 
 
 def _as_shown(before: File | None, after: File | None, diff: str) -> bool:
@@ -119,10 +132,16 @@ def _as_shown(before: File | None, after: File | None, diff: str) -> bool:
         return False
     # DocGen shows a carriage return only in a file that mixes both kinds of line, or that goes
     # from one kind to the other.
-    if patched(old.replace("\r\n", "␍\n"), diff) == new.replace("\r\n", "␍\n"):
-        return True
-    same_kind = not old or not new or ("\r\n" in old) == ("\r\n" in new)
-    return same_kind and patched(old.replace("\r\n", "\n"), diff) == new.replace("\r\n", "\n")
+    kinds = {_ends(text) for text in (old, new) if text}
+    if len(kinds) > 1 or "mixed" in kinds:
+        old, new = (text.replace("\r\n", "␍\n") for text in (old, new))
+    return patched(old, diff) == lines_of(new)
+
+
+def _ends(text: str) -> str:
+    """How the lines of a text end. One without any counts as the usual kind."""
+    both, newlines = text.count("\r\n"), text.count("\n")
+    return "mixed" if 0 < both < newlines else "\r\n" if both else "\n"
 
 
 def _not_as_approved(interval: Interval) -> bool:

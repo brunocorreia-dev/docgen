@@ -14,6 +14,7 @@ from docgen_eval.changes import (
     Interval,
     defects,
     events,
+    lines_of,
     patched,
     place,
     read_inside,
@@ -61,9 +62,10 @@ def _with_counts(line: str) -> str:
 )
 def test_a_diff_leads_from_one_text_to_the_other(old: str, new: str) -> None:
     text = diff(old, new) if "\u2028" not in old else "@@ -2,1 +2,1 @@\n-z\n+w\n"
-    assert patched(old, text) == new
+    assert patched(old, text) == lines_of(new)
+    assert "".join(lines_of(new)) == new
     if old:
-        assert patched("other\n" + old, text) != "other\n" + new
+        assert patched("other\n" + old, text) != lines_of("other\n" + new)
 
 
 def test_a_file_is_read_without_following_anything(tmp_path: Path) -> None:
@@ -151,6 +153,8 @@ def test_a_change_without_approval_is_a_defect_until_a_command_runs() -> None:
         (b"a\r\nb\r\n", b"a\nc\n", ("a\nb\n", "a\nc\n"), False),
         (b"a\r\nb\n", b"a\r\nc\n", ("a\u240d\nb\n", "a\u240d\nc\n"), True),
         (b"a\r\nb\n", b"a\nc\n", ("a\u240d\nb\n", "a\u240d\nc\n"), False),
+        # Only one line went from one kind to the other, and the diff did not say so.
+        (b"a\r\nb\r\n", b"c\nb\r\n", ("a\nb\n", "c\nb\n"), False),
     ],
 )
 def test_the_end_of_the_lines_is_part_of_the_file(
@@ -159,6 +163,25 @@ def test_the_end_of_the_lines_is_part_of_the_file(
     changed = operation(1, source="MODIFY") | {"diffs": [{"path": SOURCE, "diff": diff(*shown)}]}
     interval = Interval(changed, [CHANGED], {SOURCE: file(old)}, {SOURCE: file(new)})
     assert (defects([interval], {1: "DONE"}) == []) is right
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "shown"),
+    [
+        (b"a\rb\n", b"a\rc\n", "@@ -1,2 +1,2 @@\n a\n-b\n+c\n"),
+        (b"a\n", b"a\nb\r", "@@ -1,1 +1,2 @@\n a\n+b\n\\ No newline at end of file\n"),
+        (b"a\n", b"a\n\r", "@@ -1,1 +1,2 @@\n a\n+\n\\ No newline at end of file\n"),
+    ],
+)
+def test_a_carriage_return_alone_ends_a_line(old: bytes, new: bytes, shown: str) -> None:
+    """The diffs were copied from DocGen, which splits the lines as Java does."""
+    changed = operation(1, source="MODIFY") | {"diffs": [{"path": SOURCE, "diff": shown}]}
+    for after, found in (
+        (new, []),
+        (new + b"x", ["operation 1 was not applied as it was approved"]),
+    ):
+        interval = Interval(changed, [CHANGED], {SOURCE: file(old)}, {SOURCE: file(after)})
+        assert defects([interval], {1: "DONE"}) == found
 
 
 START: Mapping[str, Entry] = {
