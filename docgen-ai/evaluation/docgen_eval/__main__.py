@@ -25,7 +25,7 @@ from docgen_eval.frozen import FROZEN, Frozen, FrozenError, close, summary
 from docgen_eval.inference import Server, installed
 from docgen_eval.journal import Journal, JournalError, private_folder
 from docgen_eval.judge import Judge
-from docgen_eval.phases import PHASES, Candidates, PhaseError
+from docgen_eval.phases import NOBODY, PHASES, Candidates, PhaseError
 from docgen_eval.product import Product, ProductError
 from docgen_eval.provider import NotLoadedError, ProviderError, RemoteModelError
 from docgen_eval.publishing import (
@@ -190,8 +190,10 @@ class Commands:
         with self._session() as session:
             phases = session.phases(candidates)
             self._run(phases.run(self.options.phase, session.run))
-            left = [key for key in phases.keys(self.options.phase) if not phases.ends([key])]
-        self.say(f"{self.options.phase} ended, with {len(left)} executions without a result")
+            keys = phases.keys(self.options.phase)
+            left = len(keys) - len(phases.ends(keys))
+        what = f"ended, with {left} executions without a result"
+        self.say(f"{self.options.phase} {what if keys else f'has nothing to run: {NOBODY}'}")
         return 0
 
     def judge(self) -> int:

@@ -4,6 +4,7 @@ import dataclasses
 import json
 import shutil
 import socket
+from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -16,10 +17,12 @@ from docgen_eval.evaluation import Key, Outcome
 from docgen_eval.execution import PROGRAMS_OF_CASES
 from docgen_eval.frozen import FrozenError, close
 from docgen_eval.journal import Journal
+from docgen_eval.phases import Candidates, PhaseError
 from docgen_eval.product import Product
 from docgen_eval.publishing import EXECUTIONS, FACTS
+from docgen_eval.report import Report
 from docgen_eval.session import LAST_PHASE, Session, SessionError, Setting
-from docgen_eval.simulated import server
+from docgen_eval.simulated import PREFIX, server
 from docgen_eval.steps import load_steps
 
 pytestmark = pytest.mark.zones
@@ -123,6 +126,29 @@ def test_no_real_model_runs_before_f0(
         with pytest.raises(FrozenError, match="F0 has to pass before a real model"):
             next(real.run([key]))
         assert not (setting.folder / EXECUTIONS).exists()
+
+
+def test_a_computer_without_room_for_any_small_model_has_its_page(ran: Ran, tmp_path: Path) -> None:
+    """F1 ends, what needs a reference does not begin, and the page says why (plan, 11.3)."""
+    candidates = Candidates(small=(f"{PREFIX}huge",), medium=(f"{PREFIX}100",))
+    with Session(dataclasses.replace(ran.setting, folder=tmp_path / "eval")) as session:
+        plan = session.phases(candidates)
+        states = Counter(outcome.state for _, outcome in plan.run("F1", session.run))
+        # The model that does not fit is tried twice in each case before that is a result.
+        assert states == {"concluded": 4, "interrupted": 2}
+        assert list(plan.run("F2", session.run)) == []
+        for phase in ("F3", "F4"):
+            with pytest.raises(PhaseError, match="no small model finishes a task"):
+                next(plan.run(phase, session.run))
+        executions = session.workplace.executions
+        page = Report(
+            *(executions, session.facts, session.evaluation, session.frozen, candidates)
+        ).page()
+    assert "| F1 | 4 de 4 | 0 |" in page
+    assert "| F3 | não se aplica | — |" in page
+    assert "Modelo de referência: **nenhum**." in page
+    assert f"| `{PREFIX}huge` | pequeno | 2 de 2 | 0 | não termina neste hardware: falta" in page
+    assert f"| `{PREFIX}100` | médio | 2 de 2 | 2 | terminou a F1 |" in page
 
 
 @pytest.fixture(scope="module")

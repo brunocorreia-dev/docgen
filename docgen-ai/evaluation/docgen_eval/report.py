@@ -16,7 +16,19 @@ from docgen_eval.configurations import Identity, Way, shortened, way_of
 from docgen_eval.evaluation import EvaluationError, Executions, Key
 from docgen_eval.facts import Facts
 from docgen_eval.frozen import Frozen, summary
-from docgen_eval.phases import PHASES, Candidates, PhaseError, Phases
+from docgen_eval.phases import (
+    PHASES,
+    TOO_SLOW,
+    Candidates,
+    Choice,
+    Chosen,
+    Nobody,
+    Phase,
+    Phases,
+    Undecided,
+    Waits,
+)
+from docgen_eval.provider import NOT_LOADED, OUT_OF_MEMORY
 from docgen_eval.rates import (
     by_case,
     conformity,
@@ -57,6 +69,11 @@ MEMORY = {
 WAYS: Mapping[Way | None, str] = {
     **{"cpu": "só CPU", "gpu": "GPU", "both": "CPU e GPU"},
     None: "sem carregar",
+}
+ELIMINATED = {
+    NOT_LOADED: "o modelo não carrega",
+    OUT_OF_MEMORY: "falta memória",
+    TOO_SLOW: "nenhuma execução terminou a tempo",
 }
 DIFFERENCE = ("Diferença", "Casos melhores", "Piores", "Iguais", "p")
 REASONING: Mapping[bool | None, str] = {
@@ -297,16 +314,29 @@ class Report:
         return [*text, _table(("Casos de um passo", *models), rows)] if rows else text
 
     def _phases(self) -> str:
-        """Where each phase is, with each DocGen. It is only for the phases with models."""
-        text: list[str] = []
+        """Where each phase is and what became of each model, with each DocGen. It is only for the
+        phases with models."""
+        phases: list[str] = []
+        models: list[str] = []
         measured = self._measured()
         docgens = _docgens(measured)
         for product, name in docgens.items():
-            text += [f"{name}:"] if len(docgens) > 1 else []
-            text += self._phases_of([c for c in measured if c.identity.product == product])
+            of = [c for c in measured if c.identity.product == product]
+            title = [f"{name}:"] if len(docgens) > 1 else []
+            if unclear := _unclear(of):
+                phases += title + [self._not_counted(same) for same in unclear]
+            else:
+                plan, called = self._plan(of), self._called(of)
+                phases += title + self._phases_of(plan, called)
+                models += title + self._models_of(plan, called)
         if len(docgens) > 1:
-            text.append("O tempo de uma fase é um só na avaliação, com todas as versões do DocGen.")
-        return "\n\n".join(("## Fases", *text)) if text else ""
+            phases.append(
+                "O tempo de uma fase é um só na avaliação, com todas as versões do DocGen."
+            )
+        parts = {"Fases": phases, "Situação dos modelos": models}
+        return "\n\n".join(
+            "\n\n".join((f"## {title}", *text)) for title, text in parts.items() if text
+        )
 
     def _measured(self) -> list[Configuration]:
         """The ones of the phases. Of a model that a person named, only what the person chose."""
@@ -323,23 +353,19 @@ class Report:
         models = {c.identity.model for c in kept}
         return [c for c in ran if c in kept or c.identity.model not in models]
 
-    def _phases_of(self, of: Sequence[Configuration]) -> list[str]:
-        """With one DocGen. A phase is of a single configuration of each model."""
-        if unclear := _unclear(of):
-            return [
-                f"As fases não foram contadas: {'; '.join(self._names[c] for c in same)}. São "
-                "configurações diferentes de um modelo, e uma fase só tem uma de cada. Diga qual "
-                "delas vale, com `report --configuration` e o começo do nome que está no alto da "
-                "página."
-                for same in unclear
-            ]
+    def _not_counted(self, same: Iterable[Configuration]) -> str:
+        """A phase is of a single configuration of each model."""
+        return (
+            f"As fases não foram contadas: {'; '.join(self._names[c] for c in same)}. São "
+            "configurações diferentes de um modelo, e uma fase só tem uma de cada. Diga qual "
+            "delas vale, com `report --configuration` e o começo do nome que está no alto da "
+            "página."
+        )
+
+    def _plan(self, of: Iterable[Configuration]) -> Phases:
+        """The phases of one DocGen."""
         names = {(c.identity.model, c.identity.controlled): c.recorded for c in of}
-        # The one of the product line, if there are both.
-        called = {
-            c.identity.model: self._names[c]
-            for c in sorted(of, key=lambda c: c.identity.controlled, reverse=True)
-        }
-        plan = Phases(
+        return Phases(
             evaluation=self._evaluation,
             executions=self._executions,
             frozen=self._frozen,
@@ -350,36 +376,91 @@ class Report:
             ),
             processor=self._facts.processor,
         )
+
+    def _called(self, of: Iterable[Configuration]) -> dict[str, str]:
+        """What the page calls each model: the one of the product line, if there are both."""
+        candidates = (*self._candidates.small, *self._candidates.medium)
+        lines = sorted(of, key=lambda c: c.identity.controlled, reverse=True)
+        return {
+            **{model: f"`{model}`" for model in candidates},
+            **{c.identity.model: self._names[c] for c in lines},
+        }
+
+    def _phases_of(self, plan: Phases, called: Mapping[str, str]) -> list[str]:
+        """With one DocGen."""
         rows: list[Row] = []
-        late = []
+        choice = plan.choice()
         for phase in PHASES:
-            try:
-                keys = plan.keys(phase)
-            except PhaseError:
-                rows.append((phase, NOTHING, NOTHING, NOTHING))
-                continue
-            done = f"{len(plan.ends(keys).keys() - self._not_valid.keys())} de {len(keys)}"
             hours = f"{_decimal(plan.hours(phase))} de {_decimal(plan.limit(phase))}"
+            if closed := _closed(phase, choice):
+                rows.append((phase, closed, NOTHING, hours))
+                continue
+            keys = plan.keys(phase)
+            done = f"{len(plan.ends(keys).keys() - self._not_valid.keys())} de {len(keys)}"
             rows.append((phase, done, len(plan.pending(phase)), hours))
-            late += [phase] if plan.out_of_time(phase) else []
         text = [_table(("Fase", "Com resultado", "Por rodar", "Horas"), rows)]
         text += [
             f"- **{phase} gastou o tempo que tem.** Nada mais começa até uma pessoa ver o motivo e "
             f"dar mais tempo com `extend {phase}`."
-            for phase in late
+            for phase in PHASES
+            if plan.out_of_time(phase)
         ]
-        out = {model: plan.eliminated(model) for model in self._models(plan)}
-        text += [
-            f"- {called.get(model, f'`{model}`')} não segue: {why}."
-            for model, why in out.items()
-            if why
+        out = {
+            model: plan.eliminated(model)
+            for model in (*plan.candidates.small, *plan.candidates.medium)
+        }
+        text += [f"- {called[model]} não segue: {why}." for model, why in out.items() if why]
+        return [
+            *text,
+            f"Modelo de referência: {_reference_is(choice, called, len(plan.pending('F1')))}",
         ]
-        if not plan.pending("F1") and not plan.pending("F2"):
-            text.append(f"Modelo de referência: {called[plan.reference()]}.")
+
+    def _models_of(self, plan: Phases, called: Mapping[str, str]) -> list[str]:
+        """What became of each model, with one DocGen. That it does not fit in the hardware, that
+        it gets nothing right and that it did not run yet are not the same."""
+        groups = {"pequeno": plan.candidates.small, "médio": plan.candidates.medium}
+        rows: list[Row] = [
+            (called[model], group, *self._standing(plan, model))
+            for group, models in groups.items()
+            for model in models
+        ]
+        known = {model for models in groups.values() for model in models}
+        rows += [
+            (called[model], "fora da lista", NOTHING, NOTHING, "não entra nas fases")
+            for model in called
+            if model not in known
+        ]
+        text = [_table(("Modelo", "Grupo", "Com resultado", "Certas", "Situação"), rows)]
+        if any(plan.eliminated(model) for model in known):
+            text.append(
+                "Não terminar **neste** hardware não diz nada de outro, nem de quantas tarefas o "
+                "modelo acertaria com mais memória ou mais tempo."
+            )
         return text
 
-    def _models(self, plan: Phases) -> list[str]:
-        return [*plan.candidates.small, *plan.candidates.medium]
+    def _standing(self, plan: Phases, model: str) -> Row:
+        """Of the triage: how many of its executions have a result, how many are right, and what
+        that makes of the model."""
+        keys = plan.triage(model)
+        ends = list(plan.ends(keys).values())
+        waiting, lost = len(plan.executions.pending(keys)), len(keys) - len(ends)
+        right = sum(end["success"] for end in ends)
+        if why := plan.eliminated(model):
+            where = {
+                _machine(self._facts.of(end)["machine"])
+                for end in ends
+                if why in (TOO_SLOW, end["failure"])
+            }
+            state = f"não termina neste hardware: {ELIMINATED[why]} ({'; '.join(sorted(where))})"
+        elif not ends:
+            state = "ainda não avaliado" if waiting else "sem resultado: as tentativas acabaram"
+        elif waiting:
+            state = f"avaliação parcial: {waiting} por rodar"
+        else:
+            state = "terminou a triagem" if model in plan.candidates.small else "terminou a F1"
+            state += "" if right else ", sem nenhuma tarefa certa"
+            state += f", com {_counted(lost, 'caso')} sem resultado" if lost else ""
+        return f"{len(ends)} de {len(keys)}", right if ends else NOTHING, state
 
     def _rates(self, title: str, of: Runs) -> str:
         if not of:
@@ -722,6 +803,57 @@ def _unclear(configurations: Sequence[Configuration]) -> list[list[Configuration
     return found
 
 
+def _closed(phase: Phase, choice: Choice) -> str | None:
+    """Why nothing of a phase can run now, if that is so. To wait for something and to never have
+    what to run are not the same."""
+    if phase == "F1" or (phase == "F2" and choice != Nobody()):
+        return None  # these do not need a reference
+    match choice:
+        case Chosen():
+            return None
+        case Waits(before):
+            return f"espera a {before}"
+        case Nobody():
+            return "não se aplica"
+        case Undecided():
+            return "espera o autor"
+
+
+def _reference_is(choice: Choice, called: Mapping[str, str], left: int) -> str:
+    """Which model it is or why there is none, which is a result too. ``left`` is what F1 still
+    has to run."""
+    match choice:
+        case Chosen(model):
+            return f"{called[model]}."
+        case Waits(phase):
+            return f"ainda não há. A {phase} não terminou."
+        case Nobody(()):
+            text = (
+                "**nenhum**. Todos os pequenos foram eliminados na F1, e as outras fases não têm o "
+                "que rodar. A referência é sempre um modelo pequeno (plano, 4), e como seguir sem "
+                "ela é decisão do autor."
+            )
+            still = f" A F1 ainda tem {_counted(left, 'execução', 'execuções')} por rodar."
+            return text + (still if left else "")
+        case Nobody(models):
+            return (
+                f"**nenhum**. Nenhum dos que seguiram tem um resultado: {_and(models, called)}. As "
+                "tentativas acabaram, e como seguir é decisão do autor."
+            )
+        case Undecided("video", models):
+            return (
+                f"**sem decisão**. Na triagem, a placa de vídeo só foi usada em parte dos casos de "
+                f"{_and(models, called)}, e esses resultados não se somam (plano, 9.1). Quem "
+                "decide é o autor."
+            )
+        case Undecided(_, models):
+            return (
+                f"**sem decisão**. {_and(models, called)} empataram em tarefas certas e em "
+                "conformidade e não têm um caso com tempo no mesmo processador, então nada "
+                "desempata. Quem decide é o autor."
+            )
+
+
 def _is_line_of_the_same(controlled: Group, product: Group) -> bool:
     """Whether what changes from one to the other is only the line."""
     mine, other = controlled.configuration.identity, product.configuration.identity
@@ -770,6 +902,15 @@ def _table(head: Sequence[str], rows: Iterable[Row]) -> str:
 
 def _listed(values: Iterable[str]) -> str:
     return ", ".join(sorted(set(values)))
+
+
+def _and(models: Sequence[str], called: Mapping[str, str]) -> str:
+    *others, last = (called[model] for model in models)
+    return f"{', '.join(others)} e {last}" if others else last
+
+
+def _counted(number: int, one: str, many: str | None = None) -> str:
+    return f"{number} {one if number == 1 else many or f'{one}s'}"
 
 
 def _decimal(value: float, places: int = 1) -> str:

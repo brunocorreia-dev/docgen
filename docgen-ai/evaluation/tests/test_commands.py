@@ -23,6 +23,9 @@ from docgen_eval.provider import OUT_OF_MEMORY, NotLoadedError
 from docgen_eval.publishing import EXECUTIONS, FACTS
 from docgen_eval.steps import AGENTS, StepCase, load_steps
 from docgen_eval.validation import Validation
+from test_configurations import about, whole
+from test_reference import lost
+from test_report import task
 
 type Run = Callable[..., tuple[int, str, str]]
 
@@ -73,6 +76,26 @@ def test_every_command_says_what_it_is_for(capsys: pytest.CaptureFixture[str]) -
         assert name in said
 
 
+def sessions(
+    folder: Path,
+    execute: Callable[[Key, Path], Outcome],
+    name: Callable[[str, bool], str] = lambda model, controlled: f"{model}@{controlled}",
+) -> Callable[[commands.Commands], Any]:
+    """The phases are the real ones, and what an execution gives is what the test says."""
+
+    @contextlib.contextmanager
+    def session(_: commands.Commands) -> Iterator[Any]:
+        with contextlib.closing(Workplace(folder)) as place:
+            yield SimpleNamespace(
+                phases=lambda candidates: phases.Phases(
+                    *("e1", place.executions, Frozen.load(), (), candidates), name
+                ),
+                run=lambda keys: place.run(keys, execute),
+            )
+
+    return session
+
+
 def test_a_phase_out_of_time_says_what_to_do_and_waits(
     run: Run, folder: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -85,18 +108,7 @@ def test_a_phase_out_of_time_says_what_to_do_and_waits(
         time.sleep(0.005)
         return CUT if len(began) == 1 else Outcome("concluded", (), {"success": True, **ENDED})
 
-    @contextlib.contextmanager
-    def session(_: commands.Commands) -> Iterator[Any]:
-        with contextlib.closing(Workplace(folder)) as place:
-            yield SimpleNamespace(
-                phases=lambda candidates: phases.Phases(
-                    *("e1", place.executions, Frozen.load(), (), candidates),
-                    lambda model, controlled: f"{model}@{controlled}",
-                ),
-                run=lambda keys: place.run(keys, execute),
-            )
-
-    monkeypatch.setattr(commands.Commands, "_session", session)
+    monkeypatch.setattr(commands.Commands, "_session", sessions(folder, execute))
     for _ in range(2):
         status, said, error = run("--simulated", "run", "F1")
         assert (status, len(began)) == (1, 1)
@@ -109,6 +121,42 @@ def test_a_phase_out_of_time_says_what_to_do_and_waits(
     assert "F1 ended, with 0 executions without a result" in said
     # The one that was interrupted ran again, and only after there was time for it.
     assert began == [began[0], *Executions(Journal(folder / EXECUTIONS)).concluded()]
+
+
+def test_the_page_says_why_no_model_goes_on(
+    run: Run, folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The whole way of a person whose computer has no room for any small model."""
+    began: list[Key] = []
+
+    def execute(key: Key, _: Path) -> Outcome:
+        began.append(key)
+        model = key.configuration.partition("@")[0]
+        end = lost() if model in commands.SIMULATED.small else task(True, 60)
+        said = Facts(Journal(folder / FACTS)).add(about(model))
+        return Outcome("concluded", (), {**end, "facts": said, "firstRequest": "same"})
+
+    monkeypatch.setattr(
+        *(commands.Commands, "_session"),
+        sessions(folder, execute, lambda model, line: whole(about(model, controlled=line))),
+    )
+    assert run("--simulated", "run", "F1")[0] == 0
+    status, page, error = run("--simulated", "report")
+    assert (status, error) == (0, "")
+    assert "| F1 | 10 de 10 | 0 |" in page
+    assert "Modelo de referência: **nenhum**." in page
+    assert page.count("| não termina neste hardware: falta memória (") == 3
+
+    status, said, error = run("--simulated", "run", "F2")
+    assert (status, error) == (0, "")
+    assert "F2 has nothing to run: no small model finishes a task in this hardware" in said
+    for phase in ("F3", "F4"):
+        assert run("--simulated", "run", phase) == (
+            *(1, ""),
+            "error: no small model finishes a task in this hardware\n",
+        )
+    assert len(began) == 10
+    assert run("--simulated", "report") == (0, page, "")
 
 
 def test_only_root_can_make_the_zones(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:

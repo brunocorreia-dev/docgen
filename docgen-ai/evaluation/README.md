@@ -114,10 +114,29 @@ e os grupos do relatório.
   uma pessoa: `report --configuration MODELO@DIGEST`, com o começo do nome que está no alto da página.
 - **O digest é conferido depois de cada execução.** Se o nome passou a ser de outro modelo, ela é inválida, e a
   avaliação para. A sessão seguinte trata o modelo novo como outra configuração.
-- **O modelo de referência** não sai de resultados que não se comparam. Um empate só é decidido pelo tempo de casos
-  que os empatados rodaram no mesmo processador. Se não houver nenhum, ou se a triagem de um modelo tiver parte na
-  placa de vídeo e parte não, a F3 não começa, e quem decide é o autor.
 - **Um registro antigo** tem nomes mais curtos e é lido pelos fatos. O que eles não dizem aparece como desconhecido.
+
+## O modelo de referência
+
+É o modelo pequeno com o melhor resultado na triagem, que são a F1 e a F2 (plano, seções 4 e 11.3). A F3 e a F4 são
+só dele e não começam sem ele. Não haver nenhum também é um resultado, e o relatório sai inteiro em todos os casos:
+
+| O relatório diz | Quando | F3 e F4 |
+|---|---|---|
+| O nome do modelo | A triagem terminou, mesmo que ninguém tenha acertado uma tarefa: 0% também é resultado | Podem rodar |
+| Ainda não há | A F1 ou a F2 não terminou, e o melhor até agora pode não ser o melhor no fim | Esperam essa fase |
+| Nenhum | Este hardware eliminou todos os pequenos na F1, ou os que seguiram gastaram as tentativas sem um resultado | Não se aplicam |
+| Sem decisão | Os melhores empataram sem um caso com tempo no mesmo processador, ou a triagem de um modelo rodou em parte na placa de vídeo e em parte não | Esperam o autor |
+
+- **Nenhuma referência é inventada.** Um modelo médio não entra no lugar de um pequeno, e um modelo sem nenhum
+  resultado não é o melhor de nada. Como seguir sem referência é decisão do autor: o plano não diz, e não há comando
+  para escolher uma.
+- **A tabela "Situação dos modelos" separa o que não é igual:** eliminado por este hardware, com o motivo e a
+  máquina; terminou sem nenhuma tarefa certa; avaliação parcial; ainda não avaliado; e sem resultado, com as
+  tentativas gastas.
+- **Sem nenhum modelo pequeno, a F2 não tem o que rodar,** e o `run F2` diz isso.
+- **Só a falta de referência é tratada assim.** Um registro que não confere ou um resultado incompleto continua
+  impedindo o relatório.
 
 ## Quando uma avaliação para
 

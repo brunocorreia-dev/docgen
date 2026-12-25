@@ -13,7 +13,7 @@ from pathlib import Path
 from statistics import median
 from typing import Any, Literal, Self, get_args
 
-from docgen_eval.configurations import way_of
+from docgen_eval.configurations import Way, way_of
 from docgen_eval.evaluation import EvaluationError, Executions, Key, Outcome
 from docgen_eval.frozen import Frozen
 from docgen_eval.provider import NOT_LOADED, OUT_OF_MEMORY
@@ -30,10 +30,45 @@ OVER = 1.5
 SMOKE = 2
 """Cases of F1, the first ones of the draw, so nobody chose them."""
 REPETITIONS = 3
+TRIAGE: tuple[Phase, ...] = ("F1", "F2")
+"""What has to end before anyone knows which model is the reference."""
+TOO_SLOW = "hardware: no execution ended in time"
+NOBODY = "no small model finishes a task in this hardware"
 
 
 class PhaseError(Exception):
     """The phase does not begin, or does not go on, until a person acts."""
+
+
+@dataclass(frozen=True)
+class Chosen:
+    model: str
+
+
+@dataclass(frozen=True)
+class Waits:
+    """The best model until now may not be the best one in the end."""
+
+    phase: Phase
+
+
+@dataclass(frozen=True)
+class Nobody:
+    """This hardware left no small model or, if it left these, none of them has a result."""
+
+    unmeasured: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Undecided:
+    """No rule of the plan says which of the models is the best, so the author has to."""
+
+    why: Literal["video", "processors"]
+    models: tuple[str, ...]
+
+
+type Choice = Chosen | Waits | Nobody | Undecided
+"""What the triage says of the model of reference. That there is none is a result as well."""
 
 
 @dataclass(frozen=True)
@@ -109,46 +144,71 @@ class Phases:
             if any(end["failure"] == reason for end in ends):
                 return reason
         if len(ends) == len(keys) and all(end["ended"] == "time" for end in ends):
-            return "hardware: no execution ended in time"
+            return TOO_SLOW
         return None
 
     def survivors(self) -> list[str]:
         return [model for model in self.candidates.small if self.eliminated(model) is None]
 
-    def reference(self) -> str:
-        """The small model with the most right tasks in the triage, then with the best conformity,
-        and then the one that took less time."""
+    def triage(self, model: str) -> list[Key]:
+        """What a model runs before the reference is chosen. Only the small ones that this
+        hardware did not eliminate go on after F1."""
+        goes_on = model in self.survivors()
+        return self._baseline(self.frozen.development if goes_on else self.smoke, [model])
+
+    def choice(self) -> Choice:
+        """The small model with the best result in the triage (plan, 4): the one with the most
+        right tasks, then with the best conformity, and then the one that took less time (11.3)."""
         survivors = self.survivors()
         if not survivors:
-            raise PhaseError("no small model finishes a task in this hardware")
-        merits = {model: self._merit(model) for model in survivors}
-        best = [model for model in survivors if merits[model] == max(merits.values())]
-        return best[0] if len(best) == 1 else self._fastest(best)
+            return Nobody()
+        for phase in TRIAGE:
+            if self.pending(phase):
+                return Waits(phase)
+        found = {model: self._results(model) for model in survivors}
+        measured = {model: ends for model, ends in found.items() if ends}
+        if not measured:
+            return Nobody(tuple(survivors))
+        if mixed := [model for model, ends in measured.items() if len(_ways(ends)) > 1]:
+            return Undecided("video", tuple(mixed))
+        merits = {model: _merit(ends) for model, ends in measured.items()}
+        best = [model for model, merit in merits.items() if merit == max(merits.values())]
+        return Chosen(best[0]) if len(best) == 1 else self._fastest(best)
 
-    def _triage(self, model: str) -> dict[str, Mapping[str, Any]]:
-        """The results of a model in the first repetition, by case."""
-        found = self.ends(self._baseline(self.frozen.development, [model]))
-        ends = {key.case: end for key, end in found.items()}
-        if len({way_of(end) for end in ends.values()} - {None}) > 1:
-            raise PhaseError(
-                f"{model} was in the memory of the video card in some cases of the triage and not "
-                "in others. These are separate results, so nothing says how it did"
-            )
-        return ends
+    def reference(self) -> str:
+        """The model of the last two phases. Without one, they do not begin."""
+        match self.choice():
+            case Chosen(model):
+                return model
+            case Waits(phase):
+                raise PhaseError(f"{phase} did not end, so nobody knows which is the reference")
+            case Nobody(()):
+                raise PhaseError(NOBODY)
+            case Nobody(models):
+                found = " or ".join(models)
+                raise PhaseError(f"no result of {found}, so nothing says which is the reference")
+            case Undecided("video", (model, *_)):
+                raise PhaseError(
+                    f"{model} was in the memory of the video card in some cases of the triage and "
+                    "not in others. These are separate results, so nothing says how it did"
+                )
+            case Undecided(_, models):
+                raise PhaseError(
+                    f"{' and '.join(models)} did equally well and never had a case in the same "
+                    "processor, so nothing says which one is the reference"
+                )
 
-    def _merit(self, model: str) -> tuple[int, Fraction]:
-        ends = self._triage(model)
-        follows = conformity({case: [end] for case, end in ends.items()})
-        right = sum(end["success"] for end in ends.values())
-        return right, Fraction(-1) if follows is None else follows
+    def _results(self, model: str) -> dict[str, Mapping[str, Any]]:
+        """The ones of the triage, by case."""
+        return {key.case: end for key, end in self.ends(self.triage(model)).items()}
 
-    def _fastest(self, models: Sequence[str]) -> str:
+    def _fastest(self, models: Sequence[str]) -> Choice:
         """By the cases that all of them ran in the same processor, because the time of one does
         not hold for another (plan, 9.1). If the times are the same, the first in the list."""
         timed = [
             {
                 case: (self.processor(end), end["seconds"]["total"])
-                for case, end in self._triage(model).items()
+                for case, end in self._results(model).items()
                 if "seconds" in end
             }
             for model in models
@@ -160,12 +220,9 @@ class Phases:
         ]
         if not alike:
             # A result is not made again to have another time (plan, 6.4).
-            raise PhaseError(
-                f"{' and '.join(models)} did equally well and never had a case in the same "
-                "processor, so nothing says which one is the reference"
-            )
+            return Undecided("processors", tuple(models))
         middle = [median(found[case][1] for case in alike) for found in timed]
-        return models[middle.index(min(middle))]
+        return Chosen(models[middle.index(min(middle))])
 
     def pending(self, phase: Phase) -> list[Key]:
         return self.executions.pending(self.keys(phase))
@@ -203,7 +260,9 @@ class Phases:
     def out_of_time(self, phase: Phase) -> bool:
         """Whether the phase passed its limit, or reached it with something left to run."""
         left = self._left(phase)
-        return left < timedelta() or (not left and bool(self.pending(phase)))
+        # Without a reference, the last two have nothing that could run.
+        known = phase in TRIAGE or isinstance(self.choice(), Chosen)
+        return left < timedelta() or (not left and known and bool(self.pending(phase)))
 
     def _check(self, phase: Phase) -> None:
         """Raises if a person has to act before anything else begins (plan, 11.3). What stopped the
@@ -237,3 +296,14 @@ class Phases:
             for ran in execute([key]):
                 yield ran
                 self._check(phase)
+
+
+def _ways(ends: Mapping[str, Mapping[str, Any]]) -> set[Way]:
+    """Where Ollama put the model, in all of these results."""
+    return {way for way in map(way_of, ends.values()) if way}
+
+
+def _merit(ends: Mapping[str, Mapping[str, Any]]) -> tuple[int, Fraction]:
+    follows = conformity({case: [end] for case, end in ends.items()})
+    right = sum(end["success"] for end in ends.values())
+    return right, Fraction(-1) if follows is None else follows
