@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, Self
 
-from docgen_eval.manifest import Difference, digest, scan, tree_sha256
+from docgen_eval.manifest import Difference, committed, digest, tree_sha256
 
 CASES = Path(__file__).resolve().parents[1] / "cases"
 TASKS = CASES / "tasks"
@@ -100,7 +100,7 @@ class Case:
         except (OSError, tomllib.TOMLDecodeError) as error:
             raise CaseError(f"{folder.name}: {error}") from error
         try:
-            tree = scan(folder)
+            tree = committed(folder)
             asked = {name: value for name, value in data.items() if name not in JUDGED_BY}
             repository = tree_sha256({k: v for k, v in tree.items() if k.startswith("repository")})
             files = data.pop("files", {})

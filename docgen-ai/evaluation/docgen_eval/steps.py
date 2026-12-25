@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, Literal, Self
 
 from docgen_eval.case import CASES, Case, CaseError, copy_into
-from docgen_eval.manifest import digest, scan, tree_sha256
+from docgen_eval.manifest import committed, digest, tree_sha256
 
 STEPS = CASES / "steps"
 AGENTS = {
@@ -69,11 +69,11 @@ class StepCase:
             data = tomllib.loads((folder / "step.toml").read_text(encoding="utf-8"))
             name = data.pop("case")
             case = cases[name] if name in cases else Case.load(CASES / "material" / name)
-            tree, applied = scan(folder), data.pop("applied", None)
+            tree, applied = committed(folder), data.pop("applied", None)
             solved = applied is not None and applied != "broken"
             there = {
                 "case": case.asked_sha256,
-                "applied": tree_sha256(scan(case.folder / applied)) if solved else None,
+                "applied": tree_sha256(committed(case.folder / applied)) if solved else None,
             }
             step = cls(
                 id=folder.name,

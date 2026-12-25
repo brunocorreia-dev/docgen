@@ -6,8 +6,10 @@ from collections import Counter
 from pathlib import Path
 
 import pytest
+from docgen_eval.case import CASES as FOLDER
 from docgen_eval.case import TASKS, Case, load_all
 from docgen_eval.frozen import RESERVED, Frozen, FrozenError, draw, summary
+from docgen_eval.steps import load_steps
 
 CASES = load_all()
 STEPS = {"planner-one": "1" * 64, "memory-two": "2" * 64}
@@ -61,6 +63,25 @@ def test_what_changed_after_the_list_was_closed_does_not_run(
     for steps in ({**STEPS, "memory-two": "3" * 64}, {"planner-one": "1" * 64}):
         assert frozen.problems(CASES, steps) == ["memory-two: not the step that was closed"]
     assert frozen.problems(CASES, {**STEPS, "new": "4" * 64})
+
+
+def test_the_list_is_good_in_the_checkout_of_another_machine(tmp_path: Path) -> None:
+    """Git only keeps whether a file runs. The other permissions come from the umask."""
+    closed = Frozen.load()
+    for number, (of_folders, of_files) in enumerate(((0o775, 0o664), (0o700, 0o600))):
+        copy = shutil.copytree(FOLDER, tmp_path / str(number))
+        for path in copy.rglob("*"):
+            path.chmod(of_folders if path.is_dir() else of_files)
+        cases = load_all(copy / "tasks")
+        steps = {name: step.sha256 for name, step in load_steps(cases, copy / "steps").items()}
+        assert closed.problems(cases, steps) == []
+        assert {name: case.asked_sha256 for name, case in cases.items()} == {
+            name: case.asked_sha256 for name, case in CASES.items()
+        }
+    (copy / "tasks/py-validation/repository/README.md").chmod(0o700)
+    assert closed.problems(load_all(copy / "tasks"), steps) == [
+        "py-validation: not the case that was closed"
+    ]
 
 
 def test_the_checks_of_a_case_may_be_corrected(frozen: Frozen, tmp_path: Path) -> None:

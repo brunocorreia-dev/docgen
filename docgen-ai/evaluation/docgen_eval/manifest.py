@@ -11,7 +11,7 @@ import json
 import os
 import stat
 from collections.abc import Iterator, Mapping
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any, Literal
 
@@ -141,6 +141,18 @@ def _stored(descriptor: int, size: int) -> Iterator[int]:
         end = os.lseek(descriptor, place, os.SEEK_HOLE)
         yield from range(place - place % BLOCK, min(end, size), BLOCK)
         place = end + -end % BLOCK
+
+
+def committed(root: Path) -> dict[str, Entry]:
+    """A folder of this repository, as Git has it: of a file it only keeps whether it runs. The
+    other permissions are the ones that the machine gave to its checkout."""
+    return {path: replace(entry, mode=_kept(entry)) for path, entry in scan(root).items()}
+
+
+def _kept(entry: Entry) -> int:
+    if entry.kind == "link":
+        return 0o777
+    return 0o755 if entry.kind == "folder" or entry.mode & stat.S_IXUSR else 0o644
 
 
 def tree_sha256(manifest: Manifest) -> str:
