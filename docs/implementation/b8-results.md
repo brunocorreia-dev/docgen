@@ -153,8 +153,10 @@ revisão deve conferir se são as certas.
 - **Sorteio:** dentro de cada grupo, com a semente `5127c68d…d27064`, que é o hash dos 12 casos. Qualquer pessoa
   pode repeti-lo com `draw`.
 - **Ainda é provisório.** Quem escreveu o avaliador também escreveu os 12 casos, então a reserva é mais fraca do
-  que a recomendada na decisão 8. Antes da F1, o autor pode escrever os quatro ou sortear de novo com uma semente
-  dele (`draw --again --seed …`).
+  que a recomendada na decisão 8. Antes da F1, o autor escolhe:
+  - **sortear de novo** com uma semente dele (`draw --again --seed …`). A F0 continua valendo;
+  - **escrever os quatro.** Casos novos pedem outra F0. E, se o conteúdo ficar com ele até o fim da B8.2, como o
+    plano prevê, o avaliador precisa mudar antes: hoje ele recusa um caso que está na lista e não no repositório.
 - **O nome dos quatro está em `cases/frozen.json`,** porque o avaliador precisa dele para recusá-los. Os comandos e
   o relatório só mostram quantos são e de que grupo.
 
