@@ -1,0 +1,94 @@
+"""What leaves the folder of the evaluator, and how another machine goes on (plan, 6.4 and 10.6)."""
+
+import stat
+import tarfile
+from pathlib import Path
+
+import pytest
+from docgen_eval.evaluation import Executions, Key, Outcome, Workplace
+from docgen_eval.journal import Journal
+from docgen_eval.publishing import (
+    CHECKOUT,
+    EXECUTIONS,
+    PublishingError,
+    go_on,
+    pack,
+    publish,
+)
+
+KEYS = [Key("e1", "baseline", "a model", case, 1) for case in ("one", "two", "three")]
+
+
+def work(folder: Path, keys: list[Key], result: str = "done") -> list[Key]:
+    """Runs what has no result yet, in the folder of an evaluator."""
+
+    def execute(key: Key, private: Path) -> Outcome:
+        (private / "answer.txt").write_text("what the model answered")
+        return Outcome("concluded", (), {"text": result})
+
+    place = Workplace(folder)
+    try:
+        return [key for key, _ in place.run(keys, execute)]
+    finally:
+        place.close()
+
+
+def test_another_machine_goes_on_from_what_was_published(tmp_path: Path) -> None:
+    results = tmp_path / "results"
+    assert not go_on(tmp_path / "first", results)
+    assert work(tmp_path / "first", KEYS[:2]) == KEYS[:2]
+    publish(tmp_path / "first", results)
+
+    # Nothing of the first machine is there but the records.
+    assert go_on(tmp_path / "second", results)
+    assert work(tmp_path / "second", KEYS) == KEYS[2:]
+    publish(tmp_path / "second", results)
+    assert Executions(Journal(results / EXECUTIONS)).concluded().keys() == set(KEYS)
+    # The first one would now begin again what the second one did.
+    with pytest.raises(PublishingError, match="lines that this folder does not"):
+        go_on(tmp_path / "first", results)
+    with pytest.raises(PublishingError, match="lines that are not here"):
+        publish(tmp_path / "first", results)
+
+
+def test_another_f0_takes_the_place_of_the_one_before(tmp_path: Path) -> None:
+    published = tmp_path / "f0"
+    work(tmp_path / "one", KEYS)
+    work(tmp_path / "another", KEYS[:1])
+    publish(tmp_path / "one", published)
+    with pytest.raises(PublishingError, match="lines that are not here"):
+        publish(tmp_path / "another", published)
+    publish(tmp_path / "another", published, instead=True)
+    assert Executions(Journal(published / EXECUTIONS)).concluded().keys() == set(KEYS[:1])
+
+
+def test_a_folder_with_its_own_record_keeps_it(tmp_path: Path) -> None:
+    results = tmp_path / "results"
+    work(tmp_path / "one", KEYS[:1])
+    publish(tmp_path / "one", results)
+    work(tmp_path / "one", KEYS)
+    assert not go_on(tmp_path / "one", results)
+    assert work(tmp_path / "one", KEYS) == []
+
+
+def test_a_record_with_a_folder_of_this_machine_is_not_published(tmp_path: Path) -> None:
+    folder = tmp_path / "eval"
+    work(folder, KEYS[:1], result=f"failed in {folder}/attempts")
+    with pytest.raises(PublishingError, match="name of a folder"):
+        publish(folder, tmp_path / "results")
+    assert not (tmp_path / "results").exists()
+
+
+def test_the_private_part_goes_to_the_author_and_not_to_the_repository(tmp_path: Path) -> None:
+    folder, file = tmp_path / "eval", tmp_path / "private.tar.gz"
+    work(folder, KEYS[:1])
+    pack(folder, file)
+    assert stat.S_IMODE(file.stat().st_mode) == 0o600
+    with tarfile.open(file) as archive:
+        entries = archive.getmembers()
+    assert any(entry.name.endswith("/answer.txt") for entry in entries)
+    assert {(entry.uname, entry.gname) for entry in entries} == {("", "")}
+    with pytest.raises(FileExistsError):
+        pack(folder, file)
+    with pytest.raises(PublishingError, match="not for the repository"):
+        pack(folder, CHECKOUT / "private.tar.gz")

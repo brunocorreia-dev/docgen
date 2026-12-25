@@ -13,6 +13,7 @@ from docgen_eval.cgroups import Limits
 from docgen_eval.execution import GIB, PROGRAMS_OF_CASES, Bounds, Conditions
 from docgen_eval.fake_ollama import FakeAnswer, FakeModel, FakeOllama
 from docgen_eval.product import IMAGE, Product
+from docgen_eval.publishing import CHECKOUT
 from docgen_eval.relay import Relay, RelaySettings
 from docgen_eval.zone import (
     HOME,
@@ -189,7 +190,6 @@ def spec(machine: Machine, area: Area) -> ZoneSpec:
 
 # ---------- the whole product ----------
 
-CHECKOUT = Path(__file__).resolve().parents[3]
 OTHER_MODEL = "other:2b"
 # Another range of users than the one of the zones above.
 PRODUCT_UID = 64000 + os.getpid() % 1000

@@ -1,0 +1,71 @@
+"""When F0 passed: no real model runs before that (plan, sections 5.2 and 11.4)."""
+
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from docgen_eval import f0
+from docgen_eval.evaluation import Key, Outcome, Workplace
+
+CASES = ("one", "two")
+STEPS: Any = {"plan-one": SimpleNamespace(agent="planner"), "note": SimpleNamespace(agent="memory")}
+NAMES = (*CASES, *STEPS)
+
+
+def record(folder: Path, names: tuple[str, ...] = NAMES, **changed: Any) -> Path:
+    """An F0 as it should be, but for what is ``changed`` in the results of the first case, of the
+    model that is named."""
+    place = Workplace(folder)
+
+    def execute(key: Key, _: Path) -> Outcome:
+        model = "knows" if key.configuration.startswith(f"{f0.KNOWS}@") else "mistakes"
+        success = None if key.case == "note" else model == "knows"
+        end = {"success": success, "firstRequest": f"of {key.case}", "leaked": []}
+        if key.case == "one":
+            end |= changed.get(model, {})
+        return Outcome("concluded", (), end)
+
+    models = [f"{model}@0123456789ab observed a product" for model in (f0.KNOWS, f0.MISTAKES)]
+    keys = [Key("e1", "smoke", model, name, 1) for name in names for model in models]
+    assert len(list(place.run(keys, execute))) == len(keys)
+    place.close()
+    return folder
+
+
+def test_the_whole_of_it_has_to_be_as_it_should(tmp_path: Path) -> None:
+    folder = record(tmp_path / "f0")
+    assert f0.passed("e1", CASES, STEPS, folder)
+    # Another evaluator, or other cases, have an F0 of their own.
+    assert not f0.passed("e2", CASES, STEPS, folder)
+    assert not f0.passed("e1", (*CASES, "three"), STEPS, folder)
+    assert not f0.passed("e1", CASES, STEPS, tmp_path / "nothing")
+    assert not f0.passed("e1", CASES, STEPS, record(tmp_path / "less", NAMES[:-1]))
+
+
+@pytest.mark.parametrize(
+    ("changed", "problem"),
+    [
+        ({"knows": {"success": False}}, "the right answer was not accepted"),
+        ({"mistakes": {"success": True}}, "the mistake was accepted"),
+        ({"mistakes": {"firstRequest": "of another"}}, "the first request was not the same"),
+        ({"knows": {"leaked": ["a token"]}}, "a secret of the case reached the model"),
+    ],
+)
+def test_one_case_that_is_not_right_is_enough(
+    tmp_path: Path, changed: dict[str, Any], problem: str
+) -> None:
+    folder = record(tmp_path / "f0", **changed)
+    assert not f0.passed("e1", CASES, STEPS, folder)
+    executions = f0.Executions(f0.Journal(folder / f0.EXECUTIONS))
+    found = {one.case: one.problems for one in f0.tried(executions, "e1", NAMES, STEPS)}
+    assert found == {"one": (problem,), "two": (), "plan-one": (), "note": ()}
+
+
+def test_nobody_but_a_person_says_that_a_note_is_right() -> None:
+    end = {"success": True, "firstRequest": "the same", "leaked": []}
+    assert f0.problems(end, {**end, "success": False}) == []
+    assert f0.problems(end, end, waits=True) == [
+        "the right answer was not accepted",
+        "the mistake was accepted",
+    ]

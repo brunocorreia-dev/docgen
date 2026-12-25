@@ -45,8 +45,12 @@ Set = Literal["smoke", "baseline", "controlled", "experiment", "final", "classif
 ENDED = "ended"
 """The file that says, in the folder of an attempt, that its end is in the record."""
 
-# Code that only shows results, or that only the tests use, does not make another evaluation.
-OUTSIDE_THE_IDENTITY = ("report.py", "fake_ollama.py", "simulated.py")
+# Code that only shows or keeps results, that takes no part in an execution or that only the
+# simulated provider uses does not make another evaluation.
+OUTSIDE_THE_IDENTITY = (
+    *("__main__.py", "f0.py", "report.py", "publishing.py", "recorder.py", "recording.py"),
+    *("fake_ollama.py", "simulated.py"),
+)
 SOURCES = (".py", ".java", ".mjs")
 
 
