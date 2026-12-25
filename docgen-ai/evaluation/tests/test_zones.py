@@ -119,6 +119,22 @@ for _ in range(20): os.wait()
     assert zone.usage.peak_memory <= spec.limits.memory
 
 
+def test_many_programs_that_end_at_once_do_not_freeze_the_zone(
+    spec: ZoneSpec, capfd: pytest.CaptureFixture[str]
+) -> None:
+    """Linux tells the first process of the zone about each one, faster than it can listen."""
+    with Zone(spec) as zone:
+        keepers = zone.processes()
+        for _ in range(20):
+            end = time.monotonic() + 0.05
+            while time.monotonic() < end:
+                for pid in keepers:
+                    os.kill(pid, signal.SIGCHLD)
+            assert zone.run(["/bin/true"], timeout=5).code == 0
+    # Python can freeze while it reports a signal that it had no room to note, but not every time.
+    assert capfd.readouterr().err == ""
+
+
 def test_what_is_written_stays_after_the_zone(spec: ZoneSpec, area: Area) -> None:
     with Zone(spec) as zone:
         python(zone, f"open('{TEMPORARY}/answer', 'w').write('42')")

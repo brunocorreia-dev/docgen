@@ -152,6 +152,10 @@ class Init:
     async def run(self, forwards: list[dict[str, str]]) -> None:
         loop = asyncio.get_running_loop()
         loop.add_signal_handler(signal.SIGCHLD, self._reap)
+        # When hundreds of programs end at once, the channel that wakes the loop gets full. Python
+        # would report that from inside of the signal handler, which can freeze this process. There
+        # is nothing to report: a full channel wakes the loop too, and _reap waits for everyone.
+        signal.set_wakeup_fd(signal.set_wakeup_fd(-1), warn_on_full_buffer=False)
         loop.add_reader(self._control.fileno(), self._message)
         for forward in forwards:
             await _listen(forward["listen"], forward["to"])
