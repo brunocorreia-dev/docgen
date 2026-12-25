@@ -36,6 +36,7 @@ import {
 import { useProjects } from '@/hooks/useProjects';
 import { formatBytes, formatShortTimestamp } from '@/lib/format';
 import { isApiError } from '@/services/api/errors';
+import { ProjectAnalysesSection } from './ProjectAnalysesSection';
 
 /**
  * Project Architecture view (/architecture).
@@ -281,6 +282,9 @@ export function ArchitecturePage() {
           </span>
         </div>
       )}
+
+      {/* Server-initiated AI Architectural Analyses (OpenAPI 0.7.0-draft) */}
+      <ProjectAnalysesSection projectId={selectedProjectId} />
 
       {!isAnalyzed ? (
         <EmptyState

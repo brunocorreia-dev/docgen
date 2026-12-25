@@ -1619,5 +1619,595 @@ describe('OpenAPI 0.1.1-draft contract compliance', () => {
       ).rejects.toMatchObject({ kind: 'NOT_FOUND', status: 404 });
     });
   });
+
+  describe('OpenAPI 0.7.0-draft Stage 10 contract coverage (execute, replan, debug, executions/log, commands, analyses)', () => {
+    const projectId = '3f0c1f8e-2d4b-4c55-9a43-7f0b8f1d2a10';
+    const taskId = '9b2e4c11-5d0a-4f7e-8a3b-1c2d3e4f5a6b';
+    const executionId = 'e1112222-3333-4444-8555-666677778888';
+    const analysisId = 'a1112222-3333-4444-8555-666677778888';
+
+    const rawExecution = {
+      id: executionId,
+      taskId,
+      number: 2,
+      planVersion: 3,
+      state: 'SUCCEEDED',
+      startedAt: '2026-12-24T12:00:00Z',
+      finishedAt: '2026-12-24T12:02:15Z',
+      steps: [
+        {
+          index: 1,
+          origin: 'PLAN',
+          title: 'Add JWT verifier filter',
+          description: 'Introduce stateless token verification filter',
+          files: ['src/SecurityConfig.java', 'src/JwtFilter.java'],
+          state: 'SUCCEEDED',
+          startedAt: '2026-12-24T12:00:01Z',
+          finishedAt: '2026-12-24T12:00:45Z',
+          summary: 'Applied filter and config changes',
+        },
+        {
+          index: 2,
+          origin: 'DOCUMENTATION',
+          title: 'Document JWT header requirements',
+          description: null,
+          files: ['docs/auth.md'],
+          state: 'SUCCEEDED',
+          startedAt: '2026-12-24T12:00:46Z',
+          finishedAt: '2026-12-24T12:01:10Z',
+          summary: 'Updated auth documentation',
+        },
+        {
+          index: 3,
+          origin: 'CORRECTION',
+          title: 'Fix expired token test fixture',
+          description: 'Add exp claim to test JWTs',
+          files: ['src/test/JwtFilterTest.java'],
+          state: 'SUCCEEDED',
+          startedAt: '2026-12-24T12:01:12Z',
+          finishedAt: '2026-12-24T12:02:10Z',
+          summary: 'Verification suite passed',
+        },
+      ],
+    };
+
+    const rawTask = {
+      id: taskId,
+      projectId,
+      request: 'Implement JWT authentication',
+      state: 'PLANNING',
+      pendingApproval: null,
+      progress: { completedSteps: 0, totalSteps: 3, currentStep: null },
+      failure: null,
+      createdAt: '2026-12-24T11:50:00Z',
+      updatedAt: '2026-12-24T12:05:00Z',
+    };
+
+    it('supports executeTask (201 + 409 WRITE_NOT_ALLOWED), replanTask (200), and debugTask (200)', async () => {
+      let executeAttempt = 0;
+      const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        const method = init?.method ?? 'GET';
+
+        if (method === 'POST' && url === `/api/v1/tasks/${taskId}/execute`) {
+          executeAttempt += 1;
+          expect(init?.body).toBeUndefined();
+          if (executeAttempt === 1) {
+            return new Response(
+              JSON.stringify({
+                type: 'https://docgen.local/problems/write-not-allowed',
+                title: 'Conflict',
+                status: 409,
+                detail: 'Repository writes are disabled for this project.',
+                code: 'WRITE_NOT_ALLOWED',
+              }),
+              { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
+            );
+          }
+          return jsonResponse(rawExecution, 201);
+        }
+        if (method === 'POST' && url === `/api/v1/tasks/${taskId}/replan`) {
+          expect(init?.body).toBeUndefined();
+          return jsonResponse({ ...rawTask, state: 'PLANNING' }, 200);
+        }
+        if (method === 'POST' && url === `/api/v1/tasks/${taskId}/debug`) {
+          expect(init?.body).toBeUndefined();
+          return jsonResponse({ ...rawTask, state: 'EXECUTING' }, 200);
+        }
+        throw new Error(`Unexpected request: ${method} ${url}`);
+      });
+
+      const client = createDocGenClient(
+        { baseUrl: '', dataMode: 'live', requestTimeoutMs: 5_000 },
+        fetchMock,
+      );
+
+      await expect(client.executeTask(taskId)).rejects.toMatchObject({
+        kind: 'CONFLICT',
+        status: 409,
+        code: 'WRITE_NOT_ALLOWED',
+      });
+
+      const execRes = await client.executeTask(taskId);
+      expect(execRes.data.id).toBe(executionId);
+      expect(execRes.data.number).toBe(2);
+      expect(execRes.data.planVersion).toBe(3);
+      expect(execRes.data.steps.map((s) => s.origin)).toEqual([
+        'PLAN',
+        'DOCUMENTATION',
+        'CORRECTION',
+      ]);
+
+      const replanRes = await client.replanTask(taskId);
+      expect(replanRes.data.status).toBe('PLANNING');
+
+      const debugRes = await client.debugTask(taskId);
+      expect(debugRes.data.status).toBe('EXECUTING');
+    });
+
+    it('migrates executions list and detail to per-task /tasks/{id}/executions, /executions/{id}, and /log?after= cursor', async () => {
+      const requestedUrls: string[] = [];
+      const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        const method = init?.method ?? 'GET';
+        requestedUrls.push(`${method} ${url}`);
+
+        if (method === 'GET' && url === '/api/v1/tasks') {
+          return jsonResponse({ items: [rawTask], nextCursor: null });
+        }
+        if (method === 'GET' && url === `/api/v1/tasks/${taskId}/executions`) {
+          return jsonResponse([rawExecution]);
+        }
+        if (method === 'GET' && url === `/api/v1/executions/${executionId}`) {
+          return jsonResponse(rawExecution);
+        }
+        if (method === 'GET' && url === `/api/v1/executions/${executionId}/log?limit=500`) {
+          return jsonResponse([
+            {
+              sequence: 1,
+              level: 'INFO',
+              message: 'Execution #2 started for Plan v3',
+              at: '2026-12-24T12:00:00Z',
+            },
+            {
+              sequence: 2,
+              level: 'WARN',
+              message: 'Retrying verification check',
+              at: '2026-12-24T12:01:00Z',
+            },
+          ]);
+        }
+        if (method === 'GET' && url === `/api/v1/executions/${executionId}/log?after=2&limit=200`) {
+          return jsonResponse([
+            {
+              sequence: 3,
+              level: 'INFO',
+              message: 'Verification command exited 0',
+              at: '2026-12-24T12:02:10Z',
+            },
+          ]);
+        }
+        if (method === 'GET' && url === `/api/v1/tasks/${taskId}`) {
+          return jsonResponse(rawTask);
+        }
+        throw new Error(`Unexpected request: ${method} ${url}`);
+      });
+
+      const client = createDocGenClient(
+        { baseUrl: '', dataMode: 'live', requestTimeoutMs: 5_000 },
+        fetchMock,
+      );
+
+      const listRes = await client.listExecutions();
+      expect(listRes.data).toHaveLength(1);
+      expect(listRes.data[0]?.number).toBe(2);
+      expect(listRes.data[0]?.planVersion).toBe(3);
+      expect(requestedUrls).not.toContain('GET /api/v1/executions');
+
+      const detailRes = await client.getExecution(executionId);
+      expect(detailRes.data.number).toBe(2);
+      expect(detailRes.data.planVersion).toBe(3);
+      expect(detailRes.data.steps[1]?.origin).toBe('DOCUMENTATION');
+      expect(detailRes.data.steps[1]?.files).toEqual(['docs/auth.md']);
+      expect(detailRes.data.steps[2]?.origin).toBe('CORRECTION');
+      expect(detailRes.data.logs).toHaveLength(2);
+      expect(detailRes.data.logs[1]?.sequence).toBe(2);
+
+      const incrementalRes = await client.getExecutionLog(executionId, { after: 2, limit: 200 });
+      expect(incrementalRes.data).toHaveLength(1);
+      expect(incrementalRes.data[0]?.sequence).toBe(3);
+      expect(incrementalRes.data[0]?.message).toBe('Verification command exited 0');
+    });
+
+    it('parses read-only GET /projects/{id}/commands CommandPolicy', async () => {
+      const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        const method = init?.method ?? 'GET';
+        if (method === 'GET' && url === `/api/v1/projects/${projectId}/commands`) {
+          return jsonResponse({
+            enabled: true,
+            commands: [
+              {
+                name: 'test',
+                line: ['./mvnw', '-q', 'test'],
+                timeoutSeconds: 300,
+                verification: true,
+                preapproved: true,
+                createdAt: '2026-12-20T10:00:00Z',
+                updatedAt: '2026-12-24T09:00:00Z',
+              },
+              {
+                name: 'lint',
+                line: ['npm', 'run', 'lint'],
+                timeoutSeconds: 120,
+                verification: false,
+                preapproved: false,
+                createdAt: '2026-12-20T10:05:00Z',
+                updatedAt: '2026-12-24T09:05:00Z',
+              },
+            ],
+          });
+        }
+        throw new Error(`Unexpected request: ${method} ${url}`);
+      });
+
+      const client = createDocGenClient(
+        { baseUrl: '', dataMode: 'live', requestTimeoutMs: 5_000 },
+        fetchMock,
+      );
+
+      const policy = await client.getProjectCommands(projectId);
+      expect(policy.data.enabled).toBe(true);
+      expect(policy.data.commands).toHaveLength(2);
+      expect(policy.data.commands[0]).toMatchObject({
+        name: 'test',
+        line: ['./mvnw', '-q', 'test'],
+        timeoutSeconds: 300,
+        verification: true,
+        preapproved: true,
+      });
+    });
+
+    it('supports AI Analyses lifecycle (list, start + 409 INVALID_STATE, detail with report.context, cancel 202)', async () => {
+      let startCalls = 0;
+      const summaryRun = {
+        id: analysisId,
+        projectId,
+        model: 'qwen3:8b',
+        state: 'RUNNING',
+        progress: { stage: 'summarizing', percent: 45 },
+        report: null,
+        failure: null,
+        createdAt: '2026-12-24T12:10:00Z',
+        startedAt: '2026-12-24T12:10:01Z',
+        finishedAt: null,
+      };
+      const completedRun = {
+        ...summaryRun,
+        state: 'SUCCEEDED',
+        progress: null,
+        finishedAt: '2026-12-24T12:11:30Z',
+        report: {
+          id: 'rep-001',
+          projectId,
+          operationId: 'op-an-001',
+          createdAt: '2026-12-24T12:11:30Z',
+          model: 'qwen3:8b',
+          promptVersion: '2',
+          narrative: {
+            summary: 'Modular Java backend paired with a local React GUI.',
+            architecture: 'Backend serves REST + SSE while the Python engine isolates LLM calls.',
+            components: [
+              {
+                name: 'docgen-backend',
+                description: 'Orchestrates tasks, approvals, and policy checks.',
+                paths: ['docgen-backend/'],
+              },
+            ],
+            observations: ['Commands require explicit CLI declaration.'],
+          },
+          facts: {
+            languages: [{ name: 'Java', files: 40, lines: 4200 }],
+            manifests: [
+              {
+                path: 'pom.xml',
+                ecosystem: 'maven',
+                name: 'docgen',
+                version: '0.2.0',
+                dependencies: [],
+                error: null,
+              },
+            ],
+            technologies: [{ name: 'Java', evidence: ['pom.xml'] }],
+          },
+          analyzedFiles: ['pom.xml', 'README.md'],
+          chunks: 1,
+          context: {
+            included: [
+              { path: 'pom.xml', bytes: 1420, redactions: 0 },
+              { path: 'README.md', bytes: 2150, redactions: 1 },
+            ],
+            excluded: [{ path: '.env', reason: 'SENSITIVE_FILE' }],
+            bytes: 3570,
+            truncated: false,
+            redactions: 1,
+          },
+        },
+      };
+
+      const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        const method = init?.method ?? 'GET';
+
+        if (method === 'GET' && url === `/api/v1/projects/${projectId}/analyses`) {
+          return jsonResponse([summaryRun]);
+        }
+        if (method === 'POST' && url === `/api/v1/projects/${projectId}/analyses`) {
+          startCalls += 1;
+          if (startCalls === 1) {
+            expect(init?.body).toBe(JSON.stringify({ model: 'qwen3:8b' }));
+            return jsonResponse({ ...summaryRun, state: 'PENDING', progress: null }, 201);
+          }
+          return new Response(
+            JSON.stringify({
+              type: 'https://docgen.local/problems/invalid-state',
+              title: 'Conflict',
+              status: 409,
+              detail: 'An analysis is already running for this project.',
+              code: 'INVALID_STATE',
+            }),
+            { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
+          );
+        }
+        if (method === 'GET' && url === `/api/v1/projects/${projectId}/analyses/${analysisId}`) {
+          return jsonResponse(completedRun);
+        }
+        if (
+          method === 'POST' &&
+          url === `/api/v1/projects/${projectId}/analyses/${analysisId}/cancel`
+        ) {
+          return jsonResponse({ ...summaryRun, state: 'CANCELLED' }, 202);
+        }
+        throw new Error(`Unexpected request: ${method} ${url}`);
+      });
+
+      const client = createDocGenClient(
+        { baseUrl: '', dataMode: 'live', requestTimeoutMs: 5_000 },
+        fetchMock,
+      );
+
+      const listed = await client.listProjectAnalyses(projectId);
+      expect(listed.data).toHaveLength(1);
+      expect(listed.data[0]?.report).toBeNull();
+
+      const started = await client.startProjectAnalysis(projectId, { model: 'qwen3:8b' });
+      expect(started.data.state).toBe('PENDING');
+
+      await expect(client.startProjectAnalysis(projectId)).rejects.toMatchObject({
+        kind: 'CONFLICT',
+        status: 409,
+        code: 'INVALID_STATE',
+      });
+
+      const detail = await client.getProjectAnalysis(projectId, analysisId);
+      expect(detail.data.state).toBe('SUCCEEDED');
+      expect(detail.data.report?.context.redactions).toBe(1);
+      expect(detail.data.report?.context.excluded).toEqual([
+        { path: '.env', reason: 'SENSITIVE_FILE' },
+      ]);
+
+      const cancelled = await client.cancelProjectAnalysis(projectId, analysisId);
+      expect(cancelled.data.state).toBe('CANCELLED');
+    });
+
+    it('P2-01: traverses multi-page task cursors (25, 26, >100 tasks), deduplicates, guards repeated cursors, bounds concurrency (<=6), handles errors/aborts, and supports direct taskId lookup without scanning pages', async () => {
+      const makeRawTask = (idx: number, proj = projectId) => ({
+        id: `task-${idx}`,
+        projectId: proj,
+        request: `Task number ${idx}`,
+        state: 'COMPLETED',
+        pendingApproval: null,
+        progress: { completedSteps: 1, totalSteps: 1, currentStep: null },
+        failure: null,
+        createdAt: '2026-12-24T10:00:00Z',
+        updatedAt: '2026-12-24T10:00:00Z',
+      });
+      const makeRawExec = (idx: number, execId = `exec-${idx}`) => ({
+        id: execId,
+        taskId: `task-${idx}`,
+        number: 1,
+        planVersion: 1,
+        state: 'SUCCEEDED',
+        startedAt: `2026-12-24T10:${String(idx % 60).padStart(2, '0')}:00Z`,
+        finishedAt: `2026-12-24T10:${String(idx % 60).padStart(2, '0')}:30Z`,
+        steps: [],
+      });
+
+      // 1. Direct taskId lookup for Task #26 (page 2) never calls GET /api/v1/tasks list or legacy /api/v1/executions
+      const directUrls: string[] = [];
+      const directClient = createDocGenClient(
+        { baseUrl: '', dataMode: 'live', requestTimeoutMs: 5_000 },
+        vi.fn<typeof fetch>(async (input) => {
+          const url = typeof input === 'string' ? input : input.toString();
+          directUrls.push(url);
+          if (url === '/api/v1/tasks/task-26') return jsonResponse(makeRawTask(26));
+          if (url === '/api/v1/tasks/task-26/executions') return jsonResponse([makeRawExec(26)]);
+          if (url === '/api/v1/tasks/missing-task') {
+            return new Response(
+              JSON.stringify({ status: 404, title: 'Not Found', code: 'TASK_NOT_FOUND', detail: 'Task missing' }),
+              { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
+            );
+          }
+          throw new Error(`Unexpected direct URL: ${url}`);
+        }),
+      );
+
+      const task26Res = await directClient.listExecutions({ taskId: 'task-26' });
+      expect(task26Res.data.map((e) => e.id)).toEqual(['exec-26']);
+      expect(directUrls).toEqual(['/api/v1/tasks/task-26', '/api/v1/tasks/task-26/executions']);
+      // Incompatible projectId filter with explicit taskId returns empty
+      const mismatchedProject = await directClient.listExecutions({
+        taskId: 'task-26',
+        projectId: 'other-project',
+      });
+      expect(mismatchedProject.data).toEqual([]);
+      // Nonexistent taskId propagates 404 NOT_FOUND distinctly from empty executions
+      await expect(directClient.listExecutions({ taskId: 'missing-task' })).rejects.toMatchObject({
+        kind: 'NOT_FOUND',
+        status: 404,
+      });
+
+      // 2. 105 tasks across 3 pages + duplicate execution + concurrency check (<= 6 in flight)
+      let inFlight = 0;
+      let maxInFlight = 0;
+      const requestedListUrls: string[] = [];
+      const multiPageClient = createDocGenClient(
+        { baseUrl: '', dataMode: 'live', requestTimeoutMs: 5_000 },
+        vi.fn<typeof fetch>(async (input) => {
+          const url = typeof input === 'string' ? input : input.toString();
+          if (url === '/api/v1/executions') {
+            throw new Error('Legacy /api/v1/executions must never be called');
+          }
+          if (url.startsWith('/api/v1/tasks') && !url.includes('/executions')) {
+            requestedListUrls.push(url);
+            const parsed = new URL(url, 'http://localhost');
+            const cursor = parsed.searchParams.get('cursor');
+            if (!cursor) {
+              return jsonResponse({
+                items: Array.from({ length: 25 }, (_, i) => makeRawTask(i + 1)),
+                nextCursor: 'cursor-p2',
+              });
+            }
+            if (cursor === 'cursor-p2') {
+              return jsonResponse({
+                items: Array.from({ length: 50 }, (_, i) => makeRawTask(i + 26)),
+                nextCursor: 'cursor-p3',
+              });
+            }
+            // Page 3 includes a repeated cursor in test #3, here terminates cleanly with null
+            return jsonResponse({
+              items: Array.from({ length: 30 }, (_, i) => makeRawTask(i + 76)),
+              nextCursor: null,
+            });
+          }
+          const match = /\/api\/v1\/tasks\/task-(\d+)\/executions$/.exec(url);
+          if (match) {
+            const num = Number(match[1]);
+            inFlight += 1;
+            maxInFlight = Math.max(maxInFlight, inFlight);
+            await new Promise((r) => setTimeout(r, 1));
+            inFlight -= 1;
+            if (num === 26 || num === 105) {
+              // Return duplicate execution id on task 105 to verify deduplication
+              return jsonResponse(
+                num === 105
+                  ? [makeRawExec(105, 'exec-105'), makeRawExec(105, 'exec-105')]
+                  : [makeRawExec(26, 'exec-26')],
+              );
+            }
+            return jsonResponse([]);
+          }
+          throw new Error(`Unexpected URL: ${url}`);
+        }),
+      );
+
+      const fullHistory = await multiPageClient.listExecutions();
+      expect(fullHistory.data.map((e) => e.id).sort()).toEqual(['exec-105', 'exec-26']);
+      expect(requestedListUrls).toHaveLength(3);
+      expect(maxInFlight).toBeLessThanOrEqual(6);
+
+      // 3. Repeated cursor guard prevents infinite loop
+      let repeatedCursorCalls = 0;
+      const loopGuardClient = createDocGenClient(
+        { baseUrl: '', dataMode: 'live', requestTimeoutMs: 5_000 },
+        vi.fn<typeof fetch>(async (input) => {
+          const url = typeof input === 'string' ? input : input.toString();
+          if (url.startsWith('/api/v1/tasks') && !url.includes('/executions')) {
+            repeatedCursorCalls += 1;
+            return jsonResponse({ items: [makeRawTask(1)], nextCursor: 'stuck-cursor' });
+          }
+          return jsonResponse([makeRawExec(1)]);
+        }),
+      );
+      const guarded = await loopGuardClient.listExecutions();
+      expect(guarded.data).toHaveLength(1);
+      expect(repeatedCursorCalls).toBe(2);
+
+      // 4. Intermediate page error propagates explicitly (never silently truncates)
+      const failingPageClient = createDocGenClient(
+        { baseUrl: '', dataMode: 'live', requestTimeoutMs: 5_000 },
+        vi.fn<typeof fetch>(async (input) => {
+          const url = typeof input === 'string' ? input : input.toString();
+          if (url.includes('cursor=bad-p2')) {
+            return new Response(
+              JSON.stringify({ status: 500, title: 'Server Error', detail: 'DB unavailable' }),
+              { status: 500, headers: { 'Content-Type': 'application/problem+json' } },
+            );
+          }
+          return jsonResponse({ items: [makeRawTask(1)], nextCursor: 'bad-p2' });
+        }),
+      );
+      await expect(failingPageClient.listExecutions()).rejects.toMatchObject({
+        kind: 'SERVER_ERROR',
+        status: 500,
+      });
+
+      // 5. AbortSignal cancels pagination immediately
+      const abortController = new AbortController();
+      abortController.abort();
+      await expect(
+        multiPageClient.listExecutions(undefined, abortController.signal),
+      ).rejects.toThrow(/aborted/i);
+    });
+
+    it('P2-02: drains >500 persisted execution log lines across multiple pages in ascending sequence order', async () => {
+      const requestedLogUrls: string[] = [];
+      const fetchMock = vi.fn<typeof fetch>(async (input) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        if (url === `/api/v1/executions/${executionId}`) {
+          return jsonResponse(rawExecution);
+        }
+        if (url === `/api/v1/tasks/${taskId}`) {
+          return jsonResponse(rawTask);
+        }
+        if (url === `/api/v1/executions/${executionId}/log?limit=500`) {
+          requestedLogUrls.push(url);
+          return jsonResponse(
+            Array.from({ length: 500 }, (_, i) => ({
+              sequence: i + 1,
+              level: 'INFO',
+              message: `Log line ${i + 1}`,
+              at: '2026-12-24T12:00:00Z',
+            })),
+          );
+        }
+        if (url === `/api/v1/executions/${executionId}/log?after=500&limit=500`) {
+          requestedLogUrls.push(url);
+          return jsonResponse(
+            Array.from({ length: 25 }, (_, i) => ({
+              sequence: 501 + i,
+              level: 'INFO',
+              message: `Log line ${501 + i}`,
+              at: '2026-12-24T12:01:00Z',
+            })),
+          );
+        }
+        throw new Error(`Unexpected URL: ${url}`);
+      });
+
+      const client = createDocGenClient(
+        { baseUrl: '', dataMode: 'live', requestTimeoutMs: 5_000 },
+        fetchMock,
+      );
+      const detail = await client.getExecution(executionId);
+      expect(requestedLogUrls).toEqual([
+        `/api/v1/executions/${executionId}/log?limit=500`,
+        `/api/v1/executions/${executionId}/log?after=500&limit=500`,
+      ]);
+      expect(detail.data.logs).toHaveLength(525);
+      expect(detail.data.logs[0]?.sequence).toBe(1);
+      expect(detail.data.logs[524]?.sequence).toBe(525);
+    });
+  });
 });
 

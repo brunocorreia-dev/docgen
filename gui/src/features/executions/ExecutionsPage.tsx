@@ -14,7 +14,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Panel } from '@/components/ui/Panel';
-import { useExecutions } from '@/hooks/useExecutions';
+import { usePaginatedExecutions } from '@/hooks/useExecutions';
 import { useProjects } from '@/hooks/useProjects';
 import { formatDurationMs, formatShortTimestamp } from '@/lib/format';
 import { isApiError } from '@/services/api/errors';
@@ -102,8 +102,8 @@ function streamBadgeMeta(
 }
 
 /**
- * Operational Executions view (/executions) with URL-synced filters, real SSE connection
- * diagnostics, active execution highlights, and links into per-execution step/log inspection.
+ * Operational Executions view (/executions) with URL-synced filters, cursor-paginated task
+ * execution history, direct taskId lookup, real SSE diagnostics, and step/log inspection links.
  */
 export function ExecutionsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -113,11 +113,13 @@ export function ExecutionsPage() {
   const statusFilter = parseExecutionStatus(searchParams.get('status'));
   const agentFilter = parseAgentRole(searchParams.get('agent'));
   const urlProjectId = searchParams.get('projectId');
+  const urlTaskId = searchParams.get('taskId');
   const effectiveProjectId = urlProjectId ?? activeProjectId ?? null;
   const searchQuery = searchParams.get('q') ?? '';
 
-  const executionsQuery = useExecutions({
+  const executionsQuery = usePaginatedExecutions({
     projectId: effectiveProjectId,
+    taskId: urlTaskId,
     status: statusFilter,
     agent: agentFilter,
     query: searchQuery,
@@ -151,7 +153,9 @@ export function ExecutionsPage() {
     );
   }
 
-  if (executionsQuery.isError) {
+  // Only show full-page error when no pages have loaded yet; preserve already-loaded history if a
+  // subsequent pagination request fails.
+  if (executionsQuery.isError && executionsQuery.loadedPages === 0) {
     return (
       <div>
         <PageHeader
@@ -176,7 +180,7 @@ export function ExecutionsPage() {
     );
   }
 
-  const executions = executionsQuery.data.data;
+  const executions = executionsQuery.executions;
   const activeExecutions = executions.filter(
     (exec) => exec.status === 'RUNNING' || exec.status === 'PENDING',
   );
@@ -185,6 +189,7 @@ export function ExecutionsPage() {
     statusFilter !== 'ALL' ||
     agentFilter !== 'ALL' ||
     Boolean(urlProjectId) ||
+    Boolean(urlTaskId) ||
     Boolean(searchQuery.trim());
 
   return (
@@ -340,27 +345,95 @@ export function ExecutionsPage() {
         )}
       </div>
 
+      {urlTaskId && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--dg-radius-md)] border border-[var(--dg-border-subtle)] bg-[var(--dg-bg-surface)] px-3 py-2 text-[12px]"
+        >
+          <span className="text-[var(--dg-text-secondary)]">
+            Scoped directly to task{' '}
+            <Link
+              to={`/tasks/${encodeURIComponent(urlTaskId)}`}
+              className="font-mono text-[var(--dg-accent)] hover:underline"
+            >
+              {urlTaskId}
+            </Link>
+          </span>
+          <Button size="sm" variant="ghost" onClick={() => updateParam('taskId', null)}>
+            Clear task filter
+          </Button>
+        </div>
+      )}
+
+      {/* Explicit error feedback if loading an additional pagination page fails (preserving already-loaded history) */}
+      {executionsQuery.isFetchNextPageError && executionsQuery.error && (
+        <ErrorState
+          title="Could not load additional execution history"
+          error={executionsQuery.error}
+          onRetry={() => void executionsQuery.fetchNextPage()}
+        />
+      )}
+
+      {/* Explicit partial-history indicator so page 1 is never misrepresented as complete history */}
+      {!urlTaskId && executionsQuery.hasNextPage && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--dg-radius-md)] border border-[var(--dg-warning-border)] bg-[var(--dg-warning-bg)]/30 px-3.5 py-2.5 text-[12px]"
+        >
+          <span className="text-[var(--dg-text-primary)]">
+            Showing partial history ({executionsQuery.scannedTasks} task(s) scanned across{' '}
+            {executionsQuery.loadedPages} page(s)) — older tasks may have additional executions.
+          </span>
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={executionsQuery.isFetchingNextPage}
+            onClick={() => void executionsQuery.fetchNextPage()}
+          >
+            {executionsQuery.isFetchingNextPage ? 'Loading more…' : 'Load More History'}
+          </Button>
+        </div>
+      )}
+
       {/* Executions Table */}
       {executions.length === 0 ? (
         <EmptyState
           title="No executions found"
           description={
-            hasActiveFilter
-              ? 'No executions match the active filters. Reset filters to see all recorded runs.'
-              : 'No executions have been recorded yet. When an agent runs a task via CLI or after plan approval, its execution appears here.'
+            executionsQuery.hasNextPage
+              ? `No executions matched in the first ${executionsQuery.scannedTasks} task(s) scanned. Older tasks may still have matching executions.`
+              : hasActiveFilter
+                ? 'No executions match the active filters. Reset filters to see all recorded runs.'
+                : 'No executions have been recorded yet. When an agent runs a task via CLI or after plan approval, its execution appears here.'
           }
           action={
-            hasActiveFilter ? (
-              <Button size="sm" variant="secondary" onClick={clearFilters}>
-                Reset filters
-              </Button>
-            ) : undefined
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              {executionsQuery.hasNextPage && (
+                <Button
+                  size="sm"
+                  variant="primary"
+                  disabled={executionsQuery.isFetchingNextPage}
+                  onClick={() => void executionsQuery.fetchNextPage()}
+                >
+                  {executionsQuery.isFetchingNextPage ? 'Loading more…' : 'Load More History'}
+                </Button>
+              )}
+              {hasActiveFilter && (
+                <Button size="sm" variant="secondary" onClick={clearFilters}>
+                  Reset filters
+                </Button>
+              )}
+            </div>
           }
         />
       ) : (
         <Panel
           title="Execution History & Active Runs"
-          subtitle="Click any execution to inspect step progress and streamed logs"
+          subtitle={
+            executionsQuery.hasNextPage
+              ? `${executions.length} execution(s) from ${executionsQuery.scannedTasks} scanned task(s) — more history available`
+              : `${executions.length} execution(s) shown · click any execution to inspect steps and logs`
+          }
         >
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-left text-[12px]">
@@ -386,6 +459,20 @@ export function ExecutionsPage() {
                       >
                         {execution.id}
                       </Link>
+                      {(execution.number !== undefined || execution.planVersion !== undefined) && (
+                        <div className="mt-1 flex flex-wrap gap-1">
+                          {execution.number !== undefined && (
+                            <Badge tone="neutral" mono>
+                              Run #{execution.number}
+                            </Badge>
+                          )}
+                          {execution.planVersion !== undefined && (
+                            <Badge tone="neutral" mono>
+                              Plan v{execution.planVersion}
+                            </Badge>
+                          )}
+                        </div>
+                      )}
                     </td>
                     <td className="py-3 pr-3 align-top">
                       <Link
@@ -431,6 +518,23 @@ export function ExecutionsPage() {
               </tbody>
             </table>
           </div>
+
+          {executionsQuery.hasNextPage && (
+            <div className="mt-4 flex items-center justify-between border-t border-[var(--dg-border-subtle)] pt-3 text-[12px]">
+              <span className="text-[var(--dg-text-muted)]">
+                Loaded {executionsQuery.scannedTasks} task(s) across {executionsQuery.loadedPages}{' '}
+                page(s).
+              </span>
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={executionsQuery.isFetchingNextPage}
+                onClick={() => void executionsQuery.fetchNextPage()}
+              >
+                {executionsQuery.isFetchingNextPage ? 'Loading more…' : 'Load More History'}
+              </Button>
+            </div>
+          )}
         </Panel>
       )}
     </div>

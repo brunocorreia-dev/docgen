@@ -25,6 +25,7 @@ export interface ApiErrorOptions {
   traceId?: string;
   fieldErrors?: ApiFieldError[];
   retryable?: boolean;
+  retryAfterMs?: number;
   cause?: unknown;
 }
 
@@ -40,6 +41,7 @@ export class ApiError extends Error {
   readonly traceId?: string;
   readonly fieldErrors: ApiFieldError[];
   readonly retryable: boolean;
+  readonly retryAfterMs?: number;
 
   constructor(options: ApiErrorOptions) {
     super(options.message, { cause: options.cause });
@@ -49,9 +51,11 @@ export class ApiError extends Error {
     this.code = options.code;
     this.traceId = options.traceId;
     this.fieldErrors = options.fieldErrors ?? [];
+    this.retryAfterMs = options.retryAfterMs;
     this.retryable =
       options.retryable ??
       (options.kind === 'BACKEND_UNAVAILABLE' ||
+        options.kind === 'OFFLINE' ||
         options.kind === 'SERVER_ERROR' ||
         options.kind === 'DEPENDENCY_UNAVAILABLE' ||
         options.kind === 'RATE_LIMITED');
@@ -66,6 +70,7 @@ export function classifyHttpStatus(status: number): ApiErrorKind {
   if (status === 401) return 'UNAUTHORIZED';
   if (status === 403) return 'PERMISSION_DENIED';
   if (status === 404) return 'NOT_FOUND';
+  if (status === 408) return 'BACKEND_UNAVAILABLE';
   if (status === 409) return 'CONFLICT';
   if (status === 400 || status === 422) return 'VALIDATION_ERROR';
   if (status === 429) return 'RATE_LIMITED';

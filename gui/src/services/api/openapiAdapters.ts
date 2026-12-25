@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   ApprovalKindSchema,
+  ExecutionLogLineSchema,
   ExecutionStepOriginSchema,
   MEMORY_CATEGORIES,
   MemoryCategorySchema,
@@ -8,7 +9,10 @@ import {
   MemoryNoteStateSchema,
   MemoryNoteStoreSchema,
   PendingApprovalSchema,
+  ProjectAnalysisSchema,
+  ProjectCommandPolicySchema,
   RepositoryStatusSchema,
+  StartProjectAnalysisInputSchema,
   TaskAgentActivitySchema,
   TaskFailureSchema,
   TaskOperationDetailSchema,
@@ -21,6 +25,12 @@ import {
   type ArchitectureDependency,
   type ArchitectureModule,
   type ArchitectureRelationship,
+  type ExecutionDetail,
+  type ExecutionLogEntry,
+  type ExecutionLogLine,
+  type ExecutionStatus,
+  type ExecutionStep,
+  type ExecutionSummary,
   type MemoryEntryDetail,
   type MemoryEntrySummary,
   type MemoryOverview,
@@ -1171,3 +1181,117 @@ export function normalizeOpenApiArchitecture(
     structure,
   };
 }
+
+// --- B7.2 / B7.3 Executions, Logs, Project Commands, and AI Analyses (`0.6.0` / `0.7.0-draft`) ---
+
+export const OpenApiExecutionLogLineSchema = ExecutionLogLineSchema;
+export const OpenApiCommandPolicySchema = ProjectCommandPolicySchema;
+export const OpenApiProjectAnalysisSchema = ProjectAnalysisSchema;
+export const OpenApiAnalysisCreateSchema = StartProjectAnalysisInputSchema;
+
+function mapOpenApiExecutionState(state: OpenApiExecution['state']): ExecutionStatus {
+  switch (state) {
+    case 'RUNNING':
+      return 'RUNNING';
+    case 'SUCCEEDED':
+      return 'COMPLETED';
+    case 'FAILED':
+      return 'FAILED';
+    case 'CANCELLED':
+      return 'CANCELLED';
+  }
+}
+
+function computeDurationMs(startedAt: string | null, finishedAt: string | null): number | null {
+  if (!startedAt || !finishedAt) return null;
+  const start = Date.parse(startedAt);
+  const end = Date.parse(finishedAt);
+  if (Number.isNaN(start) || Number.isNaN(end)) return null;
+  return Math.max(0, end - start);
+}
+
+export function normalizeOpenApiExecutionLogLine(line: ExecutionLogLine): ExecutionLogEntry {
+  return {
+    id: `seq-${line.sequence}`,
+    sequence: line.sequence,
+    timestamp: line.at,
+    level: line.level,
+    message: line.message,
+    source: null,
+  };
+}
+
+export function normalizeOpenApiExecutionSummary(
+  exec: OpenApiExecution,
+  context?: {
+    taskTitle?: string;
+    projectId?: string;
+    projectName?: string;
+  },
+): ExecutionSummary {
+  const completedCount = exec.steps.filter((s) => s.state === 'SUCCEEDED').length;
+  const runningStep = exec.steps.find((s) => s.state === 'RUNNING');
+  const docStepRunning = runningStep?.origin === 'DOCUMENTATION';
+
+  return {
+    id: exec.id,
+    taskId: exec.taskId,
+    taskTitle: context?.taskTitle ?? `Task ${exec.taskId.slice(0, 8)}`,
+    projectId: context?.projectId ?? '',
+    projectName: context?.projectName,
+    number: exec.number,
+    planVersion: exec.planVersion,
+    agent: docStepRunning ? 'Documenter' : 'Executor',
+    status: mapOpenApiExecutionState(exec.state),
+    startedAt: exec.startedAt,
+    durationMs: computeDurationMs(exec.startedAt, exec.finishedAt),
+    summary: runningStep
+      ? `Run #${exec.number} (Plan v${exec.planVersion}) — running step #${runningStep.index}: ${runningStep.title}`
+      : `Run #${exec.number} (Plan v${exec.planVersion}) — ${completedCount}/${exec.steps.length} step(s) succeeded`,
+  };
+}
+
+export function normalizeOpenApiExecutionDetail(
+  exec: OpenApiExecution,
+  logs: ExecutionLogLine[] = [],
+  context?: {
+    taskTitle?: string;
+    projectId?: string;
+    projectName?: string;
+  },
+): ExecutionDetail {
+  const summary = normalizeOpenApiExecutionSummary(exec, context);
+  const steps: ExecutionStep[] = exec.steps.map((step) => ({
+    id: `${exec.id}-step-${step.index}`,
+    order: step.index,
+    origin: step.origin,
+    title: step.title,
+    files: step.files,
+    status: step.state === 'SUCCEEDED' ? 'COMPLETED' : step.state,
+    startedAt: step.startedAt ?? null,
+    finishedAt: step.finishedAt ?? null,
+    durationMs: computeDurationMs(step.startedAt ?? null, step.finishedAt ?? null),
+    detail: step.summary ?? step.description ?? null,
+  }));
+
+  const normalizedLogs = logs.map(normalizeOpenApiExecutionLogLine);
+  const failedStep = exec.steps.find((s) => s.state === 'FAILED');
+
+  return {
+    ...summary,
+    projectName: context?.projectName ?? context?.projectId ?? 'Project',
+    finishedAt: exec.finishedAt,
+    result:
+      exec.state === 'SUCCEEDED'
+        ? `Execution #${exec.number} of Plan v${exec.planVersion} completed (${exec.steps.length} step(s)).`
+        : null,
+    errorMessage:
+      exec.state === 'FAILED'
+        ? (failedStep?.summary ??
+          `Execution #${exec.number} ended in FAILED. Inspect task failure details and logs below.`)
+        : null,
+    steps,
+    logs: normalizedLogs,
+  };
+}
+

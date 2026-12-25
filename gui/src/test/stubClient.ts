@@ -23,18 +23,39 @@ export function createStubLiveClient(
     createTask: unimplemented,
     getTask: unimplemented,
     listTaskActivity: unimplemented,
-    listTaskOperations: unimplemented,
+    listTaskOperations: () => Promise.resolve({ data: [], source: 'live' }),
     getTaskOperation: unimplemented,
     approveTask: unimplemented,
     rejectTask: unimplemented,
     cancelTask: unimplemented,
     resumeTask: unimplemented,
+    executeTask: unimplemented,
+    replanTask: unimplemented,
+    debugTask: unimplemented,
+    listTaskExecutions: unimplemented,
     listExecutions: unimplemented,
+    listExecutionsPage: async (filters, _options, signal) => {
+      if (overrides.listExecutions) {
+        const res = await overrides.listExecutions(filters, signal);
+        return {
+          data: { items: res.data, nextCursor: null, scannedTasks: res.data.length },
+          source: res.source,
+        };
+      }
+      return unimplemented();
+    },
     getExecution: unimplemented,
+    getExecutionLog: unimplemented,
     listAgents: unimplemented,
     listTaskReviews: unimplemented,
     getTaskReview: unimplemented,
     requestTaskReview: unimplemented,
+    getProjectCommands: () =>
+      Promise.resolve({ data: { enabled: false, commands: [] }, source: 'live' }),
+    listProjectAnalyses: () => Promise.resolve({ data: [], source: 'live' }),
+    startProjectAnalysis: unimplemented,
+    getProjectAnalysis: unimplemented,
+    cancelProjectAnalysis: unimplemented,
     getProjectArchitecture: unimplemented,
     getProjectDependencies: unimplemented,
     searchProjectSnippets: unimplemented,
