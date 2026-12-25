@@ -1,8 +1,9 @@
 # B8.1: resultados
 
-**Situação em 2026-12-25:** a F0 está completa, só com o provedor simulado. Nenhum modelo real rodou, então nada
-aqui diz se um modelo é bom ou ruim. As fases F1 a F4 esperam a revisão independente e as decisões 8 e 11 do
-autor ([seção 15](b8-evaluation-plan.md#15-decisões-do-autor) do plano).
+**Situação em 2026-12-25:** a F0 está completa, só com o provedor simulado. Foi repetida inteira depois das
+correções da quarta revisão independente. Nenhum modelo real rodou, então nada aqui diz se um modelo é bom ou ruim.
+As fases F1 a F4 esperam a próxima revisão e as decisões 8 e 11 do autor
+([seção 15](b8-evaluation-plan.md#15-decisões-do-autor) do plano).
 
 O [plano](b8-evaluation-plan.md) diz o que medir e com que regras. O
 [avaliador](../../docgen-ai/evaluation/README.md) explica os comandos.
@@ -13,7 +14,7 @@ Cada caso passou duas vezes pelo avaliador inteiro, com o DocGen empacotado: uma
 a resposta, e outra com um que comete o erro que o caso espera. O avaliador tem de aceitar o primeiro e recusar o
 segundo, e os dois têm de receber o mesmo primeiro pedido.
 
-**Resultado: os 54 casos saíram como deveriam.** Foram 108 execuções em 16 minutos, todas com resultado,
+**Resultado: os 54 casos saíram como deveriam.** Foram 108 execuções em 18 minutos, todas com resultado,
 nenhuma interrompida nem anulada. Antes delas, as verificações ocultas das 12 tarefas foram validadas: recusam o
 código original e o errado, e aprovam o de referência cinco vezes seguidas. Só em `js-satisfied` o original também
 é aprovado, porque já atende ao pedido.
@@ -25,13 +26,15 @@ real roda: a F0 tem de passar de novo.
 
 |  |  |
 | --- | --- |
-| Avaliação | `c53b5a6c5a61` |
-| DocGen | `544eda710156`, engine 0.1.0 |
-| Avaliador | `24f07cbe6e20` |
+| Avaliação | `034bcbe1542003ea0c561cd93d4092a8df6f0dd8a25a1a4f8519fc906f3d604b` |
+| DocGen | `544eda71015685f8af51212896e572cc8b54a008`, engine 0.1.0 |
+| Avaliador | `b9e390ce363cc1ab171ab534e7dcdb36e3ee9a6586f51fb303deb29134565677` |
 | Ollama | 0.40.25 (simulado) |
 | Máquinas | Intel(R) Xeon(R) Processor @ 2.10GHz, 4 núcleos, 16 GiB, sem GPU detectada |
 | Execuções com resultado | 108 |
 | Casos reservados, por grupo | A: 2, B: 1, C: 1; nenhum rodou com modelo real |
+| `simulated:100`, linha do produto | `simulated:100@ad57366865126e55649ecb23ae1d48887544976efea46a48eb5d85a6eeb4d306 observed window 8192 544eda71015685f8af51212896e572cc8b54a008`, com resultado: 54 |
+| `simulated:0`, linha do produto | `simulated:0@5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9 observed window 8192 544eda71015685f8af51212896e572cc8b54a008`, com resultado: 54 |
 
 ### As 12 tarefas
 
@@ -66,6 +69,24 @@ tarefa para. Os arquivos continuam certos, mas isso não conta como sucesso.
 
 As notas do Memory Agent esperam uma pessoa: nenhum programa diz se elas são verdadeiras e úteis.
 
+### As F0 anteriores
+
+A versão do avaliador faz parte da avaliação (plano, seção 6.4), e as correções da quarta revisão mudaram o
+avaliador. Por isso nenhuma F0 anterior vale mais: com o registro delas, um modelo real é recusado. As duas que
+foram publicadas ficam como histórico, no commit de cada uma:
+
+| Avaliação | Avaliador | Commit do registro | O que é |
+|---|---|---|---|
+| `980282fa45ba` | `f437a0ac465d` | `8edb6c2` | 54 de 54, com um avaliador que ainda tomava, às vezes, uma zona pronta por uma que falhou |
+| `c53b5a6c5a61` | `24f07cbe6e20` | `1c88bb9` | 54 de 54. É a que a quarta revisão conferiu |
+
+```bash
+git show 1c88bb9:docgen-ai/evaluation/f0/executions.jsonl
+```
+
+O que aprova, julga e isola não mudou entre a última delas e a atual. Comparar os dois registros confirma isso: nas
+108 execuções, o primeiro pedido, a nota, as decisões e as medidas de cada resposta são iguais.
+
 ### Ensaio das fases F1 a F4
 
 As quatro fases também rodaram do começo ao fim com modelos simulados, para testar as regras de seguir, escolher e
@@ -86,7 +107,7 @@ Os 16 itens da [seção 10.7](b8-evaluation-plan.md#107-testes-do-próprio-avali
 | 1 | Nota e relatório de uma execução não chegam à seguinte | `test_execution`: `test_nothing_of_an_execution_reaches_the_next`. O controle é `test_a_note_from_before_is_noticed_twice` |
 | 2 | O primeiro pedido é o mesmo em cada repetição | `test_execution`: `test_the_first_request_does_not_depend_on_what_ran_before`. A F0 confere isso nos 54 casos |
 | 3 | A ordem dos modelos não muda nada | `test_execution`: `test_every_execution_starts_from_the_same_state` |
-| 4 | Os reservados não recebem nada dos outros e esperam a última fase | `test_execution`: `test_a_reserved_case_gets_nothing_from_the_others`. `test_session`: `test_a_reserved_case_waits_for_the_last_phase` |
+| 4 | Os reservados não recebem nada dos outros e esperam a última fase | `test_execution`: `test_a_reserved_case_gets_nothing_from_the_others`. `test_session`: `test_a_reserved_case_waits_for_the_last_phase`. `test_reserved`: `test_the_step_of_a_reserved_case_waits_as_the_case_does`, `test_a_list_does_not_hold_with_the_step_of_a_reserved_case` |
 | 5 | O avaliador morto no meio recomeça do zero | `test_resume`: `test_a_killed_evaluator_starts_the_execution_again_from_nothing` |
 | 6 | Uma propriedade quebrada da zona impede a sessão | `test_environment`, com uma quebra por teste. `test_session`: `test_a_session_does_not_begin_with_a_zone_that_is_not_right` |
 | 7 | Um repositório de fora é recusado | `test_session`: `test_a_repository_of_somebody_else_does_not_run`. `test_case`: `test_a_project_that_is_not_a_case_is_refused` |
@@ -102,6 +123,16 @@ Os 16 itens da [seção 10.7](b8-evaluation-plan.md#107-testes-do-próprio-avali
 
 Além dos 16, nada do que um modelo escreve pode parar a avaliação. `test_odd_answers` altera ao acaso as respostas
 certas dos 42 casos de um passo, e tudo o que a engine aceita tem de receber uma nota.
+
+A quarta revisão independente achou quatro defeitos que os 16 não mostravam. Cada um tem testes que falham no
+código revisado:
+
+| Defeito | Testes |
+|---|---|
+| Depois de outro sorteio, um passo podia mostrar um caso reservado | `test_reserved` |
+| O relatório juntava resultados de configurações diferentes | `test_configurations` |
+| O tempo de uma fase só era conferido entre as execuções, e não antes de cada tentativa | `test_phase_time` |
+| Sem um modelo pequeno que terminasse uma tarefa, não havia relatório | `test_reference` |
 
 ## 3. Como o plano foi lido
 
@@ -147,6 +178,24 @@ revisão deve conferir se são as certas.
   outro caso.
 - **O DocGen é identificado pelo último commit que mudou o produto.** Publicar resultados ou mudar documentos não
   obriga a medir de novo.
+- **Uma configuração é o que a seção 4 do plano lista:** o commit do DocGen, o digest do modelo, os parâmetros e a
+  linha. O processador fica de fora, porque o plano mantém as taxas juntas e separa os tempos. Só CPU, GPU e uso
+  misto são resultados separados ([detalhes](../../docgen-ai/evaluation/README.md#o-que-identifica-um-resultado)).
+- **O tempo de uma fase é um só na avaliação.** Trocar a versão do modelo ou do DocGen não zera a conta. Entram
+  todas as tentativas, e a que foi cortada junto com o avaliador conta até o último sinal que deixou
+  ([detalhes](../../docgen-ai/evaluation/README.md#o-tempo-de-uma-fase)).
+- **O modelo de referência é o que a seção 4 do plano diz:** o modelo pequeno com o melhor resultado na triagem. Por
+  isso um médio não entra no lugar dele, nem um pequeno sem nenhum resultado
+  ([detalhes](../../docgen-ai/evaluation/README.md#o-modelo-de-referência)).
+
+### O que o plano não resolve
+
+Nestas três situações, a F3 não começa e o relatório diz o motivo. Uma regra para elas seria uma mudança de método,
+então, se uma acontecer, quem decide é o autor:
+
+- nenhum modelo pequeno termina uma tarefa neste hardware, ou os que seguem ficam sem nenhum resultado;
+- os melhores empatam em tarefas certas e em conformidade, e não têm um caso com tempo no mesmo processador;
+- a triagem de um modelo rodou em parte na placa de vídeo e em parte não.
 
 ## 4. Os casos reservados
 
