@@ -37,6 +37,9 @@ class FakeModel:
     capabilities: tuple[str, ...] = ("completion",)
     thinking: Mapping[str, Any] | None = None
     """The controls of the reasoning, as ``/api/show`` gives them."""
+    always_thinks: bool = False
+    renderer: str | None = None
+    """The template that is part of Ollama, for a model that does not use its own."""
     remote_host: str | None = None
 
 
@@ -57,6 +60,9 @@ class FakeAnswer:
     hang_up_after: int | None = None
     """Closes the connection after so many tokens, as a server that died."""
 
+
+PLAIN = FakeAnswer(text="Apples grow in orchards.")
+"""For a request that is of no agent, as the ones the evaluator makes to know the model."""
 
 type Answers = Callable[[Mapping[str, Any]], FakeAnswer]
 """Receives the body of the request."""
@@ -80,7 +86,9 @@ class Scripted:
         self._lock = threading.Lock()
 
     def __call__(self, request: Mapping[str, Any]) -> FakeAnswer:
-        title = str((request.get("format") or {}).get("title"))
+        if "format" not in request:
+            return PLAIN
+        title = str(request["format"].get("title"))
         agent = AGENT_SCHEMAS.get(title, ("", False))[0]
         answers = self._answers.get(agent)
         if not answers:
@@ -186,17 +194,23 @@ class FakeOllama:
             self.loaded = None
         else:
             self._load(model, int((request.get("options") or {}).get("num_ctx", 4096)))
+        answer = {"model": model.name, "response": "", "done": True}
         reason = "unload" if unload else "load"
-        client.answer_json(
-            200, {"model": model.name, "response": "", "done": True, "done_reason": reason}
-        )
+        client.answer_json(200, {**answer, "done_reason": reason, "load_duration": 2 * MILLISECOND})
 
     def _chat(self, client: Client, model: FakeModel, request: Mapping[str, Any]) -> None:
-        loaded = self._load(model, int(request["options"]["num_ctx"]))
+        if model.always_thinks and request.get("think") is False:
+            client.answer_json(400, {"error": f"{model.name} cannot stop thinking"})
+            return
+        loaded = self._load(model, int((request.get("options") or {}).get("num_ctx", 4096)))
         answer = self._answers(request)
         time.sleep(answer.delay)
         if answer.error is not None:
             client.answer_json(answer.status, {"error": answer.error})
+            return
+        if request.get("stream") is False:
+            message = {"role": "assistant", "content": answer.text}
+            client.answer_json(200, {"model": model.name, "message": message, "done": True})
             return
         words = [("thinking", word) for word in _words(answer.thinking)]
         words += [("content", word) for word in _words(answer.text)]
@@ -256,6 +270,8 @@ def _details(model: FakeModel) -> dict[str, Any]:
         "license": "Apache License 2.0",
         "parameters": "temperature 0.7",
         "template": "{{ .Prompt }}",
+        "modelfile": "FROM fake\nTEMPLATE {{ .Prompt }}\n"
+        + (f"RENDERER {model.renderer}\n" if model.renderer else ""),
         "details": _entry(model)["details"],
         "model_info": {"fake.context_length": 32768},
         "capabilities": list(model.capabilities),

@@ -1,6 +1,7 @@
 """A small HTTP server on loopback or on a Unix socket, for the relay and the scripted Ollama."""
 
 import contextlib
+import http.client
 import json
 import os
 import socket
@@ -184,3 +185,27 @@ def cut(connection: socket.socket) -> None:
     """Wakes up whoever is reading or writing on the connection."""
     with contextlib.suppress(OSError):
         connection.shutdown(socket.SHUT_RDWR)
+
+
+class _UnixConnection(http.client.HTTPConnection):
+    def __init__(self, path: Path, timeout: float) -> None:
+        super().__init__("127.0.0.1", 11434, timeout=timeout)
+        self._path = path
+
+    def connect(self) -> None:
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.settimeout(self.timeout)
+        with short_name(self._path) as name:
+            self.sock.connect(name)
+
+
+def connect(address: Address, timeout: float) -> http.client.HTTPConnection:
+    """A connection that is already open to a server on one of these addresses."""
+    connection: http.client.HTTPConnection
+    if isinstance(address, Path):
+        connection = _UnixConnection(address, timeout)
+    else:
+        host, port = address
+        connection = http.client.HTTPConnection(host, port, timeout=timeout)
+    connection.connect()
+    return connection

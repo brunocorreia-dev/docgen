@@ -127,6 +127,11 @@ def read_call(body: bytes, prompts: Mapping[str, str]) -> EngineCall:
     )
 
 
+def given(request: Mapping[str, Any]) -> str:
+    """What the agent was given to work with, the same in every attempt of a step."""
+    return str(request["messages"][1]["content"])
+
+
 def _conversation(messages: Any) -> tuple[str, str, int]:
     """The system prompt, the first message of the engine and the number of the attempt.
 

@@ -44,8 +44,8 @@ from docgen_eval.httpd import (
     ClientGoneError,
     LocalServer,
     RefusedError,
+    connect,
     cut,
-    short_name,
 )
 from docgen_eval.journal import Journal, private_folder, write_private
 
@@ -58,6 +58,8 @@ MAX_REFUSALS = 200
 """Recorded per execution. The code under evaluation can ask as often as it wants."""
 READ_SIZE = 64 * 1024
 CONNECT_SECONDS = 10.0
+
+NOBODY = "the relay cannot reach Ollama"
 
 Ending = Literal["complete", "client_closed", "cut", "stopped", "unreachable", "error", "refused"]
 """``client_closed``: the engine gave up. ``cut``: Ollama did. ``stopped``: the evaluator did.
@@ -212,18 +214,6 @@ def error_kind(message: str) -> str:
     return "other"
 
 
-class _UnixConnection(http.client.HTTPConnection):
-    def __init__(self, path: Path, timeout: float) -> None:
-        super().__init__("127.0.0.1", 11434, timeout=timeout)
-        self._path = path
-
-    def connect(self) -> None:
-        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self.sock.settimeout(self.timeout)
-        with short_name(self._path) as name:
-            self.sock.connect(name)
-
-
 class Relay:
     """Serves one execution, from ``start`` to ``stop``."""
 
@@ -361,7 +351,7 @@ class Relay:
             record.ended = "unreachable"
             record.status = 502
             with contextlib.suppress(OSError):
-                client.answer_json(502, {"error": "the relay cannot reach Ollama"})
+                client.answer_json(502, {"error": NOBODY})
             return
         done = threading.Event()
         gone = threading.Event()
@@ -397,13 +387,7 @@ class Relay:
             _measure(record, answer)
 
     def _connect(self) -> tuple[http.client.HTTPConnection, socket.socket]:
-        connection: http.client.HTTPConnection
-        if isinstance(self._ollama, Path):
-            connection = _UnixConnection(self._ollama, CONNECT_SECONDS)
-        else:
-            host, port = self._ollama
-            connection = http.client.HTTPConnection(host, port, timeout=CONNECT_SECONDS)
-        connection.connect()
+        connection = connect(self._ollama, CONNECT_SECONDS)
         upstream: socket.socket = connection.sock
         # No limit of its own from here on: the engine has one, and a shorter one here would show
         # up as a failure of the model.
