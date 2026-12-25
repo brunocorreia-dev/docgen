@@ -28,6 +28,8 @@ from docgen_eval.httpd import LOOPBACK, Address, Client, ClientGoneError, LocalS
 NDJSON = "application/x-ndjson"
 VERSION = "0.40.25"
 MILLISECOND = 1_000_000
+LEAVING = 0.1
+"""Seconds that a model is still there after Ollama agreed to unload it."""
 
 
 @dataclass(frozen=True)
@@ -43,6 +45,7 @@ class FakeModel:
     remote_host: str | None = None
     fits: bool = True
     """Whether there is memory for it."""
+    load_seconds: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -128,6 +131,7 @@ class FakeOllama:
         self.loads = 0
         self._answers = answers
         self._window = 0
+        self._leaves_at: float | None = None
         self._server = LocalServer(listen, self.serve)
 
     @property
@@ -149,6 +153,10 @@ class FakeOllama:
         return [received for received in self.received if received.route == "POST /api/chat"]
 
     def serve(self, client: Client) -> None:
+        # As Ollama does, so that no page in a browser can reach it by a name of its own.
+        if client.headers.get("Host", "").partition(":")[0] not in (LOOPBACK, "localhost"):
+            client.answer_json(403, {"error": "not a local name"})
+            return
         try:
             body = client.body()
             self.received.append(Received(client.route, sha256(body), body))
@@ -177,14 +185,18 @@ class FakeOllama:
                 client.answer_json(404, {"error": "not found"})
 
     def _running(self) -> list[dict[str, Any]]:
+        if self._leaves_at is not None and time.monotonic() > self._leaves_at:
+            self.loaded = self._leaves_at = None
         if self.loaded is None:
             return []
         entry = _entry(self.models[self.loaded])
         return [{**entry, "size_vram": 0, "context_length": self._window}]
 
     def _load(self, model: FakeModel, window: int) -> bool:
+        self._leaves_at = None  # who asks for a model that is leaving gets the same one
         if self.loaded == model.name and self._window == window:
             return False
+        time.sleep(model.load_seconds)
         self.loaded, self._window = model.name, window
         self.loads += 1
         return True
@@ -197,12 +209,11 @@ class FakeOllama:
             client.answer_json(500, {"error": error})
             return
         if unload:
-            self.loaded = None
+            self._leaves_at = time.monotonic() + LEAVING
         else:
             self._load(model, int((request.get("options") or {}).get("num_ctx", 4096)))
         answer = {"model": model.name, "response": "", "done": True}
-        reason = "unload" if unload else "load"
-        client.answer_json(200, {**answer, "done_reason": reason, "load_duration": 2 * MILLISECOND})
+        client.answer_json(200, {**answer, "done_reason": "unload" if unload else "load"})
 
     def _chat(self, client: Client, model: FakeModel, request: Mapping[str, Any]) -> None:
         if model.always_thinks and request.get("think") is False:

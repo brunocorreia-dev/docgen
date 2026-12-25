@@ -9,6 +9,7 @@ import hashlib
 import http.client
 import json
 import re
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -18,6 +19,8 @@ from docgen_eval.relay import error_kind
 
 LOAD_SECONDS = 900.0
 """A model of 30B is read from the disk in minutes."""
+UNLOAD_SECONDS = 120.0
+"""Without a video card, a model may take this long to notice that nobody wants its answer."""
 ENVIRONMENT = {"OLLAMA_KV_CACHE_DISK_SIZE": "0"}
 """The variables of Ollama that change what it does. Everything else is at its default."""
 
@@ -59,6 +62,7 @@ class Loaded:
     video_bytes: int
     """The part of it in the memory of a video card."""
     load_ms: float
+    """Until Ollama answered that it is loaded. It does not say how long that took."""
 
 
 @dataclass(frozen=True)
@@ -96,7 +100,7 @@ class Provider:
         listed = self._expect("GET /api/tags")["models"]
         entry = next((found for found in listed if found["name"] == model), None)
         if entry is None:
-            raise ProviderError("the model is not there")
+            raise ProviderError(f"{model} is not there")
         shown = self._expect("POST /api/show", {"model": model})
         if any(name.startswith("remote_") for name in (*entry, *shown)):
             raise RemoteModelError(model)
@@ -126,7 +130,9 @@ class Provider:
         """Loads the model again, so that no prompt of an earlier execution is in its cache."""
         self.unload()
         load = {"model": model, "stream": False, "options": {"num_ctx": window}}
+        started = time.monotonic()
         status, answer = self.ask("POST /api/generate", load)
+        seconds = time.monotonic() - started
         if status != 200:
             if error_kind(str(answer)) == "memory":
                 raise NotLoadedError(OUT_OF_MEMORY)
@@ -141,7 +147,7 @@ class Provider:
             window=running[0].get("context_length"),
             bytes=int(running[0].get("size") or 0),
             video_bytes=int(running[0].get("size_vram") or 0),
-            load_ms=round(int(answer.get("load_duration") or 0) / 1e6, 3),
+            load_ms=round(seconds * 1000, 1),
         )
 
     def window(self, model: str) -> int | None:
@@ -153,16 +159,25 @@ class Provider:
         return None
 
     def unload(self) -> None:
+        """Returns when no model is there. Ollama says yes at once and ends the model later: until
+        then a new request would get the old one, with what it has in its cache."""
         for found in self._expect("GET /api/ps")["models"]:
-            self._expect("POST /api/generate", {"model": found["name"], "keep_alive": 0})
-        if self._expect("GET /api/ps")["models"]:
-            raise ProviderError("the model was not unloaded")
+            request = {"model": found["name"], "stream": False, "keep_alive": 0}
+            self._expect("POST /api/generate", request)
+        limit = time.monotonic() + UNLOAD_SECONDS
+        while self._expect("GET /api/ps")["models"]:
+            if time.monotonic() > limit:
+                raise ProviderError("the model was not unloaded")
+            time.sleep(0.05)
 
     def reasoning_can_be_disabled(self, model: str, window: int) -> bool:
         """Whether this model accepts a request without reasoning. Not all of them do."""
         options = {"num_ctx": window, "num_predict": 1}
         body = {**SAME_REQUEST, "model": model, "think": False, "options": options}
-        return self.ask("POST /api/chat", body)[0] == 200
+        status, _ = self.ask("POST /api/chat", body)
+        if status not in (200, 400):
+            raise ProviderError(f"a request without reasoning was answered {status}")
+        return status == 200
 
     def repeats(self, model: str, window: int, *, disable_thinking: bool) -> bool:
         """Whether the same request with the same seed gives the same answer after a reload.
