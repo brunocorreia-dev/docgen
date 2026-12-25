@@ -420,6 +420,10 @@ class Zone:
     def processes(self) -> list[int]:
         return self._group.processes() if self._group else []
 
+    def memory_kills(self) -> int:
+        """Until now. A zone that lasts for many executions is asked before and after each one."""
+        return self._group.memory_kills() if self._group else self.usage.memory_kills
+
     def stop(self) -> None:
         """Ends every process of the zone, and proves it."""
         with contextlib.suppress(OSError):

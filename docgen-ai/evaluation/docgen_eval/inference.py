@@ -193,3 +193,6 @@ class Inference:
 
     def processes(self) -> list[int]:
         return self._zone.processes() if self._zone else []
+
+    def memory_kills(self) -> int:
+        return self._zone.memory_kills() if self._zone else 0

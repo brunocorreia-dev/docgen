@@ -14,7 +14,7 @@ from docgen_eval.docgen import DocGenError
 from docgen_eval.evaluation import Executions, Key, Outcome
 from docgen_eval.execution import CONTEXT_WINDOW, Conditions, Stage, first_request_problems
 from docgen_eval.judge import Judge, Judgement
-from docgen_eval.measures import Sampler, times
+from docgen_eval.measures import Ollama, Sampler, times
 from docgen_eval.provider import OUT_OF_MEMORY, NotLoadedError, Provider
 from docgen_eval.relay import CHAT, CallRecord, Control
 
@@ -51,8 +51,8 @@ class Trial:
     provider: Provider
     judge: Judge
     executions: Executions
-    ollama: Callable[[], Iterable[int]] | None = None
-    """The processes of Ollama, when the evaluator can see them."""
+    ollama: Ollama | None = None
+    """Its zone, when the evaluator can see it."""
     watch: Callable[[Stage], None] = field(default=lambda _: None)
     """Called when the task is about to begin. Only the tests use it."""
 
@@ -97,10 +97,11 @@ class Trial:
             *([] if killed else approvals.problems(course, state)),
         ]:
             return Outcome("invalid", tuple(wrong), about)
-        if broken := failures(records):
+        starved = bool(sampler.ollama_kills)
+        if broken := failures(records, starved):
             return Outcome("interrupted", broken, about)
         end = facts(course, records)
-        if end["task"] != "COMPLETED" and (killed or out_of_memory(records)):
+        if end["task"] != "COMPLETED" and (killed or out_of_memory(records, starved)):
             if not self.executions.interrupted_by(key, OUT_OF_MEMORY):
                 return Outcome("interrupted", (OUT_OF_MEMORY,), about)
             end["failure"] = OUT_OF_MEMORY
@@ -129,6 +130,7 @@ class Trial:
                 **sampler.peaks(),
                 "zone": stage.zone.usage.peak_memory,
                 "kills": stage.zone.usage.memory_kills,
+                "ollamaKills": sampler.ollama_kills,
             },
         }
         return Outcome("concluded", (), {**result, **verdict(result)})
@@ -155,22 +157,24 @@ def by_hardware(
     return Outcome("concluded", (), result)
 
 
-def failures(records: Iterable[CallRecord]) -> tuple[str, ...]:
+def failures(records: Iterable[CallRecord], starved: bool) -> tuple[str, ...]:
     """What went wrong with Ollama, so that nobody can blame the model or the product. The lack of
     memory is not here: it is what the hardware gives, if it happens again."""
-    found = {_failure(call) for call in records} - {None, "memory"}
+    found = {_failure(call, starved) for call in records} - {None, "memory"}
     return tuple(f"provider: {name}" for name in sorted(map(str, found)))
 
 
-def out_of_memory(records: Iterable[CallRecord]) -> bool:
-    return any(_failure(call) == "memory" for call in records)
+def out_of_memory(records: Iterable[CallRecord], starved: bool) -> bool:
+    return any(_failure(call, starved) == "memory" for call in records)
 
 
-def _failure(call: CallRecord) -> str | None:
-    """What went wrong with Ollama in a call, if anything did."""
+def _failure(call: CallRecord, starved: bool) -> str | None:
+    """What went wrong with Ollama in a call, if anything did. ``starved`` is when the system
+    ended a process of it meanwhile, for lack of memory: nothing else is to blame then."""
+    kind: str | None = call.ended if call.ended in ("cut", "unreachable") else None
     if call.ended == "error":
-        return call.error or "error"
-    return call.ended if call.ended in ("cut", "unreachable") else None
+        kind = call.error or "error"
+    return "memory" if kind and starved else kind
 
 
 def published_judgement(judgement: Judgement) -> dict[str, Any]:

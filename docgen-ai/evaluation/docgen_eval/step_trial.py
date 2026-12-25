@@ -1,7 +1,7 @@
 """One step of one agent, from the recorded request to the grade (plan, sections 4 and 8.3)."""
 
 import json
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -24,7 +24,7 @@ from docgen_eval.grading import Grade
 from docgen_eval.journal import write_private
 from docgen_eval.judge import Judge
 from docgen_eval.manifest import scan, tree_sha256
-from docgen_eval.measures import Sampler, times
+from docgen_eval.measures import Ollama, Sampler, times
 from docgen_eval.proposal import RefusedError, apply
 from docgen_eval.provider import OUT_OF_MEMORY, NotLoadedError, Provider
 from docgen_eval.relay import CHAT, Control
@@ -41,7 +41,7 @@ class StepTrial:
     provider: Provider
     judge: Judge
     executions: Executions
-    ollama: Callable[[], Iterable[int]] | None = None
+    ollama: Ollama | None = None
     seconds: float = STEP_SECONDS
 
     def __call__(self, key: Key, folder: Path) -> Outcome:
@@ -78,9 +78,10 @@ class StepTrial:
             *_disagreements(found, said),
         ]:
             return Outcome("invalid", tuple(wrong), about)
-        if broken := failures(records):
+        starved = bool(sampler.ollama_kills)
+        if broken := failures(records, starved):
             return Outcome("interrupted", broken, about)
-        if out_of_memory(records):
+        if out_of_memory(records, starved):
             return by_hardware(self.executions, key, OUT_OF_MEMORY, about, "finished")
         grade, ended = self._grade(step, found, folder), "finished" if said[-1] else "time"
         if grade.judgement:
@@ -96,7 +97,11 @@ class StepTrial:
             "seconds": times(records, (), room.seconds),
             "load": asdict(loaded),
             "window": window,
-            "memory": {**sampler.peaks(), "zone": room.zone.usage.peak_memory},
+            "memory": {
+                **sampler.peaks(),
+                "zone": room.zone.usage.peak_memory,
+                "ollamaKills": sampler.ollama_kills,
+            },
         }
         return Outcome("concluded", (), result)
 

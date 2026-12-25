@@ -5,6 +5,7 @@ is said to be unknown, and is never filled with a guess.
 """
 
 import contextlib
+import mmap
 import os
 import platform
 import shutil
@@ -13,7 +14,7 @@ import threading
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
-from typing import Any, Self
+from typing import Any, Protocol, Self
 
 from docgen_eval.relay import CHAT, CallRecord
 
@@ -115,16 +116,29 @@ def _memory(pid: int) -> int:
     return 0
 
 
+def _resident(pid: int) -> int:
+    """The same, but what it shares counts whole. The system only reads a counter for it: to walk
+    the pages of a model of 20 GiB, once a second, would take a tenth of a core from the model."""
+    return int(Path(f"/proc/{pid}/statm").read_text().split()[1]) * mmap.PAGESIZE
+
+
+class Ollama(Protocol):
+    """What the evaluator sees of the zone of Ollama."""
+
+    def processes(self) -> Iterable[int]: ...
+
+    def memory_kills(self) -> int:
+        """How many processes the system ended there, for lack of memory, since it began."""
+        ...
+
+
 class Sampler:
     """The most memory each part had, read once a second while the product works."""
 
-    def __init__(
-        self,
-        product: Callable[[], Iterable[int]],
-        ollama: Callable[[], Iterable[int]] | None = None,
-    ) -> None:
+    def __init__(self, product: Callable[[], Iterable[int]], ollama: Ollama | None = None) -> None:
         self._product = product
         self._ollama = ollama
+        self._killed_before = ollama.memory_kills() if ollama else 0
         self._peaks: Counter[str] = Counter()
         self._engines: set[int] = set()
         self._over = threading.Event()
@@ -153,9 +167,9 @@ class Sampler:
                 now[role] += _memory(pid)
                 if role == "engine":
                     self._engines.add(pid)
-        for pid in self._ollama() if self._ollama else ():
+        for pid in self._ollama.processes() if self._ollama else ():
             with contextlib.suppress(OSError):
-                now["ollama"] += _memory(pid)
+                now["ollama"] += _resident(pid)
         now["together"] = sum(now[part] for part in ("java", "engine", "command", "ollama"))
         for part, size in now.items():
             self._peaks[part] = max(self._peaks[part], size)
@@ -164,6 +178,12 @@ class Sampler:
     def engines(self) -> int:
         """How many engines there were. More than one says that DocGen had to start it again."""
         return len(self._engines)
+
+    @property
+    def ollama_kills(self) -> int | None:
+        """The processes of Ollama that the system ended meanwhile, for lack of memory. None if
+        nobody can see them. Ollama itself only says that the model stopped."""
+        return self._ollama.memory_kills() - self._killed_before if self._ollama else None
 
     def peaks(self) -> dict[str, int | None]:
         """In bytes. None is a part that could not be seen."""

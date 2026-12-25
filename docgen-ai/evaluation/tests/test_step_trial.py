@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import pytest
-from conftest import PRODUCT_UID, UID
+from conftest import PRODUCT_UID, UID, Starved
 from docgen_eval.calls import call_seed, execution_seed
 from docgen_eval.case import load_all
 from docgen_eval.evaluation import Key, Outcome, Workplace
@@ -48,7 +48,7 @@ def outcomes(
     missing = json.loads(json.dumps(RIGHT))
     missing["changes"][0]["edits"][0]["find"] = "def nothing():"
     new = {"action": "create", "path": "src/outro.py", "content": "OUTRO = 1\n"}
-    knows = Models(CASES.values(), STEPS.values())
+    knows, starved = Models(CASES.values(), STEPS.values()), Starved()
     scenarios: dict[str, tuple[str, Any, dict[str, Any]]] = {
         "corrects": (DEBUGGER, knows, {"controlled": True}),
         "corrects another file": (
@@ -72,6 +72,7 @@ def outcomes(
         "too slow": (EXECUTOR, lambda _: FakeAnswer(text="{}", delay=20), {"seconds": 5.0}),
         "no memory": (EXECUTOR, lambda _: NO_MEMORY, {}),
         "ollama ends": (EXECUTOR, lambda _: FakeAnswer(text="{ } " * 30, hang_up_after=2), {}),
+        "the model is killed": (EXECUTOR, starved, {"ollama": starved}),
     }
     judges = Machine.with_programs(PROGRAMS_OF_CASES)
     workplaces = {name: Workplace(tmp_path_factory.mktemp("s") / "w") for name in scenarios}
@@ -176,3 +177,8 @@ def test_what_the_machine_did_not_give_is_not_a_mistake(outcomes: dict[str, Outc
 def test_a_failure_of_ollama_has_no_result(outcomes: dict[str, Outcome]) -> None:
     assert outcomes["ollama ends"].state == "interrupted"
     assert outcomes["ollama ends"].causes == ("provider: cut",)
+
+
+def test_a_model_that_the_system_ended_lacked_memory(outcomes: dict[str, Outcome]) -> None:
+    killed = outcomes["the model is killed"]
+    assert (killed.state, killed.causes) == ("interrupted", (OUT_OF_MEMORY,))

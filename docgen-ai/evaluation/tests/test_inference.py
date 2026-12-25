@@ -1,5 +1,6 @@
 """Ollama in a zone without a network, with the simulated one in its place (plan, 10.1)."""
 
+import dataclasses
 import os
 import signal
 import stat
@@ -7,7 +8,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from conftest import UID
+from conftest import MIB, UID
 from docgen_eval.inference import Inference, Room, Server, installed
 from docgen_eval.provider import ENVIRONMENT, ProviderError
 from docgen_eval.simulated import MODELS, server
@@ -66,6 +67,20 @@ def test_it_starts_again_if_it_ended(inference: Inference) -> None:
     inference.ready()
     assert inference.starts == 2
     assert inference.provider.version()
+
+
+def test_what_the_system_ends_there_for_lack_of_memory_is_counted(
+    simulated: Server, machine: Machine, tmp_path: Path
+) -> None:
+    limits = dataclasses.replace(ROOM.limits, memory=192 * MIB)
+    room = dataclasses.replace(ROOM, limits=limits, disk=32 * MIB)
+    with Inference(simulated, machine, tmp_path / "inference", room) as inference:
+        assert inference.memory_kills() == 0
+        assert inference._zone is not None
+        big = ("python3", "-c", "len(bytearray(1024**3))")
+        assert inference._zone.run(big, timeout=30).code == -signal.SIGKILL
+        assert inference.memory_kills() == 1
+        assert inference.provider.version()  # Ollama itself is still there
 
 
 def test_what_it_logged_is_kept_for_a_person(machine: Machine, tmp_path: Path) -> None:

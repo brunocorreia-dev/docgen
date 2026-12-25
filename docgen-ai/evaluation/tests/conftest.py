@@ -127,6 +127,26 @@ def by_agent(request: Mapping[str, Any]) -> FakeAnswer:
     return FakeAnswer(text=json.dumps(ANSWERS[agent]))
 
 
+class Starved:
+    """An Ollama whose model the system ends, for lack of memory, whenever it is asked something.
+
+    Ollama does not say why the model stopped. Only the limits of its zone do.
+    """
+
+    def __init__(self) -> None:
+        self.kills = 0
+
+    def __call__(self, _: Mapping[str, Any]) -> FakeAnswer:
+        self.kills += 1
+        return FakeAnswer(error="model runner has unexpectedly stopped", status=500)
+
+    def processes(self) -> tuple[int, ...]:
+        return ()
+
+    def memory_kills(self) -> int:
+        return self.kills
+
+
 @pytest.fixture
 def settings() -> RelaySettings:
     return RelaySettings(model=MODEL, prompts=product_prompts())

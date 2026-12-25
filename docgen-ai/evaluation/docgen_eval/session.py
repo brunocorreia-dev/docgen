@@ -284,7 +284,7 @@ class Session:
                 provider=self.provider,
                 judge=self.judge,
                 executions=self.workplace.executions,
-                ollama=self.inference.processes,
+                ollama=self.inference,
             )
         return Trial(
             cases=self.cases,
@@ -292,7 +292,7 @@ class Session:
             provider=self.provider,
             judge=self.judge,
             executions=self.workplace.executions,
-            ollama=self.inference.processes,
+            ollama=self.inference,
         )
 
     # ---------- judging again ----------

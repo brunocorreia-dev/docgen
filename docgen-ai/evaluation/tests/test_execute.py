@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import pytest
-from conftest import MODEL, PRODUCT_UID, UID
+from conftest import MODEL, PRODUCT_UID, UID, Starved
 from docgen_eval.calls import given
 from docgen_eval.case import Case
 from docgen_eval.evaluation import Key, Outcome, Workplace
@@ -16,7 +16,7 @@ from docgen_eval.execute import Configuration, Trial
 from docgen_eval.execution import PROGRAMS_OF_CASES, Conditions, Stage
 from docgen_eval.fake_ollama import FakeAnswer, FakeModel, FakeOllama
 from docgen_eval.judge import Judge
-from docgen_eval.provider import Provider
+from docgen_eval.provider import OUT_OF_MEMORY, Provider
 from docgen_eval.simulated import Solver, change_set
 from docgen_eval.zone import Machine
 
@@ -104,6 +104,7 @@ def outcomes(
     missing = json.loads(json.dumps(right))
     missing["changes"][0]["edits"][0]["find"] = "def nothing():"
     dirty = {**right, "changes": [*right["changes"], A_TEST_THAT_WRITES]}
+    starved = Starved()
     scenarios: dict[str, tuple[Any, dict[str, Any]]] = {
         "right": (Solver(validation), {}),
         "wrong": (Solver(validation, "wrong"), {}),
@@ -118,6 +119,7 @@ def outcomes(
         "yes": (Solver(validation), {"watch": yes_to_everything}),
         "too slow": (slow(Solver(validation)), {"seconds": 5.0}),
         "ollama ends": (dying(Solver(validation)), {}),
+        "the model is killed": (starved, {"ollama": starved}),
     }
     judges = Machine.with_programs(PROGRAMS_OF_CASES)
     workplaces = {name: Workplace(tmp_path_factory.mktemp("e") / "w") for name in scenarios}
@@ -273,3 +275,9 @@ def test_memory_that_is_never_enough_is_a_limit_of_the_hardware(
 def test_a_failure_of_ollama_is_not_one_of_the_model(outcomes: dict[str, Outcome]) -> None:
     outcome = outcomes["ollama ends"]
     assert (outcome.state, outcome.causes) == ("interrupted", ("provider: cut",))
+
+
+def test_a_model_that_the_system_ended_lacked_memory(outcomes: dict[str, Outcome]) -> None:
+    # As in "no memory", twice in a row would be a result.
+    killed = outcomes["the model is killed"]
+    assert (killed.state, killed.causes) == ("interrupted", (OUT_OF_MEMORY,))

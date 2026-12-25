@@ -8,9 +8,11 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from conftest import Starved
 from docgen_eval.measures import KIB, Sampler, _role, machine, times
 from docgen_eval.relay import CallRecord
 
@@ -70,7 +72,8 @@ def test_the_most_memory_of_each_part_is_kept() -> None:
     try:
         assert child.stdout is not None
         child.stdout.readline()
-        with Sampler(lambda: [child.pid, 2**22 + 1], lambda: [child.pid]) as sampler:
+        ollama = SimpleNamespace(processes=lambda: [child.pid], memory_kills=lambda: 0)
+        with Sampler(lambda: [child.pid, 2**22 + 1], ollama) as sampler:
             time.sleep(0.2)
             child.kill()
             child.wait()
@@ -79,13 +82,23 @@ def test_the_most_memory_of_each_part_is_kept() -> None:
         child.kill()
         child.communicate()
     peaks = sampler.peaks()
-    command = peaks["command"]
+    command, ollama = peaks["command"], peaks["ollama"]
     assert command is not None
-    assert 64 * MIB < command < 128 * MIB
-    assert peaks["ollama"] == command
-    assert peaks["together"] == 2 * command
+    assert ollama is not None
+    assert 64 * MIB < command <= ollama < 128 * MIB
+    assert peaks["together"] == command + ollama
     assert (peaks["java"], peaks["engine"]) == (0, 0)
     assert Sampler(list).peaks()["ollama"] is None
+
+
+def test_what_ollama_lost_in_the_meantime_is_counted() -> None:
+    ollama = Starved()
+    ollama({})  # in an earlier execution
+    with Sampler(list, ollama) as sampler:
+        assert sampler.ollama_kills == 0
+        ollama({})
+    assert sampler.ollama_kills == 1
+    assert Sampler(list).ollama_kills is None
 
 
 def test_an_engine_that_had_to_start_again_is_counted() -> None:
