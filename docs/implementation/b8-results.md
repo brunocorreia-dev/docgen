@@ -169,10 +169,6 @@ revisão deve conferir se são as certas.
   processador. Medir com uma pede a versão para o computador do autor, adiada na seção 9.4 do plano.
 - **Continuar em outra máquina** foi testado com duas pastas da mesma máquina.
 - **As horas de cada fase** ainda são as estimativas do plano.
-- **Uma falha sem explicação.** Uma vez, durante o desenvolvimento, uma zona do juiz terminou antes de começar, e
-  os 12 testes que dependiam dela pararam. Não aconteceu de novo, e a causa não foi encontrada. Desde então, uma
-  zona que não começa diz o motivo. Numa medição, isso é uma interrupção: fica no registro e não conta contra o
-  modelo.
 - **Os grupos de controle do Linux** têm duas versões. A F0 rodou na primeira, e o CI usa a segunda.
 
 ## 6. Como repetir
