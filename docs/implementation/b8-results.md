@@ -13,7 +13,7 @@ Cada caso passou duas vezes pelo avaliador inteiro, com o DocGen empacotado: uma
 a resposta, e outra com um que comete o erro que o caso espera. O avaliador tem de aceitar o primeiro e recusar o
 segundo, e os dois têm de receber o mesmo primeiro pedido.
 
-**Resultado: os 54 casos saíram como deveriam.** Foram 108 execuções em 15 minutos, todas com resultado,
+**Resultado: os 54 casos saíram como deveriam.** Foram 108 execuções em 16 minutos, todas com resultado,
 nenhuma interrompida nem anulada. Antes delas, as verificações ocultas das 12 tarefas foram validadas: recusam o
 código original e o errado, e aprovam o de referência cinco vezes seguidas. Só em `js-satisfied` o original também
 é aprovado, porque já atende ao pedido.
@@ -25,9 +25,9 @@ real roda: a F0 tem de passar de novo.
 
 |  |  |
 | --- | --- |
-| Avaliação | `980282fa45ba` |
+| Avaliação | `c53b5a6c5a61` |
 | DocGen | `544eda710156`, engine 0.1.0 |
-| Avaliador | `f437a0ac465d` |
+| Avaliador | `24f07cbe6e20` |
 | Ollama | 0.40.25 (simulado) |
 | Máquinas | Intel(R) Xeon(R) Processor @ 2.10GHz, 4 núcleos, 16 GiB, sem GPU detectada |
 | Execuções com resultado | 108 |
