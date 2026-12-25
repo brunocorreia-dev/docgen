@@ -5,12 +5,15 @@ import dataclasses
 import json
 import os
 import shutil
-from collections.abc import Callable
+import time
+from collections.abc import Callable, Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from docgen_eval import __main__ as commands
+from docgen_eval import phases
 from docgen_eval.case import CASES, load_all
 from docgen_eval.evaluation import EvaluationError, Executions, Key, Outcome, Workplace
 from docgen_eval.facts import Facts
@@ -25,6 +28,7 @@ type Run = Callable[..., tuple[int, str, str]]
 
 KEYS = [Key("e1", "baseline", "a model", case, 1) for case in ("one", "two")]
 CUT = Outcome("interrupted", ("provider: cut",))
+ENDED = {"failure": None, "ended": "finished"}
 
 
 @pytest.fixture
@@ -67,6 +71,44 @@ def test_every_command_says_what_it_is_for(capsys: pytest.CaptureFixture[str]) -
     for name in ("check", "validate", "draw", "record", "f0", "run", "judge", "resume", "void"):
         assert getattr(commands.Commands, name).__doc__
         assert name in said
+
+
+def test_a_phase_out_of_time_says_what_to_do_and_waits(
+    run: Run, folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The whole way of a person: the phase stops, somebody looks and gives time, it goes on."""
+    monkeypatch.setattr(phases, "HOURS", {**phases.HOURS, "F1": 1e-9})
+    began: list[Key] = []
+
+    def execute(key: Key, _: Path) -> Outcome:
+        began.append(key)
+        time.sleep(0.005)
+        return CUT if len(began) == 1 else Outcome("concluded", (), {"success": True, **ENDED})
+
+    @contextlib.contextmanager
+    def session(_: commands.Commands) -> Iterator[Any]:
+        with contextlib.closing(Workplace(folder)) as place:
+            yield SimpleNamespace(
+                phases=lambda candidates: phases.Phases(
+                    *("e1", place.executions, Frozen.load(), (), candidates),
+                    lambda model, controlled: f"{model}@{controlled}",
+                ),
+                run=lambda keys: place.run(keys, execute),
+            )
+
+    monkeypatch.setattr(commands.Commands, "_session", session)
+    for _ in range(2):
+        status, said, error = run("--simulated", "run", "F1")
+        assert (status, len(began)) == (1, 1)
+        assert error.startswith("error: F1 took more than the time it has: 0.00 hours, of 0.00.")
+        assert "extend F1 --hours H --reason R" in error
+        assert "ended" not in said
+    assert run("extend", "F1", "--hours", "1", "--reason", "the machine was busy")[0] == 0
+    status, said, error = run("--simulated", "run", "F1")
+    assert (status, error) == (0, "")
+    assert "F1 ended, with 0 executions without a result" in said
+    # The one that was interrupted ran again, and only after there was time for it.
+    assert began == [began[0], *Executions(Journal(folder / EXECUTIONS)).concluded()]
 
 
 def test_only_root_can_make_the_zones(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:

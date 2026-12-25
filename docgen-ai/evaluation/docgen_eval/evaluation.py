@@ -5,9 +5,12 @@ goes better, and a result is never replaced. The record only grows. What it says
 is what its lines say, read in order.
 """
 
+import contextlib
 import errno
 import fcntl
+import os
 import re
+import threading
 import traceback
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
@@ -45,6 +48,11 @@ Set = Literal["smoke", "baseline", "controlled", "experiment", "final", "classif
 ENDED = "ended"
 """The file that says, in the folder of an attempt, that its end is in the record."""
 
+ALIVE = "alive"
+"""The file whose time says, in the folder of an attempt, until when it was running."""
+SIGN = 1.0
+"""Seconds from one mark of that time to the next."""
+
 # Code that only shows or keeps results, that takes no part in an execution or that only the
 # simulated provider uses does not make another evaluation.
 OUTSIDE_THE_IDENTITY = (
@@ -81,11 +89,14 @@ class Attempt:
 
     @property
     def hours(self) -> float:
-        """How long it took. Nobody knows it of one that was cut together with the evaluator."""
-        if not self.began or not self.end or self.causes == [CUT]:
+        """How long it took. One that was cut together with the evaluator ended with its last sign
+        of life, and not when the evaluator started again. If there is none, nobody knows."""
+        ended = self.end.get("lastSign" if self.causes == [CUT] else "at")
+        if not self.began or not ended:
             return 0.0
-        took = datetime.fromisoformat(self.end["at"]) - datetime.fromisoformat(self.began)
-        return took.total_seconds() / 3600
+        took = datetime.fromisoformat(ended) - datetime.fromisoformat(self.began)
+        # The clock of the machine may go back, and that gives no time to the others.
+        return max(took.total_seconds(), 0.0) / 3600
 
 
 def _stops(attempt: Attempt) -> bool:
@@ -227,7 +238,7 @@ class Executions:
                 "hours": int() | float() as hours,
                 "reason": str(reason),
             }:
-                if hours <= 0 or not reason.strip():
+                if not 0 < hours < float("inf") or not reason.strip():
                     raise EvaluationError("more time for a phase needs its hours and a reason")
             case _:
                 raise EvaluationError("it is not a line of the record of the executions")
@@ -333,14 +344,17 @@ class Executions:
 
     # ---------- what happens ----------
 
-    def recover(self) -> list[Key]:
+    def recover(self, last_sign: Callable[[Key, int], str | None] = lambda *_: None) -> list[Key]:
         """An execution without an end was cut together with the evaluator.
 
-        It is called when the evaluator starts, before anything else runs.
+        It is called when the evaluator starts, before anything else runs. ``last_sign`` says until
+        when an attempt was running, if that is known.
         """
         cut = [(key, attempt) for key, attempt in self.all() if attempt.state == "running"]
         for key, attempt in cut:
-            self.end(key, attempt.number, "interrupted", [CUT])
+            sign = last_sign(key, attempt.number)
+            known = {"lastSign": sign} if sign else {}
+            self.end(key, attempt.number, "interrupted", [CUT], **known)
         return [key for key, _ in cut]
 
     def begin(self, key: Key, **about: Any) -> int:
@@ -430,7 +444,7 @@ class Workplace:
             remove_leftovers()
             self.executions = Executions(Journal(folder / "executions.jsonl"))
             self._check_folders()
-            self.recovered = self.executions.recover()
+            self.recovered = self.executions.recover(self._last_sign)
         except BaseException:
             self.close()
             raise
@@ -450,6 +464,14 @@ class Workplace:
                 name = folder.relative_to(self.folder)
                 raise JournalError(f"the record of the executions lost the lines of {name}")
 
+    def _last_sign(self, key: Key, attempt: int) -> str | None:
+        """The folder is missing, too, when the record came from another machine."""
+        try:
+            seconds = (self.place(key, attempt) / ALIVE).stat().st_mtime
+        except FileNotFoundError:
+            return None
+        return datetime.fromtimestamp(seconds, UTC).isoformat(timespec="milliseconds")
+
     def close(self) -> None:
         self._lock.close()
 
@@ -460,8 +482,9 @@ class Workplace:
     def run(
         self, keys: Iterable[Key], execute: Callable[[Key, Path], Outcome]
     ) -> Iterator[tuple[Key, Outcome]]:
-        """Runs what has no result yet. An execution that is invalid, or that shows a change that
-        nobody approved, stops everything after it.
+        """Runs what has no result yet, and says what became of each attempt before another one
+        begins. An execution that is invalid, or that shows a change that nobody approved, stops
+        everything after it.
 
         So do three interruptions in a row by the same cause. No outcome says that, so it is
         raised, and raised again until somebody resumes the evaluation, even with nothing left to
@@ -473,7 +496,8 @@ class Workplace:
                     break
                 attempt = self.executions.begin(key)
                 folder = private_folder(self.place(key, attempt))
-                outcome = _outcome(execute, key, folder)
+                with _alive(folder):
+                    outcome = _outcome(execute, key, folder)
                 self.executions.end(key, attempt, outcome.state, outcome.causes, **outcome.result)
                 write_private(folder / ENDED, b"")
                 yield key, outcome
@@ -481,6 +505,26 @@ class Workplace:
                     return
             if reason:
                 raise EvaluationError(reason)
+
+
+@contextlib.contextmanager
+def _alive(folder: Path) -> Iterator[None]:
+    """Marks the time in the folder of an attempt while it runs, so that a crash of the evaluator
+    does not hide how long it took."""
+    sign, over = folder / ALIVE, threading.Event()
+    write_private(sign, b"")
+
+    def mark() -> None:
+        while not over.wait(SIGN):
+            os.utime(sign)
+
+    marking = threading.Thread(target=mark, daemon=True)
+    marking.start()
+    try:
+        yield
+    finally:
+        over.set()
+        marking.join()
 
 
 def _outcome(execute: Callable[[Key, Path], Outcome], key: Key, folder: Path) -> Outcome:

@@ -304,6 +304,8 @@ class Report:
         for product, name in docgens.items():
             text += [f"{name}:"] if len(docgens) > 1 else []
             text += self._phases_of([c for c in measured if c.identity.product == product])
+        if len(docgens) > 1:
+            text.append("O tempo de uma fase é um só na avaliação, com todas as versões do DocGen.")
         return "\n\n".join(("## Fases", *text)) if text else ""
 
     def _measured(self) -> list[Configuration]:
@@ -349,6 +351,7 @@ class Report:
             processor=self._facts.processor,
         )
         rows: list[Row] = []
+        late = []
         for phase in PHASES:
             try:
                 keys = plan.keys(phase)
@@ -358,7 +361,13 @@ class Report:
             done = f"{len(plan.ends(keys).keys() - self._not_valid.keys())} de {len(keys)}"
             hours = f"{_decimal(plan.hours(phase))} de {_decimal(plan.limit(phase))}"
             rows.append((phase, done, len(plan.pending(phase)), hours))
+            late += [phase] if plan.out_of_time(phase) else []
         text = [_table(("Fase", "Com resultado", "Por rodar", "Horas"), rows)]
+        text += [
+            f"- **{phase} gastou o tempo que tem.** Nada mais começa até uma pessoa ver o motivo e "
+            f"dar mais tempo com `extend {phase}`."
+            for phase in late
+        ]
         out = {model: plan.eliminated(model) for model in self._models(plan)}
         text += [
             f"- {called.get(model, f'`{model}`')} não segue: {why}."

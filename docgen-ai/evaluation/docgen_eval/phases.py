@@ -7,13 +7,14 @@ machine, the same command goes on from where the phase was.
 import tomllib
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import timedelta
 from fractions import Fraction
 from pathlib import Path
 from statistics import median
 from typing import Any, Literal, Self, get_args
 
 from docgen_eval.configurations import way_of
-from docgen_eval.evaluation import Executions, Key, Outcome
+from docgen_eval.evaluation import EvaluationError, Executions, Key, Outcome
 from docgen_eval.frozen import Frozen
 from docgen_eval.provider import NOT_LOADED, OUT_OF_MEMORY
 from docgen_eval.rates import conformity
@@ -169,13 +170,53 @@ class Phases:
     def pending(self, phase: Phase) -> list[Key]:
         return self.executions.pending(self.keys(phase))
 
+    # ---------- its time ----------
+
+    def _phase_of(self, key: Key) -> Phase | None:
+        """By what an execution is for, whatever the configuration was. If a model, the DocGen or
+        the reference changes, the executions are others and the phase goes on being the same."""
+        if key.evaluation == self.evaluation:
+            match key.set, key.repetition:
+                case "baseline", 1:
+                    return "F1" if key.case in self.smoke else "F2"
+                case "baseline", _:
+                    return "F3"
+                case "controlled", _:
+                    return "F4"
+        return None
+
     def hours(self, phase: Phase) -> float:
-        """What the phase already took, with the attempts that were lost."""
-        attempts = (a for key in self.keys(phase) for a in self.executions.attempts(key))
+        """What the phase already took in this evaluation, with the attempts that were lost and
+        the ones that do not count any more."""
+        attempts = (a for key, a in self.executions.all() if self._phase_of(key) == phase)
         return sum(attempt.hours for attempt in attempts)
 
     def limit(self, phase: Phase) -> float:
+        """What it may take: once and a half what the plan estimates, and what a person gave."""
         return OVER * HOURS[phase] + self.executions.more(self.evaluation, phase)
+
+    def _left(self, phase: Phase) -> timedelta:
+        """Of its time. The record has milliseconds, and the product of two decimals is not exact:
+        what is compared is rounded to what can be told apart."""
+        return timedelta(hours=self.limit(phase)) - timedelta(hours=self.hours(phase))
+
+    def out_of_time(self, phase: Phase) -> bool:
+        """Whether the phase passed its limit, or reached it with something left to run."""
+        left = self._left(phase)
+        return left < timedelta() or (not left and bool(self.pending(phase)))
+
+    def _check(self, phase: Phase) -> None:
+        """Raises if a person has to act before anything else begins (plan, 11.3). What stopped the
+        evaluation is said first, because more time does not correct it."""
+        if reason := self.executions.stopped(self.evaluation):
+            raise EvaluationError(reason)
+        if self.out_of_time(phase):
+            much = "more than" if self._left(phase) else "all of"
+            raise PhaseError(
+                f"{phase} took {much} the time it has: {self.hours(phase):.2f} hours, of "
+                f"{self.limit(phase):.2f}. Its results are kept, and nothing else begins. See why, "
+                f"and give it more time if that is right: extend {phase} --hours H --reason R"
+            )
 
     # ---------- running ----------
 
@@ -184,13 +225,15 @@ class Phases:
         phase: Phase,
         execute: Callable[[Sequence[Key]], Iterable[tuple[Key, Outcome]]],
     ) -> Iterator[tuple[Key, Outcome]]:
+        """Goes on with a phase. ``execute`` runs the keys and says what became of each attempt
+        before another one begins, so the time is seen before all of them: also before a new
+        attempt of the same execution, and after the last one of the phase."""
         for before in PHASES[: PHASES.index(phase)]:
             if self.pending(before):
                 raise PhaseError(f"{phase} comes after {before}, which did not end")
+            self._check(before)
+        self._check(phase)
         for key in self.keys(phase):
-            if self.executions.pending([key]) and self.hours(phase) > self.limit(phase):
-                raise PhaseError(
-                    f"{phase} took more than {self.limit(phase):.1f} hours: see why, and give it "
-                    "more time if that is right"
-                )
-            yield from execute([key])
+            for ran in execute([key]):
+                yield ran
+                self._check(phase)

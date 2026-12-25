@@ -128,7 +128,7 @@ de reiniciado. As outras avaliações não são afetadas. Só uma pessoa a liber
 |---|---|
 | Uma execução inválida, ou uma alteração que o DocGen aplicou sem aprovação | `void --cause …`, com todas as outras execuções que a causa pode ter atingido |
 | Três interrupções seguidas pela mesma causa, na mesma chave ou em chaves diferentes | `resume --correction …`, que recomeça a contagem |
-| Uma fase que passou de uma vez e meia o tempo máximo previsto | `extend FASE --hours … --reason …` |
+| Uma fase que gastou o tempo que tem, uma vez e meia o máximo previsto no plano | `extend FASE --hours … --reason …` |
 
 - As três ações viram linhas do registro, e nele o texto não pode ficar em branco. Ele é publicado, então não
   leva caminhos nem nomes da máquina.
@@ -136,6 +136,19 @@ de reiniciado. As outras avaliações não são afetadas. Só uma pessoa a liber
 - Horários, caminhos e outras palavras com números não contam na comparação entre duas causas.
 - Falta de memória é diferente: na segunda vez seguida vira um resultado, com a máquina como origem da falha.
   Vale para um modelo que não carrega e para um que o Linux encerra no meio de uma resposta.
+
+### O tempo de uma fase
+
+- **É conferido antes de cada tentativa:** a primeira de uma execução, a que repete uma interrompida e a primeira
+  depois de reiniciar. Quando a fase chega ao limite, nenhuma outra começa.
+- **Uma tentativa em andamento não é cortada.** O resultado dela fica no registro, e o aviso vem em seguida, mesmo
+  que ela seja a última da fase. A fase seguinte também espera.
+- **Conta tudo o que a fase já gastou nesta avaliação:** também o que foi interrompido ou anulado e o que rodou com
+  outra versão do modelo ou do DocGen. Reiniciar ou trocar de versão não zera a conta.
+- **De uma tentativa cortada junto com o avaliador**, conta até o último sinal que ela deixou na própria pasta. Sem
+  essa pasta, como em outra máquina, ninguém sabe quanto foi, e esse tempo fica de fora.
+- Se a avaliação também parou por outro motivo, ele é dito primeiro: mais tempo não corrige a causa.
+- A F0 não tem limite de tempo.
 
 ### Quando o registro não confere
 
