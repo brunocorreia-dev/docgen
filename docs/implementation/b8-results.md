@@ -89,12 +89,12 @@ O que aprova, julga e isola não mudou entre a última delas e a atual. Comparar
 
 ### Ensaio das fases F1 a F4
 
-As quatro fases também rodaram do começo ao fim com modelos simulados, para testar as regras de seguir, escolher e
-parar. Foram 94 execuções em 35 minutos: 52 tarefas e os 42 casos de um passo.
+As quatro fases também rodaram do começo ao fim com modelos simulados e com este mesmo avaliador, para testar as
+regras de seguir, escolher e parar. Foram 94 execuções em 34 minutos: 52 tarefas e os 42 casos de um passo.
 
-- Cada veredito foi o que se esperava do modelo simulado, que acerta uma parte conhecida dos casos.
+- Cada veredito foi o que se esperava do modelo simulado, que acerta uma parte conhecida dos casos. São os mesmos
+  do ensaio anterior, tentativa por tentativa.
 - O modelo grande demais para a memória saiu na F1, e o de referência foi o que mais acertou na triagem.
-- O ensaio é de antes das últimas correções do avaliador, que têm testes próprios. A F0 é de depois delas.
 - Nenhum registro do ensaio está no repositório, e nada dele vale como medida.
 
 ## 2. Critérios de aceitação do avaliador
