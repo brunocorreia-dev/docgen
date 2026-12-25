@@ -94,7 +94,8 @@ def grade_documentation(step: StepCase, done: Sequence[tuple[str, str]], tree: P
     if not due or not done:
         return Grade(due == bool(done), about)
     path = step.expected["path"]
-    text = (tree / path).read_text(encoding="utf-8")
+    # The one who was asked to document may have removed it.
+    text = (tree / path).read_text(encoding="utf-8") if (tree / path).is_file() else ""
     says = all(part in text for part in step.expected["has"]) and not any(
         part in text for part in step.expected.get("lacks", ())
     )

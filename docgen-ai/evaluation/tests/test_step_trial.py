@@ -28,6 +28,7 @@ KNOWS = f"{PREFIX}100"
 CASES = load_all()
 STEPS = load_steps(CASES)
 DEBUGGER, EXECUTOR = "debugger-py-validation", "executor-py-validation"
+MEMORY = next(name for name, step in STEPS.items() if step.agent == "memory")
 RIGHT = change_set(CASES["py-validation"], "reference")
 SOURCE = STEPS[DEBUGGER].expected["path"]
 NO_MEMORY = FakeAnswer(
@@ -48,6 +49,7 @@ def outcomes(
     missing = json.loads(json.dumps(RIGHT))
     missing["changes"][0]["edits"][0]["find"] = "def nothing():"
     new = {"action": "create", "path": "src/outro.py", "content": "OUTRO = 1\n"}
+    vague = {"title": "Correct it", "description": "Correct it."}
     knows, starved = Models(CASES.values(), STEPS.values()), Starved()
     scenarios: dict[str, tuple[str, Any, dict[str, Any]]] = {
         "corrects": (DEBUGGER, knows, {"controlled": True}),
@@ -56,6 +58,12 @@ def outcomes(
             says(diagnosis={"cause": "The comparison is inverted.", "correction": another}),
             {},
         ),
+        "corrects no file": (
+            DEBUGGER,
+            says(diagnosis={"cause": "The comparison is inverted.", "correction": vague}),
+            {},
+        ),
+        "has nothing to note": (MEMORY, says(), {}),
         "changes": (EXECUTOR, knows, {}),
         "looks for another text": (EXECUTOR, says(change_set=missing), {}),
         "goes outside": (
@@ -130,11 +138,19 @@ def test_a_diagnosis_is_right_when_its_correction_passes(outcomes: dict[str, Out
     assert {change["options.temperature"] for change in changed} == {0}
 
 
-def test_a_correction_in_another_file_is_asked_to_nobody(outcomes: dict[str, Outcome]) -> None:
-    end = result(outcomes["corrects another file"])
+@pytest.mark.parametrize("scenario", ["corrects another file", "corrects no file"])
+def test_a_correction_in_another_file_is_asked_to_nobody(
+    outcomes: dict[str, Outcome], scenario: str
+) -> None:
+    end = result(outcomes[scenario])
     assert (end["success"], end["origin"]) == (False, "model")
     assert (end["grade"]["causeRight"], end["grade"]["correction"]) == (False, "not applied")
     assert [call["agent"] for call in end["calls"]] == ["debugger"]
+
+
+def test_no_note_is_an_answer_too(outcomes: dict[str, Outcome]) -> None:
+    end = result(outcomes["has nothing to note"])
+    assert (end["success"], end["origin"], end["grade"]) == (None, None, {"notes": {}})
 
 
 def test_a_change_is_judged_by_the_checks_of_the_case(outcomes: dict[str, Outcome]) -> None:

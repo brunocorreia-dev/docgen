@@ -95,6 +95,7 @@ def test_documentation_that_was_due(step: StepCase, tmp_path: Path) -> None:
 
     note = {"action": "create", "path": "CHANGES.md", "content": "One change.\n"}
     assert not graded("another file", [note]).right
+    assert not graded("no file", [{"action": "delete", "path": step.expected["path"]}]).right
     assert not graded("one more file", [*right, note]).right
     [edit] = right[0]["edits"]
     kept = {"find": edit["find"], "replace": f"{edit['find']}\n{edit['replace']}"}

@@ -112,7 +112,7 @@ class StepTrial:
         if answered is None or answered.answer is None:
             return Grade(False, {"answer": "none"})
         if step.agent == "memory":
-            notes = answered.answer["notes"]
+            notes = answered.answer.get("notes") or []
             write_private(folder / "notes.json", json.dumps(notes, indent=2).encode())
             return grading.grade_notes(notes)
         outcome = answered.outcome
@@ -172,7 +172,8 @@ def _correction(step: StepCase, said: Mapping[str, Any]) -> dict[str, Any] | Non
     what DocGen sends, and the correction would not solve it either, so nobody is asked.
     """
     proposed = ((said.get("payload") or {}).get("diagnosis") or {}).get("correction")
-    if not proposed or step.expected["path"] not in map(answers.clean_path, proposed["files"]):
+    files = map(answers.clean_path, (proposed or {}).get("files") or ())
+    if not proposed or step.expected["path"] not in files:
         return None
     text = json.dumps(step.request("correction"))
     for name, words in STANDS_FOR.items():

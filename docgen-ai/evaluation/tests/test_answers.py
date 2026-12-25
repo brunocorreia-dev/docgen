@@ -46,7 +46,23 @@ SCHEMAS: list[tuple[type[BaseModel], list[Any]]] = [
     (documenter.FinalDocumentation, [CHANGES]),
     (contract.MemoryNotesResult, [ANSWERS["memory"]]),
 ]
-VALUES = [None, "", "x", "create", "x" * 5000, 0, 1.5, True, [], {}, [None], {"x": 1}, ["x"] * 60]
+NOTE = '{"notes": [{"category": "context", "title": "Stock", "body": "%s"}]}'
+VALUES = [
+    None,
+    "",
+    "x",
+    "create",
+    "\ud83d",
+    "x" * 5000,
+    0,
+    1.5,
+    True,
+    [],
+    {},
+    [None],
+    {"x": 1},
+    ["x"] * 60,
+]
 
 
 def takes(model: type[BaseModel], text: str) -> bool:
@@ -124,6 +140,9 @@ def test_an_answer_is_valid_when_the_engine_takes_it(
         '{"notes": [], "notes": []}',
         '{"notes": NaN}',
         '{"notes": ["\\ud800"]}',
+        NOTE % "\\ud83d\\ude00",
+        NOTE % "\\ud83d",
+        NOTE % "\\ude00 and more",
         '{"notes": ["a\nb"]}',
         '{"notes": [],}',
         "[" * 100_000,
@@ -132,6 +151,12 @@ def test_an_answer_is_valid_when_the_engine_takes_it(
 def test_what_is_not_quite_json_is_read_as_the_engine_does(text: str) -> None:
     model = contract.MemoryNotesResult
     assert (accepted(model.model_json_schema(), text) is not None) is takes(model, text)
+
+
+def test_half_of_a_character_is_not_an_answer() -> None:
+    schema = contract.MemoryNotesResult.model_json_schema()
+    assert accepted(schema, NOTE % "\\ud83d\\ude00")
+    assert accepted(schema, NOTE % "\\ud83d") is None
 
 
 # ---------- the steps, through the real engine ----------

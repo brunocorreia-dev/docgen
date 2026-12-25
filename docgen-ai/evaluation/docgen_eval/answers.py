@@ -36,6 +36,7 @@ REASONS = {
     "file already there": "already exists",
     "no change": "would stay as it is",
     "invalid path": "path is not valid",
+    "inside a file": "inside something that is not a folder",
     "file twice": "appears twice",
     "hidden character": "would get the invisible character",
     "protected": "may hold credentials|is ignored by the project|symbolic link|(hidden|a) secret",
@@ -50,6 +51,8 @@ def accepted(schema: Mapping[str, Any], text: str) -> dict[str, Any] | None:
     """The answer as the engine reads it, or None if it would ask again."""
     try:
         value = json.loads(_without_fence(text))
+        # The engine does not take half of a character, as in "\\ud83d". Python does.
+        json.dumps(value, ensure_ascii=False).encode()
     except (ValueError, RecursionError):
         return None
     if not isinstance(value, dict) or not _fits(schema, value, schema.get("$defs", {})):
