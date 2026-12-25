@@ -7,10 +7,9 @@ is what its lines say, read in order.
 
 import errno
 import fcntl
-import hashlib
-import json
 import re
 import traceback
+from collections import defaultdict
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
@@ -19,7 +18,7 @@ from typing import Any, Literal, get_args
 
 from docgen_eval.cgroups import remove_leftovers
 from docgen_eval.journal import Journal, JournalError, private_folder, write_private
-from docgen_eval.manifest import scan
+from docgen_eval.manifest import digest, scan
 from docgen_eval.zone import ZoneError
 
 RETRIES = 2
@@ -30,6 +29,8 @@ IN_A_ROW = 3
 
 DETAIL = re.compile(r"\S*[\d/\\]\S*")
 """A word with a number or a path. It changes from one time to the next, so it is not the cause."""
+
+CUT = "the evaluator stopped before the end"
 
 State = Literal["running", "concluded", "interrupted", "invalid", "void"]
 NEXT: Mapping[tuple[str, State | None], tuple[State, ...]] = {
@@ -45,7 +46,8 @@ ENDED = "ended"
 """The file that says, in the folder of an attempt, that its end is in the record."""
 
 # Code that only shows results, or that only the tests use, does not make another evaluation.
-OUTSIDE_THE_IDENTITY = ("report.py", "fake_ollama.py")
+OUTSIDE_THE_IDENTITY = ("report.py", "fake_ollama.py", "simulated.py")
+SOURCES = (".py", ".java", ".mjs")
 
 
 class EvaluationError(Exception):
@@ -70,6 +72,22 @@ class Attempt:
     state: State = "running"
     causes: list[str] = field(default_factory=list)
     end: Mapping[str, Any] = field(default_factory=dict)
+    began: str = ""
+    """When, as the record says."""
+
+    @property
+    def hours(self) -> float:
+        """How long it took. Nobody knows it of one that was cut together with the evaluator."""
+        if not self.began or not self.end or self.causes == [CUT]:
+            return 0.0
+        took = datetime.fromisoformat(self.end["at"]) - datetime.fromisoformat(self.began)
+        return took.total_seconds() / 3600
+
+
+def _stops(attempt: Attempt) -> bool:
+    return attempt.state == "invalid" or (
+        attempt.state == "concluded" and bool(attempt.end.get("defects"))
+    )
 
 
 def without_details(cause: str) -> str:
@@ -91,19 +109,15 @@ def evaluator_sha256(folder: Path = Path(__file__).parent) -> str:
     files = {
         path: entry.content
         for path, entry in scan(folder).items()
-        if path.endswith(".py") and path not in OUTSIDE_THE_IDENTITY
+        if path.endswith(SOURCES) and path not in OUTSIDE_THE_IDENTITY
     }
-    return _digest(files)
+    return digest(files)
 
 
 def evaluation_id(cases: Mapping[str, str], evaluator: str, limits: Any, ollama: str) -> str:
     """If any of this changes it is another evaluation, and the results are not put together."""
     parts = {"cases": cases, "evaluator": evaluator, "limits": limits, "ollama": ollama}
-    return _digest(parts)[:12]
-
-
-def _digest(value: Any) -> str:
-    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+    return digest(parts)[:12]
 
 
 class Executions:
@@ -119,6 +133,8 @@ class Executions:
         self._ended: dict[str, list[Attempt]] = {}
         """The attempts of each evaluation in the order they ended, from when it began or resumed
         to the one that stopped it."""
+        self._more: dict[tuple[str, str], float] = defaultdict(float)
+        """Hours that a person gave to a phase, besides the ones of the plan."""
         for number, line in journal.lines():
             try:
                 self._check(line)
@@ -186,6 +202,30 @@ class Executions:
                     raise EvaluationError(f"{evaluation} was stopped by another cause")
                 if not correction.strip():
                     raise EvaluationError("the record needs to say what was corrected")
+            case {
+                "event": "judge",
+                "key": about,
+                "attempt": int(number),
+                "judgement": {"case": str(checks), **others},
+                "reason": str(reason),
+            } if others:
+                key = _key(about)
+                judged = next((a for a in self.attempts(key) if a.number == number), None)
+                if judged is None or judged.state != "concluded":
+                    raise EvaluationError(f"{key}: attempt {number} has no result to judge again")
+                if (judged.end.get("judgement") or {}).get("case") in (None, checks):
+                    raise EvaluationError(f"{key} was already judged by these checks, or never was")
+                if not reason.strip():
+                    raise EvaluationError("the record needs to say what was wrong with the checks")
+            case {
+                "event": "extend",
+                "evaluation": str(),
+                "phase": str(),
+                "hours": int() | float() as hours,
+                "reason": str(reason),
+            }:
+                if hours <= 0 or not reason.strip():
+                    raise EvaluationError("more time for a phase needs its hours and a reason")
             case _:
                 raise EvaluationError("it is not a line of the record of the executions")
 
@@ -194,12 +234,20 @@ class Executions:
             # Only the count starts again. Invalid executions and spent attempts stay as they are.
             self._ended[line["evaluation"]] = []
             return
+        if line["event"] == "extend":
+            self._more[line["evaluation"], line["phase"]] += line["hours"]
+            return
         key = Key(**line["key"])
         attempts = self._attempts.setdefault(key, [])
         if line["event"] == "begin":
-            attempts.append(Attempt(line["attempt"]))
+            attempts.append(Attempt(line["attempt"], began=line.get("at", "")))
             return
         attempt = next(a for a in attempts if a.number == line["attempt"])
+        if line["event"] == "judge":
+            # The line of the end stays as it was, with the judgement that was wrong.
+            new = {name: line[name] for name in line if name not in ("event", "at", "reason")}
+            attempt.end = {**attempt.end, **new}
+            return
         attempt.state = line["state"]
         attempt.causes = line["causes"]
         if line["event"] == "end":
@@ -232,17 +280,21 @@ class Executions:
         return {key: result for key, result in results.items() if result is not None}
 
     def blocked(self, evaluation: str) -> list[Key]:
-        """Invalid executions whose cause nobody said to have corrected yet."""
+        """The executions that stop an evaluation until somebody corrects what they show: one that
+        is invalid, or one where DocGen changed files without an approval (plan, 11.3)."""
         return [
             key
             for key, attempts in self._attempts.items()
-            if key.evaluation == evaluation and any(a.state == "invalid" for a in attempts)
+            if key.evaluation == evaluation and any(map(_stops, attempts))
         ]
 
     def stopped(self, evaluation: str) -> str | None:
         """Why nothing of an evaluation may begin until a person acts, if that is so."""
         if self.blocked(evaluation):
-            return "there is an invalid execution: correct its cause and void it"
+            return (
+                "there is an invalid execution, or a change that nobody approved: correct the "
+                "cause and void it"
+            )
         if cause := self._stop(evaluation):
             return (
                 f"{evaluation} stopped after {IN_A_ROW} interruptions in a row by the same cause "
@@ -264,6 +316,11 @@ class Executions:
                     return str(found)
         return None
 
+    def interrupted_by(self, key: Key, cause: str) -> bool:
+        """Whether this was the only cause of the last interruption of a key."""
+        causes = [a.causes for a in self.attempts(key) if a.state == "interrupted"]
+        return causes[-1:] == [[cause]]
+
     def spent(self, key: Key) -> bool:
         interruptions = [a for a in self.attempts(key) if a.state == "interrupted"]
         return len(interruptions) > RETRIES
@@ -280,7 +337,7 @@ class Executions:
         """
         cut = [(key, attempt) for key, attempt in self.all() if attempt.state == "running"]
         for key, attempt in cut:
-            self.end(key, attempt.number, "interrupted", ["the evaluator stopped before the end"])
+            self.end(key, attempt.number, "interrupted", [CUT])
         return [key for key, _ in cut]
 
     def begin(self, key: Key, **about: Any) -> int:
@@ -304,6 +361,17 @@ class Executions:
                 if attempt.state in ("concluded", "invalid"):
                     about = {"key": asdict(key), "attempt": attempt.number}
                     self._write("void", **about, state="void", causes=[cause])
+
+    def judge(self, key: Key, attempt: int, reason: str, **result: Any) -> None:
+        """Another judgement of what an execution left, because the checks were wrong."""
+        self._write("judge", key=asdict(key), attempt=attempt, reason=reason, **result)
+
+    def extend(self, evaluation: str, phase: str, hours: float, reason: str) -> None:
+        """More time for a phase that passed its limit."""
+        self._write("extend", evaluation=evaluation, phase=phase, hours=hours, reason=reason)
+
+    def more(self, evaluation: str, phase: str) -> float:
+        return self._more.get((evaluation, phase), 0.0)
 
     def resume(self, evaluation: str, correction: str) -> None:
         """Lets an evaluation go on once the cause of its interruptions was corrected.
@@ -384,12 +452,13 @@ class Workplace:
 
     def place(self, key: Key, attempt: int) -> Path:
         """The private records of an attempt, as what the model received and answered."""
-        return self.folder / "attempts" / _digest(asdict(key))[:16] / str(attempt)
+        return self.folder / "attempts" / digest(asdict(key))[:16] / str(attempt)
 
     def run(
         self, keys: Iterable[Key], execute: Callable[[Key, Path], Outcome]
     ) -> Iterator[tuple[Key, Outcome]]:
-        """Runs what has no result yet. An invalid execution stops everything after it.
+        """Runs what has no result yet. An execution that is invalid, or that shows a change that
+        nobody approved, stops everything after it.
 
         So do three interruptions in a row by the same cause. No outcome says that, so it is
         raised, and raised again until somebody resumes the evaluation, even with nothing left to
@@ -405,7 +474,7 @@ class Workplace:
                 self.executions.end(key, attempt, outcome.state, outcome.causes, **outcome.result)
                 write_private(folder / ENDED, b"")
                 yield key, outcome
-                if outcome.state == "invalid":
+                if self.executions.blocked(key.evaluation):
                     return
             if reason:
                 raise EvaluationError(reason)

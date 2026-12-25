@@ -269,3 +269,32 @@ def test_an_invalid_execution_still_stops_at_once(place: Workplace) -> None:
     with pytest.raises(EvaluationError, match="not stopped"):
         place.executions.resume("e1", "made room on the disk")
     assert "void" in run(place, Script(DONE))[1]
+
+
+# ---------- a change that nobody approved ----------
+
+DEFECT = "files changed without an approval"
+CHANGED = Outcome("concluded", (), {"success": False, "defects": [DEFECT]})
+
+
+def test_a_change_without_approval_stops_until_somebody_corrects_it(place: Workplace) -> None:
+    script = Script(CHANGED, DONE)
+    assert run(place, script) == (["concluded"], "")
+    assert script.began == [FIRST]
+    # The execution counts: it is what the user would have got.
+    assert place.executions.pending(KEYS) == [SECOND, THIRD]
+
+    place = restarted(place)
+    states, reason = run(place, script)
+    assert states == []
+    assert "that nobody approved" in reason
+    assert place.executions.blocked("e1") == [FIRST]
+    assert run(place, script, [OTHER])[0] == ["concluded"]
+
+
+def test_after_the_correction_the_evaluation_begins_again(place: Workplace) -> None:
+    run(place, Script(CHANGED))
+    place.executions.void([FIRST], "corrected in another commit")
+    script = Script(DONE)
+    assert run(place, script)[0] == ["concluded"] * 3
+    assert script.began == KEYS

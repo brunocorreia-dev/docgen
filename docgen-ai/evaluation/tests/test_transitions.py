@@ -54,6 +54,22 @@ def resumes(
     return {"event": "resume", "evaluation": evaluation, "cause": cause, "correction": correction}
 
 
+def judged(checks: str, *, right: bool) -> Line:
+    """What the record keeps of a judgement, with the hash of the checks that were used."""
+    return {"judgement": {"case": checks, "right": right}, "success": right}
+
+
+def judges(
+    case: str, checks: str = "new", attempt: int = 1, reason: str = "it did not accept a tuple"
+) -> Line:
+    about = {"key": asdict(key(case)), "attempt": attempt, "reason": reason}
+    return {"event": "judge", **about, **judged(checks, right=True)}
+
+
+def extends(hours: Any = 2, reason: str = "the machine is slower than the one of the plan") -> Line:
+    return {"event": "extend", "evaluation": "e1", "phase": "F1", "hours": hours, "reason": reason}
+
+
 def cut(case: str, *attempts: int, cause: str = FULL, evaluation: str = "e1") -> list[Line]:
     """Attempts that began and were interrupted, one after the other."""
     lines = []
@@ -70,6 +86,7 @@ SPREAD = [*cut("one", 1), *cut("two", 1), *cut("three", 1)]
 CAUSES = [*cut("one", 1), *cut("one", 2, cause=FILES), *cut("one", 3, cause=ZONE)]
 """The evaluation goes on, and the key has no attempts left."""
 INVALID = [begins("one"), ends("one", 1, "invalid", DEFECT)]
+JUDGED = [begins("one"), {**ends("one"), **judged("old", right=False), "tree": "t"}]
 
 
 def written(folder: Path, lines: Iterable[Line]) -> Journal:
@@ -99,6 +116,11 @@ def ask(executions: Executions, line: Line) -> None:
             executions.void([Key(**about)], cause)
         case {"event": "resume", "evaluation": evaluation, "correction": correction}:
             executions.resume(evaluation, correction)
+        case {"event": "judge", "key": about, "attempt": number, "reason": reason, **result}:
+            result.pop("event", None)
+            executions.judge(Key(**about), number, reason, **result)
+        case {"event": "extend", "phase": phase, "hours": hours, "reason": reason}:
+            executions.extend("e1", phase, hours, reason)
 
 
 def state(executions: Executions) -> dict[str, Any]:
@@ -111,6 +133,7 @@ def state(executions: Executions) -> dict[str, Any]:
         "spent": [k for k in keys if executions.spent(k)],
         "invalid": [executions.blocked(evaluation) for evaluation in ("e1", "e2")],
         "stopped": [executions.stopped(evaluation) for evaluation in ("e1", "e2")],
+        "more": [executions.more("e1", phase) for phase in ("F1", "F2")],
     }
 
 
@@ -125,6 +148,10 @@ TOO_MANY = "was interrupted too many times"
 ALREADY = "is running or already has a result"
 NOT_THE_STOP = "did not stop the evaluation by that cause"
 NEEDS_A_CAUSE = "only an execution without a result has a cause, and it needs one"
+NO_RESULT = "attempt 1 has no result to judge again"
+SAME_CHECKS = "was already judged by these checks, or never was"
+NOT_SAID_WHY = "the record needs to say what was wrong with the checks"
+NO_TIME = "more time for a phase needs its hours and a reason"
 
 REFUSED: dict[str, tuple[list[Line], Line, str]] = {
     # Resumed, with nothing to resume.
@@ -209,6 +236,20 @@ REFUSED: dict[str, tuple[list[Line], Line, str]] = {
         voids("one", cause=" "),
         NEEDS_A_CAUSE,
     ),
+    # Judged again.
+    "judged before it began": ([], judges("one"), NO_RESULT),
+    "judged while it runs": ([begins("one")], judges("one"), NO_RESULT),
+    "judged after an interruption": (cut("one", 1), judges("one"), NO_RESULT),
+    "judged after it was taken back": ([*JUDGED, voids("one")], judges("one"), NO_RESULT),
+    "another attempt judged": (JUDGED, judges("one", attempt=2), "attempt 2 has no result"),
+    "judged again by the same checks": (JUDGED, judges("one", "old"), SAME_CHECKS),
+    "judged twice by the corrected checks": ([*JUDGED, judges("one")], judges("one"), SAME_CHECKS),
+    "judged again without a judgement": ([begins("one"), ends("one")], judges("one"), SAME_CHECKS),
+    "judged again without a reason": (JUDGED, judges("one", reason=" "), NOT_SAID_WHY),
+    # More time.
+    "no time": ([], extends(0), NO_TIME),
+    "less time": ([], extends(-1), NO_TIME),
+    "more time without a reason": ([], extends(reason="\n"), NO_TIME),
 }
 
 # The evaluator counts the attempts and finds out the cause of a stop. Nobody asks it for others.
@@ -228,7 +269,7 @@ ONLY_READ: dict[str, tuple[list[Line], Line, str]] = {
 
 def free_texts(lines: Iterable[Line]) -> set[str]:
     """What a program or a person wrote there. The evaluator cannot tell if it is private."""
-    fields = ("cause", "correction", "stop")
+    fields = ("cause", "correction", "stop", "reason")
     texts = {text for line in lines for text in line.get("causes", [])}
     texts |= {line[name] for line in lines for name in fields if name in line}
     return {text for text in texts if text.strip()}
@@ -376,6 +417,19 @@ ALLOWED: dict[str, tuple[list[Line], list[str], list[Key], str]] = {
         [TWO, THREE, FOUR],
         "",
     ),
+    "judged again by the corrected checks": (
+        [*JUDGED, judges("one"), begins("two")],
+        ["concluded", "running"],
+        [TWO, THREE, FOUR],
+        "",
+    ),
+    "judged again after another correction": (
+        [*JUDGED, judges("one"), judges("one", "newer")],
+        ["concluded"],
+        [TWO, THREE, FOUR],
+        "",
+    ),
+    "more time, twice": ([*JUDGED, extends(), extends(0.5)], ["concluded"], KEYS[1:], ""),
     "another evaluation goes on": (
         [*SPENT, begins("one", evaluation="e2"), ends("one", evaluation="e2")],
         ["interrupted"] * 3 + ["concluded"],
@@ -436,10 +490,14 @@ def next_lines() -> Iterator[Line]:
             yield ends(case, attempt, "interrupted", FULL)
             yield ends(case, attempt, "invalid", DEFECT)
             yield voids(case, attempt)
+            yield judges(case, attempt=attempt)
+            yield judges(case, "old", attempt)
     for evaluation in ("e1", "e2"):
         yield resumes(evaluation=evaluation)
         yield resumes(FILES, evaluation=evaluation)
         yield resumes(correction=" ", evaluation=evaluation)
+    yield extends()
+    yield extends(0)
 
 
 @pytest.mark.parametrize("lines", [case[0] for case in ALLOWED.values()], ids=ALLOWED)
@@ -465,6 +523,51 @@ def test_a_line_is_read_if_and_only_if_the_evaluator_writes_it(
             assert added != [line], "it was written, and is not read"
         else:
             assert added == [line], "it is read, and would not be written"
+
+
+# ---------- judging again, and more time ----------
+
+
+def test_another_judgement_takes_the_place_of_the_first_and_does_not_erase_it(
+    tmp_path: Path,
+) -> None:
+    journal = written(tmp_path, JUDGED)
+    Executions(journal).judge(ONE, 1, "it did not accept a tuple", **judged("new", right=True))
+    executions = Executions(journal)
+    result = executions.result(ONE)
+    assert result is not None
+    assert (result["success"], result["judgement"]["case"], result["tree"]) == (True, "new", "t")
+    # Only the new judgement: when it ended, and what it left, is as it was.
+    assert "reason" not in result
+    lines = list(journal)
+    assert [line["event"] for line in lines] == ["begin", "end", "judge"]
+    assert lines[1]["judgement"] == {"case": "old", "right": False}
+
+
+def test_the_time_of_a_phase_is_the_one_a_person_gave(tmp_path: Path) -> None:
+    executions = Executions(Journal(tmp_path / "executions.jsonl"))
+    assert executions.more("e1", "F1") == 0
+    executions.extend("e1", "F1", 2, "the machine is slower")
+    executions.extend("e1", "F1", 0.5, "and slower")
+    for record in (executions, Executions(Journal(tmp_path / "executions.jsonl"))):
+        assert [record.more("e1", phase) for phase in ("F1", "F2")] == [2.5, 0]
+        assert record.more("e2", "F1") == 0
+
+
+def test_the_hours_of_an_execution_come_from_the_record(tmp_path: Path) -> None:
+    def at(line: Line, when: str) -> Line:
+        return {**line, "at": f"2026-12-25T{when}+00:00"}
+
+    lines = [
+        at(begins("one"), "10:00:00.000"),
+        at(ends("one"), "10:30:00.000"),
+        at(begins("two"), "10:30:00.000"),
+        at(ends("two", 1, "interrupted", "the evaluator stopped before the end"), "20:00:00.000"),
+        at(begins("three"), "20:00:00.000"),
+    ]
+    executions = Executions(written(tmp_path, lines))
+    # Nobody knows when the one that was cut ended: the line is of the next start.
+    assert [attempt.hours for _, attempt in executions.all()] == [0.5, 0, 0]
 
 
 # ---------- the evaluator starts with such a record ----------
