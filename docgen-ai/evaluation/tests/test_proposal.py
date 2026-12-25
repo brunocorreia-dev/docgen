@@ -1,10 +1,12 @@
 """What a model proposed in a step, applied by the rules of DocGen."""
 
+import codecs
 from pathlib import Path
 from typing import Any
 
 import pytest
 from docgen_eval.answers import clean_path
+from docgen_eval.case import load_all
 from docgen_eval.manifest import scan
 from docgen_eval.proposal import REDACTED, RefusedError, apply
 
@@ -118,6 +120,14 @@ def test_the_same_file_twice(repository: Path) -> None:
     changes = [modify("src/app.py", ("one", "1")), modify("SRC/app.py", ("three", "3"))]
     with pytest.raises(RefusedError, match="file twice"):
         apply({"changes": changes}, repository)
+
+
+def test_the_files_of_the_cases_need_no_other_rule() -> None:
+    """DocGen also keeps the kind of the lines of a file, and the mark at its start."""
+    files = [f for case in load_all().values() for f in (case.folder / "repository").rglob("*")]
+    contents = {f: f.read_bytes() for f in files if f.is_file()}
+    assert contents
+    assert [f for f, c in contents.items() if b"\r" in c or c.startswith(codecs.BOM_UTF8)] == []
 
 
 def test_a_secret_that_was_already_hidden_may_stay(repository: Path) -> None:
