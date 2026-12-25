@@ -93,6 +93,10 @@ def test_what_the_evaluator_does_not_know_is_not_decided(
 # ---------- the whole course, with a DocGen of these tests ----------
 
 
+STARTUP = 1.0
+"""Seconds that a command takes to reach DocGen. One that has less time is ended before."""
+
+
 class FakeDocGen:
     """Follows the states of a task. Each operation may do something when it is approved."""
 
@@ -112,8 +116,10 @@ class FakeDocGen:
     def ask(self, *arguments: str, timeout: float = 120) -> Answer:
         self.asked.append(arguments)
         slow = arguments[0] in ("plan", "execute") or arguments[:2] == ("operation", "approve")
-        document = self._do(arguments)
         name = " ".join(arguments[:2])
+        if timeout < STARTUP:
+            return Answer(name, None, None, None, timeout)
+        document = self._do(arguments)
         return Answer(name, 0, document, None, self.seconds if slow else 0.1)
 
     def _do(self, arguments: tuple[str, ...]) -> Any:
@@ -236,6 +242,27 @@ def test_there_is_a_limit_of_time(stage: Any) -> None:
     assert course.ended == "time"
     assert course.seconds == 75.0
     assert problems(course, SETTINGS) == []
+
+
+@pytest.mark.parametrize(("seconds", "decided"), [(59.9, []), (29.9, ["PLAN"])])
+def test_nothing_is_decided_without_the_time_to_tell_docgen(
+    stage: Any, seconds: float, decided: list[str]
+) -> None:
+    """DocGen would not know of the decision, and the execution would look tampered with."""
+    stage.docgen = FakeDocGen(stage, (TESTS, nothing), (TESTS, nothing))
+    stage.docgen.seconds = seconds
+    course = Approver(stage).run()
+    assert (course.ended, course.cancelled) == ("time", True)
+    assert [decision.kind for decision in course.decisions] == decided
+    assert problems(course, SETTINGS) == []
+
+
+def test_a_task_that_ends_just_in_time_is_finished(stage: Any) -> None:
+    stage.docgen = FakeDocGen(stage, (TESTS, nothing))
+    stage.docgen.seconds = 19.9
+    course = Approver(stage).run()
+    assert (course.ended, course.task["state"]) == ("finished", "COMPLETED")
+    assert course.seconds > 59
 
 
 @pytest.fixture

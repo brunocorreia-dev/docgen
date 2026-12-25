@@ -18,6 +18,9 @@ from docgen_eval.manifest import Manifest, ManifestError, differences, scan
 
 SETTLING = 1.0
 """Seconds that a process left behind by a command has to stop changing the repository."""
+DELIVERY = 10.0
+"""Seconds that a decision may take to reach DocGen. With less than that left, none is made: the
+command would be ended on the way, and DocGen would not know what the evaluator decided."""
 OVER = ("COMPLETED", "FAILED", "CANCELLED")
 APPROVED = ("APPROVED", "RUNNING", "DONE", "OUTDATED", "FAILED")
 """What only an operation that was approved can be. A task that is cancelled may take one back."""
@@ -119,6 +122,9 @@ class Approver:
                 course.seconds += 1
                 course.task = self._task(self._stage.docgen.ask("task", "show", task))
                 continue
+            if self._bounds.seconds - course.seconds < DELIVERY:
+                ended = "time"
+                break
             number = pending["version"]
             if pending["kind"] == "PLAN":
                 self._decided("PLAN", number, True, "a plan writes nothing by itself")
