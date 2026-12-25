@@ -1,6 +1,7 @@
 """The commands of the evaluator: what each one refuses, and what it writes down."""
 
 import json
+import os
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -64,6 +65,15 @@ def test_every_command_says_what_it_is_for(capsys: pytest.CaptureFixture[str]) -
 def test_only_root_can_make_the_zones(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(commands.os, "geteuid", lambda: 1000)
     assert run("--simulated", "check") == (2, "", "error: only root can make the zones\n")
+
+
+def test_the_umask_of_the_machine_does_not_reach_the_zones(run: Run) -> None:
+    earlier = os.umask(0o077)
+    try:
+        run("report")
+        assert os.umask(0o077) == 0o022
+    finally:
+        os.umask(earlier)
 
 
 @pytest.mark.parametrize(

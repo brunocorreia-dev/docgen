@@ -337,6 +337,8 @@ def main(arguments: Sequence[str] | None = None) -> int:
     if os.geteuid() != 0:
         print("error: only root can make the zones", file=sys.stderr)
         return 2
+    # The users of the zones read what this one writes. What is private has a mode of its own.
+    os.umask(0o022)
     own_mounts()
     try:
         status: int = getattr(Commands(options), options.command)()
