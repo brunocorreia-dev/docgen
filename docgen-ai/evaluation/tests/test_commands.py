@@ -259,6 +259,15 @@ def test_a_phase_gets_more_hours_with_a_reason(run: Run, folder: Path) -> None:
     assert Executions(Journal(folder / EXECUTIONS)).more("e1", "F1") == 2
 
 
+@pytest.mark.parametrize("hours", ["0", "-1", "inf", "nan"])
+def test_more_time_is_a_number_of_hours(run: Run, folder: Path, hours: str) -> None:
+    stopped(folder)
+    lines = recorded(folder)
+    status, _, error = run("extend", "F1", f"--hours={hours}", "--reason", "it is slower")
+    assert (status, recorded(folder)) == (1, lines)
+    assert error == "error: more time for a phase needs its hours and a reason\n"
+
+
 @pytest.fixture
 def frozen(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """The list of the repository, where the commands may change it."""
@@ -364,6 +373,19 @@ def test_nobody_draws_after_a_real_model_ran(
     if not simulated:
         assert error.startswith("error: there are results already")
     # The same cases and no seed give the same list.
+    assert frozen.read_bytes() == before
+
+
+@pytest.mark.parametrize(("facts", "status"), [({}, 0), ({"facts": "a name that is lost"}, 1)])
+def test_who_lost_its_facts_is_taken_for_a_real_model(
+    run: Run, folder: Path, frozen: Path, facts: dict[str, str], status: int
+) -> None:
+    """Nobody knows any more which model had the case. What was cut before it had facts showed
+    nothing."""
+    before, causes = frozen.read_bytes(), iter(("one", "two", "three"))
+    with contextlib.closing(Workplace(folder)) as place:
+        list(place.run(KEYS[:1], lambda *_: Outcome("interrupted", (next(causes),), facts)))
+    assert run("draw", "--again")[0] == status
     assert frozen.read_bytes() == before
 
 
