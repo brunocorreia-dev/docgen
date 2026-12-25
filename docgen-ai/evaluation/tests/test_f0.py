@@ -15,7 +15,9 @@ STEPS: Any = {"plan-one": SimpleNamespace(agent="planner"), "note": SimpleNamesp
 NAMES = (*CASES, *STEPS)
 
 
-def record(folder: Path, names: tuple[str, ...] = NAMES, **changed: Any) -> Path:
+def record(
+    folder: Path, names: tuple[str, ...] = NAMES, product: str = "a product", **changed: Any
+) -> Path:
     """An F0 as it should be, but for what is ``changed`` in the results of the first case, of the
     model that is named."""
     place = Workplace(folder)
@@ -28,7 +30,7 @@ def record(folder: Path, names: tuple[str, ...] = NAMES, **changed: Any) -> Path
             end |= changed.get(model, {})
         return Outcome("concluded", (), end)
 
-    models = [f"{model}@0123456789ab observed a product" for model in (f0.KNOWS, f0.MISTAKES)]
+    models = [f"{model}@0123456789ab observed {product}" for model in (f0.KNOWS, f0.MISTAKES)]
     keys = [Key("e1", "smoke", model, name, 1) for name in names for model in models]
     assert len(list(place.run(keys, execute))) == len(keys)
     place.close()
@@ -62,6 +64,49 @@ def test_one_case_that_is_not_right_is_enough(
     executions = f0.Executions(f0.Journal(folder / f0.EXECUTIONS))
     found = {one.case: one.problems for one in f0.tried(executions, "e1", NAMES, STEPS)}
     assert found == {"one": (problem,), "two": (), "plan-one": (), "note": ()}
+
+
+def test_the_halves_of_two_are_not_a_whole_one(tmp_path: Path) -> None:
+    """Every case is there, and no DocGen had all of them."""
+    folder = tmp_path / "f0"
+    record(folder, NAMES[:2])
+    record(folder, NAMES[2:], product="another product")
+    assert not f0.passed("e1", CASES, STEPS, folder)
+    # Nor is one with a model of each.
+    record(folder, NAMES[2:])
+    assert f0.passed("e1", CASES, STEPS, folder)
+
+
+def test_what_is_known_to_be_wrong_with_one_docgen_is_not_hidden_by_another(
+    tmp_path: Path,
+) -> None:
+    folder = tmp_path / "f0"
+    record(folder, NAMES[:1], product="another product", mistakes={"success": True})
+    record(folder)
+    assert not f0.passed("e1", CASES, STEPS, folder)
+
+
+def test_what_only_began_with_another_docgen_says_nothing_against_it(tmp_path: Path) -> None:
+    folder = record(tmp_path / "f0")
+    record(folder, NAMES[1:2], product="another product")
+    assert f0.passed("e1", CASES, STEPS, folder)
+
+
+def test_who_asks_for_the_cases_of_f0_says_of_which_one(tmp_path: Path) -> None:
+    folder = record(tmp_path / "f0")
+    record(folder, product="another product", knows={"success": False})
+    executions = f0.Executions(f0.Journal(folder / f0.EXECUTIONS))
+    with pytest.raises(f0.EvaluationError, match="more than one"):
+        f0.tried(executions, "e1", NAMES, STEPS)
+    pairs = [
+        tuple(f"{model}@0123456789ab observed {product}" for model in (f0.KNOWS, f0.MISTAKES))
+        for product in ("a product", "another product")
+    ]
+    wrong = [
+        [one.case for one in f0.tried(executions, "e1", NAMES, STEPS, pair) if one.problems]
+        for pair in pairs
+    ]
+    assert wrong == [[], ["one"]]
 
 
 def test_the_one_of_the_repository_is_whole() -> None:

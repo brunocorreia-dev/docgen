@@ -97,10 +97,7 @@ class Provider:
 
     def describe(self, model: str) -> dict[str, Any]:
         """What identifies the model and what it brings with it."""
-        listed = self._expect("GET /api/tags")["models"]
-        entry = next((found for found in listed if found["name"] == model), None)
-        if entry is None:
-            raise ProviderError(f"{model} is not there")
+        entry = self._entry(model)
         shown = self._expect("POST /api/show", {"model": model})
         if any(name.startswith("remote_") for name in (*entry, *shown)):
             raise RemoteModelError(model)
@@ -125,6 +122,18 @@ class Provider:
             "capabilities": sorted(shown.get("capabilities") or ()),
             "reasoning": shown.get("thinking"),
         }
+
+    def _entry(self, model: str) -> dict[str, Any]:
+        for found in self._expect("GET /api/tags")["models"]:
+            if found["name"] == model:
+                return dict(found)
+        raise ProviderError(f"{model} is not there")
+
+    def digest(self, model: str) -> str | None:
+        """Of the model that has this name now, or None if nobody can say it any more."""
+        with contextlib.suppress(ProviderError):
+            return str(self._entry(model)["digest"])
+        return None
 
     def renew(self, model: str, window: int) -> Loaded:
         """Loads the model again, so that no prompt of an earlier execution is in its cache."""

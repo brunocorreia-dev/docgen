@@ -7,10 +7,12 @@ machine, the same command goes on from where the phase was.
 import tomllib
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
+from fractions import Fraction
 from pathlib import Path
 from statistics import median
 from typing import Any, Literal, Self, get_args
 
+from docgen_eval.configurations import way_of
 from docgen_eval.evaluation import Executions, Key, Outcome
 from docgen_eval.frozen import Frozen
 from docgen_eval.provider import NOT_LOADED, OUT_OF_MEMORY
@@ -54,6 +56,8 @@ class Phases:
     candidates: Candidates
     configuration: Callable[[str, bool], str]
     """The name in the record of a model, observed or controlled."""
+    processor: Callable[[Mapping[str, Any]], str] = lambda _: "this one"
+    """Where the execution of a result ran."""
 
     @property
     def smoke(self) -> tuple[str, ...]:
@@ -116,17 +120,51 @@ class Phases:
         survivors = self.survivors()
         if not survivors:
             raise PhaseError("no small model finishes a task in this hardware")
-        return max(survivors, key=self._merit)
+        merits = {model: self._merit(model) for model in survivors}
+        best = [model for model in survivors if merits[model] == max(merits.values())]
+        return best[0] if len(best) == 1 else self._fastest(best)
 
-    def _merit(self, model: str) -> tuple[Any, ...]:
-        ends = self.ends(self._baseline(self.frozen.development, [model]))
-        follows = conformity({key.case: [end] for key, end in ends.items()})
-        seconds = [end["seconds"]["total"] for end in ends.values() if "seconds" in end]
-        return (
-            sum(end["success"] for end in ends.values()),
-            -1 if follows is None else follows,
-            -median(seconds) if seconds else 0,
-        )
+    def _triage(self, model: str) -> dict[str, Mapping[str, Any]]:
+        """The results of a model in the first repetition, by case."""
+        found = self.ends(self._baseline(self.frozen.development, [model]))
+        ends = {key.case: end for key, end in found.items()}
+        if len({way_of(end) for end in ends.values()} - {None}) > 1:
+            raise PhaseError(
+                f"{model} was in the memory of the video card in some cases of the triage and not "
+                "in others. These are separate results, so nothing says how it did"
+            )
+        return ends
+
+    def _merit(self, model: str) -> tuple[int, Fraction]:
+        ends = self._triage(model)
+        follows = conformity({case: [end] for case, end in ends.items()})
+        right = sum(end["success"] for end in ends.values())
+        return right, Fraction(-1) if follows is None else follows
+
+    def _fastest(self, models: Sequence[str]) -> str:
+        """By the cases that all of them ran in the same processor, because the time of one does
+        not hold for another (plan, 9.1). If the times are the same, the first in the list."""
+        timed = [
+            {
+                case: (self.processor(end), end["seconds"]["total"])
+                for case, end in self._triage(model).items()
+                if "seconds" in end
+            }
+            for model in models
+        ]
+        alike = [
+            case
+            for case in set.intersection(*map(set, timed))
+            if len({found[case][0] for found in timed}) == 1
+        ]
+        if not alike:
+            # A result is not made again to have another time (plan, 6.4).
+            raise PhaseError(
+                f"{' and '.join(models)} did equally well and never had a case in the same "
+                "processor, so nothing says which one is the reference"
+            )
+        middle = [median(found[case][1] for case in alike) for found in timed]
+        return models[middle.index(min(middle))]
 
     def pending(self, phase: Phase) -> list[Key]:
         return self.executions.pending(self.keys(phase))

@@ -343,6 +343,44 @@ def test_what_was_published_can_be_shown_again(
     assert run("--simulated", "report")[0] == run("report", "--published")[0] == 1
 
 
+def test_the_beginning_of_the_name_of_an_evaluation_is_enough(run: Run, folder: Path) -> None:
+    """If it is of a single one: nobody guesses which one was meant."""
+    names = ("abc" + "0" * 61, "abd" + "0" * 61, "abd")
+    with contextlib.closing(Workplace(folder)) as place:
+        keys = [dataclasses.replace(KEYS[0], evaluation=name) for name in names]
+        list(place.run(keys, lambda *_: Outcome("concluded", (), {"success": True})))
+    asked = ("extend", "F1", "--hours", "1", "--reason", "x", "--evaluation")
+    for beginning, meant in (("abc", names[0]), ("abd0", names[1]), ("abd", names[2])):
+        assert run(*asked, beginning)[0] == 0
+        assert recorded(folder)[-1]["evaluation"] == meant
+    lines = recorded(folder)
+    assert run(*asked, "ab")[::2] == (1, "error: more than one evaluation begins with ab\n")
+    assert run(*asked, "b")[::2] == (1, "error: there is no such evaluation in this folder\n")
+    assert recorded(folder) == lines
+    assert run(*asked[:-1])[0] == 0
+    assert recorded(folder)[-1]["evaluation"] == names[2]
+
+
+def test_a_person_chooses_the_configurations_of_a_report(
+    run: Run, folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    chosen = []
+
+    class Page:
+        def __init__(self, *arguments: Any) -> None:
+            chosen.append(arguments[5])
+
+        def page(self) -> str:
+            return ""
+
+    monkeypatch.setattr(commands, "Report", Page)
+    stopped(folder)
+    assert run("report")[0] == 0
+    options = ("--configuration", "one@abc", "--configuration", "another@def")
+    assert run("report", *options)[0] == 0
+    assert chosen == [[], ["one@abc", "another@def"]]
+
+
 def test_what_is_private_goes_out_of_the_folder_only_in_a_file(run: Run, folder: Path) -> None:
     stopped(folder)
     file = folder.parent / "private.tar.gz"

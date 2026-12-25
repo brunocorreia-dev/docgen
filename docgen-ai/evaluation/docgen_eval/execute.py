@@ -34,13 +34,6 @@ class Configuration:
     facts: str | None = None
     """The line of the facts of the session that holds for its executions."""
 
-    def name(self, digest: str) -> str:
-        """How the record calls it: two results of the same name were made the same way."""
-        mode = "controlled" if self.controlled else "observed"
-        thinking = " without reasoning" if self.disable_thinking else ""
-        model, product = f"{self.conditions.model}@{digest[:12]}", self.conditions.product.id
-        return f"{model} {mode}{thinking} {product}"
-
 
 @dataclass(frozen=True)
 class Trial:

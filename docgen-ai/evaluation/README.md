@@ -27,7 +27,7 @@ sudo --preserve-env=PATH ../.venv/bin/python -m docgen_eval --simulated f0
 | `validate` | Roda as verificações ocultas de cada tarefa contra as três versões dela: recusam a original e a errada, e aprovam a de referência cinco vezes. No caso que já está pronto, a original também é aprovada |
 | `f0` | O `validate`, e depois todos os casos com dois modelos simulados: um que sabe a resposta e um que erra. Só com `--simulated` |
 | `run F1` a `run F4` | Uma fase do plano, de onde ela parou. Com um modelo real, só depois de uma F0 completa com este mesmo avaliador e estes mesmos casos |
-| `report` | A página com os resultados, tirada só dos registros. Com `--published`, dos que estão no repositório |
+| `report` | A página com os resultados, tirada só dos registros. Com `--published`, dos que estão no repositório. Com `--configuration`, de qual configuração são as fases ([abaixo](#o-que-identifica-um-resultado)) |
 | `publish` | No fim de uma sessão, copia os registros para `results/`. A sessão seguinte continua deles, em qualquer máquina. Com `--simulated`, copia os de uma F0 que passou para `f0/` |
 | `pack ARQUIVO` | Junta o que é privado, como os pedidos inteiros, num arquivo para o autor guardar fora do repositório |
 | `resume`, `void`, `extend`, `judge` | O que só uma pessoa decide. Todos pedem o motivo, que fica no registro ([abaixo](#quando-uma-avaliação-para)) |
@@ -87,8 +87,37 @@ quem pode ser reservado.
 | Uma tarefa | `execute`, `approvals`, `changes`, `manifest`, `answers`, `measures` | Do pedido ao veredito: aprova por regra o que o caso permite, compara a árvore inteira de antes e depois e mede tempo e memória |
 | Um passo | `step_trial`, `proposal`, `grading` | Pergunta só a um agente, aplica a resposta pelas regras do DocGen e diz se está certa |
 | Juiz | `judge`, `judges/` | Roda as verificações ocultas numa cópia dos arquivos, longe de quem os escreveu |
-| Registro | `journal`, `evaluation`, `facts`, `publishing` | Arquivos que só crescem. Cada linha termina com o hash de tudo o que vem antes dela. O que é publicado não leva o texto do modelo, nomes nem caminhos da máquina |
+| Registro | `journal`, `evaluation`, `facts`, `configurations`, `publishing` | Arquivos que só crescem. Cada linha termina com o hash de tudo o que vem antes dela. O que é publicado não leva o texto do modelo, nomes nem caminhos da máquina |
 | Fases e resultados | `session`, `f0`, `phases`, `rates`, `report`, `__main__` | O que cada fase roda, quem sai, quando para, as taxas por caso e a página dos resultados |
+
+## O que identifica um resultado
+
+Só ficam juntos os resultados da mesma **configuração**. O nome do modelo não basta, porque uma *tag* do Ollama
+muda de conteúdo sem mudar de nome. Fazem parte dela, sempre com o hash inteiro:
+
+- o modelo: nome e digest;
+- o DocGen: o commit e, se o pacote não foi construído só dele, também o hash do pacote;
+- a linha, do produto ou controlada, o raciocínio desligado ou não e a janela de contexto.
+
+Tudo isso está nos fatos da sessão (`facts.jsonl`). Deles saem o nome da configuração em cada execução do registro
+e os grupos do relatório.
+
+- **O relatório** chama cada configuração pelo nome do modelo e acrescenta só o que a separa de outra da mesma
+  página. Um hash aparece cortado, com quantos dígitos forem precisos. No alto da página está cada uma, inteira.
+- **O processador não faz parte.** Em outro, as taxas seguem juntas e os tempos são mostrados à parte. Só CPU, GPU
+  e uso misto são resultados separados, e quem diz qual foi é o Ollama.
+- **Comparar não junta.** As comparações são entre duas configurações com uma única diferença: o modelo, o DocGen,
+  o que foi pedido ao modelo ou onde ele rodou. A linha controlada se compara, numa tabela só dela, com a do
+  produto do mesmo modelo e do mesmo DocGen.
+- **Ninguém escolhe em silêncio.** Se um modelo tem mais de uma configuração na mesma linha, ou digests diferentes
+  nas duas, o relatório mostra os resultados de cada uma, diz quais são e não conta as fases. Quem diz qual vale é
+  uma pessoa: `report --configuration MODELO@DIGEST`, com o começo do nome que está no alto da página.
+- **O digest é conferido depois de cada execução.** Se o nome passou a ser de outro modelo, ela é inválida, e a
+  avaliação para. A sessão seguinte trata o modelo novo como outra configuração.
+- **O modelo de referência** não sai de resultados que não se comparam. Um empate só é decidido pelo tempo de casos
+  que os empatados rodaram no mesmo processador. Se não houver nenhum, ou se a triagem de um modelo tiver parte na
+  placa de vídeo e parte não, a F3 não começa, e quem decide é o autor.
+- **Um registro antigo** tem nomes mais curtos e é lido pelos fatos. O que eles não dizem aparece como desconhecido.
 
 ## Quando uma avaliação para
 

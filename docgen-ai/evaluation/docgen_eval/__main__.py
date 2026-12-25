@@ -176,7 +176,8 @@ class Commands:
         with self._session() as session:
             self._run(session.run(f0.keys(session, names)))
             executions = session.workplace.executions
-            tried = f0.tried(executions, session.evaluation, names, session.steps)
+            pair = session.configuration(f0.KNOWS), session.configuration(f0.MISTAKES)
+            tried = f0.tried(executions, session.evaluation, names, session.steps, pair)
         wrong = [one for one in tried if one.problems]
         for one in wrong:
             self.say(f"{one.case}: {'; '.join(one.problems)}")
@@ -213,13 +214,18 @@ class Commands:
     # ---------- the record ----------
 
     def _evaluation(self, executions: Executions) -> str:
-        """The one of the last line of the record, unless another one is named."""
-        known = [key.evaluation for key, _ in executions.all()]
+        """The last one in the record, unless another one is named. The beginning of a name is
+        enough, if it is of a single one."""
+        known = list(dict.fromkeys(key.evaluation for key, _ in executions.all()))
         asked: str | None = getattr(self.options, "evaluation", None)
-        name = asked or (known[-1] if known else None)
-        if name not in known:
+        if asked in known:
+            return asked
+        found = [name for name in known if name.startswith(asked)] if asked else known[-1:]
+        if not found:
             raise EvaluationError("there is no such evaluation in this folder")
-        return str(name)
+        if len(found) > 1:
+            raise EvaluationError(f"more than one evaluation begins with {asked}")
+        return found[0]
 
     def resume(self) -> int:
         """Goes on after three interruptions in a row, once the cause was corrected."""
@@ -255,8 +261,9 @@ class Commands:
         executions = Executions(Journal(folder / EXECUTIONS))
         facts = Facts(Journal(folder / FACTS))
         candidates = SIMULATED if self.options.simulated else Candidates.load()
-        name = self._evaluation(executions)
-        print(Report(executions, facts, name, Frozen.load(FROZEN), candidates).page(), end="")
+        name, chosen = self._evaluation(executions), self.options.configuration
+        report = Report(executions, facts, name, Frozen.load(FROZEN), candidates, chosen)
+        print(report.page(), end="")
         return 0
 
     def publish(self) -> int:
@@ -329,8 +336,18 @@ def parser() -> argparse.ArgumentParser:
     extending.add_argument("--reason", required=True)
     reporting = command("report")
     reporting.add_argument("--published", action="store_true", help="the ones of the repository")
+    reporting.add_argument(
+        "--configuration",
+        action="append",
+        default=[],
+        metavar="MODEL@DIGEST",
+        help="the one that the phases are of, if a model has more than one. The beginning of its "
+        "name is enough, and there may be one for each model",
+    )
     for one in (resuming, voiding, extending, reporting):
-        one.add_argument("--evaluation", help="default: the last one in the record")
+        one.add_argument(
+            "--evaluation", help="its name, or the beginning of it (default: the last one)"
+        )
     command("publish")
     command("pack").add_argument("file", type=Path)
     return top

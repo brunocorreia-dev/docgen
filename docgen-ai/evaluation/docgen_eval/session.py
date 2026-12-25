@@ -15,6 +15,7 @@ from typing import Any, Self
 
 from docgen_eval import environment, f0
 from docgen_eval.case import Case, load_all
+from docgen_eval.configurations import Identity
 from docgen_eval.docgen import START
 from docgen_eval.evaluation import (
     Key,
@@ -210,31 +211,30 @@ class Session:
             if controlled
             else None
         )
-        configuration = Configuration(self._conditions(model), controlled, disable)
         product = self.setting.product
-        facts = self.facts.add(
-            {
-                "product": {"id": product.id, **asdict(product.origin)},
-                "model": known,
-                "provider": {
-                    "name": "ollama",
-                    "version": self.version,
-                    "environment": dict(self.provider.environment),
-                    "simulated": self.provider.simulated,
-                },
-                "inference": {
-                    "controlled": controlled,
-                    "reasoningDisabled": disable,
-                    "contextWindowAsked": CONTEXT_WINDOW,
-                    # Whether the same seed gives the same answer. Nobody asked in the baseline.
-                    "repeats": repeats,
-                },
-                "machine": machine(PROGRAMS_OF_CASES),
-                "evaluator": evaluator_sha256(),
-            }
+        facts = {
+            "product": {"id": product.id, **asdict(product.origin)},
+            "model": known,
+            "provider": {
+                "name": "ollama",
+                "version": self.version,
+                "environment": dict(self.provider.environment),
+                "simulated": self.provider.simulated,
+            },
+            "inference": {
+                "controlled": controlled,
+                "reasoningDisabled": disable,
+                "contextWindowAsked": CONTEXT_WINDOW,
+                # Whether the same seed gives the same answer. Nobody asked in the baseline.
+                "repeats": repeats,
+            },
+            "machine": machine(PROGRAMS_OF_CASES),
+            "evaluator": evaluator_sha256(),
+        }
+        name = str(Identity.of(facts))
+        self.configurations[name] = Configuration(
+            self._conditions(model), controlled, disable, self.facts.add(facts)
         )
-        name = configuration.name(known["digest"])
-        self.configurations[name] = dataclasses.replace(configuration, facts=facts)
         return name
 
     # ---------- running ----------
@@ -247,6 +247,7 @@ class Session:
             steps=tuple(self.steps),
             candidates=candidates,
             configuration=self.configuration,
+            processor=self.facts.processor,
         )
 
     def refused(self, keys: Iterable[Key]) -> list[str]:
@@ -275,6 +276,12 @@ class Session:
     def _execute(self, key: Key, folder: Path) -> Outcome:
         self.inference.ready()
         outcome = self._trial(key)(key, folder)
+        model = self.facts[str(self.configurations[key.configuration].facts)]["model"]
+        if self.provider.digest(model["name"]) not in (None, model["digest"]):
+            # Ollama finds a model by its name, so nobody knows which of the two answered.
+            causes = outcome.causes if outcome.state == "invalid" else ()
+            causes = (*causes, "model: its name is now of another one")
+            outcome = dataclasses.replace(outcome, state="invalid", causes=causes)
         # In the session until now. More than one says that Ollama had to start again.
         starts = {"ollamaStarts": self.inference.starts}
         return dataclasses.replace(outcome, result={**outcome.result, **starts})

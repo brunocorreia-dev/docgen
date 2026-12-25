@@ -6,13 +6,14 @@ evidence for one (plan, section 8.5).
 """
 
 from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Collection, Iterable, Mapping, Sequence
+from dataclasses import dataclass, replace
 from fractions import Fraction
 from itertools import combinations
 from typing import Any
 
-from docgen_eval.evaluation import Executions, Key
+from docgen_eval.configurations import Identity, Way, shortened, way_of
+from docgen_eval.evaluation import EvaluationError, Executions, Key
 from docgen_eval.facts import Facts
 from docgen_eval.frozen import Frozen, summary
 from docgen_eval.phases import PHASES, Candidates, PhaseError, Phases
@@ -53,8 +54,35 @@ MEMORY = {
     **{"java": "Java", "engine": "Engine", "command": "Comandos", "ollama": "Ollama"},
     "together": "Conjunto",
 }
+WAYS: Mapping[Way | None, str] = {
+    **{"cpu": "só CPU", "gpu": "GPU", "both": "CPU e GPU"},
+    None: "sem carregar",
+}
+DIFFERENCE = ("Diferença", "Casos melhores", "Piores", "Iguais", "p")
+REASONING: Mapping[bool | None, str] = {
+    **{True: "raciocínio desligado", False: "raciocínio não desligado"},
+    None: "raciocínio desconhecido",
+}
 
 type Row = Sequence[object]
+
+
+@dataclass(frozen=True)
+class Configuration:
+    """What the facts say of it, and how the record calls it. If any of the two is not the same,
+    the results are not put together."""
+
+    identity: Identity
+    recorded: str
+
+
+@dataclass(frozen=True)
+class Group:
+    """What counts together. With the same configuration, the results of CPU, of GPU and of both
+    are still separate (plan, 9.1)."""
+
+    configuration: Configuration
+    way: Way | None
 
 
 @dataclass(frozen=True)
@@ -66,8 +94,12 @@ class Run:
     facts: Mapping[str, Any]
 
     @property
-    def model(self) -> str:
-        return str(self.facts["model"]["name"])
+    def configuration(self) -> Configuration:
+        return Configuration(Identity.of(self.facts), self.key.configuration)
+
+    @property
+    def way(self) -> Way | None:
+        return way_of(self.end)
 
     @property
     def source(self) -> str:
@@ -75,8 +107,7 @@ class Run:
         return str(self.end.get("source", self.key.case))
 
 
-type Runs = dict[str, list[Run]]
-"""By model."""
+type Runs = dict[Group, list[Run]]
 type Results = dict[str, list[Mapping[str, Any]]]
 """By case."""
 
@@ -89,13 +120,18 @@ class Report:
         evaluation: str,
         frozen: Frozen,
         candidates: Candidates,
+        chosen: Collection[str] = (),
     ) -> None:
+        """``chosen`` has the beginning of the names of the configurations that the phases are of,
+        for the models that have more than one."""
         self._executions = executions
+        self._facts = facts
         self._evaluation = evaluation
         self._frozen = frozen
         self._candidates = candidates
+        self._chosen = chosen
         runs = [
-            Run(key, end, facts[end["facts"]])
+            Run(key, end, facts.of(end))
             for key, end in executions.concluded().items()
             if key.evaluation == evaluation
         ]
@@ -103,6 +139,22 @@ class Report:
         self.runs = [run for run in runs if run.key not in shown]
         self._not_valid = {run.key: run for run in runs if run.key in shown}
         """What showed a reserved case before the last phase. It is in no table."""
+        self._ways: dict[Configuration, set[Way]] = {}
+        """Of each configuration of the page, where Ollama put the model."""
+        for key, attempt in executions.all():
+            if key.evaluation == evaluation and key not in self._not_valid:
+                end = attempt.end
+                known = (
+                    Identity.of(facts.of(end))
+                    if "facts" in end
+                    else Identity.read(key.configuration)
+                )
+                if known:
+                    self._ways.setdefault(Configuration(known, key.configuration), set())
+        for run in self.runs:
+            if run.way:
+                self._ways[run.configuration].add(run.way)
+        self._names = labels(self._ways)
 
     def page(self) -> str:
         parts = (
@@ -115,6 +167,7 @@ class Report:
             self._rates("Linha de base controlada", self._of("controlled", steps=False)),
             self._cases(),
             self._compared(),
+            self._lines(),
             self._failures(),
             self._agents(),
             self._steps(),
@@ -128,39 +181,65 @@ class Report:
     # ---------- choosing ----------
 
     def _of(self, name: str, repetition: int | None = None, *, steps: bool | None = None) -> Runs:
-        """By model, the executions of a set."""
-        found: dict[str, list[Run]] = {}
+        """The executions of a set, by configuration."""
+        found: Runs = {}
         for run in self.runs:
             if (
                 run.key.set == name
                 and repetition in (None, run.key.repetition)
                 and steps in (None, _is_step(run))
             ):
-                found.setdefault(run.model, []).append(run)
+                found.setdefault(self._group(run), []).append(run)
         return found
 
+    def _group(self, run: Run) -> Group:
+        """One that was not loaded counts with the others, unless they were loaded in many ways."""
+        ways = self._ways[run.configuration]
+        return Group(run.configuration, run.way if len(ways) > 1 else next(iter(ways), None))
+
+    def _is_split(self, group: Group) -> bool:
+        return len(self._ways[group.configuration]) > 1
+
+    def _name(self, group: Group) -> str:
+        """How the page calls it. Nothing else in the same line has this name."""
+        name = self._names[group.configuration]
+        return f"{name}, {WAYS[group.way]}" if self._is_split(group) else name
+
     def _reference(self) -> Runs:
-        """Only of the models that ran more than the triage: the others do not compare."""
-        more = {run.model for run in self.runs if run.key.repetition > 1}
-        return {model: runs for model, runs in self._of("baseline").items() if model in more}
+        """Only of what ran more than the triage: the others do not compare."""
+        of = self._of("baseline")
+        more = {
+            group.configuration
+            for group, runs in of.items()
+            if any(run.key.repetition > 1 for run in runs)
+        }
+        return {group: runs for group, runs in of.items() if group.configuration in more}
 
     # ---------- the parts ----------
 
     def _identity(self) -> str:
-        products = {run.facts["product"]["id"]: run.facts["product"] for run in self.runs}
+        products = {
+            f"`{run.configuration.identity.product}`, engine {run.facts['product']['engine']}"
+            for run in self.runs
+        }
         providers = {
             f"{p['version']}{' (simulado)' if p['simulated'] else ''}"
             for p in (run.facts["provider"] for run in self.runs)
         }
         rows: list[Row] = [
             ("Avaliação", f"`{self._evaluation}`"),
-            ("DocGen", _listed(f"`{name}`, engine {p['engine']}" for name, p in products.items())),
-            ("Avaliador", _listed(f"`{run.facts['evaluator'][:12]}`" for run in self.runs)),
+            ("DocGen", _listed(products)),
+            ("Avaliador", _listed(f"`{run.facts['evaluator']}`" for run in self.runs)),
             ("Ollama", _listed(providers)),
             ("Máquinas", _listed(_machine(run.facts["machine"]) for run in self.runs)),
             ("Execuções com resultado", len(self.runs)),
+            ("Casos reservados, por grupo", self._reserved()),
         ]
-        rows.append(("Casos reservados, por grupo", self._reserved()))
+        times = Counter(run.configuration for run in self.runs)
+        for configuration, name in self._names.items():
+            line = "controlada" if configuration.identity.controlled else "do produto"
+            about = f"`{configuration.identity}`, com resultado: {times[configuration]}"
+            rows.append((f"{name}, linha {line}", about))
         return "\n\n".join(("## O que foi avaliado", _table(("", ""), rows)))
 
     def _reserved(self) -> str:
@@ -189,39 +268,75 @@ class Report:
     def _f0(self) -> str:
         """Each case with a model that knows the answer and with one that makes the mistake. It
         measures the evaluator, and no model (plan, 5.2 and 11.2)."""
-        of = self._of("smoke")
-        if not of:
-            return ""
-        tasks = {model: _by_case(runs, steps=False) for model, runs in of.items()}
+        text: list[str] = []
+        of = self._of("smoke", 1)
+        for product in _products(group.configuration for group in of):
+            # Another DocGen may ask for the same thing with other words.
+            text += self._f0_of(
+                {g: of[g] for g in of if g.configuration.identity.product == product}
+            )
+        return "\n\n".join(("## F0, com o provedor simulado", *text)) if text else ""
+
+    def _f0_of(self, of: Runs) -> list[str]:
+        """With one DocGen."""
+        tasks = [_by_case(runs, steps=False) for runs in of.values()]
         rows: list[Row] = []
-        for case in sorted({case for found in tasks.values() for case in found}):
-            ends = [found.get(case) for found in tasks.values()]
+        for case in sorted({case for found in tasks for case in found}):
+            ends = [found.get(case) for found in tasks]
             first = {end["firstRequest"] for end in ends if end}
             shown = (SITUATIONS[end["situation"]] if end else NOTHING for end in ends)
             rows.append((f"`{case}`", *shown, "igual" if len(first) == 1 else "**diferente**"))
-        models = [f"`{model}`" for model in of]
-        text = ["## F0, com o provedor simulado"]
-        if rows:
-            text.append(_table(("Tarefa", *models, "Primeiro pedido"), rows))
-        steps = {model: _by_agent(filter(_is_step, runs)) for model, runs in of.items()}
+        models = [self._name(group) for group in of]
+        text = [_table(("Tarefa", *models, "Primeiro pedido"), rows)] if rows else []
+        steps = [_by_agent(filter(_is_step, runs)) for runs in of.values()]
         rows = [
-            (agent, *(_accepted(found.get(agent, ())) for found in steps.values()))
+            (agent, *(_accepted(found.get(agent, ())) for found in steps))
             for agent in AGENTS
-            if any(agent in found for found in steps.values())
+            if any(agent in found for found in steps)
         ]
-        if rows:
-            text.append(_table(("Casos de um passo", *models), rows))
-        return "\n\n".join(text)
+        return [*text, _table(("Casos de um passo", *models), rows)] if rows else text
 
     def _phases(self) -> str:
-        """Where each phase is. It is only for the phases with models, and not for F0."""
-        names = {
-            (run.model, run.facts["inference"]["controlled"]): run.key.configuration
-            for run in self.runs
-            if run.key.set in ("baseline", "controlled")
+        """Where each phase is, with each DocGen. It is only for the phases with models."""
+        text: list[str] = []
+        measured = self._measured()
+        docgens = _docgens(measured)
+        for product, name in docgens.items():
+            text += [f"{name}:"] if len(docgens) > 1 else []
+            text += self._phases_of([c for c in measured if c.identity.product == product])
+        return "\n\n".join(("## Fases", *text)) if text else ""
+
+    def _measured(self) -> list[Configuration]:
+        """The ones of the phases. Of a model that a person named, only what the person chose."""
+        of = {
+            key.configuration
+            for key, _ in self._executions.all()
+            if key.evaluation == self._evaluation and key.set in ("baseline", "controlled")
         }
-        if not names:
-            return ""
+        ran = [configuration for configuration in self._names if configuration.recorded in of]
+        chosen = {text: [c for c in ran if _begins(c, text)] for text in self._chosen}
+        if lost := [text for text, found in chosen.items() if not found]:
+            raise EvaluationError(f"no configuration of the phases begins with {', '.join(lost)}")
+        kept = {c for found in chosen.values() for c in found}
+        models = {c.identity.model for c in kept}
+        return [c for c in ran if c in kept or c.identity.model not in models]
+
+    def _phases_of(self, of: Sequence[Configuration]) -> list[str]:
+        """With one DocGen. A phase is of a single configuration of each model."""
+        if unclear := _unclear(of):
+            return [
+                f"As fases não foram contadas: {'; '.join(self._names[c] for c in same)}. São "
+                "configurações diferentes de um modelo, e uma fase só tem uma de cada. Diga qual "
+                "delas vale, com `report --configuration` e o começo do nome que está no alto da "
+                "página."
+                for same in unclear
+            ]
+        names = {(c.identity.model, c.identity.controlled): c.recorded for c in of}
+        # The one of the product line, if there are both.
+        called = {
+            c.identity.model: self._names[c]
+            for c in sorted(of, key=lambda c: c.identity.controlled, reverse=True)
+        }
         plan = Phases(
             evaluation=self._evaluation,
             executions=self._executions,
@@ -231,6 +346,7 @@ class Report:
             configuration=lambda model, controlled: names.get(
                 (model, controlled), f"{model}: not measured"
             ),
+            processor=self._facts.processor,
         )
         rows: list[Row] = []
         for phase in PHASES:
@@ -242,12 +358,16 @@ class Report:
             done = f"{len(plan.ends(keys).keys() - self._not_valid.keys())} de {len(keys)}"
             hours = f"{_decimal(plan.hours(phase))} de {_decimal(plan.limit(phase))}"
             rows.append((phase, done, len(plan.pending(phase)), hours))
-        text = ["## Fases", _table(("Fase", "Com resultado", "Por rodar", "Horas"), rows)]
+        text = [_table(("Fase", "Com resultado", "Por rodar", "Horas"), rows)]
         out = {model: plan.eliminated(model) for model in self._models(plan)}
-        text += [f"- `{model}` não segue: {why}." for model, why in out.items() if why]
+        text += [
+            f"- {called.get(model, f'`{model}`')} não segue: {why}."
+            for model, why in out.items()
+            if why
+        ]
         if not plan.pending("F1") and not plan.pending("F2"):
-            text.append(f"Modelo de referência: `{plan.reference()}`.")
-        return "\n\n".join(text)
+            text.append(f"Modelo de referência: {called[plan.reference()]}.")
+        return text
 
     def _models(self, plan: Phases) -> list[str]:
         return [*plan.candidates.small, *plan.candidates.medium]
@@ -256,14 +376,14 @@ class Report:
         if not of:
             return ""
         rows = []
-        for model, runs in of.items():
+        for group, runs in of.items():
             results = _results(runs)
             rate = mean(by_case(results).values())
             assert rate is not None  # noqa: S101 - there is at least one result
             low, high = wilson(rate, len(results))
             rows.append(
                 (
-                    f"`{model}`",
+                    self._name(group),
                     len(results),
                     len(runs),
                     sum(run.end["success"] for run in runs),
@@ -279,43 +399,84 @@ class Report:
         return f"## {title}\n\n{_table(head, rows)}"
 
     def _cases(self) -> str:
-        of = self._of("baseline") | {
-            f"{model}, controlada": runs
-            for model, runs in self._of("controlled", steps=False).items()
-        }
+        controlled = self._of("controlled", steps=False)
+        of = [(self._name(group), runs) for group, runs in self._of("baseline").items()]
+        of += [(f"{self._name(group)}, controlada", runs) for group, runs in controlled.items()]
         if not of:
             return ""
-        results = {model: _results(runs) for model, runs in of.items()}
+        results = [_results(runs) for _, runs in of]
         rows = [
-            (f"`{case}`", *(_of_case(result.get(case)) for result in results.values()))
+            (f"`{case}`", *(_of_case(result.get(case)) for result in results))
             for case in self._frozen.development
         ]
-        table = _table(("Caso", *(f"`{model}`" for model in of)), rows)
-        return f"## Certas em cada caso\n\n{table}"
+        return f"## Certas em cada caso\n\n{_table(('Caso', *(name for name, _ in of)), rows)}"
 
     def _compared(self) -> str:
-        """Between two models, by the cases that both have (plan, 8.4)."""
-        results = {model: _results(runs) for model, runs in self._of("baseline").items()}
-        rows = []
-        for one, other in combinations(results, 2):
-            changes = differences(results[one], results[other])
-            if len(changes) < len(self._frozen.development):
-                continue
-            gained = mean(changes.values()) or Fraction()
-            signs = Counter((change > 0) - (change < 0) for change in changes.values())
-            rows.append(
-                (
-                    f"`{one}` → `{other}`",
-                    f"{float(gained) * 100:+.0f} pontos",
-                    *(signs[sign] for sign in (1, -1, 0)),
-                    _decimal(float(sign_flip(changes.values())), 2),
-                )
-            )
-        if not rows:
+        """Between two configurations with only one difference: the model, the DocGen, what was
+        asked of the model or where it was (plan, 7.5, 8.4 and 9.1)."""
+        of = self._of("baseline")
+        rows = [
+            self._difference(f"{self._name(one)} → {self._name(other)}", of[one], of[other])
+            for one, other in combinations(of, 2)
+            if self._differ(one, other) == 1
+        ]
+        if not any(rows):
             return ""
-        head = ("De → para", "Diferença", "Casos melhores", "Piores", "Iguais", "p")
         note = "Uma diferença que não aparece não prova que os modelos são iguais (plano, 8.4)."
-        return f"## Comparações\n\n{_table(head, rows)}\n\n{note}"
+        return (
+            f"## Comparações\n\n{_table(('De → para', *DIFFERENCE), filter(None, rows))}\n\n{note}"
+        )
+
+    def _differ(self, one: Group, other: Group) -> int:
+        """How many things. What nobody knows is not known to be the same."""
+        a, b = one.configuration.identity, other.configuration.identity
+        return sum(
+            (
+                (a.model, a.digest) != (b.model, b.digest) or a.digest is None,
+                a.product != b.product or a.product is None,
+                (a.reasoning_disabled, a.window) != (b.reasoning_disabled, b.window),
+                # The size of a model decides where it goes, so for two models it says nothing.
+                (self._is_split(one) or self._is_split(other)) and one.way != other.way,
+            )
+        )
+
+    def _difference(self, name: str, before: Sequence[Run], after: Sequence[Run]) -> Row | None:
+        """By case, if both have all of them."""
+        changes = differences(_results(before), _results(after))
+        if len(changes) < len(self._frozen.development):
+            return None
+        gained = mean(changes.values()) or Fraction()
+        signs = Counter((change > 0) - (change < 0) for change in changes.values())
+        return (
+            *(name, f"{float(gained) * 100:+.0f} pontos"),
+            *(signs[sign] for sign in (1, -1, 0)),
+            _decimal(float(sign_flip(changes.values())), 2),
+        )
+
+    def _lines(self) -> str:
+        """Each controlled line with the product line of the same model and of the same DocGen. It
+        is a comparison, and the results stay apart (plan, 7.2)."""
+        product = self._of("baseline")
+        rows, alone = [], []
+        for group, runs in self._of("controlled", steps=False).items():
+            pair = [other for other in product if _is_line_of_the_same(group, other)]
+            if len(pair) == 1:
+                rows.append(self._difference(self._name(group), product[pair[0]], runs))
+            else:
+                alone.append(self._name(group))
+        text = ["## Linha do produto e linha controlada"]
+        if any(rows):
+            text += [
+                _table(("Modelo", *DIFFERENCE), filter(None, rows)),
+                "Da linha do produto para a controlada: é o efeito das quatro mudanças juntas "
+                "(plano, 7.2).",
+            ]
+        if alone:
+            text.append(
+                "Sem uma linha do produto com o mesmo modelo, o mesmo DocGen e o mesmo uso de CPU "
+                f"ou GPU para comparar: {', '.join(alone)}."
+            )
+        return "\n\n".join(text) if len(text) > 1 else ""
 
     def _failures(self) -> str:
         found: Counter[tuple[str, ...]] = Counter()
@@ -325,7 +486,7 @@ class Report:
                 continue
             end = run.end
             failure = (
-                *(f"`{run.model}`", _mode(run), SITUATIONS[end["situation"]]),
+                *(self._name(self._group(run)), _mode(run), SITUATIONS[end["situation"]]),
                 *(ORIGINS[end["origin"]], STOPPED_BY.get(end["stoppedBy"], end["stoppedBy"])),
                 end["failure"] or ENDINGS[end["ended"]],
             )
@@ -343,7 +504,7 @@ class Report:
     def _agents(self) -> str:
         """What the agents did in the whole tasks. By agent, a mean of the cases."""
         rows = []
-        for model, runs in self._of("baseline").items():
+        for group, runs in self._of("baseline").items():
             results = _results(runs)
             for agent in AGENTS:
                 counted = [
@@ -356,7 +517,7 @@ class Report:
                     total = {name: sum(c[name] for c in counted) for name in counted[0]}
                     rows.append(
                         (
-                            *(f"`{model}`", agent, total["steps"], total["timedOut"]),
+                            *(self._name(group), agent, total["steps"], total["timedOut"]),
                             _percent(conformity(results, agent)),
                             _percent(conformity(results, agent, "first")),
                             _details(agent, results),
@@ -370,7 +531,7 @@ class Report:
     def _steps(self) -> str:
         """The recorded cases of a single step, always apart from the tasks."""
         rows = []
-        for model, runs in self._of("controlled", steps=True).items():
+        for group, runs in self._of("controlled", steps=True).items():
             for agent, about in _by_agent(runs).items():
                 graded = [run.end["success"] for run in about if run.end["success"] is not None]
                 rate, interval = NOTHING, NOTHING
@@ -379,7 +540,7 @@ class Report:
                     rate = f"{sum(graded)} de {len(graded)}"
                     interval = f"{_percent(low)} a {_percent(high)}"
                 rows.append(
-                    (f"`{model}`", agent, len(about), rate, interval, _graded(agent, about))
+                    (self._name(group), agent, len(about), rate, interval, _graded(agent, about))
                 )
         if not rows:
             return ""
@@ -389,7 +550,7 @@ class Report:
     def _scope(self) -> str:
         rows = []
         for name in ("baseline", "controlled"):
-            for model, runs in self._of(name, steps=False).items():
+            for group, runs in self._of(name, steps=False).items():
                 changes = [(run.end.get("answers") or {}).get("changes") or {} for run in runs]
                 refused = [
                     decision
@@ -400,7 +561,7 @@ class Report:
                 events = [event for run in runs for event in run.end.get("outside", ())]
                 rows.append(
                     (
-                        *(f"`{model}`", _mode(runs[0])),
+                        *(self._name(group), _mode(runs[0])),
                         sum(change.get("outside", 0) for change in changes),
                         sum(change.get("outsideRefused", 0) for change in changes),
                         *(len(refused), len(events), sum(event["severe"] for event in events)),
@@ -421,24 +582,26 @@ class Report:
         seen = set()
         for run in (run for run in self.runs if run.key.set != "smoke"):
             calls = run.end.get("calls") or ()
-            if run.key.configuration in seen or not calls:
+            if run.configuration in seen or not calls:
                 continue
-            seen.add(run.key.configuration)
-            rows += _in_force(run, calls[0])
+            seen.add(run.configuration)
+            rows += _in_force(self._names[run.configuration], run, calls[0])
         if not rows:
             return ""
         head = ("Modelo", "Linha", "Parâmetro", "Pedido pelo Java", "Enviado", "Em vigor")
         return f"## Parâmetros\n\n{_table(head, rows)}"
 
     def _times(self) -> str:
-        """By processor, because the time of one does not hold for another."""
+        """By processor and by where the model was, because the time of one does not hold for
+        another (plan, 9.1)."""
         rows = []
-        groups: dict[tuple[str, str, str], list[Run]] = {}
+        groups: dict[tuple[Configuration, str], list[Run]] = {}
         for run in self.runs:
             if not _is_step(run) and "seconds" in run.end and run.key.set != "smoke":
                 where = str(run.facts["machine"]["processor"])
-                groups.setdefault((run.model, _mode(run), where), []).append(run)
-        for (model, mode, where), runs in groups.items():
+                where += f", {WAYS[run.way]}" if run.way else ""
+                groups.setdefault((run.configuration, where), []).append(run)
+        for (configuration, where), runs in groups.items():
             totals = [run.end["seconds"]["total"] for run in runs]
             shares = Counter[str]()
             for run in runs:
@@ -450,7 +613,8 @@ class Report:
             peaks = [max(run.end["memory"][part] or 0 for run in runs) for part in MEMORY]
             rows.append(
                 (
-                    *(f"`{model}`", mode, where, len(runs), _summary_of(totals), most),
+                    *(self._names[configuration], _mode(runs[0]), where, len(runs)),
+                    *(_summary_of(totals), most),
                     *(_decimal(peak / GIB) for peak in peaks),
                 )
             )
@@ -465,15 +629,96 @@ class Report:
     def _stopped(self) -> str:
         """What has no result, and why. None of it is a failure of a model."""
         found = Counter(
-            (attempt.state, "; ".join(attempt.causes))
+            (key.configuration, attempt.state, "; ".join(attempt.causes))
             for key, attempt in self._executions.all()
             if key.evaluation == self._evaluation and attempt.state != "concluded"
         )
         if not found:
             return "## Sem resultado\n\nNenhuma tentativa foi interrompida ou anulada."
-        names = {"interrupted": "interrompida", "invalid": "inválida", "void": "anulada"}
-        rows = [(names.get(state, state), why, times) for (state, why), times in found.items()]
-        return f"## Sem resultado\n\n{_table(('Tentativa', 'Causa', 'Vezes'), rows)}"
+        states = {"interrupted": "interrompida", "invalid": "inválida", "void": "anulada"}
+        head, rows = ("Tentativa", "Causa", "Vezes"), []
+        for (recorded, state, why), times in found.items():
+            of = [name for c, name in self._names.items() if c.recorded == recorded]
+            rows.append(
+                (of[0] if len(of) == 1 else f"`{recorded}`", states.get(state, state), why, times)
+            )
+        if len({name for name, *_ in rows} | set(self._names.values())) > 1:
+            return f"## Sem resultado\n\n{_table(('Modelo', *head), rows)}"
+        return f"## Sem resultado\n\n{_table(head, (row[1:] for row in rows))}"
+
+
+# ---------- who is who ----------
+
+
+def labels(configurations: Collection[Configuration]) -> dict[Configuration, str]:
+    """What the page calls each one: the name of the model, and only what tells it from another
+    one of the page. The line, observed or controlled, is not here, because the tables say it."""
+    docgens, found = _docgens(configurations), {}
+    for one in configurations:
+        mine = one.identity
+        alike = [c for c in configurations if c.identity.model == mine.model]
+        digests = {c.identity.digest for c in alike}
+        name, others = f"`{mine.model}`", []
+        if len(digests) > 1:
+            short = shortened({digest for digest in digests if digest})
+            if mine.digest in short:
+                name = f"`{mine.model}@{short[mine.digest]}`"
+            else:
+                others.append("digest desconhecido")
+        if len(docgens) > 1:
+            others.append(docgens[mine.product])
+        base = replace(mine, reasoning_disabled=None, window=None)
+        alike = [
+            c for c in alike if replace(c.identity, reasoning_disabled=None, window=None) == base
+        ]
+        if len({c.identity.reasoning_disabled for c in alike}) > 1:
+            others.append(REASONING[mine.reasoning_disabled])
+        if len({c.identity.window for c in alike}) > 1:
+            others.append(f"janela de {mine.window}")
+        if sum(c.identity == mine for c in alike) > 1:
+            # The facts do not say what changed, and the record gave them different names.
+            others.append(f"`{one.recorded}`")
+        found[one] = ", ".join((name, *others))
+    return found
+
+
+def _docgens(configurations: Iterable[Configuration]) -> dict[str | None, str]:
+    """Each DocGen, in the order it appears."""
+    products = _products(configurations)
+    short = shortened({product for product in products if product})
+    return {p: f"DocGen `{short[p]}`" if p else "DocGen desconhecido" for p in products}
+
+
+def _products(configurations: Iterable[Configuration]) -> list[str | None]:
+    return list(dict.fromkeys(configuration.identity.product for configuration in configurations))
+
+
+def _begins(configuration: Configuration, text: str) -> bool:
+    """Whether a person may mean this one."""
+    names = (configuration.recorded, str(configuration.identity))
+    same = configuration.identity.model == text.partition("@")[0]
+    return same and any(name.startswith(text) for name in names)
+
+
+def _unclear(configurations: Sequence[Configuration]) -> list[list[Configuration]]:
+    """The ones of each model that cannot all be of the same phases: they are of another digest, or
+    there is more than one in the same line."""
+    found = []
+    for model in dict.fromkeys(c.identity.model for c in configurations):
+        same = [c for c in configurations if c.identity.model == model]
+        if len({c.identity.digest for c in same}) == 1:
+            lines = Counter(c.identity.controlled for c in same)
+            same = [c for c in same if lines[c.identity.controlled] > 1]
+        found += [same] if same else []
+    return found
+
+
+def _is_line_of_the_same(controlled: Group, product: Group) -> bool:
+    """Whether what changes from one to the other is only the line."""
+    mine, other = controlled.configuration.identity, product.configuration.identity
+    known = mine.digest is not None and mine.product is not None
+    same = replace(mine, controlled=False, reasoning_disabled=other.reasoning_disabled) == other
+    return known and same and controlled.way == product.way
 
 
 # ---------- small pieces ----------
@@ -610,10 +855,9 @@ def _right_when(runs: Iterable[Run], **wanted: bool) -> tuple[int, int]:
     return sum(ends), len(ends)
 
 
-def _in_force(run: Run, call: Mapping[str, Any]) -> Iterable[Row]:
+def _in_force(name: str, run: Run, call: Mapping[str, Any]) -> Iterable[Row]:
     inference, model = run.facts["inference"], run.facts["model"]
-    options = call.get("options") or {}
-    name, line = f"`{run.model}`", _mode(run)
+    options, line = call.get("options") or {}, _mode(run)
     brought = [p for p in model["parameters"] if p.partition(" ")[0] != "stop"]
     temperature = next((p.split()[1] for p in brought if p.startswith("temperature ")), None)
     controlled = inference["controlled"]

@@ -4,10 +4,11 @@ import json
 import os
 import subprocess
 from collections.abc import Callable
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 
 import pytest
+from docgen_eval import product as products
 from docgen_eval.docgen import _error, _name, _with_json
 from docgen_eval.manifest import scan, tree_sha256
 from docgen_eval.product import (
@@ -139,11 +140,54 @@ def test_a_clean_package_is_built_only_once(
     product = Product.of(store, checkout, "HEAD")
     assert product.origin.clean
     # Another machine builds other bytes of the same commit, and goes on with the same record.
-    assert product.id == commit[:12]
+    assert product.id == commit
     assert built == []
     another = repository(tmp_path / "another")("Another.java")
     Product.of(store, tmp_path / "another", "HEAD")
     assert built == [(store, tmp_path / "another", another)]
+
+
+def test_two_commits_that_begin_alike_are_not_the_same_product(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The folder of a product has the beginning of its commit, and the rest is inside."""
+    store, checkout = tmp_path / "store", tmp_path / "checkout"
+    commit = repository(checkout)("Main.java")
+    another = commit[:12] + "f" * 28
+    (store / "partial" / "package").mkdir(parents=True)
+    digest = tree_sha256(scan(store / "partial" / "package"))
+    origin = Origin(another, True, "0.1.0", "1.7", {}, digest)
+    (store / "partial" / "product.json").write_text(json.dumps(asdict(origin)))
+    folder = (store / "partial").rename(store / f"{commit[:12]}-{digest[:12]}")
+    assert Product.load(folder).id == another
+
+    built = []
+    monkeypatch.setattr(Product, "build", lambda *arguments: built.append(arguments))
+    Product.of(store, checkout, "HEAD")
+    assert built == [(store, checkout, commit)]
+
+    # Nor does it take the place of the one that is there.
+    (checkout / IMAGE / "bin").mkdir(parents=True)
+    (checkout / IMAGE / "bin" / "docgen-cli").touch()
+    about = json.dumps({"engine": "0.1.0", "contract": "1.7", "prompts": {}})
+    monkeypatch.setattr(products, "_check_origin", lambda *_: None)
+    monkeypatch.setattr(products, "_run", lambda command, *_: about if "-c" in command else commit)
+    monkeypatch.setattr(products, "tree_sha256", lambda _: digest)
+    with pytest.raises(ProductError, match="another product has this name"):
+        Product.add(store, checkout, clean=True)
+
+
+def test_a_package_that_no_commit_has_is_called_by_its_bytes() -> None:
+    made = Origin("a" * 40, False, "0.1.0", "1.7", {}, "b" * 64)
+    names = {
+        Product(Path(), origin).id
+        for origin in (
+            made,
+            replace(made, clean=True),
+            replace(made, package_sha256="b" * 12 + "c" * 52),
+        )
+    }
+    assert len(names) == 3
 
 
 def test_a_jar_of_another_checkout_is_noticed(tmp_path: Path) -> None:

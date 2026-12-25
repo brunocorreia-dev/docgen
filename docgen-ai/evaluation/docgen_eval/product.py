@@ -63,9 +63,9 @@ class Product:
 
     @property
     def id(self) -> str:
-        """How the record calls it. Two builds of a commit are not the same bytes, so a clean one
-        is called by its commit alone: another machine builds it again and goes on from there."""
-        return self.origin.commit[:12] if self.origin.clean else _name(self.origin)
+        """How the record calls it."""
+        origin = self.origin
+        return name_of(origin.commit, origin.package_sha256, clean=origin.clean)
 
     @property
     def package(self) -> Path:
@@ -117,7 +117,13 @@ class Product:
             shutil.copytree(image, partial / "package", symlinks=True)
             (partial / INFO).write_text(json.dumps(asdict(origin), indent=2), encoding="utf-8")
             partial.rename(product.folder)
-        return cls.load(product.folder)
+        added = cls.load(product.folder)
+        if (added.origin.commit, added.origin.package_sha256) != (
+            origin.commit,
+            origin.package_sha256,
+        ):
+            raise ProductError(f"{product.folder.name}: another product has this name")
+        return added
 
     @classmethod
     def of(cls, store: Path, repository: Path, commit: str) -> Self:
@@ -125,7 +131,7 @@ class Product:
         commit = last_change(repository, commit)
         for folder in sorted(store.glob(f"{commit[:12]}-{'?' * 12}")):
             product = cls.load(folder)
-            if product.origin.clean:
+            if product.origin.clean and product.origin.commit == commit:
                 return product
         return cls.build(store, repository, commit)
 
@@ -157,7 +163,15 @@ def last_change(repository: Path, commit: str) -> str:
     return found
 
 
+def name_of(commit: str, package_sha256: str, *, clean: bool) -> str:
+    """What tells a product from any other. Two builds of a commit are not the same bytes, so a
+    clean one is called by its commit alone: another machine builds it again and goes on from
+    there. Any other may hold changes that no commit has, and only its bytes tell."""
+    return commit if clean else f"{commit}-{package_sha256}"
+
+
 def _name(origin: Origin) -> str:
+    """Of its folder."""
     return f"{origin.commit[:12]}-{origin.package_sha256[:12]}"
 
 

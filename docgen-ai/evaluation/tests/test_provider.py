@@ -89,6 +89,16 @@ def test_the_facts_of_a_model() -> None:
     assert facts["reasoning"] == thinking
 
 
+def test_which_model_has_a_name_now() -> None:
+    with fake(FakeModel(MODEL, digest="a" * 64)) as ollama:
+        provider = Provider(ollama.address)
+        assert provider.digest(MODEL) == "a" * 64
+        ollama.models[MODEL] = FakeModel(MODEL, digest="b" * 64)
+        assert provider.digest(MODEL) == "b" * 64
+        assert provider.digest(OTHER_MODEL) is None
+    assert provider.digest(MODEL) is None
+
+
 def test_a_model_of_somebody_elses_computer_is_refused() -> None:
     with fake(FakeModel(MODEL, remote_host="https://example.org")) as ollama:
         provider = Provider(ollama.address)

@@ -1,8 +1,9 @@
 """What each phase of B8.1 runs, whom it leaves out and when it stops (plan, 11.2 and 11.3)."""
 
+import dataclasses
 import time
 from collections import Counter
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -141,6 +142,75 @@ def test_the_reference_is_who_does_more_then_better_then_faster(
     for phase in ("F1", "F2"):
         run(place, plan, phase, lambda model, _: models.get(model, ended()))
     assert plan.reference() == reference
+
+
+def timed(place: Workplace, plan: Phases, ran: Mapping[str, Sequence[tuple[str, float]]]) -> None:
+    """The triage of models that do equally well, with where and how long each one ran a case, in
+    the order of the cases."""
+
+    def answers(model: str, case: str) -> Outcome:
+        if model not in ran:
+            return ended(False)
+        where, seconds = ran[model][FROZEN.development.index(case)]
+        return ended(seconds=seconds, where=where)
+
+    for phase in ("F1", "F2"):
+        run(place, plan, phase, answers)
+
+
+def test_a_tie_is_not_decided_by_the_times_of_two_processors(
+    place: Workplace, plan: Phases
+) -> None:
+    """The time of one does not hold for the other (plan, 7.5 and 9.1). Where both ran the same
+    case, "b" was the slower one: what makes it look faster is the machine of the rest."""
+    plan = dataclasses.replace(plan, processor=lambda end: end["where"])
+    timed(
+        place,
+        plan,
+        {
+            "a": [*[("slow", 100)] * 3, *[("slow", 100)] * 5],
+            "b": [*[("slow", 120)] * 3, *[("fast", 20)] * 5],
+        },
+    )
+    assert plan.reference() == "a"
+
+
+def test_a_tie_waits_if_no_case_ran_in_the_same_processor(place: Workplace, plan: Phases) -> None:
+    plan = dataclasses.replace(plan, processor=lambda end: end["where"])
+    timed(place, plan, {"a": [("slow", 100)] * 8, "b": [("fast", 20)] * 8})
+    with pytest.raises(PhaseError, match="nothing says which one is the reference"):
+        plan.reference()
+    with pytest.raises(PhaseError, match="a and b did equally well"):
+        run(place, plan, "F3", lambda *_: ended())
+
+
+@pytest.mark.parametrize(("video", "decided"), [(0, True), (40, False), (100, False)])
+def test_results_of_cpu_and_of_gpu_do_not_choose_the_reference_together(
+    place: Workplace, plan: Phases, video: int, decided: bool
+) -> None:
+    """They are separate results, and nobody measured that they are alike (plan, 9.1)."""
+
+    def answers(model: str, case: str) -> Outcome:
+        part = video if case == ONE and model == "a" else 0
+        return ended(model == "a", load={"bytes": 100, "video_bytes": part})
+
+    for phase in ("F1", "F2"):
+        run(place, plan, phase, answers)
+    if decided:
+        assert plan.reference() == "a"
+    else:
+        with pytest.raises(PhaseError, match="a was in the memory of the video card in some"):
+            plan.reference()
+
+
+def test_who_has_no_time_does_not_win_by_it(place: Workplace, plan: Phases) -> None:
+    """What has nothing to say how long it took was taken for the fastest of all."""
+    right = ended().result
+    untimed = Outcome("concluded", (), {n: v for n, v in right.items() if n != "seconds"})
+    for phase in ("F1", "F2"):
+        run(place, plan, phase, lambda model, _: untimed if model == "b" else ended(model == "a"))
+    with pytest.raises(PhaseError, match="a and b did equally well"):
+        plan.reference()
 
 
 def test_with_no_model_left_there_is_nothing_to_compare(place: Workplace, plan: Phases) -> None:

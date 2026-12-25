@@ -120,8 +120,7 @@ def evaluator_sha256(folder: Path = Path(__file__).parent) -> str:
 
 def evaluation_id(cases: Mapping[str, str], evaluator: str, limits: Any, ollama: str) -> str:
     """If any of this changes it is another evaluation, and the results are not put together."""
-    parts = {"cases": cases, "evaluator": evaluator, "limits": limits, "ollama": ollama}
-    return digest(parts)[:12]
+    return digest({"cases": cases, "evaluator": evaluator, "limits": limits, "ollama": ollama})
 
 
 class Executions:
