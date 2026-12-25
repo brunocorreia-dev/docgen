@@ -22,6 +22,8 @@ IMAGE = Path("docgen-desktop/target/package/app-image/DocGen")
 ENGINE = Path("docgen-ai/target/engine/docgen-engine")
 MODULES = ("docgen-backend", "docgen-api", "docgen-cli", "docgen-desktop")
 INFO = "product.json"
+NOT_THE_PRODUCT = ("docs/**", ".github/**", "docgen-ai/evaluation/**", "**/README.md", "*.md")
+"""What a commit may change and leave the product as it was. The rest counts, whatever it is."""
 
 # Asked to the engine of the checkout, whose sources are the ones in the package.
 ABOUT_ENGINE = """
@@ -61,7 +63,9 @@ class Product:
 
     @property
     def id(self) -> str:
-        return f"{self.origin.commit[:12]}-{self.origin.package_sha256[:12]}"
+        """How the record calls it. Two builds of a commit are not the same bytes, so a clean one
+        is called by its commit alone: another machine builds it again and goes on from there."""
+        return self.origin.commit[:12] if self.origin.clean else _name(self.origin)
 
     @property
     def package(self) -> Path:
@@ -104,10 +108,10 @@ class Product:
             prompts={name: sha256(text.encode()) for name, text in about["prompts"].items()},
             package_sha256=tree_sha256(scan(image)),
         )
-        product = cls(store / f"{origin.commit[:12]}-{origin.package_sha256[:12]}", origin)
+        product = cls(store / _name(origin), origin)
         if not product.folder.exists():
             # Written under another name first: a folder with the final name is always whole.
-            partial = store / f"{product.id}.partial"
+            partial = store / f"{_name(origin)}.partial"
             if partial.exists():
                 shutil.rmtree(partial)
             shutil.copytree(image, partial / "package", symlinks=True)
@@ -116,9 +120,18 @@ class Product:
         return cls.load(product.folder)
 
     @classmethod
+    def of(cls, store: Path, repository: Path, commit: str) -> Self:
+        """The clean package of the product as it is in ``commit``, built unless it is here."""
+        commit = last_change(repository, commit)
+        for folder in sorted(store.glob(f"{commit[:12]}-{'?' * 12}")):
+            product = cls.load(folder)
+            if product.origin.clean:
+                return product
+        return cls.build(store, repository, commit)
+
+    @classmethod
     def build(cls, store: Path, repository: Path, commit: str) -> Self:
         """The package of a commit, from a checkout with nothing else in it."""
-        commit = _run(["git", "rev-parse", "--verify", f"{commit}^{{commit}}"], repository)
         source = store / f"source-{commit[:12]}"
         _run(["git", "worktree", "add", "--detach", "--force", str(source), commit], repository)
         try:
@@ -127,6 +140,25 @@ class Product:
             return cls.add(store, source, clean=True)
         finally:
             _run(["git", "worktree", "remove", "--force", str(source)], repository)
+
+
+def last_change(repository: Path, commit: str) -> str:
+    """The last commit that changed the product, up to this one.
+
+    A commit with documents, or with the results of a session, does not make another product. The
+    next session has the same configurations then, and goes on from there.
+    """
+    others = [f":(exclude,glob){path}" for path in NOT_THE_PRODUCT]
+    found = _run(["git", "log", "-1", "--format=%H", commit, "--", ".", *others], repository)
+    # Where the history was cut, the oldest commit seems to have changed everything.
+    cut = repository / _run(["git", "rev-parse", "--git-path", "shallow"], repository)
+    if cut.is_file() and found in cut.read_text(encoding="ascii").split():
+        raise ProductError("the last change of the product is not here: git fetch --unshallow")
+    return found
+
+
+def _name(origin: Origin) -> str:
+    return f"{origin.commit[:12]}-{origin.package_sha256[:12]}"
 
 
 def _check_origin(image: Path, checkout: Path) -> None:
@@ -157,5 +189,7 @@ def _run(command: Sequence[str], folder: Path) -> str:
         command, cwd=folder, env=environment, capture_output=True, text=True, check=False
     )
     if result.returncode != 0:
-        raise ProductError(f"{Path(command[0]).name} failed: {result.stderr[-2000:]}")
+        # Maven says what went wrong in its output.
+        said = f"{result.stdout[-2000:]}\n{result.stderr[-2000:]}".strip()
+        raise ProductError(f"{Path(command[0]).name} failed: {said}")
     return result.stdout.strip()

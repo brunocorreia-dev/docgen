@@ -2,13 +2,24 @@
 
 import json
 import os
+import subprocess
+from collections.abc import Callable
 from dataclasses import asdict
 from pathlib import Path
 
 import pytest
 from docgen_eval.docgen import _error, _name, _with_json
 from docgen_eval.manifest import scan, tree_sha256
-from docgen_eval.product import ENGINE, IMAGE, MODULES, Origin, Product, ProductError, _check_origin
+from docgen_eval.product import (
+    ENGINE,
+    IMAGE,
+    MODULES,
+    Origin,
+    Product,
+    ProductError,
+    _check_origin,
+    last_change,
+)
 
 
 def test_the_package_knows_where_it_came_from(product: Product) -> None:
@@ -18,6 +29,16 @@ def test_the_package_knows_where_it_came_from(product: Product) -> None:
     assert (product.package / "bin" / "docgen-cli").is_file()
     assert {"planner-step-v1", "executor-step-v1"} <= set(origin.prompts)
     assert set(product.prompts) == set(origin.prompts.values())
+
+
+def test_the_evaluator_is_not_in_the_package(product: Product) -> None:
+    """The names inside a jar, or inside the program of the engine, are there as plain text."""
+    files = [path for path in product.package.rglob("*") if path.is_file()]
+    texts = {path: path.read_bytes() for path in files if not path.is_symlink()}
+    assert any(b"docgen_ai" in text for text in texts.values())
+    assert any(b"io/github/brunocorreiadev/docgen" in text for text in texts.values())
+    assert not [path for path, text in texts.items() if b"docgen_eval" in text]
+    assert not [path for path in files if "evaluation" in path.relative_to(product.package).parts]
 
 
 def test_a_package_that_changed_is_refused(tmp_path: Path) -> None:
@@ -44,6 +65,85 @@ def test_a_package_that_changed_is_refused(tmp_path: Path) -> None:
     (folder / "package" / "docgen.jar").write_text("2")
     with pytest.raises(ProductError, match="changed"):
         Product.load(folder)
+
+
+def git(folder: Path, *arguments: str) -> str:
+    settings = ("user.name=x", "user.email=x@localhost", "commit.gpgsign=false")
+    command = ["git", *(word for setting in settings for word in ("-c", setting)), *arguments]
+    done = subprocess.run(command, cwd=folder, capture_output=True, text=True, check=True)
+    return done.stdout.strip()
+
+
+def repository(folder: Path) -> Callable[[str], str]:
+    """A repository of its own, and how to commit a change to one of its files."""
+
+    def commit(path: str) -> str:
+        file = folder / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        with file.open("a") as text:
+            text.write("another line\n")
+        git(folder, "add", "--all")
+        git(folder, "commit", "--quiet", "--message", path)
+        return git(folder, "rev-parse", "HEAD")
+
+    folder.mkdir()
+    git(folder, "init", "--quiet")
+    return commit
+
+
+def test_a_commit_that_leaves_the_product_as_it_was_does_not_make_another(tmp_path: Path) -> None:
+    folder = tmp_path / "checkout"
+    commit = repository(folder)
+    first = commit("docgen-backend/src/Main.java")
+    for path in (
+        *("docs/results.md", ".github/workflows/ci.yml", "README.md", "docgen-ai/README.md"),
+        "docgen-ai/evaluation/results/executions.jsonl",
+    ):
+        commit(path)
+        assert last_change(folder, "HEAD") == first
+    # What nobody thought of counts, and so does a text that goes into the package.
+    for path in ("a-new-module/Main.java", "infrastructure/legal/LICENSE.md", "pom.xml"):
+        new = commit(path)
+        assert last_change(folder, "HEAD") == new
+    assert last_change(folder, first) == first
+    with pytest.raises(ProductError, match="git failed"):
+        last_change(folder, "no-such-commit")
+
+
+def test_a_history_that_was_cut_does_not_name_the_product(tmp_path: Path) -> None:
+    commit = repository(tmp_path / "whole")
+    commit("docgen-backend/src/Main.java")
+    for number in range(3):
+        commit(f"docs/{number}.md")
+    git(tmp_path, "clone", "--quiet", "--depth=2", (tmp_path / "whole").as_uri(), "cut")
+    with pytest.raises(ProductError, match="--unshallow"):
+        last_change(tmp_path / "cut", "HEAD")
+
+
+def test_a_clean_package_is_built_only_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store, checkout = tmp_path / "store", tmp_path / "checkout"
+    commit = repository(checkout)("Main.java")
+    for text, clean in (("of a working folder", False), ("clean", True)):
+        partial = store / text
+        (partial / "package").mkdir(parents=True)
+        (partial / "package" / "docgen.jar").write_text(text)
+        digest = tree_sha256(scan(partial / "package"))
+        origin = Origin(commit, clean, "0.1.0", "1.7", {}, digest)
+        (partial / "product.json").write_text(json.dumps(asdict(origin)))
+        partial.rename(store / f"{commit[:12]}-{digest[:12]}")
+
+    built = []
+    monkeypatch.setattr(Product, "build", lambda *arguments: built.append(arguments))
+    product = Product.of(store, checkout, "HEAD")
+    assert product.origin.clean
+    # Another machine builds other bytes of the same commit, and goes on with the same record.
+    assert product.id == commit[:12]
+    assert built == []
+    another = repository(tmp_path / "another")("Another.java")
+    Product.of(store, tmp_path / "another", "HEAD")
+    assert built == [(store, tmp_path / "another", another)]
 
 
 def test_a_jar_of_another_checkout_is_noticed(tmp_path: Path) -> None:
