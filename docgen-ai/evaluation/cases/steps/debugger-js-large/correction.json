@@ -1,0 +1,64 @@
+{
+  "project_name": "storefront",
+  "request": "A coupon should only take money off the products, but today it takes money off the shipping too. Fix it, so that the shipping is always paid in full. A gift card goes on paying for both.",
+  "step": {
+    "title": "[the title of the correction]",
+    "description": "[the description of the correction]",
+    "files": [
+      "src/pricing/total.js"
+    ]
+  },
+  "step_number": 3,
+  "total_steps": 3,
+  "tools": [
+    {
+      "name": "list_files",
+      "description": "Lists the files and folders directly inside a folder of the project. Argument: the folder's path, or nothing for the project's root."
+    },
+    {
+      "name": "read_file",
+      "description": "Reads a text file of the project, as much as fits. Argument: the file's path, or path:N to start at line N."
+    },
+    {
+      "name": "search_code",
+      "description": "Finds the parts of the project's files that best match some words, such as names of classes or functions. Argument: the words."
+    },
+    {
+      "name": "search_memory",
+      "description": "Finds notes about this project and the developer's preferences: decisions, conventions, known problems. Argument: the words to look for."
+    },
+    {
+      "name": "run_command",
+      "description": "Runs a command the user allowed. Argument: only its name, one of: tests"
+    }
+  ],
+  "context": [
+    {
+      "kind": "snippet",
+      "title": "src/pricing/total.js",
+      "content": "Lines 1 to 13 of 13.\nimport { subtotal } from '../cart/cart.js';\nimport { quote } from '../shipping/quote.js';\nimport { discountOf } from './coupon.js';\n\n/** What a customer pays for a cart, and how it adds up. All in cents. */\nexport function total(cart, address, { coupon = null, giftCard = null } = {}) {\n  const products = subtotal(cart);\n  const shipping = quote(cart, address);\n  const discount = coupon ? discountOf(coupon, products) : 0;\n  const price = products - discount;\n  const card = giftCard ? giftCard.covers(price) : 0;\n  return { products, shipping, discount, card, due: price - card };\n}\n"
+    },
+    {
+      "kind": "check",
+      "title": "The verification tests",
+      "content": "It ended with exit code 1. Its last output:\n[cut here to fit]\n discount: 0\n    card: 0\n    due: 5000\n  actual:\n    products: 4500\n    shipping: 500\n    discount: 0\n    card: 0\n    due: 4500\n  operator: 'deepStrictEqual'\n  stack: |-\n    TestContext.<anonymous> (file:///work/storefront/test/pricing.test.js:26:10)\n    Test.runInAsyncScope (node:async_hooks:214:14)\n    Test.run (node:internal/test_runner/test:1047:25)\n    Test.processPendingSubtests (node:internal/test_runner/test:744:18)\n    Test.postRun (node:internal/test_runner/test:1173:19)\n    Test.run (node:internal/test_runner/test:1101:12)\n    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)\n  ...\n# Subtest: a gift card pays up to its balance\nnot ok 33 - a gift card pays up to its balance\n  ---\n  duration_ms: 0.423117\n  type: 'test'\n  location: '/work/storefront/test/pricing.test.js:29:1'\n  failureType: 'testCodeFailure'\n  error: |-\n    Expected values to be strictly equal:\n    \n    3300 !== 3800\n    \n  code: 'ERR_ASSERTION'\n  name: 'AssertionError'\n  expected: 3800\n  actual: 3300\n  operator: 'strictEqual'\n  stack: |-\n    TestContext.<anonymous> (file:///work/storefront/test/pricing.test.js:31:10)\n    Test.runInAsyncScope (node:async_hooks:214:14)\n    Test.run (node:internal/test_runner/test:1047:25)\n    Test.processPendingSubtests (node:internal/test_runner/test:744:18)\n    Test.postRun (node:internal/test_runner/test:1173:19)\n    Test.run (node:internal/test_runner/test:1101:12)\n    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)\n  ...\n# Subtest: books have no tax\nok 34 - books have no tax\n  ---\n  duration_ms: 0.237552\n  type: 'test'\n  ...\n# Subtest: a cell with a comma is quoted\nok 35 - a cell with a comma is quoted\n  ---\n  duration_ms: 0.822615\n  type: 'test'\n  ...\n# Subtest: the sales of each month\nok 36 - the sales of each month\n  ---\n  duration_ms: 2.728206\n  type: 'test'\n  ...\n# Subtest: who spent more comes first\nok 37 - who spent more comes first\n  ---\n  duration_ms: 0.828087\n  type: 'test'\n  ...\n# Subtest: what is about to end\nok 38 - what is about to end\n  ---\n  duration_ms: 0.209241\n  type: 'test'\n  ...\n# Subtest: a farther address costs more\nok 39 - a farther address costs more\n  ---\n  duration_ms: 1.548151\n  type: 'test'\n  ...\n# Subtest: each kilo that began is paid\nok 40 - each kilo that began is paid\n  ---\n  duration_ms: 0.214338\n  type: 'test'\n  ...\n# Subtest: a heavy parcel goes by freight\nok 41 - a heavy parcel goes by freight\n  ---\n  duration_ms: 0.113339\n  type: 'test'\n  ...\n# Subtest: the label has the address and the number\nok 42 - the label has the address and the number\n  ---\n  duration_ms: 0.150282\n  type: 'test'\n  ...\n# Subtest: the code of a parcel is safe in an address\nok 43 - the code of a parcel is safe in an address\n  ---\n  duration_ms: 0.139168\n  type: 'test'\n  ...\n# Subtest: test/shop.js\nok 10 - test/shop.js\n  ---\n  duration_ms: 74.525681\n  type: 'test'\n  ...\n1..44\n# tests 44\n# suites 0\n# pass 39\n# fail 5\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 474.09037\n"
+    },
+    {
+      "kind": "plan",
+      "title": "The approved plan. The steps before yours are done",
+      "content": "Do what was asked.\n1. Do it: Do what was asked. Files: src/pricing/total.js\n"
+    },
+    {
+      "kind": "snippet",
+      "title": "src/payments/receipt.js:1-10",
+      "content": "import { linePrice } from '../cart/line.js';\nimport { money } from '../messages/money.js';\n\n/** The lines of a receipt. What is zero does not appear, except what is left to pay. */\nexport function receipt({ lines, price }) {\n  const rows = lines.map((one) => [`${one.quantity} × ${one.product.name}`, linePrice(one)]);\n  rows.push(['Shipping', price.shipping], ['Coupon', -price.discount], ['Gift card', -price.card]);\n  const shown = rows.filter(([, value]) => value !== 0);\n  return [...shown, ['To pay', price.due]].map(([name, value]) => `${name}: ${money(value)}`);\n}"
+    },
+    {
+      "kind": "snippet",
+      "title": "src/shipping/carrier.js:1-7",
+      "content": "/** Who takes a parcel, by the zone and the weight in grams. */\nexport function carrierFor(zone, weight) {\n  if (weight > 20_000) {\n    return 'freight';\n  }\n  return zone === 'home' ? 'post' : 'express';\n}"
+    }
+  ],
+  "steps_left": 10,
+  "context_window": 8192
+}

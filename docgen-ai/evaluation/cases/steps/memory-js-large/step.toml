@@ -1,0 +1,8 @@
+agent = "memory"
+case = "js-large"
+applied = "reference"
+
+[[example.notes]]
+category = "decision"
+title = "What a coupon and a gift card pay for"
+body = "A coupon only takes money off the products. A gift card pays for the products and for the shipping."

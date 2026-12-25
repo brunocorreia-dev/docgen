@@ -1,0 +1,46 @@
+{
+  "project_name": "frete",
+  "request": "O método calcularFrete, da classe Calculadora, cobra o mesmo valor para qualquer peso acima de 5 kg. Até 30 kg está certo, mas, daí em diante, cada quilo a mais tem de acrescentar R$ 2,00, mesmo que o quilo não esteja completo. Corrija o método e acrescente um teste.",
+  "tools": [
+    {
+      "name": "list_files",
+      "description": "Lists the files and folders directly inside a folder of the project. Argument: the folder's path, or nothing for the project's root."
+    },
+    {
+      "name": "read_file",
+      "description": "Reads a text file of the project, as much as fits. Argument: the file's path, or path:N to start at line N."
+    },
+    {
+      "name": "search_code",
+      "description": "Finds the parts of the project's files that best match some words, such as names of classes or functions. Argument: the words."
+    },
+    {
+      "name": "search_memory",
+      "description": "Finds notes about this project and the developer's preferences: decisions, conventions, known problems. Argument: the words to look for."
+    }
+  ],
+  "context": [
+    {
+      "kind": "check",
+      "title": "The verification testes",
+      "content": "It ended with exit code 1. Its last output:\nok frete.CalculadoraTest.testCadaFaixaTemUmPreco\nok frete.CalculadoraTest.testARegiaoTemUmAcrescimo\nok frete.CalculadoraTest.testPesoInvalido\nFAILED frete.CalculadoraTest.testCadaQuiloAcimaDeTrintaTemUmAcrescimo: java.lang.AssertionError: esperado 4200, obtido 4002\nok frete.PedidoTest.testTotalComFrete\n"
+    },
+    {
+      "kind": "change",
+      "title": "modify src/main/java/frete/Calculadora.java",
+      "content": "@@ -18,7 +18,8 @@\n     if (gramas <= 5_000) {\n       return 2200;\n     }\n-    return 4000;\n+    int quilosAMais = Math.ceilDiv(Math.max(gramas - 30_000, 0), 1_000);\n+    return 4000 + quilosAMais * 2;\n   }\n \n   private Calculadora() {}\n"
+    },
+    {
+      "kind": "change",
+      "title": "modify src/test/java/frete/CalculadoraTest.java",
+      "content": "@@ -16,4 +16,10 @@\n     Confere.lanca(\n         IllegalArgumentException.class, () -> Calculadora.calculaFrete(-1, Regiao.CAPITAL));\n   }\n+\n+  void testCadaQuiloAcimaDeTrintaTemUmAcrescimo() {\n+    Confere.igual(4000, Calculadora.calculaFrete(30_000, Regiao.CAPITAL));\n+    Confere.igual(4200, Calculadora.calculaFrete(30_001, Regiao.CAPITAL));\n+    Confere.igual(4400, Calculadora.calculaFrete(32_000, Regiao.CAPITAL));\n+  }\n }\n"
+    },
+    {
+      "kind": "plan",
+      "title": "The approved plan",
+      "content": "Do what was asked.\n1. Do it: Do what was asked. Files: src/main/java/frete/Calculadora.java, src/test/java/frete/CalculadoraTest.java\nAcceptance criteria:\n- The tests pass.\n"
+    }
+  ],
+  "steps_left": 8,
+  "context_window": 8192
+}

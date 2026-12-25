@@ -36,7 +36,9 @@ REASONS = {
     "file already there": "already exists",
     "no change": "would stay as it is",
     "invalid path": "path is not valid",
-    "protected": "may hold credentials|is ignored by the project|symbolic link|hidden secret",
+    "file twice": "appears twice",
+    "hidden character": "would get the invisible character",
+    "protected": "may hold credentials|is ignored by the project|symbolic link|(hidden|a) secret",
 }
 """What DocGen says when it refuses a change, by the name used here."""
 

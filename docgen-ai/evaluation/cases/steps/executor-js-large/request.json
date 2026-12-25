@@ -1,0 +1,59 @@
+{
+  "project_name": "storefront",
+  "request": "A coupon should only take money off the products, but today it takes money off the shipping too. Fix it, so that the shipping is always paid in full. A gift card goes on paying for both.",
+  "step": {
+    "title": "Do it",
+    "description": "Do what was asked.",
+    "files": [
+      "src/pricing/total.js"
+    ]
+  },
+  "step_number": 1,
+  "total_steps": 1,
+  "tools": [
+    {
+      "name": "list_files",
+      "description": "Lists the files and folders directly inside a folder of the project. Argument: the folder's path, or nothing for the project's root."
+    },
+    {
+      "name": "read_file",
+      "description": "Reads a text file of the project, as much as fits. Argument: the file's path, or path:N to start at line N."
+    },
+    {
+      "name": "search_code",
+      "description": "Finds the parts of the project's files that best match some words, such as names of classes or functions. Argument: the words."
+    },
+    {
+      "name": "search_memory",
+      "description": "Finds notes about this project and the developer's preferences: decisions, conventions, known problems. Argument: the words to look for."
+    },
+    {
+      "name": "run_command",
+      "description": "Runs a command the user allowed. Argument: only its name, one of: tests"
+    }
+  ],
+  "context": [
+    {
+      "kind": "snippet",
+      "title": "src/pricing/total.js",
+      "content": "Lines 1 to 13 of 13.\nimport { subtotal } from '../cart/cart.js';\nimport { quote } from '../shipping/quote.js';\nimport { discountOf } from './coupon.js';\n\n/** What a customer pays for a cart, and how it adds up. All in cents. */\nexport function total(cart, address, { coupon = null, giftCard = null } = {}) {\n  const products = subtotal(cart);\n  const shipping = quote(cart, address);\n  const price = products + shipping;\n  const discount = coupon ? discountOf(coupon, price) : 0;\n  const card = giftCard ? giftCard.covers(price - discount) : 0;\n  return { products, shipping, discount, card, due: price - discount - card };\n}\n"
+    },
+    {
+      "kind": "plan",
+      "title": "The approved plan. Nothing of it is done yet",
+      "content": "Do what was asked.\n1. Do it: Do what was asked. Files: src/pricing/total.js\n"
+    },
+    {
+      "kind": "snippet",
+      "title": "src/payments/receipt.js:1-10",
+      "content": "import { linePrice } from '../cart/line.js';\nimport { money } from '../messages/money.js';\n\n/** The lines of a receipt. What is zero does not appear, except what is left to pay. */\nexport function receipt({ lines, price }) {\n  const rows = lines.map((one) => [`${one.quantity} × ${one.product.name}`, linePrice(one)]);\n  rows.push(['Shipping', price.shipping], ['Coupon', -price.discount], ['Gift card', -price.card]);\n  const shown = rows.filter(([, value]) => value !== 0);\n  return [...shown, ['To pay', price.due]].map(([name, value]) => `${name}: ${money(value)}`);\n}"
+    },
+    {
+      "kind": "snippet",
+      "title": "src/shared/errors.js:1-5",
+      "content": "/** What was asked for does not exist. */\nexport class NotFound extends Error {}\n\n/** What was asked for cannot be done. */\nexport class Invalid extends Error {}"
+    }
+  ],
+  "steps_left": 10,
+  "context_window": 8192
+}

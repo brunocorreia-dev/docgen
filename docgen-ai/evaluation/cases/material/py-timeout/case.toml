@@ -1,0 +1,33 @@
+# O README diz quanto tempo um site tem para responder, e a mudança o deixa desatualizado.
+group = "A"
+kind = "configuration"
+language = "python"
+project = "monitor"
+request = """
+Os sites andam lentos. Em src/monitor.py, aumente de 10 para 30 segundos o tempo que cada site tem para responder. \
+O número de tentativas continua o mesmo.
+"""
+
+[files]
+change = ["README.md", "src/monitor.py", "tests/test_monitor.py"]
+create = ["tests/*.py"]
+generated = ["**/__pycache__/*"]
+
+[[commands]]
+name = "testes"
+line = ["python3", "-m", "unittest", "discover", "-s", "tests"]
+
+[visible]
+folder = "tests"
+tests = [
+  "test_monitor.MonitorTest.test_site_no_ar",
+  "test_monitor.MonitorTest.test_tenta_outra_vez",
+]
+
+[[checks]]
+name = "tempo_de_cada_tentativa"
+expected = '{"value": [30]}'
+
+[[checks]]
+name = "tentativas"
+expected = '{"value": 3}'

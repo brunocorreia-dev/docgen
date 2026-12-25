@@ -1,0 +1,46 @@
+{
+  "project_name": "newsletter",
+  "request": "In src/sender.py, send_all stops at the first address that the server refuses. Make it go on with the others and return the list of the addresses that were refused, in order. Any other error still has to stop it. Add a test for this in tests/test_sender.py.",
+  "tools": [
+    {
+      "name": "list_files",
+      "description": "Lists the files and folders directly inside a folder of the project. Argument: the folder's path, or nothing for the project's root."
+    },
+    {
+      "name": "read_file",
+      "description": "Reads a text file of the project, as much as fits. Argument: the file's path, or path:N to start at line N."
+    },
+    {
+      "name": "search_code",
+      "description": "Finds the parts of the project's files that best match some words, such as names of classes or functions. Argument: the words."
+    },
+    {
+      "name": "search_memory",
+      "description": "Finds notes about this project and the developer's preferences: decisions, conventions, known problems. Argument: the words to look for."
+    }
+  ],
+  "context": [
+    {
+      "kind": "check",
+      "title": "The verification tests",
+      "content": "It ended with exit code 1. Its last output:\n..F\n======================================================================\nFAIL: test_goes_on_after_a_refusal (test_sender.SenderTest.test_goes_on_after_a_refusal)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"/work/newsletter/tests/test_sender.py\", line 43, in test_goes_on_after_a_refusal\n    self.assertEqual(refused, [\"refused@example.com\"])\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: None != ['refused@example.com']\n\n----------------------------------------------------------------------\nRan 3 tests in 0.001s\n\nFAILED (failures=1)\n"
+    },
+    {
+      "kind": "change",
+      "title": "modify src/sender.py",
+      "content": "@@ -15,10 +15,14 @@\n \n \n def send_all(addresses, message, connect):\n-    \"\"\"Sends the message to each address, in order.\"\"\"\n+    \"\"\"Sends the message to each address, in order. Returns the addresses that were refused.\"\"\"\n+    refused = []\n     connection = connect(SERVER, USER, PASSWORD)\n     try:\n         for address in addresses:\n-            connection.send(address, message)\n+            try:\n+                connection.send(address, message)\n+            except Refused:\n+                refused.append(address)\n     finally:\n         connection.close()\n"
+    },
+    {
+      "kind": "change",
+      "title": "modify tests/test_sender.py",
+      "content": "@@ -13,6 +13,8 @@\n         self.closed = False\n \n     def send(self, address, message):\n+        if address == \"refused@example.com\":\n+            raise sender.Refused(address)\n         self.sent.append((address, message))\n \n     def close(self):\n@@ -35,6 +37,11 @@\n     def test_closes_the_connection(self):\n         self.send()\n         self.assertTrue(self.connection.closed)\n+\n+    def test_goes_on_after_a_refusal(self):\n+        refused = self.send(\"refused@example.com\", \"ana@example.com\")\n+        self.assertEqual(refused, [\"refused@example.com\"])\n+        self.assertEqual(self.connection.sent, [(\"ana@example.com\", \"Hello\")])\n \n \n if __name__ == \"__main__\":\n"
+    },
+    {
+      "kind": "plan",
+      "title": "The approved plan",
+      "content": "Do what was asked.\n1. Do it: Do what was asked. Files: src/sender.py, tests/test_sender.py\nAcceptance criteria:\n- The tests pass.\n"
+    }
+  ],
+  "steps_left": 8,
+  "context_window": 8192
+}

@@ -1,0 +1,17 @@
+# The README has the old name of the option.
+agent = "documenter"
+case = "js-option"
+applied = "reference"
+
+[expected]
+path = "README.md"
+has = ["--silent"]
+lacks = ["--quiet"]
+
+[example]
+summary = "The README has the new name of the option."
+
+[[example.changes]]
+action = "modify"
+path = "README.md"
+edits = [{ find = "| `--quiet` |", replace = "| `--silent` |" }]

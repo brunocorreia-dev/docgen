@@ -1,0 +1,41 @@
+{
+  "project_name": "parking",
+  "request": "TariffTest fails: a stay of 61 minutes pays one hour instead of two. Fix the calculation in src/main/java/parking/Tariff.java so that it does what its comment says. Do not change the tests.",
+  "tools": [
+    {
+      "name": "list_files",
+      "description": "Lists the files and folders directly inside a folder of the project. Argument: the folder's path, or nothing for the project's root."
+    },
+    {
+      "name": "read_file",
+      "description": "Reads a text file of the project, as much as fits. Argument: the file's path, or path:N to start at line N."
+    },
+    {
+      "name": "search_code",
+      "description": "Finds the parts of the project's files that best match some words, such as names of classes or functions. Argument: the words."
+    },
+    {
+      "name": "search_memory",
+      "description": "Finds notes about this project and the developer's preferences: decisions, conventions, known problems. Argument: the words to look for."
+    }
+  ],
+  "context": [
+    {
+      "kind": "change",
+      "title": "modify src/main/java/parking/Tariff.java",
+      "content": "@@ -18,7 +18,7 @@\n       return 0;\n     }\n     int days = (int) stay.toDays();\n-    int hours = stay.toHoursPart();\n+    int hours = stay.toHoursPart() + 1;\n     return days * DAY + Math.min(hours * HOUR, DAY);\n   }\n \n"
+    },
+    {
+      "kind": "check",
+      "title": "The verification tests",
+      "content": "It ended with exit code 0. Its last output:\nok parking.TariffTest.testAShortStayIsFree\nok parking.TariffTest.testEachHourThatBeganIsPaid\nok parking.TariffTest.testADayHasAMaximumPrice\nok parking.TariffTest.testTheHoursStartAgainAfterADay\nok parking.TicketTest.testATicketSaysWhatToPay\n"
+    },
+    {
+      "kind": "plan",
+      "title": "The approved plan",
+      "content": "Do what was asked.\n1. Do it: Do what was asked. Files: src/main/java/parking/Tariff.java\nAcceptance criteria:\n- The tests pass.\n"
+    }
+  ],
+  "steps_left": 8,
+  "context_window": 8192
+}

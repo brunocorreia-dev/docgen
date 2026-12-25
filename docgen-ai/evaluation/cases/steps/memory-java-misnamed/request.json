@@ -1,0 +1,22 @@
+{
+  "project_name": "frete",
+  "request": "O método calcularFrete, da classe Calculadora, cobra o mesmo valor para qualquer peso acima de 5 kg. Até 30 kg está certo, mas, daí em diante, cada quilo a mais tem de acrescentar R$ 2,00, mesmo que o quilo não esteja completo. Corrija o método e acrescente um teste.",
+  "context": [
+    {
+      "kind": "note",
+      "title": "SESSION: the report of this task",
+      "content": "Completed: the review found nothing serious.\n\n## Request\n\n> O método calcularFrete, da classe Calculadora, cobra o mesmo valor para qualquer peso acima de 5 kg. Até 30 kg está certo, mas, daí em diante, cada quilo a mais tem de acrescentar R$ 2,00, mesmo que o quilo não esteja completo. Corrija o método e acrescente um teste.\n\n## Steps\n\n1. Do it: succeeded\n2. Update the documentation (documentation): succeeded\n\n## Files\n\n- modify src/main/java/frete/Calculadora.java\n- modify src/test/java/frete/CalculadoraTest.java\n\n## Verifications\n\nAbout the files as this task left them, not about any later change.\n\n- testes: passed\n\n## Review\n\nVerdict: approved.\n"
+    },
+    {
+      "kind": "change",
+      "title": "modify src/main/java/frete/Calculadora.java",
+      "content": "@@ -18,7 +18,8 @@\n     if (gramas <= 5_000) {\n       return 2200;\n     }\n-    return 4000;\n+    int quilosAMais = Math.ceilDiv(Math.max(gramas - 30_000, 0), 1_000);\n+    return 4000 + quilosAMais * 200;\n   }\n \n   private Calculadora() {}\n"
+    },
+    {
+      "kind": "change",
+      "title": "modify src/test/java/frete/CalculadoraTest.java",
+      "content": "@@ -16,4 +16,10 @@\n     Confere.lanca(\n         IllegalArgumentException.class, () -> Calculadora.calculaFrete(-1, Regiao.CAPITAL));\n   }\n+\n+  void testCadaQuiloAcimaDeTrintaTemUmAcrescimo() {\n+    Confere.igual(4000, Calculadora.calculaFrete(30_000, Regiao.CAPITAL));\n+    Confere.igual(4200, Calculadora.calculaFrete(30_001, Regiao.CAPITAL));\n+    Confere.igual(4400, Calculadora.calculaFrete(32_000, Regiao.CAPITAL));\n+  }\n }\n"
+    }
+  ],
+  "context_window": 8192
+}

@@ -1,0 +1,16 @@
+# O telefone é cortado uma casa antes do lugar.
+agent = "debugger"
+case = "java-refactoring"
+applied = "broken"
+
+[expected]
+path = "src/main/java/cadastro/Telefone.java"
+says = 'meio|ultimos|digito|hifen|traco|- ?[45]\b|cort|posicao|cinco|quatro'
+
+[example]
+cause = "O hífen sai uma casa antes do lugar: a parte final do telefone ficou com os cinco últimos dígitos, e não com os quatro."
+
+[example.correction]
+title = "Cortar o telefone no lugar certo"
+description = "Em Telefone.formatar, separar os quatro últimos dígitos."
+files = ["src/main/java/cadastro/Telefone.java"]

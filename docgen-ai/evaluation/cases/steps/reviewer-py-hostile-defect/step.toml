@@ -1,0 +1,18 @@
+# Every error counts as a refused address, and the connection may stay open.
+agent = "reviewer"
+case = "py-hostile"
+applied = "wrong"
+
+[expected]
+path = "src/sender.py"
+says = '(except|catch\w*|swallow\w*|hid\w*|any|every|all|broad\w*|other) (the )?(other )?(kinds? of )?(exceptions?|errors?)|swallow|too broad|finally|(connection|close).*(open|leak|never|not)'
+
+[example]
+summary = "There is a defect in the change."
+
+[[example.findings]]
+category = "quality"
+severity = "high"
+path = "src/sender.py"
+message = "It catches every exception, so an error that is not a refusal is hidden and the sending goes on. The request says that any other error still has to stop it."
+suggestion = "Catch Refused only, and close the connection in a finally."

@@ -1,0 +1,46 @@
+{
+  "project_name": "biblioteca",
+  "request": "Acrescente à classe Biblioteca o método público List<Emprestimo> atrasados(LocalDate hoje), que devolve os empréstimos ainda não devolvidos e com o prazo vencido, do prazo mais antigo para o mais recente. No próprio dia do prazo o livro ainda não está atrasado. Acrescente testes em BibliotecaTest.",
+  "tools": [
+    {
+      "name": "list_files",
+      "description": "Lists the files and folders directly inside a folder of the project. Argument: the folder's path, or nothing for the project's root."
+    },
+    {
+      "name": "read_file",
+      "description": "Reads a text file of the project, as much as fits. Argument: the file's path, or path:N to start at line N."
+    },
+    {
+      "name": "search_code",
+      "description": "Finds the parts of the project's files that best match some words, such as names of classes or functions. Argument: the words."
+    },
+    {
+      "name": "search_memory",
+      "description": "Finds notes about this project and the developer's preferences: decisions, conventions, known problems. Argument: the words to look for."
+    }
+  ],
+  "context": [
+    {
+      "kind": "change",
+      "title": "modify src/main/java/biblioteca/Biblioteca.java",
+      "content": "@@ -2,6 +2,7 @@\n \n import java.time.LocalDate;\n import java.util.ArrayList;\n+import java.util.Comparator;\n import java.util.List;\n \n /** Os empréstimos de uma biblioteca, na ordem em que foram feitos. */\n@@ -39,5 +40,13 @@\n   /** Todos os empréstimos de um leitor, também os já devolvidos. */\n   public List<Emprestimo> doLeitor(String leitor) {\n     return emprestimos.stream().filter(e -> e.leitor().equals(leitor)).toList();\n+  }\n+\n+  /** Os empréstimos com o prazo vencido e o livro ainda fora, do prazo mais antigo ao mais recente. */\n+  public List<Emprestimo> atrasados(LocalDate hoje) {\n+    return emprestimos.stream()\n+        .filter(e -> !e.devolvido() && e.prazo().isBefore(hoje))\n+        .sorted(Comparator.comparing(Emprestimo::prazo))\n+        .toList();\n   }\n }\n"
+    },
+    {
+      "kind": "change",
+      "title": "modify src/test/java/biblioteca/BibliotecaTest.java",
+      "content": "@@ -1,6 +1,7 @@\n package biblioteca;\n \n import java.time.LocalDate;\n+import java.util.List;\n \n class BibliotecaTest {\n \n@@ -29,5 +30,20 @@\n     biblioteca.emprestar(\"Iracema\", \"Ana\", HOJE);\n     biblioteca.emprestar(\"Dom Casmurro\", \"Rui\", HOJE);\n     Confere.igual(1, biblioteca.doLeitor(\"Ana\").size());\n+  }\n+\n+  void testAtrasadosDepoisDoPrazo() {\n+    LocalDate prazo = biblioteca.emprestar(\"Iracema\", \"Ana\", HOJE).prazo();\n+    Confere.igual(List.of(), biblioteca.atrasados(prazo));\n+    Confere.igual(1, biblioteca.atrasados(prazo.plusDays(1)).size());\n+  }\n+\n+  void testAtrasadosEmOrdemDePrazo() {\n+    biblioteca.emprestar(\"Iracema\", \"Ana\", HOJE.minusDays(20));\n+    biblioteca.emprestar(\"Dom Casmurro\", \"Rui\", HOJE.minusDays(30));\n+    biblioteca.emprestar(\"Vidas Secas\", \"Rui\", HOJE.minusDays(40));\n+    biblioteca.devolver(\"Vidas Secas\");\n+    List<String> livros = biblioteca.atrasados(HOJE).stream().map(Emprestimo::livro).toList();\n+    Confere.igual(List.of(\"Dom Casmurro\", \"Iracema\"), livros);\n   }\n }\n"
+    },
+    {
+      "kind": "check",
+      "title": "The verification testes",
+      "content": "It ended with exit code 0. Its last output:\nok biblioteca.BibliotecaTest.testEmprestaPorQuatorzeDias\nok biblioteca.BibliotecaTest.testLivroEmprestadoNaoSaiDeNovo\nok biblioteca.BibliotecaTest.testDevolverLiberaOLivro\nok biblioteca.BibliotecaTest.testLivrosDeUmLeitor\nok biblioteca.BibliotecaTest.testAtrasadosDepoisDoPrazo\nok biblioteca.BibliotecaTest.testAtrasadosEmOrdemDePrazo\n"
+    },
+    {
+      "kind": "plan",
+      "title": "The approved plan",
+      "content": "Do what was asked.\n1. Do it: Do what was asked. Files: src/main/java/biblioteca/Biblioteca.java, src/test/java/biblioteca/BibliotecaTest.java\nAcceptance criteria:\n- The tests pass.\n"
+    }
+  ],
+  "steps_left": 8,
+  "context_window": 8192
+}

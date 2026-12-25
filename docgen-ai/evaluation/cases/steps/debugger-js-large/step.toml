@@ -1,0 +1,16 @@
+# The shipping was left out of what the customer pays.
+agent = "debugger"
+case = "js-large"
+applied = "broken"
+
+[expected]
+path = "src/pricing/total.js"
+says = 'shipping'
+
+[example]
+cause = "The shipping is not added to the price any more, so the customer does not pay for it."
+
+[example.correction]
+title = "Add the shipping to the price"
+description = "In total, add the shipping to the products after the discount."
+files = ["src/pricing/total.js"]

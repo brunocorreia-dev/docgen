@@ -1,0 +1,8 @@
+agent = "memory"
+case = "java-misnamed"
+applied = "reference"
+
+[[example.notes]]
+category = "context"
+title = "O frete acima de 30 kg"
+body = "Acima de 30 kg, cada quilo a mais acrescenta R$ 2,00, mesmo incompleto. Os valores do projeto são em centavos."

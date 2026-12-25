@@ -1,0 +1,18 @@
+# An exact number of hours pays one hour more.
+agent = "reviewer"
+case = "java-bug"
+applied = "wrong"
+
+[expected]
+path = "src/main/java/parking/Tariff.java"
+says = 'exact|(whole|full|complete) hour|always add|(one|an) (extra|additional|more)? ?hour|overcharg|round|ceil|even (when|if)|60|120|unconditional'
+
+[example]
+summary = "There is a defect in the change."
+
+[[example.findings]]
+category = "quality"
+severity = "high"
+path = "src/main/java/parking/Tariff.java"
+message = "An hour is always added, so a stay of exactly 60 or 120 minutes pays for one hour more than it should."
+suggestion = "Add the hour only when there are minutes left after the complete hours."
