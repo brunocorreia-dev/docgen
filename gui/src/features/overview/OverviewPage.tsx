@@ -111,7 +111,7 @@ export function OverviewPage() {
         }
         actions={
           <>
-            {dataMode === 'demo' && (
+            {!import.meta.env.PROD && dataMode === 'demo' && (
               <Badge tone="warning" mono>
                 FIXTURE DATA
               </Badge>
