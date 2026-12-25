@@ -6,7 +6,9 @@ from typing import Any
 
 import pytest
 from docgen_eval import f0
+from docgen_eval.case import load_all
 from docgen_eval.evaluation import Key, Outcome, Workplace
+from docgen_eval.steps import load_steps
 
 CASES = ("one", "two")
 STEPS: Any = {"plan-one": SimpleNamespace(agent="planner"), "note": SimpleNamespace(agent="memory")}
@@ -60,6 +62,14 @@ def test_one_case_that_is_not_right_is_enough(
     executions = f0.Executions(f0.Journal(folder / f0.EXECUTIONS))
     found = {one.case: one.problems for one in f0.tried(executions, "e1", NAMES, STEPS)}
     assert found == {"one": (problem,), "two": (), "plan-one": (), "note": ()}
+
+
+def test_the_one_of_the_repository_is_whole() -> None:
+    """It may be of an earlier evaluator: only a real model needs one of the evaluator of today."""
+    cases = load_all()
+    executions = f0.Executions(f0.Journal(f0.RECORD / f0.EXECUTIONS))
+    [evaluation] = {key.evaluation for key in executions.concluded()}
+    assert f0.passed(evaluation, cases, load_steps(cases))
 
 
 def test_nobody_but_a_person_says_that_a_note_is_right() -> None:
