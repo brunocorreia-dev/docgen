@@ -9,7 +9,9 @@ import pytest
 from docgen_eval import __main__ as commands
 from docgen_eval.evaluation import EvaluationError, Executions, Key, Outcome, Workplace
 from docgen_eval.journal import Journal
+from docgen_eval.provider import OUT_OF_MEMORY, NotLoadedError
 from docgen_eval.publishing import EXECUTIONS, FACTS
+from docgen_eval.validation import Validation
 
 type Run = Callable[..., tuple[int, str, str]]
 
@@ -89,6 +91,16 @@ def test_what_makes_no_sense_is_refused_at_once(
     assert not (folder / EXECUTIONS).exists()
 
 
+def test_a_model_that_does_not_load_any_more_is_said(
+    run: Run, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def get_to_know_it(_: commands.Commands) -> int:
+        raise NotLoadedError(OUT_OF_MEMORY)
+
+    monkeypatch.setattr(commands.Commands, "run", get_to_know_it)
+    assert run("--simulated", "run", "F2") == (1, "", f"error: {OUT_OF_MEMORY}\n")
+
+
 def test_the_folder_is_never_a_personal_one(capsys: pytest.CaptureFixture[str], run: Run) -> None:
     assert commands.main(["--folder", str(Path.home() / "eval"), "report"]) == 1
     assert "cannot be inside a personal one" in capsys.readouterr().err
@@ -158,6 +170,21 @@ def test_the_list_is_closed_once(run: Run, tmp_path: Path, monkeypatch: pytest.M
         1,
         "error: there are results already: the list does not change any more\n",
     )
+
+
+def test_a_correction_that_is_not_valid_judges_nothing(
+    run: Run, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    frozen = tmp_path / "frozen.json"
+    frozen.write_bytes(commands.FROZEN.read_bytes())
+    before = frozen.read_bytes()
+    monkeypatch.setattr(commands, "FROZEN", frozen)
+    problem = "the checks accept the wrong solution"
+    monkeypatch.setattr(commands, "validate", lambda case, *_: Validation(case.id, "", (problem,)))
+    status, said, error = run("judge", "java-bug", "--reason", "a check was not right")
+    assert (status, error) == (1, "error: a case that is not valid measures nothing\n")
+    assert f"java-bug: {problem}" in said
+    assert frozen.read_bytes() == before
 
 
 def test_only_an_f0_that_passed_is_published(

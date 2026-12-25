@@ -27,7 +27,7 @@ from docgen_eval.journal import Journal, JournalError, private_folder
 from docgen_eval.judge import Judge
 from docgen_eval.phases import PHASES, Candidates, PhaseError
 from docgen_eval.product import Product, ProductError
-from docgen_eval.provider import ProviderError, RemoteModelError
+from docgen_eval.provider import NotLoadedError, ProviderError, RemoteModelError
 from docgen_eval.publishing import (
     CHECKOUT,
     EXECUTIONS,
@@ -53,8 +53,8 @@ SIMULATED = Candidates(
 )
 """For a rehearsal of the phases. It says nothing of any model."""
 STOPS = (
-    *(EvaluationError, FrozenError, JournalError, PhaseError, ProductError, ProviderError),
-    *(PublishingError, RecordingError, RemoteModelError, SessionError, ZoneError),
+    *(EvaluationError, FrozenError, JournalError, NotLoadedError, PhaseError, ProductError),
+    *(ProviderError, PublishingError, RecordingError, RemoteModelError, SessionError, ZoneError),
 )
 """What a person has to look at. Anything else is a defect of the evaluator."""
 
@@ -86,6 +86,10 @@ class Commands:
                 self.say(f"{name}: {'; '.join(problems) or 'valid'}")
                 wrong += bool(problems)
         return wrong
+
+    def _require_valid(self, names: Iterable[str], cases: Mapping[str, Case]) -> None:
+        if self._not_valid(names, cases):
+            raise SessionError("a case that is not valid measures nothing")
 
     def draw(self) -> int:
         """Chooses the reserved cases and closes the list with the hash of every case (5.3)."""
@@ -167,8 +171,7 @@ class Commands:
             raise SessionError("F0 is only for the simulated provider")
         cases = load_all()
         names = _known(self.options.cases, {**cases, **load_steps(cases)})
-        if self._not_valid([name for name in names if name in cases], cases):
-            raise SessionError("a case that is not valid measures nothing")
+        self._require_valid([name for name in names if name in cases], cases)
         with self._session() as session:
             self._run(session.run(f0.keys(session, names)))
             executions = session.workplace.executions
@@ -190,9 +193,11 @@ class Commands:
         return 0
 
     def judge(self) -> int:
-        """All the executions of a case again, after its checks were corrected (10.3)."""
+        """All the executions of a case again, after its checks were corrected (10.3). The new
+        ones are validated before, as the others were."""
         cases, reason = load_all(), self.options.reason
         [name] = _known([self.options.case], cases)
+        self._require_valid([name], cases)
         frozen, case = Frozen.load(FROZEN), cases[name]
         if frozen.cases[name].sha256 != case.sha256:
             frozen.correct(case, reason).write(FROZEN)
