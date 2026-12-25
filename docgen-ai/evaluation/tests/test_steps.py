@@ -106,6 +106,27 @@ def test_a_step_without_its_request_is_refused(tmp_path: Path) -> None:
     assert StepCase.load(copy, CASES, recorded=False).agent == "debugger"
 
 
+@pytest.mark.parametrize(
+    ("name", "file"),
+    [("planner-java-bug", "request"), ("debugger-js-large", "correction")],
+)
+def test_a_step_is_of_the_case_that_its_request_shows(tmp_path: Path, name: str, file: str) -> None:
+    """Who only changes the name in ``step.toml`` does not hide where the request came from."""
+    copy = shutil.copytree(STEPS / name, tmp_path / name)
+    text = (copy / "step.toml").read_text(encoding="utf-8")
+    said = f'case = "{ALL[name].case.id}"'
+    assert said in text
+    (copy / "step.toml").write_text(text.replace(said, 'case = "py-validation"'), encoding="utf-8")
+    if file == "correction":
+        body = json.loads((copy / "request.json").read_text(encoding="utf-8"))
+        body["request"] = CASES["py-validation"].request
+        (copy / "request.json").write_text(json.dumps(body), encoding="utf-8")
+    with pytest.raises(CaseError, match=rf"{file}\.json is of another case: record it again"):
+        StepCase.load(copy, CASES)
+    # To record it again is what is left to do.
+    assert StepCase.load(copy, CASES, recorded=False).case.id == "py-validation"
+
+
 def test_what_is_only_material_is_not_a_task() -> None:
     material = {path.name for path in (FOLDER / "material").iterdir()}
     assert material == {step.case.id for step in ALL.values()} - CASES.keys()

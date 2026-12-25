@@ -3,21 +3,31 @@
 import dataclasses
 import shutil
 from collections import Counter
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
 from docgen_eval.case import CASES as FOLDER
 from docgen_eval.case import TASKS, Case, load_all
 from docgen_eval.frozen import RESERVED, Frozen, FrozenError, draw, summary
-from docgen_eval.steps import load_steps
+from docgen_eval.steps import StepCase, load_steps
 
 CASES = load_all()
-STEPS = {"planner-one": "1" * 64, "memory-two": "2" * 64}
+HASHES = {"planner-one": "1" * 64, "memory-two": "2" * 64}
+MATERIAL = load_steps(CASES)["documenter-py-timeout"]
+"""A step of a repository that is only for steps, so no draw keeps it."""
+
+
+def steps_of(hashes: Mapping[str, str]) -> dict[str, StepCase]:
+    return {name: dataclasses.replace(MATERIAL, sha256=one) for name, one in hashes.items()}
+
+
+STEPS = steps_of(HASHES)
 
 
 @pytest.fixture
 def frozen() -> Frozen:
-    return Frozen("a seed", draw(CASES.values(), "a seed"), STEPS)
+    return Frozen("a seed", draw(CASES.values(), "a seed"), HASHES)
 
 
 def test_the_draw_keeps_the_cases_that_the_plan_says(frozen: Frozen) -> None:
@@ -60,9 +70,11 @@ def test_what_changed_after_the_list_was_closed_does_not_run(
     moved = dataclasses.replace(CASES[name], group="C")
     assert frozen.problems({**CASES, name: moved}, STEPS)
 
-    for steps in ({**STEPS, "memory-two": "3" * 64}, {"planner-one": "1" * 64}):
-        assert frozen.problems(CASES, steps) == ["memory-two: not the step that was closed"]
-    assert frozen.problems(CASES, {**STEPS, "new": "4" * 64})
+    for steps in ({**HASHES, "memory-two": "3" * 64}, {"planner-one": "1" * 64}):
+        assert frozen.problems(CASES, steps_of(steps)) == [
+            "memory-two: not the step that was closed"
+        ]
+    assert frozen.problems(CASES, steps_of({**HASHES, "new": "4" * 64}))
 
 
 def test_the_list_is_good_in_the_checkout_of_another_machine(tmp_path: Path) -> None:
@@ -73,7 +85,7 @@ def test_the_list_is_good_in_the_checkout_of_another_machine(tmp_path: Path) -> 
         for path in copy.rglob("*"):
             path.chmod(of_folders if path.is_dir() else of_files)
         cases = load_all(copy / "tasks")
-        steps = {name: step.sha256 for name, step in load_steps(cases, copy / "steps").items()}
+        steps = load_steps(cases, copy / "steps")
         assert closed.problems(cases, steps) == []
         assert {name: case.asked_sha256 for name, case in cases.items()} == {
             name: case.asked_sha256 for name, case in CASES.items()

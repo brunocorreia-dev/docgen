@@ -14,7 +14,7 @@ from docgen_eval import environment, f0
 from docgen_eval.case import TASKS, Case, load_all
 from docgen_eval.evaluation import Key, Outcome
 from docgen_eval.execution import PROGRAMS_OF_CASES
-from docgen_eval.frozen import Frozen, FrozenError, draw
+from docgen_eval.frozen import FrozenError, close
 from docgen_eval.journal import Journal
 from docgen_eval.product import Product
 from docgen_eval.publishing import EXECUTIONS, FACTS
@@ -45,8 +45,7 @@ class Ran:
 def setting(product: Product, tmp_path_factory: pytest.TempPathFactory) -> Setting:
     folder = tmp_path_factory.mktemp("session")
     cases = load_all()
-    steps = {name: step.sha256 for name, step in load_steps(cases).items()}
-    Frozen("a seed", draw(cases.values(), "a seed"), steps).write(folder / "frozen.json")
+    close(cases, load_steps(cases)).write(folder / "frozen.json")
     return Setting(
         folder=folder / "eval",
         product=product,
@@ -85,6 +84,10 @@ def test_each_result_says_what_it_was_made_with(ran: Ran) -> None:
     assert all(end["memory"]["ollama"] > 0 for end in ends)
     assert {end["ollamaStarts"] for end in ends} == {1}
     assert all(end["window"] == end["load"]["window"] == 8192 for end in ends)
+    # A step says the case that it was taken from, which the list may reserve some day.
+    sources = {key.case: outcome.result.get("source") for key, outcome in ran.outcomes.items()}
+    steps = load_steps(load_all())
+    assert sources == {TASK: None, **{name: steps[name].case.id for name in STEPS}}
 
 
 def test_no_secret_of_the_machine_is_kept(ran: Ran) -> None:
@@ -159,6 +162,11 @@ def test_a_reserved_case_waits_for_the_last_phase(
             next(another.run(keys))
     assert another.refused(asked[1:]) == []
     assert another.refused([dataclasses.replace(asked[0], set=LAST_PHASE)]) == []
+    # A step that was taken from it is the same thing.
+    step = dataclasses.replace(another.steps[STEPS[0]], case=another.cases[kept])
+    monkeypatch.setitem(another.steps, step.id, step)
+    with pytest.raises(FrozenError, match="only runs with a real model in the last phase"):
+        next(another.run([dataclasses.replace(asked[1], set="controlled", case=step.id)]))
     # Not even the case that could run began, nor does the message say which one is kept.
     assert (another.setting.folder / EXECUTIONS).read_bytes() == before
     assert kept not in str(another.refused(asked))

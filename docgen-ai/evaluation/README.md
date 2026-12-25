@@ -31,7 +31,7 @@ sudo --preserve-env=PATH ../.venv/bin/python -m docgen_eval --simulated f0
 | `publish` | No fim de uma sessão, copia os registros para `results/`. A sessão seguinte continua deles, em qualquer máquina. Com `--simulated`, copia os de uma F0 que passou para `f0/` |
 | `pack ARQUIVO` | Junta o que é privado, como os pedidos inteiros, num arquivo para o autor guardar fora do repositório |
 | `resume`, `void`, `extend`, `judge` | O que só uma pessoa decide. Todos pedem o motivo, que fica no registro ([abaixo](#quando-uma-avaliação-para)) |
-| `draw`, `record` | Sorteiam os casos reservados e gravam os casos de um passo. Só enquanto não há resultados |
+| `draw`, `record` | Sorteiam os casos reservados ([abaixo](#sortear-de-novo)) e gravam os casos de um passo. Não há sorteio depois que um modelo real rodou |
 
 - Sem `--simulated`, `--ollama` e `--models` dizem onde estão o programa e os modelos, já baixados e fora de
   qualquer pasta pessoal. O provedor roda numa zona sem rede, com até 10 GiB de memória: nada é baixado nem enviado
@@ -52,9 +52,28 @@ sudo --preserve-env=PATH ../.venv/bin/python -m docgen_eval --simulated f0
 
 - **Uma sessão não começa se um caso não for o da lista.** Os quatro reservados não rodam com um modelo real
   antes da última fase, e o relatório não diz quais são.
+- **Um passo também não mostra um caso reservado.** Todo passo sai do pedido de um caso, e nenhum pode sair de um
+  reservado, nem de uma cópia dele com outro nome. É a mesma verificação ao sortear, ao corrigir uma verificação e
+  ao abrir uma sessão, nova ou retomada, e ela vale também para cada execução com um modelo real. Uma sessão não
+  abre se um modelo real já tiver rodado, antes da última fase, o que a lista agora reserva. O relatório conta
+  essas execuções à parte e não as põe em nenhuma tabela.
 - **Uma verificação errada pode ser corrigida.** `judge CASO --reason …` valida o caso outra vez, escreve a
   correção na lista e julga de novo todas as execuções dele, de todos os modelos. O julgamento anterior continua
   no registro. O pedido e o repositório não mudam: isso faria outro caso.
+
+### Sortear de novo
+
+`draw --again --seed …` só grava a lista que serve com os passos que existem. Se o sorteio reservar um caso que
+deu origem a algum, o comando diz quais passos são, mostra os casos que ficaram para o desenvolvimento e não muda
+nada. O que muda então são os passos, e nunca a semente: procurar outra até uma servir faria os passos decidirem
+quem pode ser reservado.
+
+1. Refaça cada passo citado, para o mesmo agente e com o mesmo tipo de resposta certa, a partir de um dos casos
+   que o comando mostrou ou de `cases/material/`. A lista só fecha com os 42 e com a divisão por agente do plano.
+2. Grave os pedidos: `record PASSO…`. Um passo com o pedido de outro caso é recusado.
+3. Repita o sorteio com a **mesma** semente.
+4. Rode a F0 inteira, que valida as tarefas e experimenta os passos novos, e publique. A F0 anterior é de outros
+   casos e não vale para estes.
 
 ## Como é por dentro
 

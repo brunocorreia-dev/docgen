@@ -1,17 +1,24 @@
 """The commands of the evaluator: what each one refuses, and what it writes down."""
 
+import contextlib
+import dataclasses
 import json
 import os
+import shutil
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
 from docgen_eval import __main__ as commands
+from docgen_eval.case import CASES, load_all
 from docgen_eval.evaluation import EvaluationError, Executions, Key, Outcome, Workplace
+from docgen_eval.facts import Facts
+from docgen_eval.frozen import Frozen
 from docgen_eval.journal import Journal
 from docgen_eval.provider import OUT_OF_MEMORY, NotLoadedError
 from docgen_eval.publishing import EXECUTIONS, FACTS
+from docgen_eval.steps import AGENTS, StepCase, load_steps
 from docgen_eval.validation import Validation
 
 type Run = Callable[..., tuple[int, str, str]]
@@ -162,10 +169,31 @@ def test_a_phase_gets_more_hours_with_a_reason(run: Run, folder: Path) -> None:
     assert Executions(Journal(folder / EXECUTIONS)).more("e1", "F1") == 2
 
 
-def test_the_list_is_closed_once(run: Run, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    results, frozen = tmp_path / "results", tmp_path / "frozen.json"
-    monkeypatch.setattr(commands, "RESULTS", results)
+@pytest.fixture
+def frozen(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The list of the repository, where the commands may change it."""
+    frozen = tmp_path / "frozen.json"
+    frozen.write_bytes(commands.FROZEN.read_bytes())
     monkeypatch.setattr(commands, "FROZEN", frozen)
+    monkeypatch.setattr(commands, "RESULTS", tmp_path / "results")
+    return frozen
+
+
+def made_again(monkeypatch: pytest.MonkeyPatch) -> dict[str, StepCase]:
+    """The same steps, as if somebody had made them of a repository that nobody draws."""
+    steps = load_steps(load_all())
+    material = steps["documenter-py-timeout"].case
+    steps = {name: dataclasses.replace(step, case=material) for name, step in steps.items()}
+    monkeypatch.setattr(commands, "load_steps", lambda *_: steps)
+    return steps
+
+
+def test_the_list_is_closed_once(
+    run: Run, frozen: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    results = tmp_path / "results"
+    frozen.unlink()
+    made_again(monkeypatch)
     assert run("draw", "--seed", "a seed")[0] == 0
     first = json.loads(frozen.read_text(encoding="utf-8"))
     assert first["seed"] == "a seed"
@@ -182,13 +210,95 @@ def test_the_list_is_closed_once(run: Run, tmp_path: Path, monkeypatch: pytest.M
     )
 
 
-def test_a_correction_that_is_not_valid_judges_nothing(
-    run: Run, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("first", [True, False])
+def test_a_draw_that_keeps_the_case_of_a_step_changes_nothing(
+    run: Run, frozen: Path, first: bool
 ) -> None:
-    frozen = tmp_path / "frozen.json"
-    frozen.write_bytes(commands.FROZEN.read_bytes())
+    """The seed is the one of the independent review. It keeps two cases that have six steps."""
     before = frozen.read_bytes()
-    monkeypatch.setattr(commands, "FROZEN", frozen)
+    if first:
+        frozen.unlink()
+    status, said, error = run("draw", "--again", "--seed", "review-1")
+    assert (status, said) == (1, "")
+    assert error.startswith("error: 6 steps show a reserved case before the last phase: ")
+    assert "with the same seed" in error
+    assert not frozen.exists() if first else frozen.read_bytes() == before
+    assert {path.name for path in frozen.parent.iterdir()} - {"frozen.json"} == {"eval"}
+
+
+def test_the_way_out_is_to_make_the_steps_again(
+    run: Run, frozen: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """And never another seed: the draw would depend on the steps that there are."""
+    made_again(monkeypatch)
+    assert run("draw", "--again", "--seed", "review-1")[0] == 0
+    closed = json.loads(frozen.read_text(encoding="utf-8"))
+    assert (closed["seed"], len(closed["steps"])) == ("review-1", 42)
+
+
+@pytest.mark.parametrize("agent", AGENTS)
+def test_the_list_is_only_closed_with_the_steps_of_the_plan(
+    run: Run, frozen: Path, monkeypatch: pytest.MonkeyPatch, agent: str
+) -> None:
+    before, steps = frozen.read_bytes(), made_again(monkeypatch)
+    del steps[next(name for name, step in steps.items() if step.agent == agent)]
+    status, _, error = run("draw", "--again")
+    assert (status, frozen.read_bytes()) == (1, before)
+    assert error == f"error: {agent}: {AGENTS[agent] - 1} steps, and the plan has {AGENTS[agent]}\n"
+
+
+def test_a_step_that_nobody_recorded_closes_no_list(
+    run: Run, frozen: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    before = frozen.read_bytes()
+    copy = shutil.copytree(CASES / "steps", tmp_path / "steps")
+    (copy / "planner-java-bug" / "request.json").unlink()
+    monkeypatch.setattr(commands, "load_steps", lambda cases: load_steps(cases, copy))
+    status, _, error = run("draw", "--again")
+    assert (status, frozen.read_bytes()) == (1, before)
+    assert error == "error: step planner-java-bug: there is no request.json: record it\n"
+
+
+@pytest.mark.parametrize("simulated", [True, False])
+def test_nobody_draws_after_a_real_model_ran(
+    run: Run, folder: Path, frozen: Path, simulated: bool
+) -> None:
+    """Published or not, somebody may have seen what it did with a case."""
+    before = frozen.read_bytes()
+    with contextlib.closing(Workplace(folder)) as place:
+        facts = Facts(Journal(folder / FACTS)).add({"provider": {"simulated": simulated}})
+        end = Outcome("concluded", (), {"success": True, "facts": facts})
+        list(place.run(KEYS, lambda *_: end))
+    status, _, error = run("draw", "--again")
+    assert status == (0 if simulated else 1), error
+    if not simulated:
+        assert error.startswith("error: there are results already")
+    # The same cases and no seed give the same list.
+    assert frozen.read_bytes() == before
+
+
+def test_no_correction_goes_to_a_list_that_shows_a_reserved_case(
+    run: Run, frozen: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cases, steps = load_all(), load_steps(load_all())
+    another = dataclasses.replace(cases["java-bug"], sha256="0" * 64)
+    kept = cases[Frozen.load(frozen).reserved[0]]
+    shown = dataclasses.replace(steps["planner-java-bug"], case=kept)
+    monkeypatch.setattr(commands, "load_all", lambda: {**cases, "java-bug": another})
+    monkeypatch.setattr(commands, "load_steps", lambda *_: {**steps, "planner-java-bug": shown})
+    monkeypatch.setattr(commands, "validate", lambda case, *_: Validation(case.id, "", ()))
+    before = frozen.read_bytes()
+    status, _, error = run("--simulated", "judge", "java-bug", "--reason", "a check was not right")
+    assert (status, frozen.read_bytes()) == (1, before)
+    assert error == (
+        "error: 1 step shows a reserved case before the last phase: planner-java-bug\n"
+    )
+
+
+def test_a_correction_that_is_not_valid_judges_nothing(
+    run: Run, frozen: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    before = frozen.read_bytes()
     problem = "the checks accept the wrong solution"
     monkeypatch.setattr(commands, "validate", lambda case, *_: Validation(case.id, "", (problem,)))
     status, said, error = run("judge", "java-bug", "--reason", "a check was not right")

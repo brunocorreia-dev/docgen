@@ -17,11 +17,11 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
 
 from docgen_eval import f0
-from docgen_eval.case import Case, load_all, set_sha256
+from docgen_eval.case import Case, CaseError, load_all
 from docgen_eval.evaluation import EvaluationError, Executions, Key, Outcome, Workplace
 from docgen_eval.execution import PROGRAMS_OF_CASES
 from docgen_eval.facts import Facts
-from docgen_eval.frozen import FROZEN, Frozen, FrozenError, draw, summary
+from docgen_eval.frozen import FROZEN, Frozen, FrozenError, close, summary
 from docgen_eval.inference import Server, installed
 from docgen_eval.journal import Journal, JournalError, private_folder
 from docgen_eval.judge import Judge
@@ -53,8 +53,9 @@ SIMULATED = Candidates(
 )
 """For a rehearsal of the phases. It says nothing of any model."""
 STOPS = (
-    *(EvaluationError, FrozenError, JournalError, NotLoadedError, PhaseError, ProductError),
-    *(ProviderError, PublishingError, RecordingError, RemoteModelError, SessionError, ZoneError),
+    *(CaseError, EvaluationError, FrozenError, JournalError, NotLoadedError, PhaseError),
+    *(ProductError, ProviderError, PublishingError, RecordingError, RemoteModelError),
+    *(SessionError, ZoneError),
 )
 """What a person has to look at. Anything else is a defect of the evaluator."""
 
@@ -93,16 +94,16 @@ class Commands:
 
     def draw(self) -> int:
         """Chooses the reserved cases and closes the list with the hash of every case (5.3)."""
-        if RESULTS.exists():
+        executions = Executions(Journal(self.folder / EXECUTIONS))
+        real = Facts(Journal(self.folder / FACTS)).of_real_models(executions)
+        if RESULTS.exists() or next(real, None):
             raise FrozenError("there are results already: the list does not change any more")
         if FROZEN.exists() and not self.options.again:
             raise FrozenError("the list is closed: --again makes another draw")
         cases = load_all()
-        seed = self.options.seed or set_sha256(list(cases.values()))
-        steps = {name: step.sha256 for name, step in load_steps(cases).items()}
-        frozen = Frozen(seed, draw(cases.values(), seed), steps)
+        frozen = close(cases, load_steps(cases), self.options.seed)
         frozen.write(FROZEN)
-        self.say(f"{len(steps)} steps, {summary(frozen)}")
+        self.say(f"{len(frozen.steps)} steps, {summary(frozen)}")
         return 0
 
     def record(self) -> int:
@@ -200,7 +201,10 @@ class Commands:
         self._require_valid([name], cases)
         frozen, case = Frozen.load(FROZEN), cases[name]
         if frozen.cases[name].sha256 != case.sha256:
-            frozen.correct(case, reason).write(FROZEN)
+            corrected = frozen.correct(case, reason)
+            if problems := corrected.problems(cases, load_steps(cases)):
+                raise FrozenError("; ".join(problems))
+            corrected.write(FROZEN)
         with self._session() as session:
             for key in session.judge_again(name, reason):
                 self.say(f"judged again: {key}")

@@ -52,7 +52,7 @@ class StepTrial:
             control = Control(seed, configuration.disable_thinking)
         about: dict[str, Any] = {
             **{"product": conditions.product.id, "facts": configuration.facts},
-            **{"step": step.sha256, "agent": step.agent},
+            **{"step": step.sha256, "source": step.case.id, "agent": step.agent},
         }
         with EngineRoom(conditions, folder, control, step.case.secrets) as room:
             try:

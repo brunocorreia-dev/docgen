@@ -154,9 +154,14 @@ revisão deve conferir se são as certas.
   pode repeti-lo com `draw`.
 - **Ainda é provisório.** Quem escreveu o avaliador também escreveu os 12 casos, então a reserva é mais fraca do
   que a recomendada na decisão 8. Antes da F1, o autor escolhe:
-  - **sortear de novo** com uma semente dele (`draw --again --seed …`). A F0 continua valendo;
-  - **escrever os quatro.** Casos novos pedem outra F0. E, se o conteúdo ficar com ele até o fim da B8.2, como o
-    plano prevê, o avaliador precisa mudar antes: hoje ele recusa um caso que está na lista e não no repositório.
+  - **sortear de novo** com uma semente dele (`draw --again --seed …`). As oito tarefas de desenvolvimento deram
+    origem a casos de um passo, então qualquer outra divisão reserva pelo menos uma delas. Das 100 divisões
+    possíveis, só a atual serve com os passos de hoje. Nas outras, é preciso refazer de 2 a 21 dos 42 (mediana de
+    12) e rodar a F0 de novo. Até lá o avaliador recusa o sorteio e não muda a lista
+    ([passo a passo](../../docgen-ai/evaluation/README.md#sortear-de-novo));
+  - **escrever os quatro.** Os passos de hoje continuam valendo, mas casos novos pedem outra F0. O avaliador
+    também precisa mudar antes, porque hoje os reservados só saem de um sorteio entre os 12. E, se o conteúdo ficar
+    com ele até o fim da B8.2, como o plano prevê, falta aceitar um caso que está na lista e não no repositório.
 - **O nome dos quatro está em `cases/frozen.json`,** porque o avaliador precisa dele para recusá-los. Os comandos e
   o relatório só mostram quantos são e de que grupo.
 

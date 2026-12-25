@@ -1,21 +1,27 @@
 """The list of the cases, closed before the first real model (plan, section 5.3).
 
 It says which cases are kept for the end and the hash of every one. What is not on it does not run,
-so neither does the repository of somebody else, nor a case that was changed on the way.
+so neither does the repository of somebody else, nor a case that was changed on the way. A step of
+a single agent shows the case that it was taken from, so none may be of a case that is kept.
 """
 
 import hashlib
 import json
-from collections.abc import Iterable, Mapping
+from collections import Counter
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Self
 
 from docgen_eval.case import CASES, Case, set_sha256
+from docgen_eval.evaluation import Attempt, Key
+from docgen_eval.steps import AGENTS, StepCase
 
 FROZEN = CASES / "frozen.json"
 RESERVED = {"A": 2, "B": 1, "C": 1}
 """How many cases of each group nobody sees a result of before the last phase."""
+LAST_PHASE = "classification"
+"""The only set with the reserved cases. It belongs to the end of B8.2."""
 
 
 class FrozenError(Exception):
@@ -63,7 +69,14 @@ class Frozen:
             raise FrozenError(f"the list of the cases cannot be read: {error!r}") from error
 
     def write(self, path: Path) -> None:
-        path.write_text(json.dumps(asdict(self), indent=2, ensure_ascii=False) + "\n", "utf-8")
+        """Whole, or not at all: until then the list that there was stays."""
+        partial = path.with_name(f"{path.name}.partial")
+        try:
+            text = json.dumps(asdict(self), indent=2, ensure_ascii=False) + "\n"
+            partial.write_text(text, "utf-8")
+            partial.replace(path)
+        finally:
+            partial.unlink(missing_ok=True)
 
     @property
     def reserved(self) -> tuple[str, ...]:
@@ -73,8 +86,15 @@ class Frozen:
     def development(self) -> tuple[str, ...]:
         return tuple(name for name, about in self.cases.items() if not about.reserved)
 
-    def problems(self, cases: Mapping[str, Case], steps: Mapping[str, str]) -> list[str]:
-        """What is not as it was when the list was closed."""
+    def keeps(self, case: Case) -> bool:
+        """Whether no real model may have it before the last phase. The same request about the same
+        repository is the same case, whatever its name."""
+        kept = {name: self.cases[name].asked_sha256 for name in self.reserved}
+        return case.id in kept or case.asked_sha256 in kept.values()
+
+    def problems(self, cases: Mapping[str, Case], steps: Mapping[str, StepCase]) -> list[str]:
+        """Why nobody may work with this list: what is not as it was when it was closed, and what
+        would show a case that it keeps. It does not say which case that is."""
         found = [f"{name}: not on the list" for name in sorted(cases.keys() - self.cases.keys())]
         for name, listed in self.cases.items():
             case = cases.get(name)
@@ -84,8 +104,25 @@ class Frozen:
                 *(listed.group, listed.sha256, listed.asked_sha256),
             ):
                 found.append(f"{name}: not the case that was closed")
-        changed = {name for name, _ in self.steps.items() ^ steps.items()}
-        return found + [f"{name}: not the step that was closed" for name in sorted(changed)]
+        hashes = {name: step.sha256 for name, step in steps.items()}
+        changed = {name for name, _ in self.steps.items() ^ hashes.items()}
+        found += [f"{name}: not the step that was closed" for name in sorted(changed)]
+        groups = {name: about.group for name, about in self.cases.items()}
+        if set(_drawn(groups, self.seed)) != {(n, one.reserved) for n, one in self.cases.items()}:
+            found.append("the reserved cases are not the ones of the seed")
+        if shown := sorted(name for name, step in steps.items() if self.keeps(step.case)):
+            many = f"{len(shown)} steps show" if len(shown) > 1 else "1 step shows"
+            found.append(f"{many} a reserved case before the last phase: {', '.join(shown)}")
+        return found
+
+    def shown(self, had: Iterable[tuple[Key, Attempt]]) -> list[Key]:
+        """Of what real models had, the executions before the last phase that showed a case that is
+        reserved now. There are none, unless the list changed after them."""
+        return [
+            key
+            for key, attempt in had
+            if key.set != LAST_PHASE and attempt.end.get("source", key.case) in self.reserved
+        ]
 
     def correct(self, case: Case, reason: str) -> Self:
         """Takes a case whose checks were corrected. What it asks has to be the same."""
@@ -110,17 +147,49 @@ def draw(cases: Iterable[Case], seed: str | None = None) -> dict[str, Listed]:
     The seed is the hash of the cases when nobody gives another one. Whoever repeats the draw gets
     the same list, and to get another one a case has to change.
     """
-    cases = list(cases)
-    seed = seed or set_sha256(cases)
-    listed = {}
+    found = {case.id: case for case in cases}
+    groups = {name: case.group for name, case in found.items()}
+    return {
+        name: Listed(groups[name], kept, found[name].sha256, found[name].asked_sha256)
+        for name, kept in _drawn(groups, seed or set_sha256(list(found.values())))
+    }
+
+
+def _drawn(groups: Mapping[str, str], seed: str) -> Iterator[tuple[str, bool]]:
+    """The names in the order of the draw, and whether each one is kept."""
     for group, kept in RESERVED.items():
-        drawn = sorted(
-            (case for case in cases if case.group == group),
-            key=lambda case: hashlib.sha256(f"{seed} {case.id}".encode()).hexdigest(),
+        names = sorted(
+            (name for name, its in groups.items() if its == group),
+            key=lambda name: hashlib.sha256(f"{seed} {name}".encode()).hexdigest(),
         )
-        for place, case in enumerate(drawn):
-            listed[case.id] = Listed(group, place < kept, case.sha256, case.asked_sha256)
-    return listed
+        yield from ((name, place < kept) for place, name in enumerate(names))
+
+
+def close(
+    cases: Mapping[str, Case], steps: Mapping[str, StepCase], seed: str | None = None
+) -> Frozen:
+    """A new list, with every case and every step of the plan.
+
+    If the draw keeps a case that has steps, there is no list. They are not left out, and nobody
+    looks for another seed: then the steps would say which cases may be kept.
+    """
+    seed = seed or set_sha256(list(cases.values()))
+    hashes = {name: step.sha256 for name, step in steps.items()}
+    frozen = Frozen(seed, draw(cases.values(), seed), hashes)
+    there = Counter(step.agent for step in steps.values())
+    if wrong := [
+        f"{agent}: {there[agent]} steps, and the plan has {number}"
+        for agent, number in AGENTS.items()
+        if there[agent] != number
+    ]:
+        raise FrozenError("; ".join(wrong))
+    if problems := frozen.problems(cases, steps):
+        raise FrozenError(
+            f"{'; '.join(problems)}. The list did not change: make them again of the cases that "
+            f"this draw leaves ({', '.join(frozen.development)}), record them and draw with the "
+            "same seed"
+        )
+    return frozen
 
 
 def summary(frozen: Frozen) -> dict[str, Any]:

@@ -99,6 +99,9 @@ class StepCase:
         for name in ("request", *(["correction"] if self.agent == "debugger" else [])):
             if recorded and not (self.folder / f"{name}.json").is_file():
                 problems.append(f"there is no {name}.json: record it")
+            # Whether a case is kept for the end depends on where the request really came from.
+            elif recorded and self.request(name).get("request") != self.case.request:
+                problems.append(f"{name}.json is of another case: record it again")
         if problems:
             raise CaseError(f"step {self.id}: {'; '.join(problems)}")
 

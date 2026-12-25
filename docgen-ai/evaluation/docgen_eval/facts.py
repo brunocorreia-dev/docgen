@@ -5,10 +5,11 @@ line of it is the one that holds for it. Everything here can be published.
 """
 
 import json
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from datetime import UTC, datetime
 from typing import Any
 
+from docgen_eval.evaluation import Attempt, Executions, Key
 from docgen_eval.journal import Journal
 from docgen_eval.manifest import digest
 
@@ -32,3 +33,12 @@ class Facts:
 
     def __contains__(self, name: object) -> bool:
         return name in self._known
+
+    def of_real_models(self, executions: Executions) -> Iterator[tuple[Key, Attempt]]:
+        """What real models had, whatever became of it. One that never had facts is left out: the
+        evaluator was cut or failed, and there is no result to see. One whose facts are lost is
+        taken for a real one."""
+        for key, attempt in executions.all():
+            name = attempt.end.get("facts")
+            if name is not None and not (name in self and self[name]["provider"]["simulated"]):
+                yield key, attempt

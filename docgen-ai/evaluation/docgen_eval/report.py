@@ -69,6 +69,11 @@ class Run:
     def model(self) -> str:
         return str(self.facts["model"]["name"])
 
+    @property
+    def source(self) -> str:
+        """The task that it shows: its own case or, for a step, the one it was taken from."""
+        return str(self.end.get("source", self.key.case))
+
 
 type Runs = dict[str, list[Run]]
 """By model."""
@@ -89,15 +94,20 @@ class Report:
         self._evaluation = evaluation
         self._frozen = frozen
         self._candidates = candidates
-        self.runs = [
+        runs = [
             Run(key, end, facts[end["facts"]])
             for key, end in executions.concluded().items()
             if key.evaluation == evaluation
         ]
+        shown = set(frozen.shown(facts.of_real_models(executions)))
+        self.runs = [run for run in runs if run.key not in shown]
+        self._not_valid = {run.key: run for run in runs if run.key in shown}
+        """What showed a reserved case before the last phase. It is in no table."""
 
     def page(self) -> str:
         parts = (
             self._identity(),
+            self._too_early(),
             self._f0(),
             self._phases(),
             self._rates("Triagem", self._of("baseline", 1)),
@@ -157,12 +167,24 @@ class Report:
         """How many there are, and whether a real model saw one. Never which ones they are."""
         kept = ", ".join(f"{g}: {about['reserved']}" for g, about in summary(self._frozen).items())
         opened = {
-            run.key.case
-            for run in self.runs
-            if run.key.case in self._frozen.reserved and not run.facts["provider"]["simulated"]
+            run.source
+            for run in (*self.runs, *self._not_valid.values())
+            if run.source in self._frozen.reserved and not run.facts["provider"]["simulated"]
         }
         seen = f"**{len(opened)} já abertos**" if opened else "nenhum rodou com modelo real"
         return f"{kept}; {seen}"
+
+    def _too_early(self) -> str:
+        """The list says now that these cases are reserved, and a real model already had them."""
+        if not self._not_valid:
+            return ""
+        return (
+            "## Resultados que não valem\n\n"
+            "Execuções com modelo real que mostraram um caso reservado antes da última fase, "
+            f"direto ou por um passo tirado dele: **{len(self._not_valid)}**. A lista dos casos "
+            "mudou depois delas. Não entram em nenhuma tabela, e esses casos não servem mais de "
+            "reserva (plano, 5.3)."
+        )
 
     def _f0(self) -> str:
         """Each case with a model that knows the answer and with one that makes the mistake. It
@@ -217,7 +239,7 @@ class Report:
             except PhaseError:
                 rows.append((phase, NOTHING, NOTHING, NOTHING))
                 continue
-            done = f"{len(plan.ends(keys))} de {len(keys)}"
+            done = f"{len(plan.ends(keys).keys() - self._not_valid.keys())} de {len(keys)}"
             hours = f"{_decimal(plan.hours(phase))} de {_decimal(plan.limit(phase))}"
             rows.append((phase, done, len(plan.pending(phase)), hours))
         text = ["## Fases", _table(("Fase", "Com resultado", "Por rodar", "Horas"), rows)]

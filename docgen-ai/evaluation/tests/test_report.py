@@ -8,7 +8,7 @@ import pytest
 from docgen_eval.case import load_all
 from docgen_eval.evaluation import Key, Outcome, Workplace
 from docgen_eval.facts import Facts
-from docgen_eval.frozen import Frozen, draw
+from docgen_eval.frozen import Frozen
 from docgen_eval.journal import Journal
 from docgen_eval.phases import PHASES, Candidates, Phases
 from docgen_eval.report import Report
@@ -16,7 +16,7 @@ from docgen_eval.steps import load_steps
 
 CASES = load_all()
 STEPS = load_steps(CASES)
-FROZEN = Frozen("a seed", draw(CASES.values(), "a seed"), dict.fromkeys(STEPS, ""))
+FROZEN = Frozen.load()
 CANDIDATES = Candidates(small=("good:4b", "weak:3b"), medium=("big:8b",))
 WRONG = FROZEN.development[:2]
 """What the good one does not get right in the first repetition."""
@@ -84,7 +84,8 @@ def step(name: str, right: bool) -> dict[str, Any]:
         "memory": {},
     }[agent]
     success = None if agent == "memory" else right
-    return {"agent": agent, "success": success, "grade": grade, "calls": [CALL], "window": 8192}
+    about = {"agent": agent, "source": STEPS[name].case.id, "calls": [CALL], "window": 8192}
+    return {**about, "success": success, "grade": grade}
 
 
 def answer(model: str, key: Key) -> Outcome:
@@ -265,6 +266,34 @@ def test_no_reserved_case_is_named(
     list(place.run([key], lambda *_: end))
     opened = dict(page(place, known)["O que foi avaliado"])["Casos reservados, por grupo"]
     assert opened.endswith("**1 já abertos**")
+
+
+def test_what_showed_a_reserved_case_is_no_evidence(place: Workplace, tmp_path: Path) -> None:
+    """The list changed after these results. They are counted, and are in no table (plan, 5.3)."""
+    known = Facts(Journal(tmp_path / "eval" / "facts.jsonl"))
+    kept, good = FROZEN.reserved[0], f"good:4b@{'a' * 64} observed c0ffee"
+    ends = {
+        Key("e1", "baseline", good, FROZEN.development[0], 1): task(True, 60),
+        Key("e1", "baseline", good, kept, 1): task(False, 60),
+        Key("e1", "controlled", good, "planner-java-bug", 1): step("planner-java-bug", True),
+        Key("e1", "controlled", good, "planner-of-before", 1): {
+            **step("planner-java-bug", False),
+            "source": kept,
+        },
+    }
+    about = {"facts": known.add(facts("good:4b")), "firstRequest": "same"}
+    list(place.run(ends, lambda key, _: Outcome("concluded", (), {**ends[key], **about})))
+    found = page(place, known)
+    assert found["Triagem"][1][:4] == ["`good:4b`", "1", "1", "1"]
+    [_, planner] = found["Casos de um passo, linha controlada"]
+    assert planner[1:4] == ["planner", "1", "1 de 1"]
+    assert "Mapa das falhas" not in found
+    evaluated = dict(found["O que foi avaliado"])
+    assert evaluated["Execuções com resultado"] == "2"
+    assert evaluated["Casos reservados, por grupo"].endswith("**1 já abertos**")
+    [[said]] = found["Resultados que não valem"]
+    assert "antes da última fase, direto ou por um passo tirado dele: **2**." in said
+    assert kept not in str(found)
 
 
 def test_what_has_no_result_is_no_failure_of_a_model(place: Workplace, tmp_path: Path) -> None:

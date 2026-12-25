@@ -33,7 +33,7 @@ from docgen_eval.execution import (
 )
 from docgen_eval.facts import Facts
 from docgen_eval.fake_ollama import VERSION
-from docgen_eval.frozen import FROZEN, Frozen, FrozenError
+from docgen_eval.frozen import FROZEN, LAST_PHASE, Frozen, FrozenError
 from docgen_eval.grading import grade_change
 from docgen_eval.inference import Inference, Room, Server
 from docgen_eval.journal import Journal, private_folder
@@ -47,9 +47,6 @@ from docgen_eval.relay import NOBODY
 from docgen_eval.step_trial import STEP_SECONDS, StepTrial
 from docgen_eval.steps import StepCase, load_steps
 from docgen_eval.zone import HOME, TEMPORARY, WORK, Area, Machine
-
-LAST_PHASE = "classification"
-"""The only set with the reserved cases. It belongs to the end of B8.2."""
 
 
 class SessionError(Exception):
@@ -84,8 +81,7 @@ class Session:
     # ---------- opening ----------
 
     def __enter__(self) -> Self:
-        steps = {name: step.sha256 for name, step in self.steps.items()}
-        if problems := self.frozen.problems(self.cases, steps):
+        if problems := self.frozen.problems(self.cases, self.steps):
             raise SessionError("; ".join(problems))
         with contextlib.ExitStack() as stack:
             self._open(stack)
@@ -104,6 +100,12 @@ class Session:
         setting = self.setting
         self.workplace = stack.enter_context(contextlib.closing(Workplace(setting.folder)))
         self.facts = Facts(Journal(setting.folder / FACTS))
+        # A draw that was made in another folder did not know of the results of this one.
+        if shown := self.frozen.shown(self.facts.of_real_models(self.workplace.executions)):
+            raise SessionError(
+                f"a real model already had what is reserved now, in {len(shown)} executions: this "
+                "list and these results do not go together"
+            )
         self._place = private_folder(setting.folder / "session")
         stack.callback(shutil.rmtree, self._place, ignore_errors=True)
         inference = Inference(
@@ -253,14 +255,15 @@ class Session:
         if not self.provider.simulated and not self.f0_passed:
             found.add("F0 has to pass before a real model, with this evaluator and these cases")
         for key in keys:
-            if key.case not in self.cases and key.case not in self.steps:
+            step = self.steps.get(key.case)
+            case = step.case if step else self.cases.get(key.case)
+            if case is None:
                 found.add(f"{key.case}: not a case of the evaluator")
-            elif (
-                key.case in self.frozen.reserved
-                and key.set != LAST_PHASE
-                and not self.provider.simulated
-            ):
-                found.add("a reserved case only runs with a real model in the last phase")
+            elif self.frozen.keeps(case) and key.set != LAST_PHASE and not self.provider.simulated:
+                found.add(
+                    "a reserved case, or a step of one, only runs with a real model in the last "
+                    "phase"
+                )
         return sorted(found)
 
     def run(self, keys: Iterable[Key]) -> Iterator[tuple[Key, Outcome]]:
