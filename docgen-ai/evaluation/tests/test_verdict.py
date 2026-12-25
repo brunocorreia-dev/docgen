@@ -1,9 +1,12 @@
 """When an execution is a success, and whose failure it is (plan, sections 8.1 and 8.2)."""
 
+from pathlib import Path
 from typing import Any
 
 import pytest
-from docgen_eval.execute import OUT_OF_MEMORY, verdict
+from docgen_eval.evaluation import Key, Outcome, Workplace
+from docgen_eval.execute import by_hardware, verdict
+from docgen_eval.provider import NOT_LOADED, OUT_OF_MEMORY
 
 END: dict[str, Any] = {
     "task": "COMPLETED",
@@ -60,3 +63,24 @@ def test_a_success_has_nobody_to_blame() -> None:
         "origin": None,
         "stoppedBy": None,
     }
+
+
+def test_a_model_that_does_not_load_twice_is_what_the_hardware_gives(tmp_path: Path) -> None:
+    said = iter((NOT_LOADED, OUT_OF_MEMORY, OUT_OF_MEMORY))
+    place = Workplace(tmp_path / "eval")
+    key = Key("e1", "baseline", "a model", "a case", 1)
+
+    def execute(key: Key, folder: Path) -> Outcome:
+        return by_hardware(place.executions, key, next(said), {"facts": "f"})
+
+    outcomes = [outcome for _, outcome in place.run([key], execute)]
+    place.close()
+    # Another reason is not the same twice in a row.
+    assert [(o.state, *o.causes) for o in outcomes] == [
+        ("interrupted", NOT_LOADED),
+        ("interrupted", OUT_OF_MEMORY),
+        ("concluded",),
+    ]
+    end = outcomes[-1].result
+    assert (end["success"], end["origin"], end["failure"]) == (False, "hardware", OUT_OF_MEMORY)
+    assert end["facts"] == "f"

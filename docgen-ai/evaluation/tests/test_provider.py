@@ -7,7 +7,15 @@ from typing import Any
 import pytest
 from conftest import MODEL, OTHER_MODEL
 from docgen_eval.fake_ollama import PLAIN, VERSION, FakeAnswer, FakeModel, FakeOllama
-from docgen_eval.provider import Loaded, Provider, ProviderError, RemoteModelError
+from docgen_eval.provider import (
+    NOT_LOADED,
+    OUT_OF_MEMORY,
+    Loaded,
+    NotLoadedError,
+    Provider,
+    ProviderError,
+    RemoteModelError,
+)
 
 
 def fake(*models: FakeModel, answers: Any = lambda _: PLAIN) -> FakeOllama:
@@ -35,6 +43,30 @@ def test_a_model_that_does_not_go_away_is_no_clean_start(monkeypatch: pytest.Mon
         monkeypatch.setattr(ollama, "_load_or_unload", said_so)
         with pytest.raises(ProviderError, match="not unloaded"):
             provider.renew(MODEL, 8192)
+
+
+@pytest.mark.parametrize(
+    ("status", "error", "expected"),
+    [
+        (500, "model requires more system memory (24.0 GiB) than is available", OUT_OF_MEMORY),
+        (500, "unable to load model: unknown model architecture: 'next'", NOT_LOADED),
+        (503, "server busy, please try again", None),
+        (404, "model 'fake:1b' not found", None),
+    ],
+)
+def test_a_model_that_does_not_load_is_not_an_ollama_that_is_busy(
+    monkeypatch: pytest.MonkeyPatch, status: int, error: str, expected: str | None
+) -> None:
+    with fake() as ollama:
+        monkeypatch.setattr(
+            ollama,
+            "_load_or_unload",
+            lambda client, model, request: client.answer_json(status, {"error": error}),
+        )
+        with pytest.raises(NotLoadedError if expected else ProviderError) as refused:
+            Provider(ollama.address).renew(MODEL, 8192)
+    # The words of Ollama have names and sizes of the machine, and these ones are published.
+    assert str(refused.value) == (expected or f"the load of the model answered {status}")
 
 
 def test_the_facts_of_a_model() -> None:

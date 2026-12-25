@@ -15,17 +15,8 @@ from docgen_eval.evaluation import Executions, Key, Outcome
 from docgen_eval.execution import CONTEXT_WINDOW, Conditions, Stage, first_request_problems
 from docgen_eval.judge import Judge, Judgement
 from docgen_eval.measures import Sampler, times
-from docgen_eval.provider import ModelTooBigError, Provider
+from docgen_eval.provider import OUT_OF_MEMORY, NotLoadedError, Provider
 from docgen_eval.relay import CHAT, CallRecord, Control
-
-OUT_OF_MEMORY = "hardware: out of memory"
-"""Once may be bad luck, so it is an interruption. Twice in a row is what this hardware gives."""
-
-NOT_LOADED: Mapping[str, Any] = {
-    **{"success": False, "situation": "wrong", "origin": "hardware", "stoppedBy": "hardware"},
-    **{"task": None, "ended": "not begun", "failure": OUT_OF_MEMORY, "defects": []},
-}
-"""The result of a model that does not fit in the machine: nobody asked anything to DocGen."""
 
 Origin = Literal["model", "product", "hardware"]
 Situation = Literal["right", "right, not completed", "completed, wrong", "wrong"]
@@ -80,10 +71,8 @@ class Trial:
                 return Outcome("invalid", tuple(wrong), about)
             try:
                 loaded = self.provider.renew(conditions.model, CONTEXT_WINDOW)
-            except ModelTooBigError:
-                if self.executions.interrupted_by(key, OUT_OF_MEMORY):
-                    return Outcome("concluded", (), {**about, **NOT_LOADED})
-                return Outcome("interrupted", (OUT_OF_MEMORY,), about)
+            except NotLoadedError as error:
+                return by_hardware(self.executions, key, str(error), about)
             self.watch(stage)
             approver, killed = Approver(stage), False
             with Sampler(stage.zone.processes, self.ollama) as sampler:
@@ -111,9 +100,7 @@ class Trial:
         if broken := failures(records):
             return Outcome("interrupted", broken, about)
         end = facts(course, records)
-        if end["task"] != "COMPLETED" and (
-            killed or any(_failure(call) == "memory" for call in records)
-        ):
+        if end["task"] != "COMPLETED" and (killed or out_of_memory(records)):
             if not self.executions.interrupted_by(key, OUT_OF_MEMORY):
                 return Outcome("interrupted", (OUT_OF_MEMORY,), about)
             end["failure"] = OUT_OF_MEMORY
@@ -152,11 +139,30 @@ class Trial:
         return died and stage.zone.usage.memory_kills > 0
 
 
+def by_hardware(
+    executions: Executions, key: Key, why: str, about: Mapping[str, Any], ended: str = "not begun"
+) -> Outcome:
+    """Once may be bad luck, so it is an interruption. Twice in a row is what this hardware gives:
+    a result, although no model answered."""
+    if not executions.interrupted_by(key, why):
+        return Outcome("interrupted", (why,), about)
+    result: dict[str, Any] = {
+        **about,
+        **{"task": None, "ended": ended, "failure": why, "defects": []},
+        **{"success": False, "situation": "wrong", "origin": "hardware", "stoppedBy": "hardware"},
+    }
+    return Outcome("concluded", (), result)
+
+
 def failures(records: Iterable[CallRecord]) -> tuple[str, ...]:
     """What went wrong with Ollama, so that nobody can blame the model or the product. The lack of
     memory is not here: it is what the hardware gives, if it happens again."""
     found = {_failure(call) for call in records} - {None, "memory"}
     return tuple(f"provider: {name}" for name in sorted(map(str, found)))
+
+
+def out_of_memory(records: Iterable[CallRecord]) -> bool:
+    return any(_failure(call) == "memory" for call in records)
 
 
 def _failure(call: CallRecord) -> str | None:

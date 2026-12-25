@@ -37,8 +37,12 @@ class ProviderError(OSError):
     """Ollama did not answer as it always does."""
 
 
-class ModelTooBigError(Exception):
-    """The model does not fit in the memory that there is."""
+class NotLoadedError(Exception):
+    """Ollama answers and says that it cannot load this model. The words are published."""
+
+
+OUT_OF_MEMORY = "hardware: out of memory"
+NOT_LOADED = "hardware: the model does not load"
 
 
 class RemoteModelError(Exception):
@@ -81,8 +85,6 @@ class Provider:
     def _expect(self, route: str, body: Mapping[str, Any] | None = None) -> Any:
         status, answer = self.ask(route, body)
         if status != 200:
-            if isinstance(answer, dict) and error_kind(str(answer.get("error"))) == "memory":
-                raise ModelTooBigError
             raise ProviderError(f"{route} answered {status}")
         return answer
 
@@ -124,7 +126,14 @@ class Provider:
         """Loads the model again, so that no prompt of an earlier execution is in its cache."""
         self.unload()
         load = {"model": model, "stream": False, "options": {"num_ctx": window}}
-        answer = self._expect("POST /api/generate", load)
+        status, answer = self.ask("POST /api/generate", load)
+        if status != 200:
+            if error_kind(str(answer)) == "memory":
+                raise NotLoadedError(OUT_OF_MEMORY)
+            if status == 500:
+                raise NotLoadedError(NOT_LOADED)
+            # It is busy, or does not have the model: nothing that the model can be blamed for.
+            raise ProviderError(f"the load of the model answered {status}")
         running = self._expect("GET /api/ps")["models"]
         if [found["name"] for found in running] != [model]:
             raise ProviderError("the model was not loaded alone")

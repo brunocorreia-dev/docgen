@@ -41,6 +41,8 @@ class FakeModel:
     renderer: str | None = None
     """The template that is part of Ollama, for a model that does not use its own."""
     remote_host: str | None = None
+    fits: bool = True
+    """Whether there is memory for it."""
 
 
 @dataclass(frozen=True)
@@ -190,6 +192,10 @@ class FakeOllama:
     def _load_or_unload(self, client: Client, model: FakeModel, request: Mapping[str, Any]) -> None:
         """A request with no prompt loads the model, or unloads it when ``keep_alive`` is 0."""
         unload = request.get("keep_alive") == 0
+        if not model.fits and not unload:
+            error = "model requires more system memory (24.0 GiB) than is available (9.0 GiB)"
+            client.answer_json(500, {"error": error})
+            return
         if unload:
             self.loaded = None
         else:
@@ -283,6 +289,17 @@ def _details(model: FakeModel) -> dict[str, Any]:
     return details
 
 
+def serve(answers: Answers, models: Sequence[FakeModel], listen: Address) -> int:
+    """Until somebody ends the process."""
+    ended = threading.Event()
+    for name in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(name, lambda *_: ended.set())
+    with FakeOllama(answers, models, listen) as server:
+        print("ready" if isinstance(listen, Path) else server.url, flush=True)
+        ended.wait()
+    return 0
+
+
 def main(arguments: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="fake_ollama")
     parser.add_argument("--script", type=Path, required=True)
@@ -291,14 +308,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
     where.add_argument("--socket", type=Path)
     options = parser.parse_args(arguments)
     models, answers = read_script(options.script.read_text(encoding="utf-8"))
-    ended = threading.Event()
-    for name in (signal.SIGTERM, signal.SIGINT):
-        signal.signal(name, lambda *_: ended.set())
-    listen = options.socket or (LOOPBACK, options.port)
-    with FakeOllama(answers, models, listen) as server:
-        print("ready" if options.socket else server.url, flush=True)
-        ended.wait()
-    return 0
+    return serve(answers, models, options.socket or (LOOPBACK, options.port))
 
 
 if __name__ == "__main__":
