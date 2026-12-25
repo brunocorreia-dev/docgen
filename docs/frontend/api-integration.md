@@ -64,7 +64,7 @@ O contrato oficial da API local publicado em `main` (`docs/api/openapi.yaml`) en
 6. **Revisões por tarefa (`0.7.0-draft`, §12):**
    - Remoção definitiva das chamadas obsoletas `GET /api/v1/reviews` e `GET /api/v1/reviews/{reviewId}`.
    - Uso exclusivo de `GET /api/v1/tasks/{taskId}/reviews`, `GET /api/v1/tasks/{taskId}/reviews/{number}` e `POST /api/v1/tasks/{taskId}/reviews`, com identidade composta `(taskId, number)`, aviso explícito em servidores `0.6.0-draft` (`404`), distinção `DOCGEN` vs. `MODEL`, estados `RUNNING`/`FAILED` ("Not reviewed") e atualização reativa via SSE `review.finished`.
-7. **Sessão e proxy local:** cookie `HttpOnly` via `POST /api/v1/session` em produção (B9) e leitura por requisição de `runtime/server.json` apenas no proxy Node de desenvolvimento (`gui/vite.config.ts`), sem exposição ao navegador ou a `gui/dist/`.
+7. **Sessão, proxy local e isolamento do bundle de produção (Etapa 11):** cookie `HttpOnly` via `POST /api/v1/session` em produção (B9) e leitura por requisição de `runtime/server.json` inicializada exclusivamente quando `vite` executa em modo `serve` (`gui/vite.config.ts` nunca acessa `runtime/server.json`, tokens ou diretórios de dados do usuário durante `vite build`). A ausência de módulos dev/demo (`DemoDocGenClient`, `demoFixtures`, `DemoModeBanner`, `dev/serverDiscovery`), sourcemaps e credenciais em `gui/dist/` é garantida em três camadas (ESLint 10, plugin estrutural Rollup sem mascaramento em `gui/dev/productionIsolationPlugin.ts` e auditoria `npm run verify:bundle` em `gui/scripts/auditBundle.mjs`), automatizadas em `.github/workflows/frontend.yml`.
 
 ---
 
@@ -72,8 +72,8 @@ O contrato oficial da API local publicado em `main` (`docs/api/openapi.yaml`) en
 
 | Modo | Configuração | Comportamento | Uso permitido |
 |---|---|---|---|
-| `live` (padrão em `npm run dev` e forçado em `PROD=true`) | `VITE_DOCGEN_DATA_MODE=live` (ou omitido) | Requisições HTTP reais contra `/api/v1/...` e SSE real. Erros nunca são substituídos por dados simulados. | Produção e desenvolvimento integrado ao `docgen serve` |
-| `demo` (somente desenvolvimento) | `VITE_DOCGEN_DATA_MODE=demo` (`npm run dev:demo`) | Serve fixtures tipadas de `gui/src/services/mocks/demoFixtures.ts` com banner `DEMO MODE` visível. | Validação visual dos domínios pendentes (B8) ou sem backend local |
+| `live` (padrão em `npm run dev` e travado em tempo de compilação em `PROD=true`) | `VITE_DOCGEN_DATA_MODE=live` (ou omitido) | Requisições HTTP reais contra `/api/v1/...` e SSE real. Erros nunca são substituídos por dados simulados; módulos demo são removidos do bundle de produção. | Produção e desenvolvimento integrado ao `docgen serve` |
+| `demo` (somente desenvolvimento) | `npm run dev:demo` (lançador multiplataforma `gui/scripts/devDemo.mjs`) | Serve fixtures tipadas de `gui/src/services/mocks/demoFixtures.ts` via `gui/src/services/mocks/demoClient.ts` com banner `DEMO MODE` visível. | Validação visual dos domínios pendentes (B8) ou sem backend local |
 
 ---
 

@@ -1,0 +1,189 @@
+# Frontend CI: reproducible npm ci, ESLint, TypeScript typecheck, Vitest (unit, component,
+# OpenAPI contract, and 3-layer bundle/isolation autotests), production build, automated
+# bundle leak audit, V8 coverage summary, and Playwright E2E against mocked HTTP.
+#
+# Actions are pinned to full commit SHAs; the release tag is noted in the comment.
+# All tests run exclusively against synthetic fixtures with zero real secrets or Ollama models.
+name: frontend
+
+on:
+  pull_request:
+    paths:
+      - "gui/**"
+      - ".github/workflows/frontend.yml"
+      # OpenAPI contract and integration rules consumed by the GUI (D-33).
+      - "docs/api/**"
+  push:
+    branches: [main]
+    paths:
+      - "gui/**"
+      - ".github/workflows/frontend.yml"
+      - "docs/api/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: frontend-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+    working-directory: gui
+
+jobs:
+  # Multi-platform verification: Node 22 LTS on Linux, Windows, and macOS (matching java.yml
+  # and python.yml), plus Node 24 LTS compatibility verification on Ubuntu.
+  verify:
+    name: verify (${{ matrix.os }}, Node ${{ matrix.node }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            node: "22"
+            collect_coverage: true
+          - os: windows-latest
+            node: "22"
+            collect_coverage: false
+          - os: macos-latest
+            node: "22"
+            collect_coverage: false
+          - os: ubuntu-latest
+            node: "24"
+            collect_coverage: false
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+          cache-dependency-path: gui/package-lock.json
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Lint (ESLint — TypeScript, React, Hooks, Layer 1 isolation)
+        run: npm run lint
+
+      - name: TypeScript typecheck
+        run: npm run typecheck
+
+      - name: Run Vitest suite with V8 coverage (Linux reference)
+        if: matrix.collect_coverage
+        run: |
+          mkdir -p reports
+          npx vitest run --coverage \
+            --reporter=default \
+            --reporter=junit --outputFile.junit=reports/vitest-junit.xml \
+            --reporter=json --outputFile.json=reports/vitest-results.json
+
+      - name: Run Vitest suite (cross-platform / Node 24)
+        if: ${{ !matrix.collect_coverage }}
+        run: |
+          mkdir -p reports
+          npx vitest run \
+            --reporter=default \
+            --reporter=junit --outputFile.junit=reports/vitest-junit.xml
+
+      - name: Run OpenAPI 0.6.0 / 0.7.0-draft contract tests
+        run: npm run test:contract
+
+      - name: Production build (with Layer 2 Rollup isolation)
+        run: npm run build
+
+      - name: Audit production bundle (Layer 3 dist/ verification)
+        run: npm run verify:bundle
+
+      - name: Write counts-only summary
+        if: ${{ always() && matrix.collect_coverage }}
+        run: node scripts/writeCiSummary.mjs reports/vitest-results.json coverage/coverage-summary.json
+
+      # Safe artifact policy (P2-04): publish only numeric coverage summary on success;
+      # never upload raw temp folders or uninspected stdout logs.
+      - name: Upload V8 coverage summary (numeric counts only)
+        if: ${{ matrix.collect_coverage && hashFiles('gui/coverage/coverage-summary.json') != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: frontend-coverage-summary-node22
+          path: gui/coverage/coverage-summary.json
+          retention-days: 7
+          if-no-files-found: ignore
+
+      # Diagnostic JUnit XML is uploaded ONLY when a run fails (synthetic test data only).
+      - name: Upload Vitest JUnit diagnostic report on failure
+        if: ${{ failure() && hashFiles('gui/reports/vitest-junit.xml') != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: frontend-vitest-junit-${{ matrix.os }}-node${{ matrix.node }}
+          path: gui/reports/vitest-junit.xml
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # Playwright Chromium E2E runs on Linux against mocked HTTP (strict production bundle + explicit
+  # dev demo flows), avoiding redundant ~10x macOS/Windows runner minutes for identical Chromium runs.
+  e2e:
+    name: e2e (ubuntu-latest, Chromium)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: gui/package-lock.json
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Restore Playwright Chromium cache
+        id: playwright-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('gui/package-lock.json') }}
+
+      - name: Install Playwright Chromium and OS dependencies
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps chromium
+
+      - name: Install Playwright OS dependencies (cache hit)
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
+
+      - name: Production build (with Layer 2 Rollup isolation)
+        run: npm run build
+
+      - name: Audit production bundle before E2E
+        run: npm run verify:bundle
+
+      - name: Run Playwright E2E (strict production live bundle + mocked HTTP)
+        env:
+          PLAYWRIGHT_USE_BUNDLED: "true"
+        run: npm run test:e2e
+
+      # Failure-only diagnostic artifacts (explicitly selected paths, synthetic E2E data only).
+      - name: Upload Playwright failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: frontend-playwright-diagnostics
+          path: |
+            gui/test-results/playwright-junit.xml
+            gui/playwright-report/index.html
+            gui/playwright-report/data/**
+            gui/test-results/**/trace.zip
+            gui/test-results/**/*.png
+          retention-days: 7
+          if-no-files-found: ignore
