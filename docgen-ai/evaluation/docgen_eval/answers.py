@@ -93,7 +93,7 @@ def _fits(schema: Mapping[str, Any], value: Any, named: Mapping[str, Any]) -> bo
                 isinstance(value, str)
                 and schema.get("minLength", 0) <= len(value) <= schema.get("maxLength", len(value))
                 and value in schema.get("enum", [value])
-                and re.search(schema.get("pattern", ""), value) is not None
+                and re.fullmatch(schema.get("pattern", ".*"), value, re.DOTALL) is not None
             )
         case "array":
             return bool(

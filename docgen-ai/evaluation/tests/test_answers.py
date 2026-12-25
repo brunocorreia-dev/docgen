@@ -153,6 +153,14 @@ def test_what_is_not_quite_json_is_read_as_the_engine_does(text: str) -> None:
     assert (accepted(model.model_json_schema(), text) is not None) is takes(model, text)
 
 
+@pytest.mark.parametrize(("name", "valid"), [("read_file", True), ("read_file\\n", False)])
+def test_the_name_of_a_tool_ends_where_the_engine_says(name: str, valid: bool) -> None:
+    """For Python, a pattern may end before a last newline."""
+    model, text = contract.PlannerStepResult, f'{{"tool_calls": [{{"tool": "{name}"}}]}}'
+    assert takes(model, text) is valid
+    assert (accepted(model.model_json_schema(), text) is not None) is valid
+
+
 def test_half_of_a_character_is_not_an_answer() -> None:
     schema = contract.MemoryNotesResult.model_json_schema()
     assert accepted(schema, NOTE % "\\ud83d\\ude00")
