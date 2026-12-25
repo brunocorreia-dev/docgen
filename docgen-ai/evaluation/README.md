@@ -28,7 +28,7 @@ sudo --preserve-env=PATH ../.venv/bin/python -m docgen_eval --simulated f0
 | `f0` | O `validate`, e depois todos os casos com dois modelos simulados: um que sabe a resposta e um que erra. Só com `--simulated` |
 | `run F1` a `run F4` | Uma fase do plano, de onde ela parou. Com um modelo real, só depois de uma F0 completa com este mesmo avaliador e estes mesmos casos |
 | `report` | A página com os resultados, tirada só dos registros. Com `--published`, dos que estão no repositório. Com `--configuration`, de qual configuração são as fases ([abaixo](#o-que-identifica-um-resultado)) |
-| `publish` | No fim de uma sessão, copia os registros para `results/`. A sessão seguinte continua deles, em qualquer máquina. Com `--simulated`, copia os de uma F0 que passou para `f0/` |
+| `publish` | No fim de uma sessão, copia os registros para `results/`. A sessão seguinte continua deles, em qualquer máquina. Com `--simulated`, copia os de uma F0 que passou para `f0/`, no lugar dos anteriores. Estes ficam no histórico do Git, e a [página de resultados](../../docs/implementation/b8-results.md#as-f0-anteriores) diz em que commits |
 | `pack ARQUIVO` | Junta o que é privado, como os pedidos inteiros, num arquivo para o autor guardar fora do repositório |
 | `resume`, `void`, `extend`, `judge` | O que só uma pessoa decide. Todos pedem o motivo, que fica no registro ([abaixo](#quando-uma-avaliação-para)) |
 | `draw`, `record` | Sorteiam os casos reservados ([abaixo](#sortear-de-novo)) e gravam os casos de um passo. Não há sorteio depois que um modelo real rodou |
