@@ -183,7 +183,8 @@ def test_a_step_ends_in_the_first_answer_that_is_valid(
     with relayed(tmp_path / "calls", settings, answers) as (engine, relay, _):
         for agent in ("planner", "planner", "executor", "reviewer"):
             engine.ask(agent)
-        found = steps(relay.records, tmp_path / "calls" / "bodies")
+    # The engine has an answer a moment before the relay keeps the call, so this waits for its end.
+    found = steps(relay.records, tmp_path / "calls" / "bodies")
     assert [(s.agent, s.number, len(s.calls), s.answer is not None) for s in found] == [
         ("planner", 1, 1, True),
         ("planner", 2, 2, True),
@@ -199,7 +200,7 @@ def test_an_answer_that_never_came_does_not_count(tmp_path: Path, settings: Rela
     answers = lambda _: FakeAnswer(text="{}", hang_up_after=0)  # noqa: E731
     with relayed(tmp_path / "calls", settings, answers) as (engine, relay, _):
         engine.ask("planner")
-        [step] = steps(relay.records, tmp_path / "calls" / "bodies")
+    [step] = steps(relay.records, tmp_path / "calls" / "bodies")
     assert (step.counts, step.answer) == (False, None)
 
 
