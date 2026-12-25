@@ -7,6 +7,7 @@ stop the agents with it.
 
 import json
 from collections.abc import Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any
 
@@ -80,6 +81,12 @@ class DocGen:
             error=_error(result.errors),
             seconds=result.seconds,
         )
+
+    def ask_all(self, *questions: Sequence[str]) -> list[Any]:
+        """The documents of commands that do not depend on each other. Each one is a program that
+        takes a second to start."""
+        with ThreadPoolExecutor() as pool:
+            return list(pool.map(lambda question: self.ask(*question).expect(), questions))
 
 
 def _with_json(arguments: Sequence[str]) -> list[str]:

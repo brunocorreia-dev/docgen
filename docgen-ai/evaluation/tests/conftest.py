@@ -221,8 +221,7 @@ def conditions(product: Product) -> Callable[..., Conditions]:
             model=model,
             ollama=ollama.address,
             machine=machine,
-            uid=PRODUCT_UID,
-            **{"bounds": bounds, **options},
+            **{"uid": PRODUCT_UID, "bounds": bounds, **options},
         )
 
     return make
