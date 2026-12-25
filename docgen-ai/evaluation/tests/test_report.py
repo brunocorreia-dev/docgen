@@ -317,7 +317,7 @@ def test_what_has_no_result_is_no_failure_of_a_model(place: Workplace, tmp_path:
     found = page(place, known)
     assert found["Sem resultado"][1:] == [["interrompida", "provider: cut", "1"]]
     tasks, one, agents, planner, memory = found["F0, com o provedor simulado"]
-    assert (tasks[-1], one[1:]) == ("Primeiro pedido", ["certa", "igual"])
+    assert (tasks[-1], one[1:]) == ("Primeiro pedido", ["certa", "—"])
     assert (agents[0], planner[1]) == ("Casos de um passo", "1 de 1 aceitos")
     assert memory == ["memory", "1 à espera de uma pessoa"]
     # What a simulated model did is in no table with rates.

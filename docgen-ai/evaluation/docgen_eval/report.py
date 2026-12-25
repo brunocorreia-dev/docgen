@@ -300,9 +300,10 @@ class Report:
         rows: list[Row] = []
         for case in sorted({case for found in tasks for case in found}):
             ends = [found.get(case) for found in tasks]
-            first = {end["firstRequest"] for end in ends if end}
+            first = [end["firstRequest"] for end in ends if end]
+            same = "igual" if len(set(first)) == 1 else "**diferente**"
             shown = (SITUATIONS[end["situation"]] if end else NOTHING for end in ends)
-            rows.append((f"`{case}`", *shown, "igual" if len(first) == 1 else "**diferente**"))
+            rows.append((f"`{case}`", *shown, same if len(first) > 1 else NOTHING))
         models = [self._name(group) for group in of]
         text = [_table(("Tarefa", *models, "Primeiro pedido"), rows)] if rows else []
         steps = [_by_agent(filter(_is_step, runs)) for runs in of.values()]

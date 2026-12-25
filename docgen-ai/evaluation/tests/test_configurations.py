@@ -676,3 +676,17 @@ def test_the_first_request_is_compared_with_the_same_docgen(record: Record) -> N
     assert [head[1].partition(", ")[2] for head in heads] == [
         *("DocGen `111111111111`", "DocGen `222222222222`"),
     ]
+
+
+def test_a_first_request_alone_was_not_compared(record: Record) -> None:
+    """The half of F0 with one DocGen and the half with another say nothing of each other."""
+    for model, commit in (("simulated:100", ONE), ("simulated:0", OTHER)):
+        said = about(model, commit=commit)
+        line = {"facts": record.known.add(said), "firstRequest": "the same"}
+        end = Outcome("concluded", (), {**task(True, 60), **line})
+        key = Key("e1", "smoke", whole(said), CASES[0], 1)
+        list(record.place.run([key], lambda *_, end=end: end))
+    text = record.page()["F0, com o provedor simulado"]
+    assert [row for row in text if row[0] == f"`{CASES[0]}`"] == [
+        [f"`{CASES[0]}`", "certa", "—"]
+    ] * 2
