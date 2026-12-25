@@ -221,9 +221,21 @@ def test_a_zone_waits_for_the_end_of_the_one_before_it(spec: ZoneSpec) -> None:
     before = ControlGroup(spec.name, spec.limits)
     with subprocess.Popen(["/bin/sleep", "0.5"]) as ending:
         before.add(ending.pid)
+        before._close()  # as Linux does when the evaluator is killed
         remove_leftovers()
         with Zone(spec) as zone:
             assert zone.run(["/bin/true"], timeout=10).code == 0
+
+
+def test_a_new_group_is_not_a_leftover(spec: ZoneSpec) -> None:
+    # It is empty until its first process, and another evaluator may start in the meantime.
+    group = ControlGroup(spec.name, spec.limits)
+    remove_leftovers()
+    with subprocess.Popen(["/bin/sleep", "600"]) as program:
+        group.add(program.pid)
+        assert group.processes() == [program.pid]
+        group.remove()
+    assert not list(ROOT.glob(f"**/{PARENT}/{spec.name}"))
 
 
 def test_a_zone_does_not_take_the_place_of_one_in_use(

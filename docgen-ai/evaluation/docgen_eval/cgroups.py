@@ -5,6 +5,7 @@ the CI have version 2.
 """
 
 import contextlib
+import fcntl
 import os
 import signal
 import time
@@ -37,9 +38,16 @@ class ControlGroup:
             self._folders = {name_: ROOT / PARENT / name for name_ in CONTROLLERS}
         else:
             self._folders = {c: ROOT / c / PARENT / name for c in CONTROLLERS}
-        for folder in set(self._folders.values()):
-            _create(folder)
-        self._limit(limits)
+        # Shared by the evaluators at work, from before their groups exist until these are gone.
+        self._at_work: int | None = _opened(self._folders["memory"].parent)
+        fcntl.flock(self._at_work, fcntl.LOCK_SH)
+        try:
+            for folder in set(self._folders.values()):
+                _create(folder)
+            self._limit(limits)
+        except BaseException:
+            self._close()
+            raise
 
     def _limit(self, limits: Limits) -> None:
         memory, quota = str(limits.memory), str(int(limits.cpus * CPU_PERIOD))
@@ -85,11 +93,17 @@ class ControlGroup:
                 for folder in set(self._folders.values()):
                     with contextlib.suppress(FileNotFoundError):
                         folder.rmdir()
+                self._close()
                 return
             except OSError:
                 if time.monotonic() > limit:
                     raise
                 time.sleep(0.02)
+
+    def _close(self) -> None:
+        if self._at_work is not None:
+            os.close(self._at_work)
+            self._at_work = None
 
     def _counter(self, controller: str, name: str, field: str) -> int:
         for line in self._read(controller, name).splitlines():
@@ -112,11 +126,29 @@ class ControlGroup:
 
 
 def remove_leftovers() -> None:
-    """Removes the empty groups of an evaluator that was killed. The ones in use are not empty."""
-    for parent in (ROOT / PARENT, *(ROOT / name / PARENT for name in CONTROLLERS)):
-        for folder in parent.glob("*/"):
-            with contextlib.suppress(OSError):
-                folder.rmdir()
+    """Removes the empty groups of an evaluator that was killed.
+
+    A group is also empty before its first process, so nothing is removed while another evaluator
+    is at work.
+    """
+    unified = (ROOT / "cgroup.controllers").exists()
+    parents = [ROOT / PARENT] if unified else [ROOT / name / PARENT for name in CONTROLLERS]
+    at_work = _opened(parents[0])  # of the memory, as in the groups
+    try:
+        fcntl.flock(at_work, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        for parent in parents:
+            for folder in parent.glob("*/"):
+                with contextlib.suppress(OSError):
+                    folder.rmdir()
+    except BlockingIOError:
+        pass
+    finally:
+        os.close(at_work)
+
+
+def _opened(parent: Path) -> int:
+    parent.mkdir(exist_ok=True)
+    return os.open(parent, os.O_RDONLY | os.O_DIRECTORY)
 
 
 def _create(folder: Path) -> None:

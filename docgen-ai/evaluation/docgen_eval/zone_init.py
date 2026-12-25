@@ -261,7 +261,15 @@ async def _copy(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> N
 
 def main() -> int:
     control = socket.socket(fileno=int(sys.argv[1]))
-    spec = json.loads(control.recv(MAX_MESSAGE))
+    try:
+        return _zone(control, json.loads(control.recv(MAX_MESSAGE)))
+    except Exception as error:
+        with contextlib.suppress(OSError):
+            control.send(json.dumps({"failed": f"{type(error).__name__}: {error}"}).encode())
+        return 1
+
+
+def _zone(control: socket.socket, spec: dict[str, Any]) -> int:
     # A crash in the zone may not start the crash handler of the machine. For Linux, 1 is "never",
     # while 0 still starts a handler.
     resource.setrlimit(resource.RLIMIT_CORE, (1, 1))
@@ -282,14 +290,10 @@ def main() -> int:
         return min(abs(os.waitstatus_to_exitcode(status)), 255)
     _call("prctl", PR_SET_PDEATHSIG, signal.SIGKILL, 0, 0, 0)
     _call("prctl", PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0)
-    try:
-        socket.sethostname(spec["hostname"])
-        build_root(spec)
-        loopback_up()
-        asyncio.run(Init(control, spec["uid"]).run(spec["forwards"]))
-    except Exception as error:
-        control.send(json.dumps({"failed": f"{type(error).__name__}: {error}"}).encode())
-        return 1
+    socket.sethostname(spec["hostname"])
+    build_root(spec)
+    loopback_up()
+    asyncio.run(Init(control, spec["uid"]).run(spec["forwards"]))
     return 0
 
 
