@@ -198,7 +198,8 @@ def test_a_failure_says_whose_it_is(result: Mapping[str, list[list[str]]]) -> No
     big, good, controlled = rows[0], rows[2], rows[1]
     lost = ["produto", "errada", "hardware", "hardware", "hardware: out of memory", "2", cases]
     assert big == ["`big:8b`", *lost]
-    assert good[1:] == ["produto", "concluída errada", "modelo", "—", "finished", "2", cases]
+    whole = "foi até o fim"
+    assert good[1:] == ["produto", "concluída errada", "modelo", "—", whole, "2", cases]
     assert controlled[1] == "controlada"
     assert sum(int(row[6]) for row in rows) == 2 + 2 + 2 + 8
 

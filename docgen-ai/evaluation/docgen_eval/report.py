@@ -36,6 +36,15 @@ SITUATIONS = {
     "wrong": "errada",
 }
 ORIGINS = {"model": "modelo", "product": "produto", "hardware": "hardware", None: "modelo"}
+STOPPED_BY = {
+    **{None: NOTHING, "evaluator": "avaliador", "docgen": "DocGen"},
+    "verification": "verificação",
+}
+"""The agents and the hardware have the same name in both languages."""
+ENDINGS = {
+    **{"finished": "foi até o fim", "refused": "alteração recusada", "time": "teto de tempo"},
+    **{"operations": "operações demais", "unsettled": "um programa continuou escrevendo"},
+}
 PARTS = {
     **{"load": "carga", "prompt": "leitura", "output": "geração", "commands": "comandos"},
     **{"attempts": "tentativas extras", "corrections": "correções", "docgen": "DocGen"},
@@ -295,8 +304,8 @@ class Report:
             end = run.end
             failure = (
                 *(f"`{run.model}`", _mode(run), SITUATIONS[end["situation"]]),
-                *(ORIGINS[end["origin"]], end["stoppedBy"] or NOTHING),
-                end["failure"] or end["ended"],
+                *(ORIGINS[end["origin"]], STOPPED_BY.get(end["stoppedBy"], end["stoppedBy"])),
+                end["failure"] or ENDINGS[end["ended"]],
             )
             found[failure] += 1
             cases.setdefault(failure, set()).add(run.key.case)
