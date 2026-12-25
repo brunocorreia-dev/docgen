@@ -134,6 +134,17 @@ class Area:
         self.close()
 
 
+def copy_tree(source: Path, target: Path) -> Path:
+    """A copy with the same permissions, links and holes. Nothing is followed or opened."""
+    command = ["cp", "--archive", "--sparse=always", "--no-target-directory", "--"]
+    copied = subprocess.run(  # noqa: S603 - fixed program, over folders of the evaluator
+        [*command, str(source), str(target)], capture_output=True, check=False
+    )
+    if copied.returncode != 0:
+        raise OSError("the repository could not be copied")
+    return target
+
+
 def homes() -> list[Path]:
     """The personal folders of this machine, which no zone may see."""
     return [

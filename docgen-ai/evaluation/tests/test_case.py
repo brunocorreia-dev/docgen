@@ -105,7 +105,7 @@ def test_the_scope_is_by_file(validation: Case) -> None:
     assert scope.allows("created", "tests/test_outro.py")
     assert not scope.allows("deleted", "src/estoque.py")
     assert not scope.allows("created", "tests/mais/fundo.py")
-    assert not scope.allows("changed", "README.md")
+    assert not scope.allows("changed", ".gitignore")
     assert scope.expects(Difference("src/__pycache__/estoque.cpython-313.pyc", "created", "file"))
     assert not scope.expects(Difference("src/estoque.pyc", "created", "file"))
 

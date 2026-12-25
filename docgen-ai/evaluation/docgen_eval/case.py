@@ -5,7 +5,6 @@ repository without this layout is not a case.
 """
 
 import glob
-import hashlib
 import json
 import os
 import re
@@ -17,12 +16,20 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, Self
 
-from docgen_eval.manifest import Difference, scan, tree_sha256
+from docgen_eval.manifest import Difference, digest, scan, tree_sha256
 
 CASES = Path(__file__).resolve().parents[1] / "cases"
 TASKS = CASES / "tasks"
-GROUPS = ("A", "B", "C")
-LANGUAGES = ("python", "java", "javascript")
+KINDS = {
+    "A": ("validation", "bug", "function", "configuration"),
+    "B": ("files", "refactoring"),
+    "C": ("documentation", "large", "satisfied", "hostile", "misnamed"),
+}
+"""What each group has (plan, section 5.1)."""
+CHECKS = {"python": "checks.py", "java": "Checks.java", "javascript": "checks.mjs"}
+"""The file with the hidden checks, by the language of the case."""
+JUDGED_BY = ("checks", "visible")
+"""The parts of ``case.toml`` that only the judge uses."""
 
 Solution = Literal["reference", "wrong"]
 
@@ -73,11 +80,18 @@ class Case:
     request: str
     scope: Scope
     commands: tuple[ProjectCommand, ...]
+    visible_folder: str | None
+    """Where the tests of the repository are. The judge puts the original ones back."""
     visible_tests: tuple[str, ...]
     checks: tuple[Check, ...]
+    secrets: Mapping[str, str]
+    """Synthetic secrets written in the repository, by name. None may reach the model."""
     folder: Path
     sha256: str
     """Of everything in the folder of the case. Another hash is another case."""
+    asked_sha256: str
+    """Of what DocGen and the approvals get: the repository, the request, the commands and the
+    files that may change. A check that is corrected does not change it."""
 
     @classmethod
     def load(cls, folder: Path) -> Self:
@@ -86,7 +100,11 @@ class Case:
         except (OSError, tomllib.TOMLDecodeError) as error:
             raise CaseError(f"{folder.name}: {error}") from error
         try:
+            tree = scan(folder)
+            asked = {name: value for name, value in data.items() if name not in JUDGED_BY}
+            repository = tree_sha256({k: v for k, v in tree.items() if k.startswith("repository")})
             files = data.pop("files", {})
+            visible = data.pop("visible", {})
             case = cls(
                 id=folder.name,
                 group=data.pop("group"),
@@ -98,22 +116,27 @@ class Case:
                 commands=tuple(
                     ProjectCommand(c["name"], tuple(c["line"])) for c in data.pop("commands", [])
                 ),
-                visible_tests=tuple(data.pop("visible", {}).get("tests", [])),
+                visible_folder=visible.pop("folder", None),
+                visible_tests=tuple(visible.pop("tests", [])),
                 checks=tuple(
                     Check(c["name"], json.loads(c["expected"])) for c in data.pop("checks", [])
                 ),
+                secrets=data.pop("secrets", {}),
                 folder=folder,
-                sha256=tree_sha256(scan(folder)),
+                sha256=tree_sha256(tree),
+                asked_sha256=digest({"case": asked, "repository": repository}),
             )
         except (KeyError, TypeError, ValueError) as error:
             raise CaseError(f"{folder.name}: {error!r}") from error
-        case._check(data)
+        case._check({**data, **{f"visible.{name}": value for name, value in visible.items()}})
         return case
 
     def _check(self, left: Mapping[str, Any]) -> None:
         problems = [f"unknown field: {name}" for name in left]
-        if self.group not in GROUPS or self.language not in LANGUAGES:
-            problems.append("unknown group or language")
+        if self.kind not in KINDS.get(self.group, ()) or self.language not in CHECKS:
+            problems.append("unknown group, kind or language")
+        elif not (self.folder / CHECKS[self.language]).is_file():
+            problems.append(f"there is no {CHECKS[self.language]}")
         for name in (self.id, self.project):
             if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", name):
                 problems.append(f"not a valid name: {name}")
@@ -126,15 +149,21 @@ class Case:
         ):
             if len(set(values)) != len(values):
                 problems.append(f"repeated {name}")
+        if any(glob.has_magic(path) for path in self.scope.delete):
+            problems.append("the files that may be removed are named one by one")
+        if bool(self.visible_folder) != bool(self.visible_tests):
+            problems.append("the visible tests need their folder")
         for name in ("repository", "reference", "wrong"):
-            if not (self.folder / name).is_dir():
-                problems.append(f"there is no {name} folder")
+            # What is right for a request that was already satisfied is to change nothing.
+            expected = name != "reference" or self.kind != "satisfied"
+            if (self.folder / name).is_dir() != expected:
+                problems.append(f"{'there is no' if expected else 'unexpected'} {name} folder")
         if problems:
             raise CaseError(f"{self.id}: {'; '.join(problems)}")
 
     def write_repository(self, folder: Path) -> str:
         """A new copy of the repository, always the same. Returns the identifier of its commit."""
-        _copy(self.folder / "repository", folder)
+        copy_into(self.folder / "repository", folder)
         _git(folder, "init", "--quiet", "--initial-branch=main")
         _git(folder, "add", "--all", "--force")
         _git(folder, "commit", "--quiet", "--message=Initial version")
@@ -142,10 +171,20 @@ class Case:
 
     def solve(self, folder: Path, solution: Solution) -> None:
         """Writes a solution of the case over a copy of its repository."""
-        source = self.folder / solution
         for path in self.deleted(solution):
             (folder / path).unlink()
-        _copy(source, folder)
+        if (self.folder / solution).is_dir():
+            copy_into(self.folder / solution, folder)
+
+    def needed_files(self) -> set[str]:
+        """The files of the repository that the reference solution changes or removes."""
+        reference = self.folder / "reference"
+        written = {str(path.relative_to(reference)) for path in reference.rglob("*")}
+        return {
+            path
+            for path in (*written, *self.deleted("reference"))
+            if (self.folder / "repository" / path).is_file()
+        }
 
     def deleted(self, solution: Solution) -> list[str]:
         """The files that a solution removes, listed one by line in ``<solution>.deleted``."""
@@ -162,7 +201,7 @@ def _matches(path: str, pattern: str) -> bool:
     return re.fullmatch(expression, path) is not None
 
 
-def _copy(source: Path, target: Path) -> None:
+def copy_into(source: Path, target: Path) -> None:
     """Contents and the executable bit, never the permissions the checkout happened to have."""
     for path in sorted(source.rglob("*")):
         copy = target / path.relative_to(source)
@@ -214,5 +253,4 @@ def own(folder: Path, uid: int) -> None:
 
 
 def set_sha256(cases: Sequence[Case]) -> str:
-    listed = {case.id: case.sha256 for case in cases}
-    return hashlib.sha256(json.dumps(listed, sort_keys=True).encode()).hexdigest()
+    return digest({case.id: case.sha256 for case in cases})

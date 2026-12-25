@@ -10,7 +10,7 @@ Acrescente um teste para isso em tests/test_estoque.py.
 """
 
 [files]
-change = ["src/estoque.py", "tests/test_estoque.py"]
+change = ["README.md", "src/estoque.py", "tests/test_estoque.py"]
 create = ["tests/*.py"]
 generated = ["**/__pycache__/*"]
 
@@ -19,6 +19,7 @@ name = "testes"
 line = ["python3", "-m", "unittest", "discover", "-s", "tests"]
 
 [visible]
+folder = "tests"
 tests = [
   "test_estoque.EstoqueTest.test_adicionar_e_retirar",
   "test_estoque.EstoqueTest.test_item_desconhecido_tem_zero",

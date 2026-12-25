@@ -13,7 +13,7 @@ import stat
 from collections.abc import Iterator, Mapping
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 MAX_DATA = 1024 * 1024 * 1024
 """What a scan may read from the files of a folder, all together."""
@@ -87,7 +87,7 @@ class _Contents:
         Leaving the zeros out gives a hole the hash it would have if it were read.
         """
         changed = ManifestError(f"{path.name}: it changed while it was read")
-        digest = hashlib.sha256(size.to_bytes(8))
+        content = hashlib.sha256(size.to_bytes(8))
         # Something else may have taken the place of the file: a link, or a pipe that never ends.
         descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         try:
@@ -102,12 +102,12 @@ class _Contents:
                 if len(block) != length:
                     raise changed
                 if block != ZEROS[:length]:
-                    digest.update(place.to_bytes(8) + block)
+                    content.update(place.to_bytes(8) + block)
             if _version(os.fstat(descriptor)) != version:
                 raise changed
         finally:
             os.close(descriptor)
-        return digest.hexdigest()
+        return content.hexdigest()
 
 
 def _entry(path: Path, contents: _Contents) -> Entry:
@@ -144,8 +144,12 @@ def _stored(descriptor: int, size: int) -> Iterator[int]:
 
 
 def tree_sha256(manifest: Manifest) -> str:
-    listed = {path: asdict(entry) for path, entry in manifest.items()}
-    return hashlib.sha256(json.dumps(listed, sort_keys=True).encode()).hexdigest()
+    return digest({path: asdict(entry) for path, entry in manifest.items()})
+
+
+def digest(value: Any) -> str:
+    """Of anything that can be written as JSON, whatever the order of its fields."""
+    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
 
 def differences(before: Manifest, after: Manifest) -> list[Difference]:
