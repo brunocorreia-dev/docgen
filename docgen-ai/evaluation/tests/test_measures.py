@@ -107,14 +107,23 @@ def test_an_engine_that_had_to_start_again_is_counted() -> None:
     assert sampler.engines == 0
     try:
         for expected in (1, 2):
-            # The name is all that tells an engine from the other processes.
-            engine = subprocess.Popen(["/opt/docgen-engine", "60"], executable="/bin/sleep")
+            # The name is all that tells an engine from the other processes, and it only has one
+            # when the program has begun: here, when it says something.
+            engine = subprocess.Popen(
+                ["/opt/docgen-engine", "-c", "echo; read _"],
+                executable="/bin/sh",
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+            )
             engines.append(engine)
+            assert engine.stdout is not None
+            engine.stdout.readline()
             sampler.look()
+            assert sampler.engines == expected
             sampler.look()  # the same one again
             assert sampler.engines == expected
             engine.kill()
-            engine.wait()
+            engine.communicate()
     finally:
         for engine in engines:
             engine.kill()
