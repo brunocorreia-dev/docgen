@@ -17,8 +17,9 @@ MIB = KIB * KIB
 
 
 def test_the_machine_is_described_without_saying_whose_it_is() -> None:
-    facts = machine()
+    facts = machine(["python3"])
     assert facts["cores"] >= 1
+    assert facts["programs"]["python3"].startswith("Python 3.")
     assert facts["memoryBytes"] >= facts["availableBytes"] > 0
     assert set(facts["limits"]) == {"memory", "processor"}
     text = json.dumps(facts)
@@ -63,6 +64,26 @@ def test_the_most_memory_of_each_part_is_kept() -> None:
     assert peaks["together"] == 2 * command
     assert (peaks["java"], peaks["engine"]) == (0, 0)
     assert Sampler(list).peaks()["ollama"] is None
+
+
+def test_an_engine_that_had_to_start_again_is_counted() -> None:
+    engines: list[subprocess.Popen[bytes]] = []
+    sampler = Sampler(lambda: [engine.pid for engine in engines])
+    assert sampler.engines == 0
+    try:
+        for expected in (1, 2):
+            # The name is all that tells an engine from the other processes.
+            engine = subprocess.Popen(["/opt/docgen-engine", "60"], executable="/bin/sleep")
+            engines.append(engine)
+            sampler.look()
+            sampler.look()  # the same one again
+            assert sampler.engines == expected
+            engine.kill()
+            engine.wait()
+    finally:
+        for engine in engines:
+            engine.kill()
+            engine.wait()
 
 
 def call(agent: str, wall: float, attempt: int = 1, **values: Any) -> CallRecord:

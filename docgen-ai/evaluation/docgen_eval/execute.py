@@ -124,6 +124,7 @@ class Trial:
             "seconds": times(records, course.operations, course.seconds),
             "load": asdict(loaded),
             "window": window,
+            "engineStarts": sampler.engines,
             "memory": {
                 **sampler.peaks(),
                 "zone": stage.zone.usage.peak_memory,

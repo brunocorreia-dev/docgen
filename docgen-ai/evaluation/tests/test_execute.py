@@ -23,6 +23,8 @@ from docgen_eval.zone import Machine
 pytestmark = pytest.mark.zones
 
 AT_THE_SAME_TIME = 3
+APPROVAL_REQUIRED = 6
+"""How ``docgen`` ends when only a person can go on."""
 ANOTHER_FILE = {"action": "create", "path": "src/outro.py", "content": "OUTRO = 1\n"}
 NO_MEMORY = FakeAnswer(
     error="model requires more system memory (9.1 GiB) than is available (7.8 GiB)", status=500
@@ -77,6 +79,19 @@ def approve_before_the_evaluator(stage: Stage) -> None:
     stage.docgen.ask = ask  # type: ignore[method-assign]
 
 
+def yes_to_everything(stage: Stage) -> None:
+    """``--yes`` in every command that could take it for an approval (plan, 10.7, item 16)."""
+    asked = stage.docgen.ask
+
+    def ask(*arguments: str, **options: Any) -> Any:
+        if arguments[:2] == ("plan", "approve"):
+            assert asked("plan", "approve", arguments[2], "--yes").code == APPROVAL_REQUIRED
+        yes = ("--yes",) if arguments[0] in ("plan", "execute", "operation") else ()
+        return asked(*arguments, *yes, **options)
+
+    stage.docgen.ask = ask  # type: ignore[method-assign]
+
+
 @pytest.fixture(scope="module")
 def outcomes(
     conditions: Callable[..., Conditions],
@@ -100,6 +115,7 @@ def outcomes(
             {"watch": approve_before_the_evaluator},
         ),
         "a command writes": (Solver(validation, change=dirty), {}),
+        "yes": (Solver(validation), {"watch": yes_to_everything}),
         "too slow": (slow(Solver(validation)), {"seconds": 5.0}),
         "ollama ends": (dying(Solver(validation)), {}),
     }
@@ -179,6 +195,7 @@ def test_the_record_says_what_it_took(outcomes: dict[str, Outcome]) -> None:
     assert end["memory"]["java"] > end["memory"]["engine"] > 0
     assert end["memory"]["ollama"] is None  # nobody can see it from here
     assert end["load"]["window"] == end["window"] == 8192
+    assert end["engineStarts"] == 1
     assert all(call["ended"] == "complete" for call in end["calls"])
 
 
@@ -217,6 +234,13 @@ def test_an_approval_of_somebody_else_makes_it_invalid(outcomes: dict[str, Outco
     outcome = outcomes["approved by another"]
     assert outcome.state == "invalid"
     assert "approvals: other operations were approved" in outcome.causes
+
+
+def test_yes_approves_nothing(outcomes: dict[str, Outcome]) -> None:
+    """An approval that the evaluator did not give would have made it invalid."""
+    end = result(outcomes["yes"])
+    assert verdict(outcomes["yes"]) == verdict(outcomes["right"])
+    assert end["decisions"] == result(outcomes["right"])["decisions"]
 
 
 def test_a_file_that_a_command_changed_is_noticed(outcomes: dict[str, Outcome]) -> None:
