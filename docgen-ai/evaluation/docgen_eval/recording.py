@@ -6,6 +6,7 @@ prompt changes. It is done once, by a person, and what it gives is part of the c
 
 import dataclasses
 import json
+import sys
 import sysconfig
 from collections.abc import Callable, Iterable, Mapping
 from concurrent.futures import ThreadPoolExecutor
@@ -22,10 +23,11 @@ from docgen_eval.fake_ollama import FakeModel, FakeOllama
 from docgen_eval.product import Product
 from docgen_eval.simulated import NOTHING, Solver, between
 from docgen_eval.steps import NEW_EVERY_TIME, STANDS_FOR, StepCase
-from docgen_eval.zone import PROGRAMS, WORK, Bind, Machine, ZoneSpec, copy_for_a_zone
+from docgen_eval.zone import WORK, Bind, Machine, ZoneSpec, copy_for_a_zone, is_personal
 
 RECORDER = "/recorder"
 RECORDED = "recorded"
+PYTHON = "bin/python{}.{}".format(*sys.version_info)
 
 
 @dataclass(frozen=True)
@@ -46,7 +48,7 @@ class RecordingStage(Stage):
         self.area.folder_for(RECORDED, self.conditions.uid)
         recorder = copy_for_a_zone(Path(__file__).with_name("recorder.py"), place)
         command = [
-            *(f"{PROGRAMS}/python3", "-I", f"{RECORDER}/recorder.py"),
+            *(f"{RECORDER}/python/{PYTHON}", "-I", f"{RECORDER}/recorder.py"),
             *(f"{RECORDER}/sources", f"{RECORDER}/packages", f"{WORK}/{RECORDED}"),
         ]
         return dataclasses.replace(
@@ -57,6 +59,7 @@ class RecordingStage(Stage):
                 Bind(recorder, f"{RECORDER}/recorder.py"),
                 Bind(self._engine.sources, f"{RECORDER}/sources"),
                 Bind(self._engine.packages, f"{RECORDER}/packages"),
+                Bind(self._engine.python, f"{RECORDER}/python"),
             ),
         )
 
@@ -73,18 +76,27 @@ class Engine:
     sources: Path
     packages: Path
     """Where its dependencies are installed."""
+    python: Path
+    """The Python they were installed for. The one of the machine may be of another version."""
 
     @classmethod
     def of(cls, checkout: Path, folder: Path) -> Self:
         """Copies the engine of a checkout, because no zone sees a personal folder."""
-        installed = Path(sysconfig.get_path("purelib"))
-        engine = cls(folder / "sources", folder / "packages")
+        python = Path(sys.base_prefix)
+        engine = cls(
+            folder / "sources",
+            folder / "packages",
+            # One that is there for everybody shares its folder with much more, as in /usr.
+            folder / "python" if is_personal(python) else python,
+        )
         for source, copy in (
             (checkout / "docgen-ai/src", engine.sources),
-            (installed, engine.packages),
+            (Path(sysconfig.get_path("purelib")), engine.packages),
+            (python, engine.python),
         ):
-            copy.mkdir(parents=True)
-            copy_into(source, copy)
+            if copy != source:
+                copy.mkdir(parents=True)
+                copy_into(source, copy)
         return engine
 
 
@@ -97,8 +109,9 @@ def record(case: Case, conditions: Conditions, engine: Engine, folder: Path) -> 
     with RecordingStage(case, conditions, folder, engine) as stage:
         stage.set_up()
         course = Approver(stage).run()
-        if (course.task or {}).get("state") != "COMPLETED":
-            raise RecordingError(f"{case.id}: the task ended as {course.ended}")
+        if course.task.get("state") != "COMPLETED":
+            why = (course.task.get("failure") or {}).get("code") or course.ended
+            raise RecordingError(f"{case.id}: the task did not complete: {why}")
         return stage.asked()
 
 
