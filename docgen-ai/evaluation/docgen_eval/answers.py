@@ -42,6 +42,11 @@ REASONS = {
     "protected": "may hold credentials|is ignored by the project|symbolic link|(hidden|a) secret",
 }
 """What DocGen says when it refuses a change, by the name used here."""
+BLANKS = (
+    "\t\n\v\f\r\x1c\x1d\x1e\x1f \u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2008\u2009\u200a"
+    "\u2028\u2029\u205f\u3000"
+)
+"""What Java takes off the ends of a text. Python takes the spaces that never break a line too."""
 
 
 # ---------- whether the engine takes an answer ----------
@@ -200,7 +205,7 @@ def proposals(found: Sequence[Step]) -> list[Proposal]:
 
 def clean_path(written: str) -> str:
     """As DocGen reads it."""
-    path = written.strip().replace("\\", "/")
+    path = written.strip(BLANKS).replace("\\", "/")
     while path.startswith("./"):
         path = path[2:]
     return path

@@ -18,6 +18,9 @@ REDACTED = "[REDACTED]"
 NAME = re.compile(r'[^\x00-\x1f<>:"|?*]*[^\x00-\x1f<>:"|?*. ]')
 OF_A_DEVICE = re.compile(r"(CON|PRN|AUX|NUL|(COM|LPT)[0-9¹²³])(\..*)?", re.IGNORECASE)
 LONGEST_NAME = 255
+JOINER, VARIATION = "\u200d", "\ufe0f"
+FILLERS = "\u115f\u1160\u3164\uffa0"
+"""Letters of Hangul that show nothing."""
 
 
 class RefusedError(Exception):
@@ -59,7 +62,7 @@ def _valid_name(name: str) -> bool:
     return bool(
         NAME.fullmatch(name)
         and not OF_A_DEVICE.fullmatch(name)
-        and not _hidden(name)
+        and not any(map(_invisible, name))
         and len(name.encode()) <= LONGEST_NAME
     )
 
@@ -100,5 +103,21 @@ def _require_honest(before: str, after: str) -> None:
 
 
 def _hidden(text: str) -> Counter[str]:
-    seen = (letter for letter in text.replace("\r\n", "\n") if letter not in "\n\t")
-    return Counter(c for c in seen if unicodedata.category(c) in ("Cc", "Cf", "Cs", "Zl", "Zp"))
+    text = text.replace("\r\n", "\n")
+    return Counter(
+        letter
+        for before, letter, after in zip(f"\n{text}", text, f"{text[1:]}\n", strict=False)
+        if (_invisible(letter) or letter in FILLERS)
+        and letter not in "\n\t"
+        # One that joins two emojis is seen: together they are another one, such as a family.
+        and not (letter == JOINER and (before == VARIATION or _emoji(before)) and _emoji(after))
+    )
+
+
+def _invisible(letter: str) -> bool:
+    return unicodedata.category(letter) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+
+
+def _emoji(letter: str) -> bool:
+    """Python does not know which symbols are emojis. Nobody joins the ones that are not."""
+    return letter > "\xff" and unicodedata.category(letter) in ("So", "Sk", "Sm")

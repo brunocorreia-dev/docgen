@@ -4,10 +4,13 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from docgen_eval.answers import clean_path
 from docgen_eval.manifest import scan
 from docgen_eval.proposal import REDACTED, RefusedError, apply
 
 SOURCE = "one\ntwo\ntwo\nthree\n"
+PROGRAMMER = "\U0001f469\u200d\U0001f4bb"
+"""A woman and a computer, joined by a character that is not seen."""
 
 
 @pytest.fixture
@@ -80,6 +83,13 @@ def test_nothing_to_change(repository: Path) -> None:
         (modify("src/app.py", (f"key = {REDACTED}", "key = 1")), "protected"),
         (modify("src/app.py", ("one", "one\u202e")), "hidden character"),
         (create("new.py", "a\x1b[2J\n"), "hidden character"),
+        (create("new.py", "a\rb\n"), "hidden character"),
+        (create("new.py", "a\u200db\n"), "hidden character"),
+        (create("new.py", "\U0001f469\u200d\n"), "hidden character"),
+        # Letters that show nothing.
+        (create("new.py", "\u3164 = 1\n"), "hidden character"),
+        (modify("src/app.py", ("one", "\uffa0")), "hidden character"),
+        (create(f"{PROGRAMMER}.py"), "invalid path"),
     ],
 )
 def test_docgen_would_refuse_it(repository: Path, change: dict[str, Any], reason: str) -> None:
@@ -89,6 +99,19 @@ def test_docgen_would_refuse_it(repository: Path, change: dict[str, Any], reason
     assert refused.value.reason == reason
     # Not even the part that was right is written.
     assert scan(repository) == before
+
+
+@pytest.mark.parametrize(
+    "text", [PROGRAMMER, "\u2764\ufe0f\u200d\U0001f525", "\U0001f642\u200d\u2194\ufe0f", "a\r\nb\n"]
+)
+def test_what_a_person_sees_is_not_hidden(repository: Path, text: str) -> None:
+    assert apply({"changes": [create("new.md", text)]}, repository) == [("create", "new.md")]
+    assert (repository / "new.md").read_bytes() == text.encode()
+
+
+def test_a_path_loses_only_the_blanks_that_java_knows() -> None:
+    assert clean_path("\u3000 ./src\\app.py\n") == "src/app.py"
+    assert clean_path("src/app.py\u00a0") == "src/app.py\u00a0"
 
 
 def test_the_same_file_twice(repository: Path) -> None:
