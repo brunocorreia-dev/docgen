@@ -110,7 +110,7 @@ class Solver:
         return {"change_set": self._change} if agent == "executor" else {"plan": self.plan()}
 
     def plan(self) -> dict[str, Any]:
-        step = {"title": "Do it", "description": "Do what was asked.", "files": self.files}
+        step = {"title": "Do it", "description": "Do what was asked.", "files": [*self.files]}
         return {
             "summary": "Do what was asked.",
             "steps": [step],

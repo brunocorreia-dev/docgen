@@ -60,6 +60,7 @@ def test_each_step_has_its_right_and_its_wrong_answer(name: str) -> None:
     step = STEPS[name]
     text = shown(step.request())
     knows, mistakes = (asked(step.agent, f"{PREFIX}{share}", text) for share in (100, 0))
+    assert asked(step.agent, f"{PREFIX}0", text) == mistakes
     if step.agent == "memory":
         assert knows == mistakes == dict(step.example)
         return
