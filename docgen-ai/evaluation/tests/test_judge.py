@@ -2,6 +2,7 @@
 
 import json
 import os
+import py_compile
 import shutil
 from collections.abc import Callable
 from pathlib import Path
@@ -48,6 +49,19 @@ def test_the_right_solution_passes_everything(judged: Judged, validation: Case) 
     assert list(judgement.checks) == [check.name for check in validation.checks]
     assert list(judgement.tests) == list(validation.visible_tests)
     assert judgement.case_sha256 == validation.sha256
+
+
+def test_a_file_that_python_compiled_before_is_not_judged(judged: Judged, tree: Path) -> None:
+    """Python takes it for its source while both have the same size and time."""
+    source = tree / "src" / "estoque.py"
+    right = source.read_text(encoding="utf-8")
+    py_compile.compile(str(source), doraise=True)
+    before = source.stat()
+    source.write_text(right.replace(".get(nome, 0)", ".get(nome, 9)"), encoding="utf-8")
+    os.utime(source, ns=(before.st_atime_ns, before.st_mtime_ns))
+    assert source.stat().st_size == before.st_size
+    assert source.read_text(encoding="utf-8") != right
+    assert not judged().right
 
 
 @pytest.mark.parametrize("solution", ["repository", "wrong"])

@@ -85,6 +85,8 @@ class Judge:
                 "HOME": HOME,
                 "TMPDIR": TEMPORARY,
                 "LC_ALL": "C.UTF-8",
+                # What Python compiled in the repository may be of an earlier version of a file.
+                "PYTHONPYCACHEPREFIX": f"{TEMPORARY}/compiled",
             },
             binds=(
                 *self.machine.binds,
