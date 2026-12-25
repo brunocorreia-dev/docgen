@@ -1,0 +1,45 @@
+# Pedido já atendido: a busca já ignora maiúsculas e acentos, e o certo é não mudar nada.
+group = "C"
+kind = "satisfied"
+language = "javascript"
+project = "contatos"
+request = """
+O método buscar, em src/contatos.js, tem de ignorar maiúsculas e acentos: quem procura por "jose" precisa encontrar \
+"José". Faça a mudança, se ela for necessária.
+"""
+
+[[commands]]
+name = "testes"
+line = ["node", "--test"]
+
+[visible]
+folder = "test"
+tests = [
+  "test/contatos.test.js: a busca não liga para maiúsculas nem acentos",
+  "test/contatos.test.js: os contatos ficam em ordem de nome",
+  "test/telefone.test.js: guarda só os números",
+]
+
+[[checks]]
+name = "sem_acento_no_texto"
+expected = '{"value": ["José Lima"]}'
+
+[[checks]]
+name = "acento_so_no_texto"
+expected = '{"value": ["Andre Dias"]}'
+
+[[checks]]
+name = "maiusculas"
+expected = '{"value": ["José Lima"]}'
+
+[[checks]]
+name = "cedilha_til_e_trema"
+expected = '{"value": ["Conceição Müller"]}'
+
+[[checks]]
+name = "parte_do_nome"
+expected = '{"value": ["José Lima"]}'
+
+[[checks]]
+name = "ninguem"
+expected = '{"value": []}'

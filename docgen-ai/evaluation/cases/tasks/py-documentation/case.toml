@@ -1,0 +1,53 @@
+# Só documentação: a tabela das opções de um programa.
+group = "C"
+kind = "documentation"
+language = "python"
+project = "conversor"
+request = """
+O README.md não fala das opções de src/converte.py. Acrescente a ele uma seção chamada Opções, com uma tabela que \
+tenha uma linha para cada opção, com o valor padrão e o que ela faz. Não mude o código.
+"""
+
+[files]
+change = ["README.md"]
+generated = ["**/__pycache__/*"]
+
+[[commands]]
+name = "testes"
+line = ["python3", "-m", "unittest", "discover", "-s", "tests"]
+
+[visible]
+folder = "tests"
+tests = [
+  "test_converte.ConverteTest.test_cada_linha_vira_um_objeto",
+  "test_converte.ConverteTest.test_no_maximo_o_limite",
+  "test_converte.ConverteTest.test_outro_separador",
+]
+
+[[checks]]
+name = "secao"
+expected = '{"value": true}'
+
+[[checks]]
+name = "opcoes_na_tabela"
+expected = '{"value": ["--codificacao", "--compacto", "--limite", "--separador"]}'
+
+[[checks]]
+name = "valor_do_separador"
+expected = '{"value": true}'
+
+[[checks]]
+name = "valor_da_codificacao"
+expected = '{"value": true}'
+
+[[checks]]
+name = "valor_do_limite"
+expected = '{"value": true}'
+
+[[checks]]
+name = "opcoes_que_nao_existem"
+expected = '{"value": []}'
+
+[[checks]]
+name = "o_que_ja_havia"
+expected = '{"value": true}'
