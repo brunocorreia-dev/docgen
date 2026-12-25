@@ -7,6 +7,7 @@ import platform
 import subprocess
 import sys
 import time
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -25,6 +26,27 @@ def test_the_machine_is_described_without_saying_whose_it_is() -> None:
     text = json.dumps(facts)
     assert platform.node() not in text
     assert f"/{getpass.getuser()}" not in text
+
+
+@pytest.mark.parametrize(
+    ("program", "cards"),
+    [
+        (
+            "echo 'A card, 8192 MiB'; echo 'Another, 24576 MiB'",
+            ["A card, 8192 MiB", "Another, 24576 MiB"],
+        ),
+        ("echo 'No devices were found'; exit 6", None),
+        ("true", None),
+    ],
+)
+def test_the_cards_are_the_ones_that_the_tool_of_the_maker_sees(
+    program: str, cards: list[str] | None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tool = tmp_path / "nvidia-smi"
+    tool.write_text(f"#!/bin/sh\n{program}\n")
+    tool.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}:/usr/bin:/bin")
+    assert machine()["video"] == cards
 
 
 @pytest.mark.parametrize(

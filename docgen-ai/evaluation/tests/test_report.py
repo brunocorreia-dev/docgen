@@ -261,7 +261,11 @@ def test_no_reserved_case_is_named(
 
 def test_what_has_no_result_is_no_failure_of_a_model(place: Workplace, tmp_path: Path) -> None:
     known = Facts(Journal(tmp_path / "eval" / "facts.jsonl"))
-    about = {"facts": known.add(facts("good:4b", simulated=True)), "firstRequest": "same"}
+    machine = {"machine": {**facts("")["machine"], "video": ["A card, 8192 MiB", "Another, 1 MiB"]}}
+    about = {
+        "facts": known.add({**facts("good:4b", simulated=True), **machine}),
+        "firstRequest": "same",
+    }
     outcomes = iter(
         (
             Outcome("interrupted", ("provider: cut",)),
@@ -281,4 +285,6 @@ def test_what_has_no_result_is_no_failure_of_a_model(place: Workplace, tmp_path:
     assert memory == ["memory", "1 à espera de uma pessoa"]
     # What a simulated model did is in no table with rates.
     assert found.keys() == {"O que foi avaliado", "F0, com o provedor simulado", "Sem resultado"}
-    assert "0.40.25 (simulado)" in dict(found["O que foi avaliado"])["Ollama"]
+    evaluated = dict(found["O que foi avaliado"])
+    assert "0.40.25 (simulado)" in evaluated["Ollama"]
+    assert evaluated["Máquinas"].endswith("16 GiB, A card, 8192 MiB, Another, 1 MiB")

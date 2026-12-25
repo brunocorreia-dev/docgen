@@ -493,7 +493,7 @@ def _mode(run: Run) -> str:
 
 
 def _machine(about: Mapping[str, Any]) -> str:
-    video = about.get("video") or "sem GPU detectada"
+    video = ", ".join(about.get("video") or ["sem GPU detectada"])
     memory = about["memoryBytes"] / GIB
     return f"{about['processor']}, {about['cores']} núcleos, {memory:.0f} GiB, {video}"
 
