@@ -22,7 +22,7 @@ from docgen_eval.fake_ollama import FakeModel, FakeOllama
 from docgen_eval.product import Product
 from docgen_eval.simulated import NOTHING, Solver, between
 from docgen_eval.steps import NEW_EVERY_TIME, STANDS_FOR, StepCase
-from docgen_eval.zone import PROGRAMS, WORK, Bind, Machine, ZoneSpec
+from docgen_eval.zone import PROGRAMS, WORK, Bind, Machine, ZoneSpec, copy_for_a_zone
 
 RECORDER = "/recorder"
 RECORDED = "recorded"
@@ -44,6 +44,7 @@ class RecordingStage(Stage):
     def _spec(self, place: Path) -> ZoneSpec:
         spec = super()._spec(place)
         self.area.folder_for(RECORDED, self.conditions.uid)
+        recorder = copy_for_a_zone(Path(__file__).with_name("recorder.py"), place)
         command = [
             *(f"{PROGRAMS}/python3", "-I", f"{RECORDER}/recorder.py"),
             *(f"{RECORDER}/sources", f"{RECORDER}/packages", f"{WORK}/{RECORDED}"),
@@ -53,7 +54,7 @@ class RecordingStage(Stage):
             environment={**spec.environment, "DOCGEN_ENGINE_COMMAND": ",".join(command)},
             binds=(
                 *spec.binds,
-                Bind(Path(__file__).with_name("recorder.py"), f"{RECORDER}/recorder.py"),
+                Bind(recorder, f"{RECORDER}/recorder.py"),
                 Bind(self._engine.sources, f"{RECORDER}/sources"),
                 Bind(self._engine.packages, f"{RECORDER}/packages"),
             ),

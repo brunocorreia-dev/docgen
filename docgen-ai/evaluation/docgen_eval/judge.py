@@ -29,6 +29,7 @@ from docgen_eval.zone import (
     Result,
     Zone,
     ZoneSpec,
+    copy_for_a_zone,
     copy_tree,
 )
 
@@ -115,8 +116,7 @@ class Judge:
                 REPORTERS / REPORTER[case.language],
                 case.folder / CHECKS[case.language],
             ):
-                shutil.copyfile(source, tools / source.name)
-                (tools / source.name).chmod(0o644)
+                copy_for_a_zone(source, tools)
             # The checks do not see what the tests did to the files, nor the other way around.
             for name in ("tests", "checks"):
                 copy_tree(tree, area.folder / name)

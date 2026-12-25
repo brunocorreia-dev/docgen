@@ -145,6 +145,15 @@ def copy_tree(source: Path, target: Path) -> Path:
     return target
 
 
+def copy_for_a_zone(source: Path, folder: Path) -> Path:
+    """A copy of a file of the evaluator, for any user to read. No zone sees a personal folder, and
+    that is where a checkout usually is."""
+    copy = folder / source.name
+    shutil.copyfile(source, copy)
+    copy.chmod(0o644)
+    return copy
+
+
 def homes() -> list[Path]:
     """The personal folders of this machine, which no zone may see."""
     return [

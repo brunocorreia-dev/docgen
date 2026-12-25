@@ -1,5 +1,6 @@
 import json
 import os
+import pwd
 import secrets
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
@@ -82,6 +83,16 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
     for item in items:
         if item.get_closest_marker("zones"):
             item.add_marker(pytest.mark.skip(reason="a zone needs root"))
+
+
+@pytest.fixture(scope="session", autouse=True)
+def personal_checkout() -> Iterator[None]:
+    """The checkout is in the folder of somebody, as in most computers. No zone may need it."""
+    owner = pwd.struct_passwd(("somebody", "x", 1000, 1000, "", str(CHECKOUT), "/bin/sh"))
+    users = [*pwd.getpwall(), owner]
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(pwd, "getpwall", lambda: users)
+        yield
 
 
 def product_prompts() -> dict[str, str]:

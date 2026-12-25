@@ -13,7 +13,7 @@ from docgen_eval.docgen import PRODUCT
 from docgen_eval.execution import Conditions, product_spec
 from docgen_eval.journal import private_folder
 from docgen_eval.relay import Control, Relay, RelaySettings
-from docgen_eval.zone import PROGRAMS, Area, Bind, Zone
+from docgen_eval.zone import PROGRAMS, Area, Bind, Zone, copy_for_a_zone
 
 ENGINE = f"{PRODUCT}/lib/app/engine/docgen-engine"
 SCRIPT = "/ask_engine.py"
@@ -58,8 +58,9 @@ class EngineRoom:
             self.relay = stack.enter_context(
                 Relay(self._settings, socket, self.conditions.ollama, calls)
             )
-            script = Bind(Path(__file__).with_name("ask_engine.py"), SCRIPT)
-            spec = product_spec(self.conditions, area.folder, place / "relay", (script,))
+            script = copy_for_a_zone(Path(__file__).with_name("ask_engine.py"), place)
+            binds = (Bind(script, SCRIPT),)
+            spec = product_spec(self.conditions, area.folder, place / "relay", binds)
             self.zone = stack.enter_context(Zone(spec))
             self._stack = stack.pop_all()
         return self
