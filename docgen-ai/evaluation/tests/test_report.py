@@ -64,9 +64,13 @@ def task(right: bool, seconds: float, **others: Any) -> dict[str, Any]:
         },
         **{"decisions": [], "outside": [], "defects": [], "calls": [CALL]},
         "seconds": {**parts, "attempts": 0, "corrections": 0, "total": seconds},
-        "memory": {"together": 2 * 1024**3, "ollama": 5 * 1024**3},
+        "memory": {part: int(size * 1024**3) for part, size in MEMORY.items()},
         **others,
     }
+
+
+MEMORY = {"java": 1, "engine": 0.5, "command": 0.1, "ollama": 5, "together": 6.5}
+"""In GiB. The parts do not have their most at the same time."""
 
 
 def step(name: str, right: bool) -> dict[str, Any]:
@@ -184,7 +188,7 @@ def test_two_models_are_compared_by_the_cases_that_both_have(
 ) -> None:
     _, compared, note = result["Comparações"]
     # Every one of the 8 cases got worse. With so few cases the test cannot give less than this.
-    assert compared == ["`good:4b` → `weak:3b`", "-92 pontos", "0", "8", "0", "0.01"]
+    assert compared == ["`good:4b` → `weak:3b`", "-92 pontos", "0", "8", "0", "0,01"]
     assert note[0].startswith("Uma diferença que não aparece não prova")
 
 
@@ -227,7 +231,7 @@ def test_the_parameters_have_who_asked_for_them(result: Mapping[str, list[list[s
     _, *rows = result["Parâmetros"]
     found = {tuple(row[:3]): row[3:] for row in rows}
     assert found["`good:4b`", "produto", "Janela de contexto"] == ["8192"] * 3
-    assert found["`good:4b`", "produto", "Temperatura"] == ["—", "—", "temperature 0.7"]
+    assert found["`good:4b`", "produto", "Temperatura"] == ["—", "—", "0,7, do modelo"]
     assert found["`good:4b`", "produto", "Raciocínio"] == ["—", "—", "o padrão do modelo"]
     assert found["`good:4b`", "controlada", "Raciocínio"] == ["—", "desligado", "desligado"]
     assert found["`weak:3b`", "produto", "Raciocínio"] == ["—", "—", "não tem"]
@@ -236,11 +240,14 @@ def test_the_parameters_have_who_asked_for_them(result: Mapping[str, list[list[s
 
 
 def test_a_time_has_its_processor(result: Mapping[str, list[list[str]]]) -> None:
-    _, *rows = result["Tempo e memória por tarefa"]
+    head, *rows = result["Tempo e memória por tarefa"]
     good = next(row for row in rows if row[:2] == ["`good:4b`", "produto"])
-    assert good[2:5] == ["A processor", "24", "10.0 e 10.0 min"]
+    assert good[2:5] == ["A processor", "24", "10,0 e 10,0 min"]
     assert good[5].startswith("geração 97%")
-    assert good[6:] == ["2.0", "5.0"]
+    assert dict(zip(head[6:], good[6:], strict=True)) == {
+        **{"Java (GiB)": "1,0", "Engine (GiB)": "0,5", "Comandos (GiB)": "0,1"},
+        **{"Ollama (GiB)": "5,0", "Conjunto (GiB)": "6,5"},
+    }
 
 
 def test_no_reserved_case_is_named(

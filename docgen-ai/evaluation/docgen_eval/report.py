@@ -40,6 +40,10 @@ PARTS = {
     **{"load": "carga", "prompt": "leitura", "output": "geração", "commands": "comandos"},
     **{"attempts": "tentativas extras", "corrections": "correções", "docgen": "DocGen"},
 }
+MEMORY = {
+    **{"java": "Java", "engine": "Engine", "command": "Comandos", "ollama": "Ollama"},
+    "together": "Conjunto",
+}
 
 type Row = Sequence[object]
 
@@ -205,7 +209,7 @@ class Report:
                 rows.append((phase, NOTHING, NOTHING, NOTHING))
                 continue
             done = f"{len(plan.ends(keys))} de {len(keys)}"
-            hours = f"{plan.hours(phase):.1f} de {plan.limit(phase):.1f}"
+            hours = f"{_decimal(plan.hours(phase))} de {_decimal(plan.limit(phase))}"
             rows.append((phase, done, len(plan.pending(phase)), hours))
         text = ["## Fases", _table(("Fase", "Com resultado", "Por rodar", "Horas"), rows)]
         out = {model: plan.eliminated(model) for model in self._models(plan)}
@@ -273,7 +277,7 @@ class Report:
                     f"`{one}` → `{other}`",
                     f"{float(gained) * 100:+.0f} pontos",
                     *(signs[sign] for sign in (1, -1, 0)),
-                    f"{float(sign_flip(changes.values())):.2f}",
+                    _decimal(float(sign_flip(changes.values())), 2),
                 )
             )
         if not rows:
@@ -412,19 +416,18 @@ class Report:
                 f"{PARTS[name]} {_percent(value / sum(totals))}"
                 for name, value in shares.most_common(3)
             )
-            peak = max(run.end["memory"]["together"] or 0 for run in runs)
-            ollama = max(run.end["memory"]["ollama"] or 0 for run in runs)
+            peaks = [max(run.end["memory"][part] or 0 for run in runs) for part in MEMORY]
             rows.append(
                 (
                     *(f"`{model}`", mode, where, len(runs), _summary_of(totals), most),
-                    *(f"{peak / GIB:.1f}", f"{ollama / GIB:.1f}"),
+                    *(_decimal(peak / GIB) for peak in peaks),
                 )
             )
         if not rows:
             return ""
         head = (
             *("Modelo", "Linha", "Processador", "Execuções", "Mediana e pior", "Onde foi o tempo"),
-            *("DocGen (GiB)", "Ollama (GiB)"),
+            *(f"{part} (GiB)" for part in MEMORY.values()),
         )
         return f"## Tempo e memória por tarefa\n\n{_table(head, rows)}"
 
@@ -484,6 +487,10 @@ def _listed(values: Iterable[str]) -> str:
     return ", ".join(sorted(set(values)))
 
 
+def _decimal(value: float, places: int = 1) -> str:
+    return f"{value:.{places}f}".replace(".", ",")
+
+
 def _percent(value: float | Fraction | None) -> str:
     return NOTHING if value is None else f"{float(value) * 100:.0f}%"
 
@@ -505,7 +512,7 @@ def _of_case(ends: Sequence[Mapping[str, Any]] | None) -> str:
 def _summary_of(seconds: Sequence[float]) -> str:
     found = middle_and_worst(seconds)
     listed = found or sorted(seconds)
-    text = " e ".join(f"{value / 60:.1f}" for value in listed)
+    text = " e ".join(_decimal(value / 60) for value in listed)
     return f"{text} min" if found else f"{text} min, sem resumo"
 
 
@@ -577,7 +584,7 @@ def _in_force(run: Run, call: Mapping[str, Any]) -> Iterable[Row]:
     options = call.get("options") or {}
     name, line = f"`{run.model}`", _mode(run)
     brought = [p for p in model["parameters"] if p.partition(" ")[0] != "stop"]
-    temperature = next((p for p in brought if p.startswith("temperature ")), None)
+    temperature = next((p.split()[1] for p in brought if p.startswith("temperature ")), None)
     controlled = inference["controlled"]
     reasons = "thinking" in model["capabilities"]
     yield (
@@ -588,7 +595,11 @@ def _in_force(run: Run, call: Mapping[str, Any]) -> Iterable[Row]:
     yield name, line, "Limite de saída, na 1ª chamada", NOTHING, sent, sent
     yield (
         *(name, line, "Temperatura", NOTHING, "0" if controlled else NOTHING),
-        "0" if controlled else temperature or "padrão do Ollama",
+        "0"
+        if controlled
+        else f"{temperature.replace('.', ',')}, do modelo"
+        if temperature
+        else "o padrão do Ollama",
     )
     yield (
         *(name, line, "Raciocínio", NOTHING),
