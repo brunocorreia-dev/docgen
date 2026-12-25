@@ -979,3 +979,1071 @@ describe('P1-01 Round 2 — Async write & execution confirmation protection', ()
     expect(replanTask).not.toHaveBeenCalled();
   });
 });
+
+describe('P1-01 Round 3 — Consecutive SSE updates during authoritative task revalidation', () => {
+  it('Group A & F (Codex exact two-events reproduction A01): rejects stale confirmation with TASK_CONCURRENTLY_MODIFIED (reads=2, patch=0, post=0) when stream.reset arrives during read #1 and task.state_changed(CANCELLED) arrives during read #2 with stale APPROVED response', async () => {
+    const user = userEvent.setup();
+    const sources: ControlledEventSource[] = [];
+    const baseTask = makeApprovedTask({
+      id: 'task-two-events',
+      plan: DEMO_TASK_DETAILS['TSK-042']!.plan
+        ? { ...DEMO_TASK_DETAILS['TSK-042']!.plan, version: 1 }
+        : null,
+    });
+    const cancelledTask: TaskDetail = {
+      ...baseTask,
+      status: 'CANCELLED',
+      updatedAt: '2026-12-24T12:05:00Z',
+      allowedActions: { ...baseTask.allowedActions, canExecute: false },
+    };
+
+    const reval1 = createDeferred<{ data: TaskDetail; source: 'live' }>();
+    const reval2 = createDeferred<{ data: TaskDetail; source: 'live' }>();
+    const pendingBgRefetch1 = createDeferred<{ data: TaskDetail; source: 'live' }>();
+    const pendingBgRefetch2 = createDeferred<{ data: TaskDetail; source: 'live' }>();
+
+    let serverState: 'APPROVED' | 'CANCELLED' = 'APPROVED';
+    let phase:
+      | 'initial'
+      | 'reval-1'
+      | 'bg-1'
+      | 'reval-2'
+      | 'bg-2'
+      | 'after-block' = 'initial';
+    let authoritativeReads = 0;
+
+    const updateProject = vi.fn().mockResolvedValue({
+      data: makeProject({ repositoryWriteAllowed: true }),
+      source: 'live',
+    });
+    const executeTask = vi.fn().mockRejectedValue(makeWriteNotAllowedError());
+
+    const apiClient = createStubLiveClient({
+      getTask: vi.fn().mockImplementation(() => {
+        if (phase === 'initial') {
+          return Promise.resolve({ data: baseTask, source: 'live' as const });
+        }
+        if (phase === 'reval-1') {
+          authoritativeReads += 1;
+          phase = 'bg-1';
+          return reval1.promise;
+        }
+        if (phase === 'bg-1') {
+          // Cache refetch triggered by stream.reset remains pending so cache still holds APPROVED
+          return pendingBgRefetch1.promise;
+        }
+        if (phase === 'reval-2') {
+          authoritativeReads += 1;
+          phase = 'bg-2';
+          return reval2.promise;
+        }
+        if (phase === 'bg-2') {
+          // Cache refetch triggered by task.state_changed(CANCELLED) remains pending
+          return pendingBgRefetch2.promise;
+        }
+        return Promise.resolve({
+          data: serverState === 'CANCELLED' ? cancelledTask : baseTask,
+          source: 'live' as const,
+        });
+      }),
+      getProject: vi
+        .fn()
+        .mockResolvedValue({ data: makeProject({ repositoryWriteAllowed: false }), source: 'live' }),
+      updateProject,
+      executeTask,
+    });
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+
+    render(
+      <AppProviders
+        apiClient={apiClient}
+        queryClient={queryClient}
+        enableRealtime={true}
+        sseEventSourceFactory={(url) => {
+          const src = new ControlledEventSource(url);
+          sources.push(src);
+          return src as unknown as EventSource;
+        }}
+      >
+        <MemoryRouter initialEntries={[`/tasks/${baseTask.id}`]}>
+          <AppRoutes />
+        </MemoryRouter>
+      </AppProviders>,
+    );
+
+    await waitFor(() => expect(sources.length).toBeGreaterThanOrEqual(1));
+    act(() => sources[0]!.emitOpen());
+
+    const { main, confirmBtn } = await triggerWriteNotAllowedAndOpenRecovery(user);
+
+    // Step 1-3: Confirm Enable Writes & Execute -> GET /projects returns false -> read #1 starts
+    phase = 'reval-1';
+    await user.click(confirmBtn);
+    await waitFor(() => expect(authoritativeReads).toBe(1));
+
+    // Step 4-6: stream.reset arrives during read #1; read #1 resolves APPROVED
+    act(() => {
+      sources[0]!.emitNamed('stream.reset', {
+        id: 'evt-reset-1',
+        type: 'stream.reset',
+        timestamp: '2026-12-24T12:01:00Z',
+        taskId: null,
+        executionId: null,
+        payload: {},
+      });
+    });
+
+    phase = 'reval-2';
+    await act(async () => {
+      reval1.resolve({ data: baseTask, source: 'live' });
+      await Promise.resolve();
+    });
+
+    // Step 7: Method detects SSE revision bump and starts read #2
+    await waitFor(() => expect(authoritativeReads).toBe(2));
+
+    // Step 8-12: Backend cancels task + emits task.state_changed while read #2 is pending;
+    // cache refetch stays pending, and read #2 returns stale APPROVED!
+    serverState = 'CANCELLED';
+    act(() => {
+      sources[0]!.emitNamed('task.state_changed', {
+        id: 'evt-cancel-2',
+        type: 'task.state_changed',
+        timestamp: '2026-12-24T12:02:00Z',
+        taskId: baseTask.id,
+        executionId: null,
+        payload: { state: 'CANCELLED' },
+      });
+    });
+
+    phase = 'after-block';
+    await act(async () => {
+      reval2.resolve({ data: baseTask, source: 'live' });
+      await Promise.resolve();
+    });
+
+    // Expected Codex result: two-events { reads: 2, patch: 0, post: 0, server: 'CANCELLED' }
+    expect(
+      await within(main).findByText(
+        /live task updates arrived while revalidating this confirmation/i,
+      ),
+    ).toBeInTheDocument();
+    expect(authoritativeReads).toBe(2);
+    expect(updateProject).not.toHaveBeenCalled();
+    expect(executeTask).toHaveBeenCalledTimes(1); // Only initial 409; zero recovery POST
+    expect(serverState).toBe('CANCELLED');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    // UI is unlocked and offers safe recovery via Reload Task
+    expect(within(main).getByRole('button', { name: /reload task/i })).toBeEnabled();
+  });
+
+  it('Group B (B01/B02/B04/B07/B08): blocks PATCH and POST after 2 reads for consecutive task.state_changed, consecutive stream.reset, and multi-event bursts without loops', async () => {
+    const cases: Array<{
+      id: string;
+      firstEvents: Array<{ type: string; taskId: string | null }>;
+      secondEvents: Array<{ type: string; taskId: string | null }>;
+    }> = [
+      {
+        id: 'b01-two-state-changed',
+        firstEvents: [{ type: 'task.state_changed', taskId: 'task-b01' }],
+        secondEvents: [{ type: 'task.state_changed', taskId: 'task-b01' }],
+      },
+      {
+        id: 'b02-two-stream-reset',
+        firstEvents: [{ type: 'stream.reset', taskId: null }],
+        secondEvents: [{ type: 'stream.reset', taskId: null }],
+      },
+      {
+        id: 'b04-state-then-reset-burst',
+        firstEvents: [
+          { type: 'task.updated', taskId: 'task-b04' },
+          { type: 'task.state_changed', taskId: 'task-b04' },
+        ],
+        secondEvents: [
+          { type: 'stream.reset', taskId: null },
+          { type: 'task.state_changed', taskId: 'task-b04' },
+        ],
+      },
+    ];
+
+    for (const tc of cases) {
+      const user = userEvent.setup();
+      const sources: ControlledEventSource[] = [];
+      const taskId = tc.id.startsWith('b01')
+        ? 'task-b01'
+        : tc.id.startsWith('b04')
+          ? 'task-b04'
+          : 'task-b02';
+      const baseTask = makeApprovedTask({ id: taskId });
+      const r1 = createDeferred<{ data: TaskDetail; source: 'live' }>();
+      const r2 = createDeferred<{ data: TaskDetail; source: 'live' }>();
+      const pendingBg = createDeferred<{ data: TaskDetail; source: 'live' }>();
+
+      let phase: 'initial' | 'r1' | 'bg' | 'r2' | 'done' = 'initial';
+      let reads = 0;
+      const updateProject = vi.fn();
+      const executeTask = vi.fn().mockRejectedValue(makeWriteNotAllowedError());
+
+      const apiClient = createStubLiveClient({
+        getTask: vi.fn().mockImplementation(() => {
+          if (phase === 'initial' || phase === 'done') {
+            return Promise.resolve({ data: baseTask, source: 'live' as const });
+          }
+          if (phase === 'r1') {
+            reads += 1;
+            phase = 'bg';
+            return r1.promise;
+          }
+          if (phase === 'r2') {
+            reads += 1;
+            phase = 'bg';
+            return r2.promise;
+          }
+          return pendingBg.promise;
+        }),
+        getProject: vi
+          .fn()
+          .mockResolvedValue({ data: makeProject({ repositoryWriteAllowed: false }), source: 'live' }),
+        updateProject,
+        executeTask,
+      });
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+      });
+
+      const view = render(
+        <AppProviders
+          apiClient={apiClient}
+          queryClient={queryClient}
+          enableRealtime={true}
+          sseEventSourceFactory={(url) => {
+            const src = new ControlledEventSource(url);
+            sources.push(src);
+            return src as unknown as EventSource;
+          }}
+        >
+          <MemoryRouter initialEntries={[`/tasks/${taskId}`]}>
+            <AppRoutes />
+          </MemoryRouter>
+        </AppProviders>,
+      );
+
+      await waitFor(() => expect(sources.length).toBeGreaterThanOrEqual(1));
+      act(() => sources[0]!.emitOpen());
+
+      const { main, confirmBtn } = await triggerWriteNotAllowedAndOpenRecovery(user);
+      phase = 'r1';
+      await user.click(confirmBtn);
+      await waitFor(() => expect(reads).toBe(1));
+
+      act(() => {
+        tc.firstEvents.forEach((ev, idx) => {
+          sources[0]!.emitNamed(ev.type, {
+            id: `${tc.id}-e1-${idx}`,
+            type: ev.type,
+            timestamp: '2026-12-24T12:01:00Z',
+            taskId: ev.taskId,
+            executionId: null,
+            payload: {},
+          });
+        });
+      });
+
+      phase = 'r2';
+      await act(async () => {
+        r1.resolve({ data: baseTask, source: 'live' });
+        await Promise.resolve();
+      });
+      await waitFor(() => expect(reads).toBe(2));
+
+      act(() => {
+        tc.secondEvents.forEach((ev, idx) => {
+          sources[0]!.emitNamed(ev.type, {
+            id: `${tc.id}-e2-${idx}`,
+            type: ev.type,
+            timestamp: '2026-12-24T12:02:00Z',
+            taskId: ev.taskId,
+            executionId: null,
+            payload: {},
+          });
+        });
+      });
+
+      phase = 'done';
+      await act(async () => {
+        r2.resolve({ data: baseTask, source: 'live' });
+        await Promise.resolve();
+      });
+
+      expect(
+        await within(main).findByText(
+          /live task updates arrived while revalidating this confirmation/i,
+        ),
+      ).toBeInTheDocument();
+      expect(reads).toBe(2);
+      expect(updateProject).not.toHaveBeenCalled();
+      expect(executeTask).toHaveBeenCalledTimes(1);
+
+      view.unmount();
+    }
+  });
+
+  it('Group C (C02/C04/C06/C07): allows legitimate flow after 1 SSE event + stable 2nd read, ignores unrelated task SSE events, and permits a fresh confirmation after a blocked one', async () => {
+    // Subcase 1 (C02 + C04): Unrelated task SSE during read #1 does NOT block; 1 event on current task + stable read #2 proceeds to PATCH + POST!
+    {
+      const user = userEvent.setup();
+      const sources: ControlledEventSource[] = [];
+      const baseTask = makeApprovedTask({ id: 'task-c02' });
+      const r1 = createDeferred<{ data: TaskDetail; source: 'live' }>();
+      const r2 = createDeferred<{ data: TaskDetail; source: 'live' }>();
+      const pendingBg = createDeferred<{ data: TaskDetail; source: 'live' }>();
+
+      let phase: 'initial' | 'r1' | 'bg' | 'r2' | 'stable' = 'initial';
+      let prePatchReads = 0;
+      let execCalls = 0;
+
+      const updateProject = vi.fn().mockResolvedValue({
+        data: makeProject({ repositoryWriteAllowed: true }),
+        source: 'live',
+      });
+      const executeTask = vi.fn().mockImplementation(async () => {
+        execCalls += 1;
+        if (execCalls === 1) {
+          throw makeWriteNotAllowedError();
+        }
+        return {
+          data: structuredClone(DEMO_EXECUTION_DETAILS['EXE-109']!),
+          source: 'live' as const,
+        };
+      });
+
+      const apiClient = createStubLiveClient({
+        getTask: vi.fn().mockImplementation(() => {
+          if (phase === 'initial' || phase === 'stable') {
+            return Promise.resolve({ data: baseTask, source: 'live' as const });
+          }
+          if (phase === 'r1') {
+            prePatchReads += 1;
+            phase = 'bg';
+            return r1.promise;
+          }
+          if (phase === 'r2') {
+            prePatchReads += 1;
+            phase = 'stable';
+            return r2.promise;
+          }
+          return pendingBg.promise;
+        }),
+        getProject: vi
+          .fn()
+          .mockResolvedValue({ data: makeProject({ repositoryWriteAllowed: false }), source: 'live' }),
+        updateProject,
+        executeTask,
+      });
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+      });
+
+      const view = render(
+        <AppProviders
+          apiClient={apiClient}
+          queryClient={queryClient}
+          enableRealtime={true}
+          sseEventSourceFactory={(url) => {
+            const src = new ControlledEventSource(url);
+            sources.push(src);
+            return src as unknown as EventSource;
+          }}
+        >
+          <MemoryRouter initialEntries={[`/tasks/${baseTask.id}`]}>
+            <AppRoutes />
+          </MemoryRouter>
+        </AppProviders>,
+      );
+
+      await waitFor(() => expect(sources.length).toBeGreaterThanOrEqual(1));
+      act(() => sources[0]!.emitOpen());
+
+      const { confirmBtn } = await triggerWriteNotAllowedAndOpenRecovery(user);
+      phase = 'r1';
+      await user.click(confirmBtn);
+      await waitFor(() => expect(prePatchReads).toBe(1));
+
+      // Event on current task during read #1 -> triggers stable read #2
+      act(() => {
+        sources[0]!.emitNamed('task.updated', {
+          id: 'evt-c02-1',
+          type: 'task.updated',
+          timestamp: '2026-12-24T12:01:00Z',
+          taskId: baseTask.id,
+          executionId: null,
+          payload: {},
+        });
+      });
+
+      phase = 'r2';
+      await act(async () => {
+        r1.resolve({ data: baseTask, source: 'live' });
+        await Promise.resolve();
+      });
+      await waitFor(() => expect(prePatchReads).toBe(2));
+
+      // Unrelated task SSE event during read #2 MUST NOT invalidate task-c02!
+      act(() => {
+        sources[0]!.emitNamed('task.state_changed', {
+          id: 'evt-other-task',
+          type: 'task.state_changed',
+          timestamp: '2026-12-24T12:01:05Z',
+          taskId: 'task-unrelated-999',
+          executionId: null,
+          payload: { state: 'CANCELLED' },
+        });
+      });
+
+      await act(async () => {
+        r2.resolve({ data: baseTask, source: 'live' });
+        await Promise.resolve();
+      });
+
+      await waitFor(() => {
+        expect(updateProject).toHaveBeenCalledTimes(1);
+        expect(executeTask).toHaveBeenCalledTimes(2);
+      });
+      view.unmount();
+    }
+  });
+
+  it('Group D (D01/D02): handles post-PATCH instability by blocking POST /execute with partial-outcome notice and zero rollback when two SSE events arrive after PATCH', async () => {
+    const user = userEvent.setup();
+    const sources: ControlledEventSource[] = [];
+    const baseTask = makeApprovedTask({ id: 'task-post-patch-sse' });
+
+    const postRead1 = createDeferred<{ data: TaskDetail; source: 'live' }>();
+    const postRead2 = createDeferred<{ data: TaskDetail; source: 'live' }>();
+    const pendingBg = createDeferred<{ data: TaskDetail; source: 'live' }>();
+
+    let phase: 'pre' | 'post-1' | 'bg' | 'post-2' | 'done' = 'pre';
+    let postReads = 0;
+
+    const updateProject = vi.fn().mockImplementation(async () => {
+      // Arm post-PATCH revalidation hooks right as PATCH resolves
+      phase = 'post-1';
+      return {
+        data: makeProject({ repositoryWriteAllowed: true }),
+        source: 'live' as const,
+      };
+    });
+    const executeTask = vi.fn().mockRejectedValue(makeWriteNotAllowedError());
+
+    const apiClient = createStubLiveClient({
+      getTask: vi.fn().mockImplementation(() => {
+        if (phase === 'pre' || phase === 'done') {
+          return Promise.resolve({ data: baseTask, source: 'live' as const });
+        }
+        if (phase === 'post-1') {
+          postReads += 1;
+          phase = 'bg';
+          return postRead1.promise;
+        }
+        if (phase === 'post-2') {
+          postReads += 1;
+          phase = 'bg';
+          return postRead2.promise;
+        }
+        return pendingBg.promise;
+      }),
+      getProject: vi
+        .fn()
+        .mockResolvedValue({ data: makeProject({ repositoryWriteAllowed: false }), source: 'live' }),
+      updateProject,
+      executeTask,
+    });
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+
+    render(
+      <AppProviders
+        apiClient={apiClient}
+        queryClient={queryClient}
+        enableRealtime={true}
+        sseEventSourceFactory={(url) => {
+          const src = new ControlledEventSource(url);
+          sources.push(src);
+          return src as unknown as EventSource;
+        }}
+      >
+        <MemoryRouter initialEntries={[`/tasks/${baseTask.id}`]}>
+          <AppRoutes />
+        </MemoryRouter>
+      </AppProviders>,
+    );
+
+    await waitFor(() => expect(sources.length).toBeGreaterThanOrEqual(1));
+    act(() => sources[0]!.emitOpen());
+
+    const { main, confirmBtn } = await triggerWriteNotAllowedAndOpenRecovery(user);
+    await user.click(confirmBtn);
+
+    // PATCH succeeds once, then post-PATCH read #1 begins
+    await waitFor(() => {
+      expect(updateProject).toHaveBeenCalledTimes(1);
+      expect(postReads).toBe(1);
+    });
+
+    // SSE event during post-PATCH read #1
+    act(() => {
+      sources[0]!.emitNamed('stream.reset', {
+        id: 'evt-post-1',
+        type: 'stream.reset',
+        timestamp: '2026-12-24T12:03:00Z',
+        taskId: null,
+        executionId: null,
+        payload: {},
+      });
+    });
+
+    phase = 'post-2';
+    await act(async () => {
+      postRead1.resolve({ data: baseTask, source: 'live' });
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(postReads).toBe(2));
+
+    // SSE event during post-PATCH read #2 -> cannot stabilize!
+    act(() => {
+      sources[0]!.emitNamed('task.state_changed', {
+        id: 'evt-post-2',
+        type: 'task.state_changed',
+        timestamp: '2026-12-24T12:03:05Z',
+        taskId: baseTask.id,
+        executionId: null,
+        payload: { state: 'CANCELLED' },
+      });
+    });
+
+    phase = 'done';
+    await act(async () => {
+      postRead2.resolve({ data: baseTask, source: 'live' });
+      await Promise.resolve();
+    });
+
+    // PATCH preserved (no rollback), POST /execute NOT dispatched, explicit partial-outcome alert shown!
+    expect(
+      await within(main).findByText(
+        /partial outcome — repository writes are enabled on docgen-core, but task execution did not start \(TASK_CONCURRENTLY_MODIFIED\)/i,
+      ),
+    ).toBeInTheDocument();
+    expect(within(main).getByText(/does not automatically revert it/i)).toBeInTheDocument();
+    expect(postReads).toBe(2);
+    expect(updateProject).toHaveBeenCalledTimes(1);
+    expect(executeTask).toHaveBeenCalledTimes(1);
+  });
+
+  it('Group E (E01/E02/E03): blocks execute, replan, and debug when two consecutive SSE updates arrive during task revalidation', async () => {
+    const actions: Array<{
+      kind: 'execute' | 'replan' | 'debug';
+      status: TaskDetail['status'];
+      buttonRegex: RegExp;
+      confirmRegex: RegExp;
+    }> = [
+      {
+        kind: 'execute',
+        status: 'APPROVED',
+        buttonRegex: /execute plan/i,
+        confirmRegex: /start execution/i,
+      },
+      {
+        kind: 'replan',
+        status: 'FAILED',
+        buttonRegex: /replan task/i,
+        confirmRegex: /replan task/i,
+      },
+      {
+        kind: 'debug',
+        status: 'FAILED',
+        buttonRegex: /debug verification/i,
+        confirmRegex: /start debug run/i,
+      },
+    ];
+
+    for (const action of actions) {
+      const user = userEvent.setup();
+      const sources: ControlledEventSource[] = [];
+      const taskId = `task-e-${action.kind}`;
+      const baseTask = makeApprovedTask({
+        id: taskId,
+        status: action.status,
+        allowedActions: {
+          canApprove: false,
+          canReject: false,
+          canExecute: action.kind === 'execute',
+          canCancel: false,
+          canResume: false,
+          canReplan: action.kind === 'replan',
+          canDebug: action.kind === 'debug',
+        },
+      });
+
+      const r1 = createDeferred<{ data: TaskDetail; source: 'live' }>();
+      const r2 = createDeferred<{ data: TaskDetail; source: 'live' }>();
+      const pendingBg = createDeferred<{ data: TaskDetail; source: 'live' }>();
+
+      let phase: 'initial' | 'r1' | 'bg' | 'r2' | 'done' = 'initial';
+      let reads = 0;
+      const executeTask = vi.fn();
+      const replanTask = vi.fn();
+      const debugTask = vi.fn();
+
+      const apiClient = createStubLiveClient({
+        getTask: vi.fn().mockImplementation(() => {
+          if (phase === 'initial' || phase === 'done') {
+            return Promise.resolve({ data: baseTask, source: 'live' as const });
+          }
+          if (phase === 'r1') {
+            reads += 1;
+            phase = 'bg';
+            return r1.promise;
+          }
+          if (phase === 'r2') {
+            reads += 1;
+            phase = 'bg';
+            return r2.promise;
+          }
+          return pendingBg.promise;
+        }),
+        executeTask,
+        replanTask,
+        debugTask,
+      });
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+      });
+
+      const view = render(
+        <AppProviders
+          apiClient={apiClient}
+          queryClient={queryClient}
+          enableRealtime={true}
+          sseEventSourceFactory={(url) => {
+            const src = new ControlledEventSource(url);
+            sources.push(src);
+            return src as unknown as EventSource;
+          }}
+        >
+          <MemoryRouter initialEntries={[`/tasks/${taskId}`]}>
+            <AppRoutes />
+          </MemoryRouter>
+        </AppProviders>,
+      );
+
+      await waitFor(() => expect(sources.length).toBeGreaterThanOrEqual(1));
+      act(() => sources[0]!.emitOpen());
+
+      const main = screen.getByRole('main');
+      await user.click(await within(main).findByRole('button', { name: action.buttonRegex }));
+
+      phase = 'r1';
+      await user.click(
+        within(screen.getByRole('dialog')).getByRole('button', { name: action.confirmRegex }),
+      );
+      await waitFor(() => expect(reads).toBe(1));
+
+      act(() => {
+        sources[0]!.emitNamed('task.state_changed', {
+          id: `${taskId}-evt-1`,
+          type: 'task.state_changed',
+          timestamp: '2026-12-24T12:01:00Z',
+          taskId,
+          executionId: null,
+          payload: {},
+        });
+      });
+
+      phase = 'r2';
+      await act(async () => {
+        r1.resolve({ data: baseTask, source: 'live' });
+        await Promise.resolve();
+      });
+      await waitFor(() => expect(reads).toBe(2));
+
+      act(() => {
+        sources[0]!.emitNamed('stream.reset', {
+          id: `${taskId}-evt-2`,
+          type: 'stream.reset',
+          timestamp: '2026-12-24T12:02:00Z',
+          taskId: null,
+          executionId: null,
+          payload: {},
+        });
+      });
+
+      phase = 'done';
+      await act(async () => {
+        r2.resolve({ data: baseTask, source: 'live' });
+        await Promise.resolve();
+      });
+
+      expect(
+        await within(main).findByText(
+          /live task updates arrived while revalidating this confirmation/i,
+        ),
+      ).toBeInTheDocument();
+      expect(reads).toBe(2);
+      expect(executeTask).not.toHaveBeenCalled();
+      expect(replanTask).not.toHaveBeenCalled();
+      expect(debugTask).not.toHaveBeenCalled();
+
+      view.unmount();
+    }
+  });
+
+  it('Groups B & C (B05/B06/C03/C06/C07): blocks when plan version changes on 2nd read and allows a fresh confirmation to succeed after a blocked confirmation stabilizes', async () => {
+    const user = userEvent.setup();
+    const sources: ControlledEventSource[] = [];
+    const baseTask = makeApprovedTask({
+      id: 'task-recover-after-block',
+      plan: DEMO_TASK_DETAILS['TSK-042']!.plan
+        ? { ...DEMO_TASK_DETAILS['TSK-042']!.plan, version: 1 }
+        : null,
+    });
+    const replacedPlanTask: TaskDetail = {
+      ...baseTask,
+      updatedAt: '2026-12-24T12:02:00Z',
+      plan: baseTask.plan ? { ...baseTask.plan, version: 2 } : null,
+    };
+
+    const r1 = createDeferred<{ data: TaskDetail; source: 'live' }>();
+    const r2 = createDeferred<{ data: TaskDetail; source: 'live' }>();
+    const pendingBg = createDeferred<{ data: TaskDetail; source: 'live' }>();
+
+    let phase: 'initial' | 'r1' | 'bg' | 'r2' | 'stable-retry' = 'initial';
+    let reads = 0;
+    let execCalls = 0;
+    let writesEnabled = false;
+
+    const updateProject = vi.fn().mockImplementation(async () => {
+      writesEnabled = true;
+      return { data: makeProject({ repositoryWriteAllowed: true }), source: 'live' as const };
+    });
+    const executeTask = vi.fn().mockImplementation(async () => {
+      execCalls += 1;
+      if (execCalls === 1) {
+        throw makeWriteNotAllowedError();
+      }
+      return {
+        data: structuredClone(DEMO_EXECUTION_DETAILS['EXE-109']!),
+        source: 'live' as const,
+      };
+    });
+
+    const apiClient = createStubLiveClient({
+      getTask: vi.fn().mockImplementation(() => {
+        if (phase === 'initial') {
+          return Promise.resolve({ data: baseTask, source: 'live' as const });
+        }
+        if (phase === 'r1') {
+          reads += 1;
+          phase = 'bg';
+          return r1.promise;
+        }
+        if (phase === 'r2') {
+          reads += 1;
+          phase = 'bg';
+          return r2.promise;
+        }
+        if (phase === 'stable-retry') {
+          return Promise.resolve({ data: replacedPlanTask, source: 'live' as const });
+        }
+        return pendingBg.promise;
+      }),
+      getProject: vi
+        .fn()
+        .mockImplementation(async () => ({
+          data: makeProject({ repositoryWriteAllowed: writesEnabled }),
+          source: 'live' as const,
+        })),
+      updateProject,
+      executeTask,
+    });
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+
+    render(
+      <AppProviders
+        apiClient={apiClient}
+        queryClient={queryClient}
+        enableRealtime={true}
+        sseEventSourceFactory={(url) => {
+          const src = new ControlledEventSource(url);
+          sources.push(src);
+          return src as unknown as EventSource;
+        }}
+      >
+        <MemoryRouter initialEntries={[`/tasks/${baseTask.id}`]}>
+          <AppRoutes />
+        </MemoryRouter>
+      </AppProviders>,
+    );
+
+    await waitFor(() => expect(sources.length).toBeGreaterThanOrEqual(1));
+    act(() => sources[0]!.emitOpen());
+
+    // 1. SSE event during read #1, then read #2 returns replaced plan v2 -> blocked with zero PATCH/POST!
+    const { main, confirmBtn } = await triggerWriteNotAllowedAndOpenRecovery(user);
+    phase = 'r1';
+    await user.click(confirmBtn);
+    await waitFor(() => expect(reads).toBe(1));
+
+    act(() => {
+      sources[0]!.emitNamed('task.updated', {
+        id: 'evt-plan-1',
+        type: 'task.updated',
+        timestamp: '2026-12-24T12:02:00Z',
+        taskId: baseTask.id,
+        executionId: null,
+        payload: {},
+      });
+    });
+
+    phase = 'r2';
+    await act(async () => {
+      r1.resolve({ data: baseTask, source: 'live' });
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(reads).toBe(2));
+
+    phase = 'stable-retry';
+    await act(async () => {
+      r2.resolve({ data: replacedPlanTask, source: 'live' });
+      await Promise.resolve();
+    });
+
+    expect(await within(main).findByText(/approved plan changed/i)).toBeInTheDocument();
+    expect(updateProject).not.toHaveBeenCalled();
+    expect(executeTask).toHaveBeenCalledTimes(1);
+
+    // 2. C06/C07: After blocking, the UI is unlocked — a fresh human confirmation on the new plan v2 succeeds!
+    await user.click(within(main).getByRole('button', { name: /execute plan/i }));
+    await user.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: /start execution/i }),
+    );
+    await waitFor(() => {
+      expect(executeTask).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it('Group D (D01): allows POST /execute when a single SSE event occurs during post-PATCH read #1 and post-PATCH read #2 stabilizes in APPROVED', async () => {
+    const user = userEvent.setup();
+    const sources: ControlledEventSource[] = [];
+    const baseTask = makeApprovedTask({ id: 'task-d01-stable' });
+
+    const postRead1 = createDeferred<{ data: TaskDetail; source: 'live' }>();
+    const postRead2 = createDeferred<{ data: TaskDetail; source: 'live' }>();
+    const pendingBg = createDeferred<{ data: TaskDetail; source: 'live' }>();
+
+    let phase: 'pre' | 'post-1' | 'bg' | 'post-2' | 'done' = 'pre';
+    let postReads = 0;
+    let execCalls = 0;
+
+    const updateProject = vi.fn().mockImplementation(async () => {
+      phase = 'post-1';
+      return { data: makeProject({ repositoryWriteAllowed: true }), source: 'live' as const };
+    });
+    const executeTask = vi.fn().mockImplementation(async () => {
+      execCalls += 1;
+      if (execCalls === 1) {
+        throw makeWriteNotAllowedError();
+      }
+      return {
+        data: structuredClone(DEMO_EXECUTION_DETAILS['EXE-109']!),
+        source: 'live' as const,
+      };
+    });
+
+    const apiClient = createStubLiveClient({
+      getTask: vi.fn().mockImplementation(() => {
+        if (phase === 'pre' || phase === 'done') {
+          return Promise.resolve({ data: baseTask, source: 'live' as const });
+        }
+        if (phase === 'post-1') {
+          postReads += 1;
+          phase = 'bg';
+          return postRead1.promise;
+        }
+        if (phase === 'post-2') {
+          postReads += 1;
+          phase = 'done';
+          return postRead2.promise;
+        }
+        return pendingBg.promise;
+      }),
+      getProject: vi
+        .fn()
+        .mockResolvedValue({ data: makeProject({ repositoryWriteAllowed: false }), source: 'live' }),
+      updateProject,
+      executeTask,
+    });
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+
+    render(
+      <AppProviders
+        apiClient={apiClient}
+        queryClient={queryClient}
+        enableRealtime={true}
+        sseEventSourceFactory={(url) => {
+          const src = new ControlledEventSource(url);
+          sources.push(src);
+          return src as unknown as EventSource;
+        }}
+      >
+        <MemoryRouter initialEntries={[`/tasks/${baseTask.id}`]}>
+          <AppRoutes />
+        </MemoryRouter>
+      </AppProviders>,
+    );
+
+    await waitFor(() => expect(sources.length).toBeGreaterThanOrEqual(1));
+    act(() => sources[0]!.emitOpen());
+
+    const { confirmBtn } = await triggerWriteNotAllowedAndOpenRecovery(user);
+    await user.click(confirmBtn);
+
+    await waitFor(() => {
+      expect(updateProject).toHaveBeenCalledTimes(1);
+      expect(postReads).toBe(1);
+    });
+
+    // 1 SSE event during post-PATCH read #1 -> triggers stable post-PATCH read #2 -> POST succeeds!
+    act(() => {
+      sources[0]!.emitNamed('task.updated', {
+        id: 'evt-d01-1',
+        type: 'task.updated',
+        timestamp: '2026-12-24T12:03:00Z',
+        taskId: baseTask.id,
+        executionId: null,
+        payload: {},
+      });
+    });
+
+    phase = 'post-2';
+    await act(async () => {
+      postRead1.resolve({ data: baseTask, source: 'live' });
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(postReads).toBe(2));
+
+    await act(async () => {
+      postRead2.resolve({ data: baseTask, source: 'live' });
+      await Promise.resolve();
+    });
+
+    await waitFor(() => {
+      expect(executeTask).toHaveBeenCalledTimes(2);
+    });
+    expect(updateProject).toHaveBeenCalledTimes(1);
+  });
+
+  it('Group E (E04/E05/E06): cancels revalidation cleanly with zero PATCH/POST when unmounting during the 2nd revalidation read', async () => {
+    const user = userEvent.setup();
+    const sources: ControlledEventSource[] = [];
+    const baseTask = makeApprovedTask({ id: 'task-e05-unmount-r2' });
+    const r1 = createDeferred<{ data: TaskDetail; source: 'live' }>();
+    const r2 = createDeferred<{ data: TaskDetail; source: 'live' }>();
+    const pendingBg = createDeferred<{ data: TaskDetail; source: 'live' }>();
+
+    let phase: 'initial' | 'r1' | 'bg' | 'r2' = 'initial';
+    let reads = 0;
+    let read2Signal: AbortSignal | undefined;
+    const updateProject = vi.fn();
+    const executeTask = vi.fn().mockRejectedValue(makeWriteNotAllowedError());
+
+    const apiClient = createStubLiveClient({
+      getTask: vi.fn().mockImplementation((_id: string, signal?: AbortSignal) => {
+        if (phase === 'initial') {
+          return Promise.resolve({ data: baseTask, source: 'live' as const });
+        }
+        if (phase === 'r1') {
+          reads += 1;
+          phase = 'bg';
+          return r1.promise;
+        }
+        if (phase === 'r2') {
+          reads += 1;
+          read2Signal = signal;
+          phase = 'bg';
+          return r2.promise;
+        }
+        return pendingBg.promise;
+      }),
+      getProject: vi
+        .fn()
+        .mockResolvedValue({ data: makeProject({ repositoryWriteAllowed: false }), source: 'live' }),
+      updateProject,
+      executeTask,
+    });
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+
+    const view = render(
+      <AppProviders
+        apiClient={apiClient}
+        queryClient={queryClient}
+        enableRealtime={true}
+        sseEventSourceFactory={(url) => {
+          const src = new ControlledEventSource(url);
+          sources.push(src);
+          return src as unknown as EventSource;
+        }}
+      >
+        <MemoryRouter initialEntries={[`/tasks/${baseTask.id}`]}>
+          <AppRoutes />
+        </MemoryRouter>
+      </AppProviders>,
+    );
+
+    await waitFor(() => expect(sources.length).toBeGreaterThanOrEqual(1));
+    act(() => sources[0]!.emitOpen());
+
+    const { confirmBtn } = await triggerWriteNotAllowedAndOpenRecovery(user);
+    phase = 'r1';
+    await user.click(confirmBtn);
+    await waitFor(() => expect(reads).toBe(1));
+
+    act(() => {
+      sources[0]!.emitNamed('stream.reset', {
+        id: 'evt-e05-1',
+        type: 'stream.reset',
+        timestamp: '2026-12-24T12:01:00Z',
+        taskId: null,
+        executionId: null,
+        payload: {},
+      });
+    });
+
+    phase = 'r2';
+    await act(async () => {
+      r1.resolve({ data: baseTask, source: 'live' });
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(reads).toBe(2));
+
+    // Unmount while read #2 is still in flight -> aborts read #2 signal, zero PATCH, zero POST!
+    view.unmount();
+    expect(read2Signal?.aborted).toBe(true);
+
+    await act(async () => {
+      r2.resolve({ data: baseTask, source: 'live' });
+      await Promise.resolve();
+    });
+
+    expect(updateProject).not.toHaveBeenCalled();
+    expect(executeTask).toHaveBeenCalledTimes(1);
+  });
+});

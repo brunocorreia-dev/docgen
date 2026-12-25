@@ -333,7 +333,9 @@ export function TaskDetailPage() {
         event.type === 'stream.reset' ||
         (taskId &&
           event.taskId === taskId &&
-          (event.type.startsWith('task.') || event.type.startsWith('execution.')))
+          (event.type.startsWith('task.') ||
+            event.type.startsWith('execution.') ||
+            event.type === 'step.completed'))
       ) {
         taskRealtimeRevisionRef.current += 1;
       }
@@ -490,11 +492,15 @@ export function TaskDetailPage() {
     return snapshots;
   }
 
+  const TASK_CONCURRENTLY_MODIFIED_REASON =
+    'Live task updates arrived while revalidating this confirmation. Review the latest task state before retrying.';
+
   /**
    * Authoritatively re-fetches `GET /tasks/{taskId}` and reconciles it against both the
    * latest TanStack Query cache and React state without letting an older out-of-order
-   * response overwrite a newer cached/SSE task state. Re-checks once if an SSE event
-   * arrived while the GET request was in flight.
+   * response overwrite a newer cached/SSE task state. Re-checks up to a bounded 2-attempt
+   * budget when SSE events arrive during a read; if both reads are disturbed, fails closed
+   * with `TASK_CONCURRENTLY_MODIFIED` so no mutation runs on unverified state.
    */
   async function fetchAndVerifyAuthoritativeTask(
     target: TaskLifecycleTarget,
@@ -503,7 +509,7 @@ export function TaskDetailPage() {
   ): Promise<
     | { status: 'aborted' }
     | { status: 'invalid'; code: string; reason: string }
-    | { status: 'valid'; task: TaskDetail }
+    | { status: 'valid'; task: TaskDetail; validatedRevision: number }
   > {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       if (!isCurrent()) {
@@ -533,7 +539,15 @@ export function TaskDetailPage() {
         target.baseUrl,
       ])?.data;
 
+      const postCheck = validateLifecycleAgainstSnapshots(
+        target,
+        [...observedAfter, freshTaskEnvelope.data],
+        latestWorkspaceRef.current,
+      );
+
+      const sseChangedDuringRead = taskRealtimeRevisionRef.current !== sseRevisionBefore;
       if (
+        !(sseChangedDuringRead && postCheck.valid) &&
         !shouldPreserveCachedTask(
           cachedTask,
           freshTaskEnvelope.data,
@@ -547,29 +561,28 @@ export function TaskDetailPage() {
         );
       }
 
-      const postCheck = validateLifecycleAgainstSnapshots(
-        target,
-        [...observedAfter, freshTaskEnvelope.data],
-        latestWorkspaceRef.current,
-      );
       if (!postCheck.valid) {
         return { status: 'invalid', code: postCheck.code, reason: postCheck.reason };
       }
 
-      // If an SSE task/execution event arrived while getTask was pending, perform one
-      // follow-up authoritative read so post-SSE server state is checked before mutating.
-      if (taskRealtimeRevisionRef.current !== sseRevisionBefore && attempt === 0) {
+      // If any relevant SSE event arrived while getTask was pending, retry within the
+      // 2-attempt budget; if the second attempt is also disturbed, exit the loop and
+      // fail closed with TASK_CONCURRENTLY_MODIFIED.
+      if (sseChangedDuringRead) {
         continue;
       }
 
-      return { status: 'valid', task: freshTaskEnvelope.data };
+      return {
+        status: 'valid',
+        task: freshTaskEnvelope.data,
+        validatedRevision: sseRevisionBefore,
+      };
     }
 
     return {
       status: 'invalid',
       code: 'TASK_CONCURRENTLY_MODIFIED',
-      reason:
-        'Live task updates arrived while revalidating this confirmation. Review the latest task state before retrying.',
+      reason: TASK_CONCURRENTLY_MODIFIED_REASON,
     };
   }
 
@@ -773,6 +786,10 @@ export function TaskDetailPage() {
           if (!isCurrent()) {
             return;
           }
+          if (taskRealtimeRevisionRef.current !== prePatchTaskResult.validatedRevision) {
+            blockStalePreMutation(TASK_CONCURRENTLY_MODIFIED_REASON);
+            return;
+          }
           const finalPrePatchCheck = validateLifecycleAgainstSnapshots(
             target,
             [...getLatestObservedTasks(target), prePatchTaskResult.task],
@@ -784,6 +801,7 @@ export function TaskDetailPage() {
           }
 
           setRevalidatingTarget(false);
+          let validatedRevisionForExecute = prePatchTaskResult.validatedRevision;
 
           // 3. Send PATCH /projects/{projectId} only when writes are not already enabled.
           if (!writesAlreadyEnabled) {
@@ -863,8 +881,8 @@ export function TaskDetailPage() {
             }
 
             // 4. Re-validate task eligibility AFTER PATCH succeeds and BEFORE POST /execute.
-            //    If the task was cancelled, replanned, or became ineligible during PATCH, do NOT
-            //    call POST /execute and do NOT auto-revert repositoryWriteAllowed.
+            //    If the task was cancelled, replanned, became ineligible, or could not stabilize
+            //    during PATCH, do NOT call POST /execute and do NOT auto-revert repositoryWriteAllowed.
             setRevalidatingTarget(true);
             try {
               const postPatchTaskResult = await fetchAndVerifyAuthoritativeTask(
@@ -895,6 +913,7 @@ export function TaskDetailPage() {
                 });
                 return;
               }
+              validatedRevisionForExecute = postPatchTaskResult.validatedRevision;
             } catch (postPatchVerifyError) {
               if (!isCurrent()) {
                 return;
@@ -924,6 +943,31 @@ export function TaskDetailPage() {
           }
 
           if (!isCurrent()) {
+            return;
+          }
+
+          if (taskRealtimeRevisionRef.current !== validatedRevisionForExecute) {
+            if (writesAlreadyEnabled) {
+              blockStalePreMutation(TASK_CONCURRENTLY_MODIFIED_REASON);
+            } else {
+              setWriteNotAllowedContext(null);
+              setPartialWriteOutcome({
+                kind: 'TASK_CHANGED_AFTER_WRITE_ENABLED',
+                taskId: target.taskId,
+                projectId: target.projectId,
+                projectName: target.projectName,
+                writesAlreadyEnabled: false,
+                errorCode: 'TASK_CONCURRENTLY_MODIFIED',
+                errorMessage: TASK_CONCURRENTLY_MODIFIED_REASON,
+              });
+              setDialogState(null);
+              void queryClient.invalidateQueries({
+                queryKey: ['task', target.taskId, target.dataMode, target.baseUrl],
+              });
+              void queryClient.invalidateQueries({
+                queryKey: ['project', target.projectId, target.dataMode, target.baseUrl],
+              });
+            }
             return;
           }
 
@@ -978,6 +1022,10 @@ export function TaskDetailPage() {
         }
 
         if (!isCurrent()) {
+          return;
+        }
+        if (taskRealtimeRevisionRef.current !== freshTaskResult.validatedRevision) {
+          blockStalePreMutation(TASK_CONCURRENTLY_MODIFIED_REASON);
           return;
         }
         setRevalidatingTarget(false);
