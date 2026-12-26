@@ -13,21 +13,23 @@ export interface ViteConfigDeps {
 }
 
 /**
- * Builds the Vite configuration strictly scoped to the active command (`serve` vs `build`).
+ * Builds the Vite configuration strictly scoped to the active execution mode
+ * (`dev serve`, `build`, or `preview`).
  *
- * SECURITY INVARIANT (P1-02 / AC-12):
+ * SECURITY INVARIANT (P1-02 / P2-01 / AC-12):
  * Local server discovery (`runtime/server.json`), `DOCGEN_*` dev proxy environment variables,
- * and provisional bearer token forwarding are initialized EXCLUSIVELY when `command === 'serve'`.
- * Production builds (`command === 'build'`) never read `runtime/server.json`, never touch local
- * tokens or user data directories, and enforce Layer 2 Rollup module/chunk isolation.
+ * and provisional bearer token forwarding are initialized EXCLUSIVELY for the interactive dev
+ * server (`command === 'serve' && !isPreview`). Both production builds (`command === 'build'`)
+ * and production preview (`command === 'serve' && isPreview === true`) never read
+ * `runtime/server.json`, never access local tokens, and never inherit `server.proxy`.
  */
 export function buildViteConfig(
-  { command }: Pick<ConfigEnv, 'command'>,
+  { command, isPreview }: Pick<ConfigEnv, 'command' | 'isPreview'>,
   deps: ViteConfigDeps = {},
 ): UserConfig {
   const env = deps.env ?? process.env;
   const discoverServer = deps.discoverServer ?? readServerDiscovery;
-  const isServe = command === 'serve';
+  const isDevServer = command === 'serve' && !isPreview;
 
   const baseConfig: UserConfig = {
     plugins: [
@@ -59,7 +61,7 @@ export function buildViteConfig(
     },
   };
 
-  if (!isServe) {
+  if (!isDevServer) {
     return baseConfig;
   }
 
