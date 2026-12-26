@@ -62,6 +62,11 @@ public final class TestEngines {
     return properties(command, 2, Duration.ofMillis(100), Duration.ofSeconds(30));
   }
 
+  /** A manager whose engine runs in the folder for temporary files, never in the module's. */
+  static EngineProcessManager manager(EngineProperties properties) {
+    return new EngineProcessManager(properties, Path.of(System.getProperty("java.io.tmpdir")));
+  }
+
   static EngineProperties properties(
       List<String> command, int maxRestarts, Duration backoff, Duration handshakeTimeout) {
     return new EngineProperties(

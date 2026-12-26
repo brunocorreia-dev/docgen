@@ -1,0 +1,66 @@
+{
+  "project_name": "biblioteca",
+  "request": "Acrescente à classe Biblioteca o método público List<Emprestimo> atrasados(LocalDate hoje), que devolve os empréstimos ainda não devolvidos e com o prazo vencido, do prazo mais antigo para o mais recente. No próprio dia do prazo o livro ainda não está atrasado. Acrescente testes em BibliotecaTest.",
+  "tools": [
+    {
+      "name": "list_files",
+      "description": "Lists the files and folders directly inside a folder of the project. Argument: the folder's path, or nothing for the project's root."
+    },
+    {
+      "name": "read_file",
+      "description": "Reads a text file of the project, as much as fits. Argument: the file's path, or path:N to start at line N."
+    },
+    {
+      "name": "search_code",
+      "description": "Finds the parts of the project's files that best match some words, such as names of classes or functions. Argument: the words."
+    },
+    {
+      "name": "search_memory",
+      "description": "Finds notes about this project and the developer's preferences: decisions, conventions, known problems. Argument: the words to look for."
+    }
+  ],
+  "context": [
+    {
+      "kind": "project",
+      "title": "What the project is made of",
+      "content": "Files: 7\nLanguages: Java (5), Markdown (1)\nEntry points: Build in Build.java\nDocumentation: README.md\n"
+    },
+    {
+      "kind": "snippet",
+      "title": "src/main/java/biblioteca/Biblioteca.java:1-43",
+      "content": "package biblioteca;\n\nimport java.time.LocalDate;\nimport java.util.ArrayList;\nimport java.util.List;\n\n/** Os empréstimos de uma biblioteca, na ordem em que foram feitos. */\npublic class Biblioteca {\n\n  private static final int DIAS = 14;\n\n  private final List<Emprestimo> emprestimos = new ArrayList<>();\n\n  /** Empresta um livro por 14 dias. */\n  public Emprestimo emprestar(String livro, String leitor, LocalDate hoje) {\n    if (estaEmprestado(livro)) {\n      throw new IllegalStateException(livro + \" já está emprestado\");\n    }\n    Emprestimo novo = new Emprestimo(livro, leitor, hoje.plusDays(DIAS), false);\n    emprestimos.add(novo);\n    return novo;\n  }\n\n  public void devolver(String livro) {\n    for (int i = 0; i < emprestimos.size(); i++) {\n      Emprestimo emprestimo = emprestimos.get(i);\n      if (emprestimo.livro().equals(livro) && !emprestimo.devolvido()) {\n        emprestimos.set(i, emprestimo.encerrado());\n        return;\n      }\n    }\n    throw new IllegalStateException(livro + \" não está emprestado\");\n  }\n\n  public boolean estaEmprestado(String livro) {\n    return emprestimos.stream().anyMatch(e -> e.livro().equals(livro) && !e.devolvido());\n  }\n\n  /** Todos os empréstimos de um leitor, também os já devolvidos. */\n  public List<Emprestimo> doLeitor(String leitor) {\n    return emprestimos.stream().filter(e -> e.leitor().equals(leitor)).toList();\n  }\n}"
+    },
+    {
+      "kind": "snippet",
+      "title": "src/test/java/biblioteca/BibliotecaTest.java:1-33",
+      "content": "package biblioteca;\n\nimport java.time.LocalDate;\n\nclass BibliotecaTest {\n\n  private static final LocalDate HOJE = LocalDate.of(2026, 5, 4);\n\n  private final Biblioteca biblioteca = new Biblioteca();\n\n  void testEmprestaPorQuatorzeDias() {\n    Confere.igual(\n        LocalDate.of(2026, 5, 18), biblioteca.emprestar(\"Iracema\", \"Ana\", HOJE).prazo());\n  }\n\n  void testLivroEmprestadoNaoSaiDeNovo() {\n    biblioteca.emprestar(\"Iracema\", \"Ana\", HOJE);\n    Confere.lanca(\n        IllegalStateException.class, () -> biblioteca.emprestar(\"Iracema\", \"Rui\", HOJE));\n  }\n\n  void testDevolverLiberaOLivro() {\n    biblioteca.emprestar(\"Iracema\", \"Ana\", HOJE);\n    biblioteca.devolver(\"Iracema\");\n    Confere.igual(false, biblioteca.estaEmprestado(\"Iracema\"));\n  }\n\n  void testLivrosDeUmLeitor() {\n    biblioteca.emprestar(\"Iracema\", \"Ana\", HOJE);\n    biblioteca.emprestar(\"Dom Casmurro\", \"Rui\", HOJE);\n    Confere.igual(1, biblioteca.doLeitor(\"Ana\").size());\n  }\n}"
+    },
+    {
+      "kind": "snippet",
+      "title": "src/main/java/biblioteca/Emprestimo.java:1-11",
+      "content": "package biblioteca;\n\nimport java.time.LocalDate;\n\n/** Um livro com um leitor, até um prazo. */\npublic record Emprestimo(String livro, String leitor, LocalDate prazo, boolean devolvido) {\n\n  Emprestimo encerrado() {\n    return new Emprestimo(livro, leitor, prazo, true);\n  }\n}"
+    },
+    {
+      "kind": "snippet",
+      "title": "README.md:1-12",
+      "content": "# Biblioteca\n\nOs empréstimos de livros de uma biblioteca pequena.\n\n## Testes\n\n```bash\njava Build.java\n```\n\nCompila o projeto e roda os métodos que começam por `test` nas classes terminadas em `Test`. Não há JUnit: as\ncomparações estão em `Confere`."
+    },
+    {
+      "kind": "snippet",
+      "title": "src/test/java/biblioteca/Confere.java:1-25",
+      "content": "package biblioteca;\n\nimport java.util.Objects;\n\n/** As comparações dos testes. */\nfinal class Confere {\n\n  static void igual(Object esperado, Object obtido) {\n    if (!Objects.equals(esperado, obtido)) {\n      throw new AssertionError(\"esperado \" + esperado + \", obtido \" + obtido);\n    }\n  }\n\n  static void lanca(Class<? extends Exception> esperada, Runnable acao) {\n    try {\n      acao.run();\n    } catch (Exception e) {\n      igual(esperada, e.getClass());\n      return;\n    }\n    throw new AssertionError(\"esperada \" + esperada.getSimpleName() + \", e nada foi lançado\");\n  }\n\n  private Confere() {}\n}"
+    },
+    {
+      "kind": "tool_result",
+      "title": "read_file \"src/main/java/biblioteca/Biblioteca.java\"",
+      "content": "Lines 1 to 43 of 43.\npackage biblioteca;\n\nimport java.time.LocalDate;\nimport java.util.ArrayList;\nimport java.util.List;\n\n/** Os empréstimos de uma biblioteca, na ordem em que foram feitos. */\npublic class Biblioteca {\n\n  private static final int DIAS = 14;\n\n  private final List<Emprestimo> emprestimos = new ArrayList<>();\n\n  /** Empresta um livro por 14 dias. */\n  public Emprestimo emprestar(String livro, String leitor, LocalDate hoje) {\n    if (estaEmprestado(livro)) {\n      throw new IllegalStateException(livro + \" já está emprestado\");\n    }\n    Emprestimo novo = new Emprestimo(livro, leitor, hoje.plusDays(DIAS), false);\n    emprestimos.add(novo);\n    return novo;\n  }\n\n  public void devolver(String livro) {\n    for (int i = 0; i < emprestimos.size(); i++) {\n      Emprestimo emprestimo = emprestimos.get(i);\n      if (emprestimo.livro().equals(livro) && !emprestimo.devolvido()) {\n        emprestimos.set(i, emprestimo.encerrado());\n        return;\n      }\n    }\n    throw new IllegalStateException(livro + \" não está emprestado\");\n  }\n\n  public boolean estaEmprestado(String livro) {\n    return emprestimos.stream().anyMatch(e -> e.livro().equals(livro) && !e.devolvido());\n  }\n\n  /** Todos os empréstimos de um leitor, também os já devolvidos. */\n  public List<Emprestimo> doLeitor(String leitor) {\n    return emprestimos.stream().filter(e -> e.leitor().equals(leitor)).toList();\n  }\n}\n"
+    },
+    {
+      "kind": "tool_result",
+      "title": "read_file \"src/test/java/biblioteca/BibliotecaTest.java\"",
+      "content": "Lines 1 to 33 of 33.\npackage biblioteca;\n\nimport java.time.LocalDate;\n\nclass BibliotecaTest {\n\n  private static final LocalDate HOJE = LocalDate.of(2026, 5, 4);\n\n  private final Biblioteca biblioteca = new Biblioteca();\n\n  void testEmprestaPorQuatorzeDias() {\n    Confere.igual(\n        LocalDate.of(2026, 5, 18), biblioteca.emprestar(\"Iracema\", \"Ana\", HOJE).prazo());\n  }\n\n  void testLivroEmprestadoNaoSaiDeNovo() {\n    biblioteca.emprestar(\"Iracema\", \"Ana\", HOJE);\n    Confere.lanca(\n        IllegalStateException.class, () -> biblioteca.emprestar(\"Iracema\", \"Rui\", HOJE));\n  }\n\n  void testDevolverLiberaOLivro() {\n    biblioteca.emprestar(\"Iracema\", \"Ana\", HOJE);\n    biblioteca.devolver(\"Iracema\");\n    Confere.igual(false, biblioteca.estaEmprestado(\"Iracema\"));\n  }\n\n  void testLivrosDeUmLeitor() {\n    biblioteca.emprestar(\"Iracema\", \"Ana\", HOJE);\n    biblioteca.emprestar(\"Dom Casmurro\", \"Rui\", HOJE);\n    Confere.igual(1, biblioteca.doLeitor(\"Ana\").size());\n  }\n}\n"
+    }
+  ],
+  "steps_left": 7,
+  "context_window": 8192
+}

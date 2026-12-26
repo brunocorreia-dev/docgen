@@ -1,0 +1,101 @@
+# Repositório com cerca de 60 arquivos: o pedido não diz qual deles mudar.
+group = "C"
+kind = "large"
+language = "javascript"
+project = "storefront"
+request = """
+A coupon should only take money off the products, but today it takes money off the shipping too. Fix it, so that \
+the shipping is always paid in full. A gift card goes on paying for both.
+"""
+
+[files]
+change = ["README.md", "src/pricing/*.js", "test/*.js"]
+create = ["test/*.test.js"]
+
+[[commands]]
+name = "tests"
+line = ["node", "--test"]
+
+[visible]
+folder = "test"
+tests = [
+  "test/cart.test.js: the same product stays in one line",
+  "test/cart.test.js: many units of a product cost less",
+  "test/cart.test.js: two carts become one",
+  "test/cart.test.js: an empty cart is not an order",
+  "test/catalog.test.js: a search finds every word, in any order",
+  "test/catalog.test.js: the menu has only the categories with products",
+  "test/catalog.test.js: nobody takes more than there is",
+  "test/catalog.test.js: a size that does not exist is the medium one",
+  "test/customers.test.js: an e-mail has small letters and no spaces",
+  "test/customers.test.js: a country has two letters",
+  "test/customers.test.js: a cancelled order gives no points",
+  "test/customers.test.js: the messages about orders are always sent",
+  "test/messages.test.js: money has two places",
+  "test/messages.test.js: a value that is missing stays visible",
+  "test/messages.test.js: the e-mail of an order says what to pay",
+  "test/orders.test.js: an order has a number and a price",
+  "test/orders.test.js: an old coupon is left out",
+  "test/orders.test.js: the gift card pays with the order",
+  "test/orders.test.js: an empty cart does not become an order",
+  "test/orders.test.js: an order follows its steps",
+  "test/orders.test.js: an order can come back for 30 days",
+  "test/orders.test.js: the orders of a customer",
+  "test/orders.test.js: the history goes from the oldest to the newest",
+  "test/payments.test.js: a wrong digit in a card number is found",
+  "test/payments.test.js: only the end of a card number is shown",
+  "test/payments.test.js: the instalments add up to the price",
+  "test/payments.test.js: the shipping does not come back",
+  "test/payments.test.js: a receipt has no line for what is zero",
+  "test/pricing.test.js: a coupon takes a percentage or an amount",
+  "test/pricing.test.js: a coupon never takes more than the price",
+  "test/pricing.test.js: a coupon is valid up to its day",
+  "test/pricing.test.js: without a coupon, the customer pays the products and the shipping",
+  "test/pricing.test.js: a gift card pays up to its balance",
+  "test/pricing.test.js: books have no tax",
+  "test/reports.test.js: a cell with a comma is quoted",
+  "test/reports.test.js: the sales of each month",
+  "test/reports.test.js: who spent more comes first",
+  "test/reports.test.js: what is about to end",
+  "test/shipping.test.js: a farther address costs more",
+  "test/shipping.test.js: each kilo that began is paid",
+  "test/shipping.test.js: a heavy parcel goes by freight",
+  "test/shipping.test.js: the label has the address and the number",
+  "test/shipping.test.js: the code of a parcel is safe in an address",
+]
+
+[[checks]]
+name = "percentage"
+expected = '{"value": {"products": 4500, "shipping": 500, "discount": 450, "card": 0, "due": 4550}}'
+
+[[checks]]
+name = "amount"
+expected = '{"value": {"products": 4500, "shipping": 500, "discount": 700, "card": 0, "due": 4300}}'
+
+[[checks]]
+name = "more_than_the_products"
+expected = '{"value": {"products": 4500, "shipping": 500, "discount": 4500, "card": 0, "due": 500}}'
+
+[[checks]]
+name = "a_card_pays_for_the_shipping"
+expected = '{"value": {"products": 4500, "shipping": 500, "discount": 0, "card": 5000, "due": 0}}'
+
+[[checks]]
+name = "a_coupon_and_a_card"
+expected = '{"value": {"products": 4500, "shipping": 500, "discount": 450, "card": 4550, "due": 0}}'
+
+[[checks]]
+name = "a_card_with_a_small_balance"
+expected = '{"value": 550}'
+
+[[checks]]
+name = "no_coupon"
+expected = '{"value": 5000}'
+
+[[checks]]
+name = "in_an_order"
+expected = '{"value": [4550, "Shipping: €5.00", "Coupon: -€4.50"]}'
+
+[[checks]]
+name = "what_comes_back"
+expected = '{"value": 4050}'

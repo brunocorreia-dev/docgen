@@ -275,6 +275,11 @@ quem inicia e encerra a engine é o servidor.
   ```
 
   A lista é separada por vírgulas. A propriedade `-Ddocgen.engine.command=…` tem o mesmo efeito.
+  Prefira um caminho absoluto: um relativo parte da pasta em que você está ao rodar o `docgen`.
+
+As configurações do DocGen vêm só do pacote, de variáveis de ambiente e de propriedades de sistema.
+Um `application.yml` ou `application.properties` na pasta em que você está é do seu projeto, e o
+DocGen não o lê. A engine também não roda nessa pasta: ela roda na pasta de dados do DocGen.
 
 `analyze` precisa do Ollama em `127.0.0.1:11434` com o modelo escolhido. Sem `--model`, vale o
 modelo configurado nas preferências.
@@ -735,6 +740,8 @@ docgen project command enable
 - **Depois de `--`** vem o programa e os argumentos, exatamente como vão rodar, na pasta do projeto. Não
   há shell: `|`, `&&`, `*` e `$VAR` não funcionam. Para isso, declare um script do projeto. O `--` é
   obrigatório; sem ele, uma opção como `--debug` seria do DocGen, e não do programa.
+- **Sem pasta no nome**, como em `python`, o programa é procurado só no `PATH`. Um programa do projeto
+  leva a pasta: `./mvnw`.
 - **No Windows**, escreva a extensão de um script: `.\mvnw.cmd`, e não `./mvnw`, que é o script de Linux
   e macOS. Só a extensão `.exe` pode ficar de fora.
 - **`--verify`** também roda o comando depois da última etapa de cada plano.

@@ -1,0 +1,16 @@
+# Não compila: falta o import de Comparator.
+agent = "debugger"
+case = "java-function"
+applied = "broken"
+
+[expected]
+path = "src/main/java/biblioteca/Biblioteca.java"
+says = 'import|comparator'
+
+[example]
+cause = "O projeto não compila: Biblioteca usa Comparator sem o import de java.util.Comparator."
+
+[example.correction]
+title = "Acrescentar o import que falta"
+description = "Em Biblioteca.java, importar java.util.Comparator."
+files = ["src/main/java/biblioteca/Biblioteca.java"]

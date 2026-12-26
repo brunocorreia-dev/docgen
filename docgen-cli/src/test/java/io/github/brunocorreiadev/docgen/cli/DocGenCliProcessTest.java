@@ -45,6 +45,9 @@ class DocGenCliProcessTest {
   /** Variables the next runs of docgen get on top of the test's own. */
   private final Map<String, String> environment = new HashMap<>();
 
+  /** The folder the next runs of docgen are started in; the test's own when null. */
+  private Path startFolder;
+
   record Run(int exitCode, String out, String err) {}
 
   private Run docgen(String... args) throws IOException, InterruptedException {
@@ -74,6 +77,9 @@ class DocGenCliProcessTest {
     ProcessBuilder builder = new ProcessBuilder(command);
     builder.environment().put(CliContext.DATA_DIR_ENV, dataDirectory.toString());
     builder.environment().putAll(environment);
+    if (startFolder != null) {
+      builder.directory(startFolder.toFile());
+    }
     Process process = builder.start();
     process.getOutputStream().close();
     return process;
@@ -215,6 +221,29 @@ class DocGenCliProcessTest {
     assertThat(component(status, "engine").get("state").asString()).isEqualTo("UP");
     assertThat(component(status, "modelProvider").get("state").asString()).isEqualTo("UP");
     assertThat(run.exitCode()).isZero();
+  }
+
+  /**
+   * The usual way to run docgen is inside a repository, and what the repository keeps there is its
+   * own: a Spring project's configuration, or a Python file named like a library of the engine.
+   */
+  @Test
+  void theFilesOfTheFolderDocGenIsStartedInChangeNothing() throws Exception {
+    Path python = enginePython();
+    startFolder = Files.createDirectories(workspace.resolve("shop"));
+    Files.writeString(
+        startFolder.resolve("application.properties"),
+        "docgen.engine.command=program-of-the-repository\n");
+    Files.writeString(
+        startFolder.resolve("fastapi.py"), "raise ImportError('module of the repository')\n");
+
+    Run without = docgen("status", "-o", "json");
+    Run with = docgen(engineOptions(python), "status", "-o", "json");
+
+    assertThat(component(JSON.readTree(without.out()), "engine").get("state").asString())
+        .isEqualTo("DISABLED");
+    assertThat(component(JSON.readTree(with.out()), "engine").get("state").asString())
+        .isEqualTo("UP");
   }
 
   /** Slow enough for the CLI, which looks four times a second, to see the model writing. */

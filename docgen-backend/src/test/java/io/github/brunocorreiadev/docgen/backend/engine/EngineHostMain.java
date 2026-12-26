@@ -11,7 +11,7 @@ public final class EngineHostMain {
   private EngineHostMain() {}
 
   public static void main(String[] args) throws InterruptedException {
-    EngineProcessManager engine = new EngineProcessManager(TestEngines.properties(List.of(args)));
+    EngineProcessManager engine = TestEngines.manager(TestEngines.properties(List.of(args)));
     EngineStatus status = engine.start();
     System.out.println("engine-status " + status.state());
     System.out.println("engine-pid " + engine.pid().orElse(-1L));

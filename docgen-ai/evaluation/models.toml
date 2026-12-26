@@ -1,0 +1,4 @@
+# The candidates of section 12 of the plan, as Ollama calls them.
+# From where they are downloaded is decision 11 of the author, still open.
+small = ["qwen3:4b", "qwen3.5:4b", "ministral-3:3b"]
+medium = ["qwen3:8b", "ministral-3:8b"]

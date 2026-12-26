@@ -1,0 +1,56 @@
+# Refatoração sem mudar comportamento: um método copiado em duas classes.
+group = "B"
+kind = "refactoring"
+language = "java"
+project = "cadastro"
+request = """
+As classes Cliente e Fornecedor têm a mesma cópia do método privado formatarTelefone. Extraia-o para uma classe \
+nova, Telefone, no mesmo pacote, com o método público e estático formatar, e use-a nas duas. As cópias não podem \
+continuar lá, e nenhum comportamento pode mudar.
+"""
+
+[files]
+change = [
+  "README.md",
+  "src/main/java/cadastro/Cliente.java",
+  "src/main/java/cadastro/Fornecedor.java",
+  "src/test/java/cadastro/*.java",
+]
+create = ["src/main/java/cadastro/Telefone.java", "src/test/java/cadastro/*.java"]
+generated = ["build/**"]
+
+[[commands]]
+name = "testes"
+line = ["java", "Build.java"]
+
+[visible]
+folder = "src/test/java"
+tests = [
+  "cadastro.ClienteTest.testLinhaComCelular",
+  "cadastro.ClienteTest.testLinhaComTelefoneFixo",
+  "cadastro.FornecedorTest.testLinhaTemOContato",
+]
+
+[[checks]]
+name = "cliente"
+expected = '{"value": ["Ana (11) 98765-4321", "Ana (21) 3456-7890"]}'
+
+[[checks]]
+name = "fornecedor"
+expected = '{"value": ["Papelaria Sol, com Rui: (11) 98765-4321", "Papelaria Sol, com Rui: (21) 3456-7890"]}'
+
+[[checks]]
+name = "numero_sem_ddd_fica_como_foi_escrito"
+expected = '{"value": ["Ana 3456-7890", "Papelaria Sol, com Rui: 3456-7890"]}'
+
+[[checks]]
+name = "numero_vazio"
+expected = '{"value": ["Ana ", "Papelaria Sol, com Rui: "]}'
+
+[[checks]]
+name = "classe_nova"
+expected = '{"value": ["(11) 98765-4321", "ramal 12"]}'
+
+[[checks]]
+name = "copias_que_ficaram"
+expected = '{"value": []}'

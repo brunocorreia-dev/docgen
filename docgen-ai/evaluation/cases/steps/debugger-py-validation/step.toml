@@ -1,0 +1,16 @@
+# A comparação está invertida.
+agent = "debugger"
+case = "py-validation"
+applied = "broken"
+
+[expected]
+path = "src/estoque.py"
+says = 'invertid|trocad|contrari|opost|menor|<|comparac|condic|sinal'
+
+[example]
+cause = "A comparação está invertida: retirar recusa quando há unidades de sobra, e aceita quando elas faltam."
+
+[example.correction]
+title = "Corrigir a comparação"
+description = "Em Estoque.retirar, lançar ValueError quando a quantidade for maior que a disponível."
+files = ["src/estoque.py"]

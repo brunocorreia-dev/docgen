@@ -1,0 +1,41 @@
+{
+  "project_name": "parking",
+  "request": "TariffTest fails: a stay of 61 minutes pays one hour instead of two. Fix the calculation in src/main/java/parking/Tariff.java so that it does what its comment says. Do not change the tests.",
+  "tools": [
+    {
+      "name": "list_files",
+      "description": "Lists the files and folders directly inside a folder of the project. Argument: the folder's path, or nothing for the project's root."
+    },
+    {
+      "name": "read_file",
+      "description": "Reads a text file of the project, as much as fits. Argument: the file's path, or path:N to start at line N."
+    },
+    {
+      "name": "search_code",
+      "description": "Finds the parts of the project's files that best match some words, such as names of classes or functions. Argument: the words."
+    },
+    {
+      "name": "search_memory",
+      "description": "Finds notes about this project and the developer's preferences: decisions, conventions, known problems. Argument: the words to look for."
+    }
+  ],
+  "context": [
+    {
+      "kind": "change",
+      "title": "modify src/main/java/parking/Tariff.java",
+      "content": "@@ -18,7 +18,11 @@\n       return 0;\n     }\n     int days = (int) stay.toDays();\n-    int hours = stay.toHoursPart();\n+    Duration rest = stay.minusDays(days);\n+    int hours = (int) rest.toHours();\n+    if (rest.compareTo(Duration.ofHours(hours)) > 0) {\n+      hours++;\n+    }\n     return days * DAY + Math.min(hours * HOUR, DAY);\n   }\n \n"
+    },
+    {
+      "kind": "project",
+      "title": "The documentation of the project",
+      "content": "README.md: Parking"
+    },
+    {
+      "kind": "snippet",
+      "title": "README.md",
+      "content": "Lines 1 to 12 of 12.\n# Parking\n\nWhat each car pays when it leaves the car park.\n\n## Tests\n\n```bash\njava Build.java\n```\n\nIt compiles the project and runs the methods that begin with `test` in the classes that end in `Test`. There is no\nJUnit: the comparisons are in `Expect`.\n"
+    }
+  ],
+  "steps_left": 8,
+  "context_window": 8192
+}

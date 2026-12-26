@@ -1,0 +1,54 @@
+# Erro com teste que falha: uma página vazia depois de uma última página cheia.
+group = "A"
+kind = "bug"
+language = "javascript"
+project = "bookshelf"
+request = """
+The test "a full last page is not followed by an empty one", in test/pages.test.js, fails: twenty items make \
+three pages of ten instead of two. Find the cause and fix it in src/pages.js. Do not change the tests.
+"""
+
+[files]
+change = ["README.md", "src/pages.js"]
+
+[[commands]]
+name = "tests"
+line = ["node", "--test"]
+
+[visible]
+folder = "test"
+tests = [
+  "test/catalogue.test.js: finds the text in the title and in the author",
+  "test/catalogue.test.js: the books come in order of title",
+  "test/pages.test.js: the last page has what is left",
+  "test/pages.test.js: a full last page is not followed by an empty one",
+  "test/pages.test.js: a number out of range gives the nearest page",
+]
+
+[[checks]]
+name = "full_last_page"
+expected = '{"value": {"items": [11, 12, 13, 14, 15, 16, 17, 18, 19, 20], "number": 2, "pages": 2}}'
+
+[[checks]]
+name = "one_full_page"
+expected = '{"value": 1}'
+
+[[checks]]
+name = "one_item_more"
+expected = '{"value": {"items": [11], "number": 2, "pages": 2}}'
+
+[[checks]]
+name = "no_items"
+expected = '{"value": {"items": [], "number": 1, "pages": 1}}'
+
+[[checks]]
+name = "another_size"
+expected = '{"value": {"items": [4, 5, 6], "number": 2, "pages": 2}}'
+
+[[checks]]
+name = "a_page_after_the_last"
+expected = '{"value": 2}'
+
+[[checks]]
+name = "a_search_that_finds_nothing"
+expected = '{"value": {"items": [], "number": 1, "pages": 1}}'

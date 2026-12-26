@@ -1,0 +1,69 @@
+# Configuração nova: quantas vezes tentar de novo.
+group = "A"
+kind = "configuration"
+language = "python"
+project = "uploader"
+request = """
+Add a setting called "retries": how many times the uploader tries again to send a part that failed, before it \
+raises UploadError. The default is 2 and it goes from 0 to 5, with the same kind of error as the other settings \
+when it is out of range. Use it in src/uploader.py, add it to the table of the README.md and add tests.
+"""
+
+[files]
+change = ["README.md", "src/settings.py", "src/uploader.py", "tests/test_settings.py", "tests/test_uploader.py"]
+create = ["tests/*.py"]
+generated = ["**/__pycache__/*"]
+
+[[commands]]
+name = "tests"
+line = ["python3", "-m", "unittest", "discover", "-s", "tests"]
+
+[visible]
+folder = "tests"
+tests = [
+  "test_settings.SettingsTest.test_defaults",
+  "test_settings.SettingsTest.test_out_of_range",
+  "test_settings.SettingsTest.test_reads_a_file",
+  "test_uploader.UploaderTest.test_a_failure_is_an_upload_error",
+  "test_uploader.UploaderTest.test_sends_every_part",
+]
+
+[[checks]]
+name = "default"
+expected = '{"value": 2}'
+
+[[checks]]
+name = "from_the_file"
+expected = '{"value": 5}'
+
+[[checks]]
+name = "the_other_settings_stay"
+expected = '{"value": [256, 30]}'
+
+[[checks]]
+name = "less_than_the_lowest"
+expected = '{"raised": "ValueError"}'
+
+[[checks]]
+name = "more_than_the_highest"
+expected = '{"raised": "ValueError"}'
+
+[[checks]]
+name = "tries_again_until_it_goes"
+expected = '{"value": [1, 3]}'
+
+[[checks]]
+name = "gives_up_after_the_retries"
+expected = '{"value": ["UploadError", 3]}'
+
+[[checks]]
+name = "zero_is_a_single_try"
+expected = '{"value": ["UploadError", 1]}'
+
+[[checks]]
+name = "each_part_has_its_own_retries"
+expected = '{"value": [2, 6]}'
+
+[[checks]]
+name = "in_the_readme"
+expected = '{"value": true}'
