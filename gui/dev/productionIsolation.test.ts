@@ -132,7 +132,7 @@ describe('P1-02 — Vite config server discovery isolation', () => {
   }, 45_000);
 });
 
-describe('P2-03 — Layer 2 Rollup structural isolation (non-masking, Windows & POSIX)', () => {
+describe('P2-02 & P2-03 — Layer 2 Rollup structural isolation (canonical exact matching R01–R17)', () => {
   const tempDirs: string[] = [];
 
   function makeTempDir(prefix: string): string {
@@ -147,19 +147,30 @@ describe('P2-03 — Layer 2 Rollup structural isolation (non-masking, Windows & 
     }
   });
 
-  it('allows ONLY docgenClient.ts -> ./demoClientBridge and rejects all other importers across POSIX and Windows paths', () => {
+  it('R01–R14: authorizes ONLY the exact canonical docgenClient.ts -> demoClientBridge edge across POSIX and Windows paths', () => {
     const posixRoot = '/repo/docgen/gui';
+    const winRoot = 'C:\\repo\\docgen\\gui';
+
+    // R01: legitimate POSIX importer (relative, alias, absolute, normalized .., and Vite query/hash)
     expect(
       isAllowedDemoBridgeEdge('./demoClientBridge', `${posixRoot}/src/services/api/docgenClient.ts`, posixRoot),
     ).toBe(true);
-
-    // Unauthorized importer must NOT be allowed (zero stub masking).
     expect(
-      isAllowedDemoBridgeEdge('./demoClientBridge', `${posixRoot}/src/features/overview/OverviewPage.tsx`, posixRoot),
-    ).toBe(false);
+      isAllowedDemoBridgeEdge(
+        '@/services/api/demoClientBridge.ts?import#frag',
+        `${posixRoot}/src/services/api/docgenClient.ts?v=123`,
+        posixRoot,
+      ),
+    ).toBe(true);
+    expect(
+      isAllowedDemoBridgeEdge(
+        `${posixRoot}/src/services/api/demoClientBridge.ts`,
+        `${posixRoot}/src/services/api/../api/docgenClient.ts`,
+        posixRoot,
+      ),
+    ).toBe(true);
 
-    // Windows backslash paths must behave identically.
-    const winRoot = 'C:\\repo\\docgen\\gui';
+    // R02 & R12: legitimate Windows importer (backslash separators, drive-letter casing, normalized ..)
     expect(
       isAllowedDemoBridgeEdge(
         './demoClientBridge',
@@ -169,9 +180,95 @@ describe('P2-03 — Layer 2 Rollup structural isolation (non-masking, Windows & 
     ).toBe(true);
     expect(
       isAllowedDemoBridgeEdge(
-        './demoClientBridge',
-        `${winRoot}\\src\\features\\tasks\\TaskDetailPage.tsx`,
+        `${winRoot}\\src\\services\\api\\demoClientBridge.ts`,
+        `c:\\repo\\docgen\\gui\\src\\services\\api\\..\\api\\docgenClient.ts`,
         winRoot,
+      ),
+    ).toBe(true);
+
+    // R03: same filename in a different directory under gui/
+    expect(
+      isAllowedDemoBridgeEdge('./demoClientBridge', `${posixRoot}/src/features/docgenClient.ts`, posixRoot),
+    ).toBe(false);
+
+    // R04 & R06: nested or duplicated path sharing the exact suffix (Codex P2-02 reproduction #1)
+    expect(
+      isAllowedDemoBridgeEdge(
+        './demoClientBridge',
+        `${posixRoot}/src/copy/src/services/api/docgenClient.ts`,
+        posixRoot,
+      ),
+    ).toBe(false);
+    expect(
+      isAllowedDemoBridgeEdge(
+        './demoClientBridge',
+        `${posixRoot}/src/services/api/src/services/api/docgenClient.ts`,
+        posixRoot,
+      ),
+    ).toBe(false);
+    expect(
+      isAllowedDemoBridgeEdge(
+        './demoClientBridge',
+        `${winRoot}\\src\\copy\\src\\services\\api\\docgenClient.ts`,
+        winRoot,
+      ),
+    ).toBe(false);
+
+    // R05 & R07: external path / another project root sharing the exact suffix (Codex P2-02 reproduction #2)
+    expect(
+      isAllowedDemoBridgeEdge(
+        './demoClientBridge',
+        '/other/src/services/api/docgenClient.ts',
+        posixRoot,
+      ),
+    ).toBe(false);
+    expect(
+      isAllowedDemoBridgeEdge(
+        './demoClientBridge',
+        'D:\\other\\src\\services\\api\\docgenClient.ts',
+        winRoot,
+      ),
+    ).toBe(false);
+    expect(
+      isAllowedDemoBridgeEdge(
+        './demoClientBridge',
+        `${posixRoot}-sibling/src/services/api/docgenClient.ts`,
+        posixRoot,
+      ),
+    ).toBe(false);
+
+    // R08: missing importer
+    expect(isAllowedDemoBridgeEdge('./demoClientBridge', undefined, posixRoot)).toBe(false);
+
+    // R09: legitimate importer targeting a forbidden module (must NOT be allowed!)
+    expect(
+      isAllowedDemoBridgeEdge(
+        '@/services/mocks/demoFixtures',
+        `${posixRoot}/src/services/api/docgenClient.ts`,
+        posixRoot,
+      ),
+    ).toBe(false);
+    expect(
+      isAllowedDemoBridgeEdge(
+        '../mocks/demoClient',
+        `${posixRoot}/src/services/api/docgenClient.ts`,
+        posixRoot,
+      ),
+    ).toBe(false);
+
+    // R10 & R11: unauthorized importer using alias or absolute path to demoClientBridge
+    expect(
+      isAllowedDemoBridgeEdge(
+        '@/services/api/demoClientBridge',
+        `${posixRoot}/src/features/overview/OverviewPage.tsx`,
+        posixRoot,
+      ),
+    ).toBe(false);
+    expect(
+      isAllowedDemoBridgeEdge(
+        `${posixRoot}/src/services/api/demoClientBridge.ts`,
+        `${posixRoot}/src/features/tasks/TaskDetailPage.tsx`,
+        posixRoot,
       ),
     ).toBe(false);
   });
@@ -180,8 +277,18 @@ describe('P2-03 — Layer 2 Rollup structural isolation (non-masking, Windows & 
     expect(isForbiddenProductionModule('@/services/mocks/demoFixtures', GUI_ROOT)).toBe(true);
     expect(isForbiddenProductionModule('../mocks/demoClient.ts', GUI_ROOT)).toBe(true);
     expect(isForbiddenProductionModule('../../dev/serverDiscovery', GUI_ROOT)).toBe(true);
-    expect(isForbiddenProductionModule(`${GUI_ROOT}\\src\\services\\mocks\\demoFixtures.ts`, GUI_ROOT)).toBe(true);
-    expect(isForbiddenProductionModule(`${GUI_ROOT}\\dev\\serverDiscovery.ts`, GUI_ROOT)).toBe(true);
+    expect(
+      isForbiddenProductionModule(
+        'C:\\repo\\docgen\\gui\\src\\services\\mocks\\demoFixtures.ts',
+        'C:\\repo\\docgen\\gui',
+      ),
+    ).toBe(true);
+    expect(
+      isForbiddenProductionModule(
+        'C:\\repo\\docgen\\gui\\dev\\serverDiscovery.ts',
+        'C:\\repo\\docgen\\gui',
+      ),
+    ).toBe(true);
     expect(isForbiddenProductionModule(`${GUI_ROOT}/src/services/api/demoClientBridge.ts`, GUI_ROOT)).toBe(true);
 
     // Regular production modules and node_modules packages are permitted.
@@ -189,7 +296,7 @@ describe('P2-03 — Layer 2 Rollup structural isolation (non-masking, Windows & 
     expect(isForbiddenProductionModule(`${GUI_ROOT}/node_modules/react/index.js`, GUI_ROOT)).toBe(false);
   });
 
-  it('flags forbidden module IDs, .map assets, and inline sourceMappingURL in Rollup bundle inspection', () => {
+  it('R17: flags forbidden module IDs, .map assets, and inline sourceMappingURL in Rollup bundle inspection', () => {
     const violations = inspectRollupBundleEntries(
       [
         {
@@ -215,29 +322,39 @@ describe('P2-03 — Layer 2 Rollup structural isolation (non-masking, Windows & 
     expect(ruleIds).toContain('NO_SOURCEMAP_ASSET');
   });
 
-  it('fails a real Vite production build on direct, dynamic, and unauthorized demoBridge/serverDiscovery imports', async () => {
-    const cases: Array<{ label: string; code: string }> = [
+  it('R13 & R15: fails a real Vite production build on direct, dynamic, unauthorized bridge, and duplicate-suffix rogue docgenClient.ts imports', async () => {
+    const cases: Array<{ label: string; relEntryPath: string; code: string }> = [
       {
         label: 'direct-demo-fixtures',
+        relEntryPath: 'entry.ts',
         code: "import { DEMO_OVERVIEW_SNAPSHOT } from '@/services/mocks/demoFixtures'; console.log(DEMO_OVERVIEW_SNAPSHOT);",
       },
       {
         label: 'dynamic-demo-fixtures',
+        relEntryPath: 'entry.ts',
         code: "export async function load() { return import('@/services/mocks/demoFixtures'); }",
       },
       {
         label: 'unauthorized-demo-bridge',
+        relEntryPath: 'entry.ts',
+        code: "import { createDevDemoClient } from '@/services/api/demoClientBridge'; console.log(createDevDemoClient);",
+      },
+      {
+        label: 'duplicate-suffix-rogue-docgenClient',
+        relEntryPath: 'src/services/api/docgenClient.ts',
         code: "import { createDevDemoClient } from '@/services/api/demoClientBridge'; console.log(createDevDemoClient);",
       },
       {
         label: 'direct-server-discovery',
+        relEntryPath: 'entry.ts',
         code: `import { readServerDiscovery } from '${GUI_ROOT.replace(/\\/g, '/')}/dev/serverDiscovery.ts'; console.log(readServerDiscovery);`,
       },
     ];
 
     for (const testCase of cases) {
       const workDir = makeTempDir(`docgen-neg-build-${testCase.label}-`);
-      const entryFile = join(workDir, 'entry.ts');
+      const entryFile = join(workDir, testCase.relEntryPath);
+      mkdirSync(dirname(entryFile), { recursive: true });
       const outDir = join(workDir, 'out');
       writeFileSync(entryFile, testCase.code, 'utf8');
 

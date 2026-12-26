@@ -1,49 +1,119 @@
-import { resolve } from 'node:path';
+import { posix, win32 } from 'node:path';
 import type { Plugin } from 'vite';
 
 export const PROD_DEMO_STUB_ID = '\0docgen-prod-demo-disabled';
 
-const ALLOWED_BRIDGE_IMPORTER_SUFFIX = '/src/services/api/docgenClient.ts';
-const ALLOWED_BRIDGE_SPECIFIERS = new Set([
-  './demoClientBridge',
-  './demoClientBridge.ts',
-  '@/services/api/demoClientBridge',
-  '@/services/api/demoClientBridge.ts',
-]);
+const ALLOWED_BRIDGE_IMPORTER_REL = 'src/services/api/docgenClient.ts';
+const ALLOWED_BRIDGE_TARGET_REL = 'src/services/api/demoClientBridge.ts';
+const ALLOWED_BRIDGE_TARGET_REL_NO_EXT = 'src/services/api/demoClientBridge';
 
+function stripQueryAndHash(filePath: string): string {
+  return filePath.split(/[?#]/, 1)[0] ?? filePath;
+}
+
+function isWindowsAbsolutePath(rawPath: string): boolean {
+  return /^[A-Za-z]:[\\/]/.test(rawPath) || rawPath.startsWith('\\\\');
+}
+
+function isPosixAbsolutePath(rawPath: string): boolean {
+  return rawPath.startsWith('/');
+}
+
+/**
+ * Strips Vite query/hash suffixes and normalizes slashes to POSIX `/` for safe
+ * diagnostic reporting and specifier inspection.
+ */
 export function normalizePosixPath(filePath: string): string {
-  const withoutQuery = filePath.split(/[?#]/, 1)[0] ?? filePath;
-  return withoutQuery.replace(/\\/g, '/');
+  return stripQueryAndHash(filePath).replace(/\\/g, '/');
+}
+
+/**
+ * Canonicalizes a filesystem path according to its own platform syntax (`win32` vs `posix`)
+ * rather than blindly applying the host OS's `path.resolve()`.
+ * - Collapses `.` and `..` segments cleanly.
+ * - Normalizes Windows backslashes to `/` and lowercases Windows drive letters (`C:` -> `c:`).
+ * - Strips trailing slashes (except root `/`).
+ */
+export function canonicalizeFilesystemPath(filePath: string, preferWindows = false): string {
+  const cleaned = stripQueryAndHash(filePath);
+  if (!cleaned) return '';
+
+  const useWin = isWindowsAbsolutePath(cleaned) || (preferWindows && !isPosixAbsolutePath(cleaned));
+  if (useWin) {
+    const normalizedWin = win32.normalize(cleaned.replace(/\//g, '\\'));
+    const forward = normalizedWin.replace(/\\/g, '/').replace(/\/+$/, '');
+    return /^[A-Za-z]:/.test(forward)
+      ? `${forward[0]!.toLowerCase()}${forward.slice(1)}`
+      : forward;
+  }
+
+  const normalizedPosix = posix.normalize(cleaned.replace(/\\/g, '/'));
+  return normalizedPosix.length > 1 ? normalizedPosix.replace(/\/+$/, '') : normalizedPosix;
+}
+
+function resolveRelativeToCanonicalDir(dirCanon: string, relSource: string, isWinRoot: boolean): string {
+  const cleaned = stripQueryAndHash(relSource);
+  if (isWinRoot) {
+    const joined = win32.resolve(dirCanon.replace(/\//g, '\\'), cleaned.replace(/\//g, '\\'));
+    return canonicalizeFilesystemPath(joined, true);
+  }
+  return canonicalizeFilesystemPath(posix.resolve(dirCanon, cleaned), false);
 }
 
 /**
  * Returns true ONLY for the single permitted build-time cut edge:
- * `gui/src/services/api/docgenClient.ts -> ./demoClientBridge`.
- * Any other file importing the bridge or any mock/dev module is NOT stubbed and
- * must fail the production build explicitly.
+ * `<guiRoot>/src/services/api/docgenClient.ts -> <guiRoot>/src/services/api/demoClientBridge(.ts)`.
+ *
+ * SECURITY INVARIANT (P2-02):
+ * Validates EXACT canonical equality of BOTH the importer and the target against
+ * the canonical frontend root (`guiRoot`) using platform-appropriate path semantics
+ * (`win32` vs `posix`). Never uses partial suffix (`endsWith`) matching, so nested,
+ * duplicated, sibling, or external files named `docgenClient.ts` can never receive
+ * the production stub.
  */
 export function isAllowedDemoBridgeEdge(
   source: string,
   importer: string | undefined,
   guiRoot: string,
 ): boolean {
-  if (!importer) return false;
-  const normalizedImporter = normalizePosixPath(importer);
-  const normalizedRoot = normalizePosixPath(resolve(guiRoot)).replace(/\/+$/, '');
-  const expectedImporter = `${normalizedRoot}${ALLOWED_BRIDGE_IMPORTER_SUFFIX}`;
+  if (!source || !importer || !guiRoot) return false;
 
-  if (normalizedImporter !== expectedImporter && !normalizedImporter.endsWith(ALLOWED_BRIDGE_IMPORTER_SUFFIX)) {
+  const winRoot = isWindowsAbsolutePath(guiRoot);
+  const rootCanon = canonicalizeFilesystemPath(guiRoot, winRoot);
+  if (!rootCanon) return false;
+
+  // Reject foreign-platform importers immediately (e.g. POSIX importer against Windows root or vice versa).
+  const importerCleaned = stripQueryAndHash(importer);
+  if (winRoot && !isWindowsAbsolutePath(importerCleaned)) return false;
+  if (!winRoot && !isPosixAbsolutePath(importerCleaned)) return false;
+
+  const importerCanon = canonicalizeFilesystemPath(importerCleaned, winRoot);
+  const expectedImporter = `${rootCanon}/${ALLOWED_BRIDGE_IMPORTER_REL}`;
+  if (importerCanon !== expectedImporter) {
     return false;
   }
 
-  const normalizedSource = normalizePosixPath(source);
-  if (ALLOWED_BRIDGE_SPECIFIERS.has(normalizedSource)) {
-    return true;
+  const expectedTargetWithExt = `${rootCanon}/${ALLOWED_BRIDGE_TARGET_REL}`;
+  const expectedTargetNoExt = `${rootCanon}/${ALLOWED_BRIDGE_TARGET_REL_NO_EXT}`;
+
+  const sourceCleaned = stripQueryAndHash(source);
+  let resolvedTarget: string;
+
+  if (sourceCleaned.startsWith('@/')) {
+    const aliasRel = sourceCleaned.slice(2);
+    resolvedTarget = resolveRelativeToCanonicalDir(`${rootCanon}/src`, aliasRel, winRoot);
+  } else if (sourceCleaned.startsWith('./') || sourceCleaned.startsWith('../')) {
+    const importerDir = `${rootCanon}/src/services/api`;
+    resolvedTarget = resolveRelativeToCanonicalDir(importerDir, sourceCleaned, winRoot);
+  } else if (winRoot && isWindowsAbsolutePath(sourceCleaned)) {
+    resolvedTarget = canonicalizeFilesystemPath(sourceCleaned, true);
+  } else if (!winRoot && isPosixAbsolutePath(sourceCleaned)) {
+    resolvedTarget = canonicalizeFilesystemPath(sourceCleaned, false);
+  } else {
+    return false;
   }
 
-  const expectedBridge = `${normalizedRoot}/src/services/api/demoClientBridge.ts`;
-  const expectedBridgeNoExt = `${normalizedRoot}/src/services/api/demoClientBridge`;
-  return normalizedSource === expectedBridge || normalizedSource === expectedBridgeNoExt;
+  return resolvedTarget === expectedTargetWithExt || resolvedTarget === expectedTargetNoExt;
 }
 
 /**
@@ -55,24 +125,29 @@ export function isForbiddenProductionModule(idOrSource: string, guiRoot: string)
     return false;
   }
 
+  const winRoot = isWindowsAbsolutePath(guiRoot);
+  const rootCanon = canonicalizeFilesystemPath(guiRoot, winRoot);
   const normalized = normalizePosixPath(idOrSource);
-  const normalizedRoot = normalizePosixPath(resolve(guiRoot)).replace(/\/+$/, '');
 
   // Never misclassify third-party packages in node_modules.
   if (normalized.includes('/node_modules/')) {
     return false;
   }
 
-  // Exact workspace-rooted checks (handles both Windows and POSIX absolute paths).
-  if (
-    normalized.startsWith(`${normalizedRoot}/src/services/mocks/`) ||
-    normalized === `${normalizedRoot}/src/services/mocks` ||
-    normalized.startsWith(`${normalizedRoot}/dev/`) ||
-    normalized === `${normalizedRoot}/dev` ||
-    normalized === `${normalizedRoot}/src/services/api/demoClientBridge.ts` ||
-    normalized === `${normalizedRoot}/src/services/api/demoClientBridge`
-  ) {
-    return true;
+  // Exact workspace-rooted canonical checks (handles both Windows and POSIX absolute paths).
+  const cleaned = stripQueryAndHash(idOrSource);
+  if (isWindowsAbsolutePath(cleaned) || isPosixAbsolutePath(cleaned)) {
+    const idCanon = canonicalizeFilesystemPath(cleaned, isWindowsAbsolutePath(cleaned));
+    if (
+      idCanon.startsWith(`${rootCanon}/src/services/mocks/`) ||
+      idCanon === `${rootCanon}/src/services/mocks` ||
+      idCanon.startsWith(`${rootCanon}/dev/`) ||
+      idCanon === `${rootCanon}/dev` ||
+      idCanon === `${rootCanon}/${ALLOWED_BRIDGE_TARGET_REL}` ||
+      idCanon === `${rootCanon}/${ALLOWED_BRIDGE_TARGET_REL_NO_EXT}`
+    ) {
+      return true;
+    }
   }
 
   // Specifier & relative-path checks (catches direct, indirect, and dynamic imports).
@@ -148,7 +223,7 @@ export function inspectRollupBundleEntries(
 
 /**
  * Layer 2 (build-time) production isolation plugin for Vite/Rollup:
- * - Cuts ONLY the single allowed `docgenClient.ts -> ./demoClientBridge` edge.
+ * - Cuts ONLY the exact canonical `<guiRoot>/src/services/api/docgenClient.ts -> demoClientBridge` edge.
  * - Fails the build immediately (without stubbing/masking) if ANY other direct,
  *   indirect, or dynamic import targets `src/services/mocks/**`, `dev/**`,
  *   `serverDiscovery`, or `demoClientBridge`.
