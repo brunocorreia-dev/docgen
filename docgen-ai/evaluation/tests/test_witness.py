@@ -110,6 +110,23 @@ def test_what_fails_for_a_moment_is_asked_again(ollama: Ollama, witness: Witness
     assert (outcome.state, identity(outcome)["doubts"]) == ("concluded", [])
 
 
+def test_a_doubt_says_what_the_last_try_saw(ollama: Ollama, witness: Witness) -> None:
+    """One list answered at first and then stopped, so nobody can say that it still holds."""
+    witness.load(8192)
+    says(PS, {"error": "busy"}, 503)(ollama)
+    answers = iter([True])
+
+    def answers_once(client: Any) -> None:
+        if next(answers, False):
+            super(Ollama, ollama).serve(client)
+        else:
+            client.answer_json(503, {"error": "busy"})
+
+    ollama.says[TAGS] = answers_once
+    [doubt] = identity(witness.confirm(RIGHT))["doubts"]
+    assert (doubt["tags"], doubt["ps"]) == (None, None)
+
+
 def test_what_fails_is_not_asked_for_ever(ollama: Ollama, witness: Witness) -> None:
     witness.load(8192)
     ollama.asked.clear()

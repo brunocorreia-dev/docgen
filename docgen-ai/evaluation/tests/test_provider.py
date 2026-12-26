@@ -3,6 +3,7 @@
 import http.client
 import itertools
 import socket
+import threading
 from typing import Any
 
 import pytest
@@ -139,6 +140,21 @@ def test_only_a_whole_digest_says_which_model_it_is(route: str, digest: Any) -> 
 def test_when_a_name_was_written_is_not_made_up(modified: Any) -> None:
     with pytest.raises(IncompleteError, match="nobody said when its name was written"):
         in_the_list(TAGS, {"models": [{**LISTED, "modified_at": modified}]})
+
+
+@both_lists
+def test_a_list_that_does_not_come_does_not_hold_an_execution(
+    monkeypatch: pytest.MonkeyPatch, route: str
+) -> None:
+    """A model may take minutes to load, and a list may not: it is read after each answer."""
+    monkeypatch.setattr(providers, "LOOK_SECONDS", 0.1)
+    over = threading.Event()
+    with Ollama() as ollama:
+        ollama.says[route] = lambda _: over.wait(5)
+        provider = Provider(ollama.address)
+        with pytest.raises(ProviderError, match="TimeoutError"):
+            _ = provider.named(MODEL) if route == TAGS else provider.loaded(MODEL)
+        over.set()
 
 
 @both_lists
