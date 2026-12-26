@@ -187,3 +187,33 @@ jobs:
             gui/test-results/**/*.png
           retention-days: 7
           if-no-files-found: ignore
+
+  # Dedicated npm dependency security audit on the shared lockfile (distinguishes production vs
+  # all dependencies, detects registry unavailability without false pass, gates >= high).
+  audit:
+    name: audit (ubuntu-latest, npm)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: gui/package-lock.json
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Audit npm dependencies (counts-only summary and registry health check)
+        run: node scripts/runNpmAudit.mjs
+
+      - name: Enforce npm audit gate (production dependencies >= high)
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Enforce npm audit gate (all dependencies >= high)
+        run: npm audit --audit-level=high
+

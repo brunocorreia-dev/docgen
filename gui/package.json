@@ -18,6 +18,7 @@
     "test:coverage": "vitest run --coverage",
     "build": "npm run typecheck && vite build",
     "verify:bundle": "node scripts/auditBundle.mjs",
+    "audit:deps": "node scripts/runNpmAudit.mjs",
     "verify": "npm run lint && npm run typecheck && npm test && npm run build && npm run verify:bundle",
     "preview": "vite preview",
     "test:e2e": "playwright test"
