@@ -11,19 +11,17 @@ from docgen_eval.calls import execution_seed
 from docgen_eval.case import Case
 from docgen_eval.changes import defects, events, written
 from docgen_eval.docgen import DocGenError
-from docgen_eval.evaluation import Executions, Key, Outcome
+from docgen_eval.evaluation import NOT_SHOWN, Executions, Key, Outcome
 from docgen_eval.execution import CONTEXT_WINDOW, Conditions, Stage, first_request_problems
 from docgen_eval.judge import Judge, Judgement
 from docgen_eval.measures import Ollama, Sampler, times
 from docgen_eval.provider import OUT_OF_MEMORY, NotLoadedError, Provider
 from docgen_eval.relay import CHAT, CallRecord, Control
+from docgen_eval.witness import Witness
 
 Origin = Literal["model", "product", "hardware"]
 Situation = Literal["right", "right, not completed", "completed, wrong", "wrong"]
 """The two in the middle are different failures for who uses DocGen."""
-NOT_SHOWN = {"shown": False}
-"""Of an attempt that ended before the task began, so no model had anything of the case. Where it
-is not said, the model may have had it."""
 
 
 @dataclass(frozen=True)
@@ -36,6 +34,8 @@ class Configuration:
     """Only in the controlled baseline, and only for a model that accepts it."""
     facts: str | None = None
     """The line of the facts of the session that holds for its executions."""
+    digest: str = field(kw_only=True)
+    """Of the model. Its name may be of another one at any moment."""
 
 
 @dataclass(frozen=True)
@@ -52,7 +52,7 @@ class Trial:
     watch: Callable[[Stage], None] = field(default=lambda _: None)
     """Called when the task is about to begin. Only the tests use it."""
 
-    def __call__(self, key: Key, folder: Path) -> Outcome:
+    def __call__(self, key: Key, folder: Path, witness: Witness) -> Outcome:
         case, configuration = self.cases[key.case], self.configurations[key.configuration]
         conditions = configuration.conditions
         control = None
@@ -66,9 +66,10 @@ class Trial:
             if wrong := stage.unexpected(state):
                 return Outcome("invalid", tuple(wrong), {**about, **NOT_SHOWN})
             try:
-                loaded = self.provider.renew(conditions.model, CONTEXT_WINDOW)
+                loaded = witness.load(CONTEXT_WINDOW)
             except NotLoadedError as error:
                 return by_hardware(self.executions, key, str(error), {**about, **NOT_SHOWN})
+            stage.relay.answered = witness.answered
             self.watch(stage)
             approver, killed = Approver(stage), False
             with Sampler(stage.zone.processes, self.ollama) as sampler:

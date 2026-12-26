@@ -10,7 +10,7 @@ from collections.abc import Iterable, Iterator, Mapping
 from datetime import UTC, datetime
 from typing import Any, Literal
 
-from docgen_eval.evaluation import Attempt, Executions, Key
+from docgen_eval.evaluation import Attempt, Executions, Key, confirmed
 from docgen_eval.journal import Journal, JournalError
 from docgen_eval.manifest import digest
 
@@ -52,6 +52,11 @@ class Facts:
     def processor(self, end: Mapping[str, Any]) -> str:
         """Where the execution of a result ran."""
         return str(self.of(end)["machine"]["processor"])
+
+    def counts(self, end: Mapping[str, Any]) -> bool:
+        """Whether a result says something of a model. An old one does not say which model
+        answered. Of those only what was simulated is known: nobody pulls such a model again."""
+        return confirmed(end) or (self.of(end).get("provider") or {}).get("simulated") is True
 
     # ---------- which model it was ----------
 

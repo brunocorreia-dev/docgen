@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from conftest import CONFIRMED
 from docgen_eval import evaluation as record
 from docgen_eval.evaluation import Key, Outcome
 from docgen_eval.journal import JournalError
@@ -99,7 +100,7 @@ class Evaluation(Record):
                 return Outcome("interrupted", (f"provider: {end}{'x' * self._cuts}",))
             where = self.processor(model, key.case)
             said = self._facts(model, key.set == "controlled", processor=where)
-            line = {"facts": self.known.add(said), "firstRequest": "same"}
+            line = {"facts": self.known.add(said), "firstRequest": "same", **CONFIRMED}
             return Outcome("concluded", (), {**end, **line})
 
         for number, _ in enumerate(
@@ -470,7 +471,7 @@ def test_a_result_with_something_missing_stops_the_page(
 ) -> None:
     evaluation.run("F1", nobody(), stop=3)
     key = next(key for key in evaluation.plan.keys("F1") if key not in evaluation.began)
-    end = {**right(), "facts": evaluation.known.add(about("big"))}
+    end = {**right(), "facts": evaluation.known.add(about("big")), **CONFIRMED}
     del end[missing]
     executions = evaluation.place.executions
     executions.end(key, executions.begin(key), "concluded", **end)

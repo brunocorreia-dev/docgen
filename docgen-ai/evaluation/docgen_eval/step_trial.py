@@ -10,9 +10,8 @@ from docgen_eval import answers, grading, relay
 from docgen_eval.answers import Step, may_touch
 from docgen_eval.calls import execution_seed
 from docgen_eval.engine import EngineRoom
-from docgen_eval.evaluation import Executions, Key, Outcome
+from docgen_eval.evaluation import NOT_SHOWN, Executions, Key, Outcome
 from docgen_eval.execute import (
-    NOT_SHOWN,
     Configuration,
     by_hardware,
     failures,
@@ -30,6 +29,7 @@ from docgen_eval.proposal import RefusedError, apply
 from docgen_eval.provider import OUT_OF_MEMORY, NotLoadedError, Provider
 from docgen_eval.relay import CHAT, Control
 from docgen_eval.steps import STANDS_FOR, StepCase
+from docgen_eval.witness import Witness
 
 STEP_SECONDS = 15 * 60.0
 """What a model has for a step. The plan counts on 34 seconds to 3.5 minutes (section 11.1)."""
@@ -45,7 +45,7 @@ class StepTrial:
     ollama: Ollama | None = None
     seconds: float = STEP_SECONDS
 
-    def __call__(self, key: Key, folder: Path) -> Outcome:
+    def __call__(self, key: Key, folder: Path, witness: Witness) -> Outcome:
         step, configuration = self.steps[key.case], self.configurations[key.configuration]
         conditions, control = configuration.conditions, None
         if configuration.controlled:
@@ -57,9 +57,10 @@ class StepTrial:
         }
         with EngineRoom(conditions, folder, control, step.case.secrets) as room:
             try:
-                loaded = self.provider.renew(conditions.model, CONTEXT_WINDOW)
+                loaded = witness.load(CONTEXT_WINDOW)
             except NotLoadedError as error:
                 return by_hardware(self.executions, key, str(error), {**about, **NOT_SHOWN})
+            room.relay.answered = witness.answered
             with Sampler(room.zone.processes, self.ollama) as sampler:
                 said = [room.ask(step.agent, step.request(), self.seconds)]
                 if step.agent == "debugger" and (correction := _correction(step, said[0])):

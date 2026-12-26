@@ -56,6 +56,42 @@ def wait_for(condition: Any, seconds: float = 10) -> None:
         time.sleep(0.01)
 
 
+# ---------- after the answer ----------
+
+
+def test_who_looks_after_an_answer_does_not_hold_the_product(
+    tmp_path: Path, settings: RelaySettings
+) -> None:
+    """The product goes on with its next request, and the relay only ends after the looks."""
+    looked: list[tuple[str | None, str, bool]] = []
+    seen = threading.Event()
+    with relayed(tmp_path, settings) as (engine, relay, _):
+
+        def look(record: CallRecord) -> None:
+            seen.wait(10)
+            looked.append((record.agent, record.ended, record in relay.records))
+
+        relay.answered = look
+        assert engine.ask("planner")["type"] == "result"
+        assert engine.ask("executor")["type"] == "result"
+        assert looked == []
+        seen.set()
+    assert sorted(looked) == [("executor", "complete", True), ("planner", "complete", True)]
+
+
+def test_nobody_looks_after_what_did_not_go_to_the_model(
+    tmp_path: Path, settings: RelaySettings
+) -> None:
+    looked: list[CallRecord] = []
+    with relayed(tmp_path, settings) as (_, relay, ollama):
+        relay.answered = looked.append
+        assert send(relay, "GET", "/api/version")[0] == 200
+        assert send(relay, "GET", "/api/tags")[0] == 200
+        assert send(relay, "POST", "/api/chat", b"{}")[0] == 403
+        assert ollama.chats() == []
+    assert looked == []
+
+
 # ---------- observing ----------
 
 

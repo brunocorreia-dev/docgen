@@ -3,14 +3,9 @@
 
 import contextlib
 import dataclasses
-import json
 import os
 import shutil
-import signal
-import subprocess
-import sys
 import threading
-import time
 from collections.abc import Callable, Iterator, Mapping
 from datetime import datetime
 from pathlib import Path
@@ -19,7 +14,7 @@ from typing import Any
 
 import pytest
 import session_child
-from conftest import MODEL, Run, made_again
+from conftest import CONFIRMED, MODEL, Run, made_again
 from docgen_eval import __main__ as commands
 from docgen_eval import execute, step_trial
 from docgen_eval import session as sessions
@@ -67,26 +62,17 @@ def source(asked: str) -> Any:
 def left_by_a_dead_evaluator(folder: Path, asked: str, simulated: bool) -> Path:
     """It is another process, and it is killed while the model has the case. What is known of it
     from then on is what it wrote."""
-    died, limit = threading.Event(), time.monotonic() + 60
+    died = threading.Event()
 
     def answers(_: Mapping[str, Any]) -> FakeAnswer:
         died.wait(60)
         return PLAIN
 
     with FakeOllama(answers, [FakeModel(MODEL)]) as ollama:
-        about = {"folder": str(folder), "ollama": ollama.address}
-        program = [sys.executable, session_child.__file__]
-        arguments = json.dumps({**about, "case": asked, "simulated": simulated})
-        environment = {**os.environ, "PYTHONPATH": str(Path(__file__).parents[1])}
-        with subprocess.Popen([*program, arguments], env=environment) as child:
-            try:
-                while not ollama.chats():
-                    assert child.poll() is None, "it ended before the model had the case"
-                    assert time.monotonic() < limit, "it took too long"
-                    time.sleep(0.01)
-            finally:
-                child.send_signal(signal.SIGKILL)
-                died.set()
+        try:
+            session_child.killed(folder, asked, ollama.address, ollama.chats, simulated=simulated)
+        finally:
+            died.set()
         assert session_child.CONTENT.encode() in ollama.chats()[0].body
     return folder
 
@@ -549,7 +535,7 @@ def test_a_later_line_does_not_change_what_was_shown(
     """Neither when it is written nor when it is read. The first word is the one that was there
     before the model."""
     known = facts_of(folder, simulated=False)
-    judged = {"judgement": {"case": "a" * 64, "right": True}}
+    judged = {"judgement": {"case": "a" * 64, "right": True}, **CONFIRMED}
     concluded = end(TASK, "concluded", success=True, facts=known, source=TASK, **judged)
     again = {"event": "judge", "at": AT, "key": key_of(TASK), "attempt": 1, "reason": "x"}
     again["judgement"] = {"case": "b" * 64, "right": False}
@@ -563,7 +549,7 @@ def test_a_later_line_does_not_change_what_was_shown(
     [(key, attempt)] = executions.all()
     before = (folder / EXECUTIONS).read_bytes()
     says = {
-        "end": lambda: executions.end(key, 1, "concluded", success=True, **other),
+        "end": lambda: executions.end(key, 1, "concluded", success=True, **CONFIRMED, **other),
         "judge": lambda: executions.judge(key, 1, "x", judgement=again["judgement"], **other),
     }
     with pytest.raises(EvaluationError, match="attempt 1 showed something else"):

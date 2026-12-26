@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from conftest import CONFIRMED
 from docgen_eval import evaluation, phases
 from docgen_eval.case import load_all
 from docgen_eval.evaluation import EvaluationError, Key, Outcome, Workplace
@@ -36,7 +37,7 @@ DONE = Outcome(
     "concluded",
     (),
     {"success": True, "failure": None, "ended": "finished", "seconds": {"total": 60}}
-    | {"answers": {"agents": {"planner": {"steps": 1, "valid": 1, "first": 1}}}},
+    | {"answers": {"agents": {"planner": {"steps": 1, "valid": 1, "first": 1}}}, **CONFIRMED},
 )
 QUARTER = timedelta(minutes=15)
 NOW = timedelta()

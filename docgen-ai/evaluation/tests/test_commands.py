@@ -12,7 +12,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from conftest import Run, made_again
+from conftest import CONFIRMED, Run, made_again
 from docgen_eval import __main__ as commands
 from docgen_eval import phases
 from docgen_eval.case import CASES, load_all
@@ -30,7 +30,7 @@ from test_report import task
 
 KEYS = [Key("e1", "baseline", "a model", case, 1) for case in ("one", "two")]
 CUT = Outcome("interrupted", ("provider: cut",))
-ENDED = {"failure": None, "ended": "finished"}
+ENDED = {"failure": None, "ended": "finished", **CONFIRMED}
 
 
 def recorded(folder: Path) -> list[Any]:
@@ -40,7 +40,8 @@ def recorded(folder: Path) -> list[Any]:
 def stopped(folder: Path) -> None:
     """An evaluation with one result, and then the same interruption three times in a row."""
     place = Workplace(folder)
-    outcomes = iter((Outcome("concluded", (), {"success": True}), CUT, CUT, CUT))
+    done = Outcome("concluded", (), {"success": True, **CONFIRMED})
+    outcomes = iter((done, CUT, CUT, CUT))
     with pytest.raises(EvaluationError):
         list(place.run(KEYS, lambda *_: next(outcomes)))
     place.close()
@@ -114,7 +115,7 @@ def test_the_page_says_why_no_model_goes_on(
         model = key.configuration.partition("@")[0]
         end = lost() if model in commands.SIMULATED.small else task(True, 60)
         said = Facts(Journal(folder / FACTS)).add(about(model))
-        return Outcome("concluded", (), {**end, "facts": said, "firstRequest": "same"})
+        return Outcome("concluded", (), {**end, "facts": said, "firstRequest": "same", **CONFIRMED})
 
     monkeypatch.setattr(
         *(commands.Commands, "_session"),

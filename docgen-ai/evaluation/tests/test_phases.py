@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from conftest import CONFIRMED
 from docgen_eval import phases
 from docgen_eval.case import load_all
 from docgen_eval.evaluation import EvaluationError, Key, Outcome, Workplace
@@ -24,11 +25,12 @@ HARDWARE = {"origin": "hardware", "stoppedBy": "hardware"}
 def ended(right: bool = True, *, first: int = 9, seconds: float = 60, **others: Any) -> Outcome:
     answers = {"agents": {"planner": {"steps": 10, "valid": first, "first": first}}}
     end = {"success": right, "failure": None, "ended": "finished", "answers": answers}
-    return Outcome("concluded", (), {**end, "seconds": {"total": seconds}, **others})
+    return Outcome("concluded", (), {**end, "seconds": {"total": seconds}, **CONFIRMED, **others})
 
 
 def no_result(why: str, how: str = "not begun") -> Outcome:
-    return Outcome("concluded", (), {"success": False, "failure": why, "ended": how, **HARDWARE})
+    end = {"success": False, "failure": why, "ended": how, **HARDWARE}
+    return Outcome("concluded", (), {**end, **CONFIRMED})
 
 
 @pytest.fixture

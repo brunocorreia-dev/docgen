@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from conftest import MODEL
+from conftest import CONFIRMED, MODEL
 from docgen_eval import f0
 from docgen_eval.evaluation import (
     EvaluationError,
@@ -26,6 +26,7 @@ from docgen_eval.provider import Provider
 from docgen_eval.report import Report
 from docgen_eval.session import Session, Setting
 from docgen_eval.simulated import server
+from docgen_eval.witness import Witness
 from test_report import FROZEN, STEPS, facts, step, task
 
 A, D = "a" * 64, "d" * 64
@@ -101,8 +102,8 @@ class Record:
         said = said or about()
         line = {"facts": self.known.add(said), "firstRequest": "same"}
         keys: list[Any] = [Key("e1", of, name or whole(said), c, repetition) for c in ends]  # type: ignore[arg-type]
-        answers = {case: Outcome("concluded", (), {**end, **line}) for case, end in ends.items()}
-        list(self.place.run(keys, lambda key, _: answers[key.case]))
+        answers = {case: {**CONFIRMED, **end, **line} for case, end in ends.items()}
+        list(self.place.run(keys, lambda key, _: Outcome("concluded", (), answers[key.case])))
 
     def page(self, *others: Any) -> Page:
         args = (self.place.executions, self.known, "e1", FROZEN, CANDIDATES, *others)
@@ -341,7 +342,8 @@ def test_a_model_that_changed_under_its_name_has_no_result(
     name = session.configuration(MODEL)
     keys = [Key("e1", "baseline", name, case, 1) for case in CASES[:3]]
 
-    def trial(key: Key, _: Path) -> Outcome:
+    def trial(key: Key, _: Path, witness: Witness) -> Outcome:
+        witness.load(8192)
         if key == keys[1]:
             moves(session, D)
         known = session.configurations[name].facts
@@ -535,7 +537,7 @@ def phases(
             end = step(key.case, True)
         else:
             end = task(right(key.configuration.partition("@")[0]), 600)
-        about_it = {"facts": lines[key.configuration], "firstRequest": "same"}
+        about_it = {"facts": lines[key.configuration], "firstRequest": "same", **CONFIRMED}
         return Outcome("concluded", (), {**end, **about_it})
 
     plan = Phases("e1", record.place.executions, FROZEN, tuple(STEPS), CANDIDATES, name)
@@ -667,7 +669,7 @@ def test_the_first_request_is_compared_with_the_same_docgen(record: Record) -> N
         for model in ("simulated:100", "simulated:0"):
             said = about(model, commit=commit)
             line = {"facts": record.known.add(said), "firstRequest": f"of {commit}"}
-            end = Outcome("concluded", (), {**task(True, 60), **line})
+            end = Outcome("concluded", (), {**task(True, 60), **line, **CONFIRMED})
             key = Key("e1", "smoke", whole(said), CASES[0], 1)
             list(record.place.run([key], lambda *_, end=end: end))
     text = record.page()["F0, com o provedor simulado"]
@@ -684,7 +686,7 @@ def test_a_first_request_alone_was_not_compared(record: Record) -> None:
     for model, commit in (("simulated:100", ONE), ("simulated:0", OTHER)):
         said = about(model, commit=commit)
         line = {"facts": record.known.add(said), "firstRequest": "the same"}
-        end = Outcome("concluded", (), {**task(True, 60), **line})
+        end = Outcome("concluded", (), {**task(True, 60), **line, **CONFIRMED})
         key = Key("e1", "smoke", whole(said), CASES[0], 1)
         list(record.place.run([key], lambda *_, end=end: end))
     text = record.page()["F0, com o provedor simulado"]

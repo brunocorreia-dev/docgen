@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from conftest import CONFIRMED
 from docgen_eval.case import load_all
 from docgen_eval.evaluation import Key, Outcome, Workplace
 from docgen_eval.facts import Facts
@@ -140,7 +141,7 @@ def result(place: Workplace, tmp_path: Path) -> Mapping[str, list[list[str]]]:
 
     def execute(key: Key, _: Path) -> Outcome:
         outcome = answer(key.configuration.partition("@")[0], key)
-        about = {"facts": names[key.configuration], "firstRequest": "same"}
+        about = {"facts": names[key.configuration], "firstRequest": "same", **CONFIRMED}
         return Outcome(outcome.state, outcome.causes, {**outcome.result, **about})
 
     plan = Phases("e1", place.executions, FROZEN, tuple(STEPS), CANDIDATES, name)
@@ -262,7 +263,7 @@ def test_no_reserved_case_is_named(
     known = Facts(Journal(tmp_path / "eval" / "facts.jsonl"))
     about = known.add(facts("good:4b"))
     key = Key("e1", "classification", "good:4b", FROZEN.reserved[0], 1)
-    end = Outcome("concluded", (), {**task(True, 60), "facts": about})
+    end = Outcome("concluded", (), {**task(True, 60), "facts": about, **CONFIRMED})
     list(place.run([key], lambda *_: end))
     opened = dict(page(place, known)["O que foi avaliado"])["Casos reservados, por grupo"]
     assert opened.endswith("**1 já abertos**")
@@ -281,7 +282,7 @@ def test_what_showed_a_reserved_case_is_no_evidence(place: Workplace, tmp_path: 
             "source": kept,
         },
     }
-    about = {"facts": known.add(facts("good:4b")), "firstRequest": "same"}
+    about = {"facts": known.add(facts("good:4b")), "firstRequest": "same", **CONFIRMED}
     list(place.run(ends, lambda key, _: Outcome("concluded", (), {**ends[key], **about})))
     found = page(place, known)
     assert found["Triagem"][1][:4] == ["`good:4b`", "1", "1", "1"]
@@ -302,6 +303,7 @@ def test_what_has_no_result_is_no_failure_of_a_model(place: Workplace, tmp_path:
     about = {
         "facts": known.add({**facts("good:4b", simulated=True), **machine}),
         "firstRequest": "same",
+        **CONFIRMED,
     }
     outcomes = iter(
         (

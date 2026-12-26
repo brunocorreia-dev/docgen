@@ -46,6 +46,24 @@ class FakeModel:
     fits: bool = True
     """Whether there is memory for it."""
     load_seconds: float = 0.0
+    modified: str = "2026-01-01T00:00:00Z"
+    """When its name was last written."""
+    weights: str | None = None
+    """What is loaded stays there while these are the same, whatever else changed under the name.
+    When nothing is said, each name and each digest has its own."""
+
+    @property
+    def file(self) -> str:
+        return self.weights or f"{self.name}@{self.digest}"
+
+
+@dataclass
+class _Loaded:
+    """A model in the memory, as it was when it was loaded. Its name may be of another one now."""
+
+    model: FakeModel
+    window: int
+    leaves_at: float | None = None
 
 
 @dataclass(frozen=True)
@@ -127,11 +145,10 @@ class FakeOllama:
     ) -> None:
         self.models = {model.name: model for model in models}
         self.received: list[Received] = []
-        self.loaded: str | None = None
         self.loads = 0
+        self._loaded: dict[str, _Loaded] = {}
+        """By the file of their weights, in the order that they were loaded."""
         self._answers = answers
-        self._window = 0
-        self._leaves_at: float | None = None
         self._server = LocalServer(listen, self.serve)
 
     @property
@@ -148,6 +165,11 @@ class FakeOllama:
 
     def __exit__(self, *_: object) -> None:
         self._server.stop()
+
+    @property
+    def loaded(self) -> str | None:
+        """The last one that was loaded, if it is still there."""
+        return next((one["name"] for one in reversed(self._running())), None)
 
     def chats(self) -> list[Received]:
         return [received for received in self.received if received.route == "POST /api/chat"]
@@ -168,7 +190,11 @@ class FakeOllama:
             case "GET /api/version":
                 client.answer_json(200, {"version": VERSION})
             case "GET /api/tags":
-                client.answer_json(200, {"models": [_entry(m) for m in self.models.values()]})
+                listed = [
+                    {**_entry(model), "modified_at": model.modified}
+                    for model in list(self.models.values())
+                ]
+                client.answer_json(200, {"models": listed})
             case "GET /api/ps":
                 client.answer_json(200, {"models": self._running()})
             case "POST /api/show" | "POST /api/generate" | "POST /api/chat":
@@ -185,19 +211,25 @@ class FakeOllama:
                 client.answer_json(404, {"error": "not found"})
 
     def _running(self) -> list[dict[str, Any]]:
-        if self._leaves_at is not None and time.monotonic() > self._leaves_at:
-            self.loaded = self._leaves_at = None
-        if self.loaded is None:
-            return []
-        entry = _entry(self.models[self.loaded])
-        return [{**entry, "size_vram": 0, "context_length": self._window}]
+        """What is loaded, with what it was when it was loaded."""
+        now = time.monotonic()
+        for file, one in list(self._loaded.items()):
+            if one.leaves_at is not None and now > one.leaves_at:
+                self._loaded.pop(file, None)
+        return [
+            {**_entry(one.model), "size_vram": 0, "context_length": one.window}
+            for one in list(self._loaded.values())
+        ]
 
     def _load(self, model: FakeModel, window: int) -> bool:
-        self._leaves_at = None  # who asks for a model that is leaving gets the same one
-        if self.loaded == model.name and self._window == window:
+        """As Ollama does, it only looks at the weights and at the options."""
+        there = self._loaded.get(model.file)
+        if there and there.window == window:
+            there.leaves_at = None  # who asks for a model that is leaving gets the same one
             return False
         time.sleep(model.load_seconds)
-        self.loaded, self._window = model.name, window
+        self._loaded.pop(model.file, None)
+        self._loaded[model.file] = _Loaded(model, window)
         self.loads += 1
         return True
 
@@ -209,7 +241,11 @@ class FakeOllama:
             client.answer_json(500, {"error": error})
             return
         if unload:
-            self._leaves_at = time.monotonic() + LEAVING
+            # What the name is now or, if that is not loaded, all that had the name.
+            there = self._loaded.get(model.file)
+            named = [one for one in list(self._loaded.values()) if one.model.name == model.name]
+            for one in [there] if there else named:
+                one.leaves_at = time.monotonic() + LEAVING
         else:
             self._load(model, int((request.get("options") or {}).get("num_ctx", 4096)))
         answer = {"model": model.name, "response": "", "done": True}

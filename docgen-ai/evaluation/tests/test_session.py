@@ -106,6 +106,21 @@ def test_what_a_model_will_have_is_written_before_it_has_it(ran: Ran) -> None:
         assert "shown" not in attempt.end
 
 
+def test_each_result_says_that_its_model_was_the_one_who_answered(ran: Ran) -> None:
+    """With the server that Ollama is replaced by, as it runs in its zone (plan, 6.4)."""
+    facts = {line["id"]: line["facts"] for line in Journal(ran.setting.folder / FACTS)}
+    for _, attempt in Executions(Journal(ran.setting.folder / EXECUTIONS)).all():
+        digest = facts[attempt.end["facts"]]["model"]["digest"]
+        identity = {**attempt.end["identity"]}
+        assert identity.pop("seconds") < 10
+        assert identity.pop("last") <= attempt.end["at"]
+        times = len(attempt.end["calls"]) + 3
+        assert identity == {
+            **{"expected": digest, "loaded": digest, "state": "same", "restarted": False},
+            **{"looks": times, "confirmed": times, "doubts": []},
+        }
+
+
 def test_no_secret_of_the_machine_is_kept(ran: Ran) -> None:
     """A planted token, in a whole execution (plan, 10.7, item 15)."""
     kept = [path for path in ran.setting.folder.rglob("*") if path.is_file()]

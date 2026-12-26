@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
+from conftest import CONFIRMED
 from docgen_eval import session as sessions
 from docgen_eval.case import TASKS, Case, load_all
 from docgen_eval.evaluation import Key, Outcome, Workplace
@@ -210,11 +211,14 @@ def test_a_simulated_model_may_have_any_case(setting: Setting) -> None:
 def test_a_phase_does_not_reach_the_step_of_a_reserved_case(setting: Setting) -> None:
     session, nothing = opened(setting), cast(Any, None)
     session.configurations = {
-        f"a model {controlled}": Configuration(nothing, controlled, facts="its facts")
+        f"a model {controlled}": Configuration(
+            nothing, controlled, facts="its facts", digest="a" * 64
+        )
         for controlled in (False, True)
     }
     answers = {"agents": {"planner": {"steps": 1, "valid": 1, "first": 1}}}
     end = {"success": True, "failure": None, "ended": "finished", "answers": answers}
+    end |= CONFIRMED
     with contextlib.closing(Workplace(setting.folder)) as place:
         session.workplace = place
         session._execute = lambda *_: Outcome("concluded", (), end)  # type: ignore[method-assign]

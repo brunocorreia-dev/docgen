@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import pytest
-from conftest import PRODUCT_UID, UID, Starved
+from conftest import PRODUCT_UID, UID, Starved, watched
 from docgen_eval.calls import call_seed, execution_seed
 from docgen_eval.case import load_all
 from docgen_eval.evaluation import Key, Outcome, Workplace
@@ -89,11 +89,12 @@ def outcomes(
         step, answers, options = scenarios[name]
         number = list(scenarios).index(name)
         controlled = options.pop("controlled", False)
-        with FakeOllama(answers, (FakeModel(KNOWS),)) as ollama:
+        model = FakeModel(KNOWS)
+        with FakeOllama(answers, (model,)) as ollama:
             under = conditions(ollama, KNOWS, uid=PRODUCT_UID + 1000 * number)
             trial = StepTrial(
                 steps=STEPS,
-                configurations={"fake": Configuration(under, controlled)},
+                configurations={"fake": Configuration(under, controlled, digest=model.digest)},
                 provider=Provider(ollama.address, simulated=True),
                 judge=Judge(judges, uid=UID + 100_000 + number),
                 executions=workplaces[name].executions,
@@ -101,7 +102,8 @@ def outcomes(
             )
             # Only a memory that was not enough is tried again here.
             wanted = 2 if name == "no memory" else 1
-            attempts = workplaces[name].run([Key(name, "smoke", "fake", step, 1)], trial)
+            confirmed = watched(trial, trial.provider, model)
+            attempts = workplaces[name].run([Key(name, "smoke", "fake", step, 1)], confirmed)
             ends = [outcome for _, outcome in itertools.islice(attempts, wanted)]
         for failure in workplaces[name].folder.rglob("failure.txt"):
             raise AssertionError(failure.read_text(encoding="utf-8"))
@@ -179,6 +181,17 @@ def test_an_answer_that_does_not_serve_is_of_the_model(
     assert (end["success"], end["origin"]) == (False, "model")
     assert (end["grade"], end["error"]) == (grade, error)
     assert "judgement" not in end
+
+
+@pytest.mark.parametrize("scenario", ["corrects", "has nothing to note", "ollama ends"])
+def test_the_model_is_confirmed_after_each_answer(
+    outcomes: dict[str, Outcome], scenario: str
+) -> None:
+    """Before the load, after it, after what it answered, whole or not, and at the end."""
+    times = {"corrects": 2, "has nothing to note": 1, "ollama ends": 1}[scenario]
+    identity = outcomes[scenario].result["identity"]
+    assert (identity["state"], identity["looks"]) == ("same", times + 3)
+    assert identity["loaded"] == identity["expected"] == FakeModel().digest
 
 
 def test_what_the_machine_did_not_give_is_not_a_mistake(outcomes: dict[str, Outcome]) -> None:

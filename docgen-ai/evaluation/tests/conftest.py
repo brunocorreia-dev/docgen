@@ -14,12 +14,15 @@ from docgen_eval import zone as zones
 from docgen_eval.calls import AGENT_SCHEMAS, sha256
 from docgen_eval.case import TASKS, Case, load_all
 from docgen_eval.cgroups import Limits
+from docgen_eval.evaluation import Key, Outcome
 from docgen_eval.execution import GIB, PROGRAMS_OF_CASES, Bounds, Conditions
 from docgen_eval.fake_ollama import FakeAnswer, FakeModel, FakeOllama
 from docgen_eval.product import IMAGE, Product
+from docgen_eval.provider import Provider
 from docgen_eval.publishing import CHECKOUT
 from docgen_eval.relay import Relay, RelaySettings
 from docgen_eval.steps import StepCase, load_steps
+from docgen_eval.witness import Witness
 from docgen_eval.zone import (
     HOME,
     PROGRAMS,
@@ -66,6 +69,13 @@ ANSWERS: Mapping[str, Any] = {
     "documenter": CHANGE,
     "memory": {"notes": []},
 }
+
+
+CONFIRMED: Mapping[str, Any] = {
+    "identity": {"state": "same", "expected": "a" * 64, "loaded": "a" * 64}
+}
+"""What the end of an execution says when somebody saw which model answered. A result without it
+says nothing of a model."""
 
 
 def pytest_configure(config: pytest.Config) -> None:
@@ -181,6 +191,18 @@ def relayed(
         relay_type(settings, ("127.0.0.1", 0), ollama.address, folder) as relay,
     ):
         yield Engine(relay.url), relay, ollama
+
+
+def watched(
+    trial: Callable[[Key, Path, Witness], Outcome], provider: Provider, model: FakeModel
+) -> Callable[[Key, Path], Outcome]:
+    """A trial whose model somebody confirms, as a session does with whatever runs in it."""
+
+    def execute(key: Key, folder: Path) -> Outcome:
+        witness = Witness(provider, model.name, model.digest)
+        return witness.confirm(trial(key, folder, witness))
+
+    return execute
 
 
 # ---------- zones ----------

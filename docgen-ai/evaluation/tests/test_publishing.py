@@ -5,6 +5,7 @@ import tarfile
 from pathlib import Path
 
 import pytest
+from conftest import CONFIRMED
 from docgen_eval.evaluation import Executions, Key, Outcome, Workplace
 from docgen_eval.journal import Journal
 from docgen_eval.publishing import (
@@ -24,7 +25,7 @@ def work(folder: Path, keys: list[Key], result: str = "done") -> list[Key]:
 
     def execute(key: Key, private: Path) -> Outcome:
         (private / "answer.txt").write_text("what the model answered")
-        return Outcome("concluded", (), {"text": result})
+        return Outcome("concluded", (), {"text": result, **CONFIRMED})
 
     place = Workplace(folder)
     try:

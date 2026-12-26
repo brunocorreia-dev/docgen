@@ -14,7 +14,7 @@ from statistics import median
 from typing import Any, Literal, Self, get_args
 
 from docgen_eval.configurations import Way, way_of
-from docgen_eval.evaluation import EvaluationError, Executions, Key, Outcome
+from docgen_eval.evaluation import EvaluationError, Executions, Key, Outcome, confirmed
 from docgen_eval.frozen import Frozen
 from docgen_eval.provider import NOT_LOADED, OUT_OF_MEMORY
 from docgen_eval.rates import conformity
@@ -94,6 +94,9 @@ class Phases:
     """The name in the record of a model, observed or controlled."""
     processor: Callable[[Mapping[str, Any]], str] = lambda _: "this one"
     """Where the execution of a result ran."""
+    counts: Callable[[Mapping[str, Any]], bool] = confirmed
+    """Whether a result says something of its model. If not, it does not eliminate one, and does
+    not choose one. It is not run again either: it is still the only result of its key."""
 
     @property
     def smoke(self) -> tuple[str, ...]:
@@ -134,7 +137,7 @@ class Phases:
 
     def ends(self, keys: Iterable[Key]) -> dict[Key, Mapping[str, Any]]:
         results = {key: self.executions.result(key) for key in keys}
-        return {key: end for key, end in results.items() if end is not None}
+        return {key: end for key, end in results.items() if end is not None and self.counts(end)}
 
     def eliminated(self, model: str) -> str | None:
         """Why a model does not go on after F1. It says nothing of another computer."""

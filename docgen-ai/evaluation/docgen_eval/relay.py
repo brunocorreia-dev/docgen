@@ -21,7 +21,7 @@ import socket
 import threading
 import time
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -230,6 +230,9 @@ class Relay:
         self._refusals = 0
         self._steps: Counter[str] = Counter()
         self.records: list[CallRecord] = []
+        self.answered: Callable[[CallRecord], None] = lambda _: None
+        """Called after each request that went to the model, once it is recorded. The product
+        already has the answer, and does not wait for this. ``stop`` does."""
         self._server = LocalServer(listen, self.serve)
 
     @property
@@ -268,6 +271,8 @@ class Relay:
         finally:
             record.wall_ms = _elapsed(started)
             self._keep(record)
+        if record.route == CHAT and record.ended != "refused":
+            self.answered(record)
 
     def _forward(self, client: Client, record: CallRecord, started: float) -> None:
         if record.route not in ROUTES:

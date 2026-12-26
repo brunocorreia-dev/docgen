@@ -16,10 +16,12 @@ from collections import defaultdict
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, fields
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import IO, Any, Literal, get_args
 
 from docgen_eval.cgroups import remove_leftovers
+from docgen_eval.configurations import Identity
 from docgen_eval.journal import Journal, JournalError, private_folder, write_private
 from docgen_eval.manifest import digest, scan
 from docgen_eval.zone import ZoneError
@@ -124,6 +126,21 @@ def _stops(attempt: Attempt) -> bool:
     )
 
 
+def confirmed(end: Mapping[str, Any]) -> bool:
+    """Whether the end of an execution says that who answered was the model of its configuration.
+
+    Only then does it count for anything that is said of the model: a rate, a comparison, whether
+    it goes on, or which one is the reference. If the model did not load it had nothing, and what
+    has to be known is which one did not.
+    """
+    match end.get("identity"):
+        case {"state": "same", "expected": str(expected), "loaded": str(loaded)}:
+            return loaded == expected
+        case {"state": "same", "expected": str(), "loaded": None}:
+            return end.get("shown") is False
+    return False
+
+
 def without_details(cause: str) -> str:
     """What stays the same when the same thing happens again."""
     return DETAIL.sub("*", cause)
@@ -223,6 +240,11 @@ class Executions:
                         f"{key}: only an attempt that showed nothing says that, and attempt "
                         f"{number} does not look like one"
                     )
+                if attempt and attempt.exposure and not _of_its_model(line, key):
+                    raise EvaluationError(
+                        f"{key}: attempt {number} has a result, and nobody confirmed that it is of "
+                        "the model of its configuration"
+                    )
                 if (state == "concluded") == bool(causes) or not all(map(str.strip, causes)):
                     raise EvaluationError(
                         "only an execution without a result has a cause, and it needs one"
@@ -257,7 +279,7 @@ class Executions:
                 if judged is None or judged.state != "concluded":
                     raise EvaluationError(f"{key}: attempt {number} has no result to judge again")
                 known = {**judged.end, **(asdict(judged.exposure) if judged.exposure else {})}
-                if _changes(line, known, (*EXPOSURE, "shown")):
+                if _changes(line, known, (*EXPOSURE, "shown", "identity")):
                     raise EvaluationError(f"{key}: attempt {number} showed something else")
                 if (judged.end.get("judgement") or {}).get("case") in (None, checks):
                     raise EvaluationError(f"{key} was already judged by these checks, or never was")
@@ -364,9 +386,10 @@ class Executions:
         return None
 
     def interrupted_by(self, key: Key, cause: str) -> bool:
-        """Whether this was the only cause of the last interruption of a key."""
-        causes = [a.causes for a in self.attempts(key) if a.state == "interrupted"]
-        return causes[-1:] == [[cause]]
+        """Whether this was the only cause of the last interruption of a key, with the model of
+        its configuration."""
+        last = [a for a in self.attempts(key) if a.state == "interrupted"][-1:]
+        return any(a.causes == [cause] and (not a.exposure or confirmed(a.end)) for a in last)
 
     def spent(self, key: Key) -> bool:
         interruptions = [a for a in self.attempts(key) if a.state == "interrupted"]
@@ -460,6 +483,15 @@ def _exposure(line: Mapping[str, Any]) -> Exposure | None:
     return None
 
 
+def _of_its_model(line: Mapping[str, Any], key: Key) -> bool:
+    """Whether a result was confirmed, and with the model that the name of the configuration says.
+    There is nothing to confirm in what has no result."""
+    if line["state"] != "concluded":
+        return True
+    named = Identity.read(key.configuration)
+    return confirmed(line) and (not named or named.digest == line["identity"]["expected"])
+
+
 def _changes(
     line: Mapping[str, Any], known: Mapping[str, Any], names: Iterable[str] = EXPOSURE
 ) -> bool:
@@ -476,6 +508,11 @@ class Outcome:
     causes: tuple[str, ...] = ()
     """Published, and compared with the ones before: what failed, and never where or when."""
     result: Mapping[str, Any] = field(default_factory=dict)
+
+
+NOT_SHOWN = {"shown": False}
+"""Of an attempt that ended before the task began, so no model had anything of the case. Where it
+is not said, the model may have had it."""
 
 
 def lock(folder: Path) -> IO[str]:
@@ -564,7 +601,7 @@ class Workplace:
                 attempt = self.executions.begin(key, exposure(key))
                 folder = private_folder(self.place(key, attempt))
                 with _alive(folder):
-                    outcome = _outcome(execute, key, folder)
+                    outcome = outcome_of(partial(execute, key, folder), folder)
                 self.executions.end(key, attempt, outcome.state, outcome.causes, **outcome.result)
                 write_private(folder / ENDED, b"")
                 yield key, outcome
@@ -594,9 +631,10 @@ def _alive(folder: Path) -> Iterator[None]:
         marking.join()
 
 
-def _outcome(execute: Callable[[Key, Path], Outcome], key: Key, folder: Path) -> Outcome:
+def outcome_of(execute: Callable[[], Outcome], folder: Path) -> Outcome:
+    """What became of an attempt, also when it broke. The details stay in its folder."""
     try:
-        return execute(key, folder)
+        return execute()
     except Exception as error:
         # Running again may help against the machine, and never against a defect of the evaluator.
         ours = not isinstance(error, OSError | ZoneError)

@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import pytest
-from conftest import MODEL, PRODUCT_UID, UID, Starved
+from conftest import MODEL, PRODUCT_UID, UID, Starved, watched
 from docgen_eval.calls import given
 from docgen_eval.case import Case
 from docgen_eval.evaluation import Key, Outcome, Workplace
@@ -127,14 +127,15 @@ def outcomes(
     def execute(name: str) -> Outcome:
         answers, options = scenarios[name]
         number = list(scenarios).index(name)
-        with FakeOllama(answers, (FakeModel(MODEL),)) as ollama:
+        model = FakeModel(MODEL)
+        with FakeOllama(answers, (model,)) as ollama:
             under = conditions(ollama, uid=PRODUCT_UID + 1000 * number)
             if seconds := options.pop("seconds", None):
                 bounds = dataclasses.replace(under.bounds, seconds=seconds)
                 under = dataclasses.replace(under, bounds=bounds)
             trial = Trial(
                 cases={validation.id: validation},
-                configurations={"fake": Configuration(under)},
+                configurations={"fake": Configuration(under, digest=model.digest)},
                 provider=Provider(ollama.address, simulated=True),
                 judge=Judge(judges, uid=UID + 100_000 + number),
                 executions=workplaces[name].executions,
@@ -143,7 +144,8 @@ def outcomes(
             key = Key(name, "smoke", "fake", validation.id, 1)
             # Only a memory that was not enough is tried again here.
             wanted = 2 if name == "no memory" else 1
-            attempts = itertools.islice(workplaces[name].run([key], trial), wanted)
+            confirmed = watched(trial, trial.provider, model)
+            attempts = itertools.islice(workplaces[name].run([key], confirmed), wanted)
             ends = [outcome for _, outcome in attempts]
         for failure in workplaces[name].folder.rglob("failure.txt"):
             raise AssertionError(failure.read_text(encoding="utf-8"))
@@ -199,6 +201,15 @@ def test_the_record_says_what_it_took(outcomes: dict[str, Outcome]) -> None:
     assert end["load"]["window"] == end["window"] == 8192
     assert end["engineStarts"] == 1
     assert all(call["ended"] == "complete" for call in end["calls"])
+
+
+def test_the_model_is_confirmed_after_each_answer(outcomes: dict[str, Outcome]) -> None:
+    """Before the load, after it, after each call of the agents and at the end."""
+    for scenario in ("right", "stumbles"):
+        end = result(outcomes[scenario])
+        identity = end["identity"]
+        assert (identity["state"], identity["looks"]) == ("same", len(end["calls"]) + 3)
+        assert identity["loaded"] == identity["expected"] == FakeModel().digest
 
 
 def test_a_mistake_is_found_although_the_task_was_completed(outcomes: dict[str, Outcome]) -> None:

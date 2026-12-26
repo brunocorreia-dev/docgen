@@ -24,6 +24,7 @@ from docgen_eval.evaluation import (
     Workplace,
     evaluation_id,
     evaluator_sha256,
+    outcome_of,
 )
 from docgen_eval.execute import Configuration, Trial, published_judgement, verdict
 from docgen_eval.execution import (
@@ -48,7 +49,8 @@ from docgen_eval.publishing import FACTS
 from docgen_eval.relay import NOBODY
 from docgen_eval.step_trial import STEP_SECONDS, StepTrial
 from docgen_eval.steps import StepCase, load_steps
-from docgen_eval.zone import HOME, TEMPORARY, WORK, Area, Machine
+from docgen_eval.witness import NotConfirmedError, Witness
+from docgen_eval.zone import HOME, TEMPORARY, WORK, Area, Machine, ZoneError
 
 
 class SessionError(Exception):
@@ -202,6 +204,8 @@ class Session:
 
     def _configure(self, model: str, controlled: bool) -> str:
         known = self.provider.describe(model)
+        witness = Witness(self.provider, model, known["digest"])
+        witness.expect("described", "leaves")
         reasons = "thinking" in known["capabilities"]
         disable = (
             controlled
@@ -213,6 +217,9 @@ class Session:
             if controlled
             else None
         )
+        if controlled:
+            # Whether it reasons and whether it repeats have to be of this model too.
+            witness.expect("asked", "has it")
         product = self.setting.product
         facts = {
             "product": {"id": product.id, **asdict(product.origin)},
@@ -235,7 +242,11 @@ class Session:
         }
         name = str(Identity.of(facts))
         self.configurations[name] = Configuration(
-            self._conditions(model), controlled, disable, self.facts.add(facts)
+            self._conditions(model),
+            controlled,
+            disable,
+            self.facts.add(facts),
+            digest=known["digest"],
         )
         return name
 
@@ -282,17 +293,27 @@ class Session:
         return Exposure(facts, self.provider.simulated, case.id, case.asked_sha256)
 
     def _execute(self, key: Key, folder: Path) -> Outcome:
+        """Whatever runs, and however it ends, somebody sees which model it was with."""
         self.inference.ready()
-        outcome = self._trial(key)(key, folder)
-        model = self.facts[str(self.configurations[key.configuration].facts)]["model"]
-        if self.provider.digest(model["name"]) not in (None, model["digest"]):
-            # Ollama finds a model by its name, so nobody knows which of the two answered.
-            causes = outcome.causes if outcome.state == "invalid" else ()
-            causes = (*causes, "model: its name is now of another one")
-            outcome = dataclasses.replace(outcome, state="invalid", causes=causes)
+        starts, configuration = self.inference.starts, self.configurations[key.configuration]
+        witness = Witness(self.provider, configuration.conditions.model, configuration.digest)
+        trial = self._trial(key)
+
+        def attempt() -> Outcome:
+            try:
+                return trial(key, folder, witness)
+            except NotConfirmedError:
+                return witness.not_shown()
+
+        outcome = outcome_of(attempt, folder)
+        with contextlib.suppress(OSError, ZoneError):
+            # If it ended meanwhile it starts now, and not with the next execution: nobody else
+            # can say which model has the name. A model without memory for it may end all of it.
+            self.inference.ready()
+        outcome = witness.confirm(outcome, restarted=self.inference.starts > starts)
         # In the session until now. More than one says that Ollama had to start again.
-        starts = {"ollamaStarts": self.inference.starts}
-        return dataclasses.replace(outcome, result={**outcome.result, **starts})
+        starts_now = {"ollamaStarts": self.inference.starts}
+        return dataclasses.replace(outcome, result={**outcome.result, **starts_now})
 
     def _trial(self, key: Key) -> Trial | StepTrial:
         if key.case in self.steps:

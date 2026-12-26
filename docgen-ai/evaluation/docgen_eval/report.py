@@ -157,7 +157,10 @@ class Report:
         """The reserved cases that a real model may already have had, in any phase."""
         self._too_soon = frozen.shown(had)
         """The attempts that showed one before the last phase, with a result or without one."""
-        self._not_valid = {key for key, a in self._too_soon if a.state == "concluded"}
+        self._not_confirmed = {run.key for run in runs if not facts.counts(run.end)}
+        self._not_valid = self._not_confirmed | {
+            key for key, attempt in self._too_soon if attempt.state == "concluded"
+        }
         """These results are in no table."""
         self.runs = [run for run in runs if run.key not in self._not_valid]
         self._ways: dict[Configuration, set[Way]] = {}
@@ -180,7 +183,7 @@ class Report:
     def page(self) -> str:
         parts = (
             self._identity(),
-            self._too_early(),
+            self._without_value(),
             self._f0(),
             self._phases(),
             self._rates("Triagem", self._of("baseline", 1)),
@@ -272,17 +275,26 @@ class Report:
             seen = f"**{opened} já abertos, e talvez outros**"
         return f"{kept}; {seen}"
 
-    def _too_early(self) -> str:
+    def _without_value(self) -> str:
+        """What the page leaves out, and why. The rest of it is the same as if it did not exist."""
+        text = self._too_early()
+        if self._not_confirmed:
+            text.append(
+                "Execuções com resultado em que ninguém confirmou qual modelo respondeu: "
+                f"**{len(self._not_confirmed)}**. São de um registro anterior a essa conferência. "
+                "Não contam a favor nem contra nenhum modelo, e não entram em nenhuma tabela."
+            )
+        return "\n\n".join(("## Resultados que não valem", *text)) if text else ""
+
+    def _too_early(self) -> list[str]:
         """The list says now that these cases are reserved, and a real model already had them. An
         attempt without a result showed as much as the others."""
-        if not self._too_soon:
-            return ""
         certain = [
             attempt
             for key, attempt in self._too_soon
             if self._facts.nature(attempt) == "real" and self._frozen.opened(key, attempt) != ANY
         ]
-        text = ["## Resultados que não valem"]
+        text = []
         if certain:
             without = sum(attempt.state != "concluded" for attempt in certain)
             text.append(
@@ -298,7 +310,7 @@ class Report:
                 f"registro não diz qual foi o modelo ou qual foi o caso: **{doubtful}**. Contam "
                 "como se tivessem mostrado, e também não entram em nenhuma tabela."
             )
-        return "\n\n".join(text)
+        return text
 
     def _f0(self) -> str:
         """Each case with a model that knows the answer and with one that makes the mistake. It
@@ -394,6 +406,7 @@ class Report:
                 (model, controlled), f"{model}: not measured"
             ),
             processor=self._facts.processor,
+            counts=self._facts.counts,
         )
 
     def _called(self, of: Iterable[Configuration]) -> dict[str, str]:

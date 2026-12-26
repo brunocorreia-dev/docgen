@@ -12,7 +12,9 @@ import tarfile
 from pathlib import Path
 
 from docgen_eval.case import CASES
-from docgen_eval.journal import PRIVATE_FILE, private_folder, write_private
+from docgen_eval.evaluation import Executions
+from docgen_eval.facts import Facts
+from docgen_eval.journal import PRIVATE_FILE, Journal, private_folder, write_private
 from docgen_eval.zone import homes
 
 CHECKOUT = Path(__file__).resolve().parents[3]
@@ -23,18 +25,26 @@ PRIVATE = ("attempts", "inference")
 
 
 class PublishingError(Exception):
-    """The records here and the published ones are not of the same history."""
+    """The records here and the published ones are not of the same history, or they have something
+    that is not evidence."""
 
 
 def publish(folder: Path, results: Path = RESULTS, *, instead: bool = False) -> None:
     """Copies the records to the repository. What is already there has to be their beginning, or
-    results would be lost. F0 measures nothing, so the new one goes ``instead`` of the old one."""
+    results would be lost. F0 measures nothing, so the new one goes ``instead`` of the old one.
+    A result that nobody confirmed is not published as one of the model of its name."""
     texts = {name: _read(folder / name) for name in RECORDS}
     for name, text in texts.items():
         if not instead and not text.startswith(_read(results / name)):
             raise PublishingError(f"{name}: the published one has lines that are not here")
         if any(word in text for word in _of_this_machine(folder)):
             raise PublishingError(f"{name}: it has the name of a folder or of the machine")
+    results_here = Executions(Journal(folder / EXECUTIONS)).concluded().values()
+    facts = Facts(Journal(folder / FACTS))
+    if unknown := sum(not facts.counts(end) for end in results_here):
+        raise PublishingError(
+            f"{EXECUTIONS}: nobody confirmed which model gave {unknown} of the results"
+        )
     results.mkdir(parents=True, exist_ok=True)
     for name, text in texts.items():
         (results / name).write_bytes(text)
