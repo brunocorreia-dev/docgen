@@ -648,3 +648,18 @@ def test_nothing_is_asked_of_a_model_that_changed_while_it_was_described(
     with pytest.raises(providers.ProviderError, match="changed while it was described"):
         session.configuration(MODEL)
     assert not session.configurations
+
+
+@pytest.mark.parametrize(
+    ("happens", "cause"),
+    [(moves(), NAME), (moves(OURS, modified="2026-01-02T00:00:00Z"), AGAIN)],
+    ids=["another", "written again"],
+)
+def test_what_is_asked_for_a_configuration_is_answered_by_its_model(
+    session: Session, ollama: Ollama, happens: Happens, cause: str
+) -> None:
+    """Whether it repeats itself is a fact of the model as much as its template is."""
+    ollama.meanwhile = happens
+    with pytest.raises(witness.NotConfirmedError, match=cause):
+        session.configuration(MODEL, controlled=True)
+    assert not session.configurations
