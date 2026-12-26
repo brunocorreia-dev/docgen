@@ -26,7 +26,7 @@ sudo --preserve-env=PATH ../.venv/bin/python -m docgen_eval --simulated f0
 | `check` | Constrói o DocGen do commit, testa por dentro as três zonas e confere a lista de casos. Não mede nada |
 | `validate` | Roda as verificações ocultas de cada tarefa contra as três versões dela: recusam a original e a errada, e aprovam a de referência cinco vezes. No caso que já está pronto, a original também é aprovada |
 | `f0` | O `validate`, e depois todos os casos com dois modelos simulados: um que sabe a resposta e um que erra. Só com `--simulated` |
-| `run F1` a `run F4` | Uma fase do plano, de onde ela parou. Com um modelo real, só depois de uma F0 completa com este mesmo avaliador e estes mesmos casos |
+| `run F1` a `run F4` | Uma fase do plano, de onde ela parou ([depois de uma queda](#depois-de-uma-queda), falta um passo à mão). Com um modelo real, só depois de uma F0 completa com este mesmo avaliador e estes mesmos casos |
 | `report` | A página com os resultados, tirada só dos registros. Com `--published`, dos que estão no repositório. Com `--configuration`, de qual configuração são as fases ([abaixo](#o-que-identifica-um-resultado)) |
 | `publish` | No fim de uma sessão, copia os registros para `results/`. A sessão seguinte continua deles, em qualquer máquina. Com `--simulated`, copia os de uma F0 que passou para `f0/`, no lugar dos anteriores. Estes ficam no histórico do Git, e a [página de resultados](../../docs/implementation/b8-results.md#as-f0-anteriores) diz em que commits |
 | `pack ARQUIVO` | Junta o que é privado, como os pedidos inteiros, num arquivo para o autor guardar fora do repositório |
@@ -72,9 +72,10 @@ para nenhum modelo, mas ele pode ter visto o caso, e isso não se desfaz (plano,
 - **Na dúvida, viu.** Só fica de fora a tentativa em que o avaliador sabe que nada foi mostrado, como a de um modelo
   que não carregou. Sem os fatos da sessão, ou num registro que não diz qual era o modelo, ele conta como real.
 - **Só o que foi provado simulado é livre.** Quem prova são os fatos da sessão, e não o nome do modelo.
-- **O sorteio confere tudo isso.** `draw` é recusado se houver uma tentativa dessas na pasta de `--folder` ou na que
-  os modelos reais usam sem essa opção, se já houver algo em `results/` ou se outro avaliador estiver trabalhando
-  numa das duas. A recusa não muda nada.
+- **O sorteio confere tudo isso.** `draw` é recusado se um modelo real, ou um que ninguém sabe qual era, já teve uma
+  tentativa na pasta de `--folder` ou na que os modelos reais usam sem essa opção. Vale até para a tentativa em que
+  nada foi mostrado, porque a lista fecha antes do primeiro modelo real (plano, seção 5.3). Também é recusado se já
+  houver algo em `results/` ou se outro avaliador estiver trabalhando numa das duas pastas. A recusa não muda nada.
 - **A sessão também.** Ela não abre se um modelo real pode ter visto, antes da última fase, um caso que a lista
   agora reserva. O relatório conta essas execuções à parte e não as põe em nenhuma tabela. E ela lê a lista de novo
   antes de cada execução: se a lista mudou depois que ela abriu, para ali, sem mostrar mais nenhum caso.
@@ -237,6 +238,21 @@ de reiniciado. As outras avaliações não são afetadas. Só uma pessoa a liber
   essa pasta, como em outra máquina, ninguém sabe quanto foi, e esse tempo fica de fora.
 - Se a avaliação também parou por outro motivo, ele é dito primeiro: mais tempo não corrige a causa.
 - A F0 não tem limite de tempo.
+
+### Depois de uma queda
+
+Se o avaliador for morto no meio de uma execução, o registro continua inteiro. O comando seguinte fecha a tentativa
+cortada como interrompida, com o que o modelo recebeu.
+
+**Hoje a sessão não reabre sozinha:** ela para com `FileExistsError` nas pastas de trabalho que ficaram para trás. É
+um defeito conhecido, ainda sem correção. Apague as três e rode o mesmo comando de novo:
+
+```bash
+sudo rm -rf PASTA/session PASTA/inference/area PASTA/inference/serve
+```
+
+`PASTA` é a do avaliador, e nenhuma das três guarda resultado. Não troque de pasta para fugir do erro: o que os
+modelos já viram está no registro desta, e um sorteio feito sem ele não teria como saber.
 
 ### Quando o registro não confere
 
