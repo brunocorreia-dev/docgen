@@ -168,7 +168,7 @@ jobs:
       - name: Audit production bundle before E2E
         run: npm run verify:bundle
 
-      - name: Run Playwright E2E (strict production live bundle + mocked HTTP)
+      - name: Run Playwright E2E (6 dev-demo :4174 + 5 strict prod-live :4175, mocked HTTP)
         env:
           PLAYWRIGHT_USE_BUNDLED: "true"
         run: npm run test:e2e
