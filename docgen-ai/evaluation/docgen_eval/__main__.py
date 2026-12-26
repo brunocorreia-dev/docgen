@@ -102,9 +102,10 @@ class Commands:
 
     def draw(self) -> int:
         """Chooses the reserved cases and closes the list with the hash of every case (5.3)."""
-        folders = {self.folder}
-        if not self.options.folder and FOLDER.exists():
-            folders.add(FOLDER)  # with --simulated too: it is of the real models that this is
+        folders = {self.folder.resolve()}
+        if FOLDER.exists():
+            # Wherever this one works, the list is the same for the real models that ran there.
+            folders.add(FOLDER.resolve())
         with contextlib.ExitStack() as stack:
             for folder in folders:
                 # An evaluator at work may show a case at any moment, by the list that it has read.

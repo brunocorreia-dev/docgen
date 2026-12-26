@@ -201,21 +201,31 @@ def test_who_died_with_a_simulated_model_does_not_stop_the_draw(
     assert Frozen.load(frozen).seed == REVIEW
 
 
+@pytest.mark.parametrize(
+    "elsewhere", [["--simulated"], ["--folder"], ["--simulated", "--folder"]], ids=" ".join
+)
 @pytest.mark.usefixtures("run")
-def test_who_draws_with_a_simulated_model_looks_at_the_real_ones_too(
-    dead: Callable[..., None], folder: Path, frozen: Path, monkeypatch: pytest.MonkeyPatch
+def test_who_draws_elsewhere_looks_at_the_real_ones_too(
+    dead: Callable[..., None],
+    folder: Path,
+    frozen: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    elsewhere: list[str],
 ) -> None:
-    """Each of them has its folder, and the list is the same for both."""
+    """Each evaluation has its folder, and the list is the same for all of them."""
     made_again(monkeypatch)
     monkeypatch.setattr(commands, "FOLDER", folder)
-    assert commands.main(["--simulated", *SEED]) == 0
-    monkeypatch.setattr(commands, "FOLDER", folder.with_name("another"))
-    assert commands.main(["draw", "--again"]) == 0
-    before = frozen.read_bytes()
+    if elsewhere[-1] == "--folder":
+        elsewhere = [*elsewhere, str(folder.with_name("elsewhere"))]
     dead(TASK)
-    monkeypatch.setattr(commands, "FOLDER", folder)
-    assert commands.main(["--simulated", *SEED]) == 1
+    before = frozen.read_bytes()
+    assert commands.main([*elsewhere, *SEED]) == 1
+    assert "executions with a real model: 1" in capsys.readouterr().err
     assert frozen.read_bytes() == before
+    # Nothing else was wrong with it.
+    shutil.rmtree(folder)
+    assert commands.main([*elsewhere, *SEED]) == 0
 
 
 @a_task_and_a_step

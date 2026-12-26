@@ -318,6 +318,8 @@ def run(folder: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFix
     """The command line, without the zones. Returns its status and what it said."""
     monkeypatch.setattr(commands.os, "geteuid", lambda: 0)
     monkeypatch.setattr(commands, "own_mounts", lambda: None)
+    # Who draws looks there too, and this computer may have results of its own.
+    monkeypatch.setattr(commands, "FOLDER", folder.with_name("usual"))
 
     def run(*arguments: str) -> tuple[int, str, str]:
         status = commands.main(["--folder", str(folder), *arguments])
