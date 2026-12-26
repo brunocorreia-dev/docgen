@@ -35,6 +35,7 @@ from test_identity import (
     THEIRS,
     Ollama,
     moves,
+    removed,
     says,
     silent,
 )
@@ -65,6 +66,10 @@ def identity(outcome: Outcome) -> Mapping[str, Any]:
 
 
 # ---------- one look ----------
+
+
+def test_who_asked_nothing_knows_nothing(witness: Witness) -> None:
+    assert witness.state == "unknown"
 
 
 def test_the_loaded_ones_are_asked_first(ollama: Ollama, witness: Witness) -> None:
@@ -148,6 +153,29 @@ def test_nothing_depends_on_a_call_without_an_answer(
     outcome = witness.confirm(RIGHT)
     assert outcome.state == "concluded"
     assert [doubt["when"] for doubt in identity(outcome)["doubts"]] == ["after call 1"]
+
+
+def test_the_model_may_have_left_after_a_call_without_an_answer(
+    ollama: Ollama, witness: Witness
+) -> None:
+    """Whoever reads the record finds no doubt there. Ollama may have been started again."""
+    witness.load(8192)
+    ollama._loaded.clear()
+    witness.answered(call("cut"))
+    outcome = witness.confirm(RIGHT)
+    assert (outcome.state, identity(outcome)["doubts"]) == ("concluded", [])
+
+
+def test_what_was_not_needed_is_no_cause(ollama: Ollama, witness: Witness) -> None:
+    """The same cause three times in a row stops the evaluation, so it is only what it was."""
+    witness.load(8192)
+    silent(ollama)
+    witness.answered(call("cut"))
+    ollama.says.clear()
+    removed(ollama)
+    outcome = witness.confirm(RIGHT)
+    assert outcome.causes == (NOBODY, "provider: the model is not in its list")
+    assert len(identity(outcome)["doubts"]) == 2
 
 
 def test_another_model_is_seen_even_after_a_call_without_an_answer(

@@ -76,7 +76,8 @@ para nenhum modelo, mas ele pode ter visto o caso, e isso não se desfaz (plano,
   os modelos reais usam sem essa opção, se já houver algo em `results/` ou se outro avaliador estiver trabalhando
   numa das duas. A recusa não muda nada.
 - **A sessão também.** Ela não abre se um modelo real pode ter visto, antes da última fase, um caso que a lista
-  agora reserva. O relatório conta essas execuções à parte e não as põe em nenhuma tabela.
+  agora reserva. O relatório conta essas execuções à parte e não as põe em nenhuma tabela. E ela lê a lista de novo
+  antes de cada execução: se a lista mudou depois que ela abriu, para ali, sem mostrar mais nenhum caso.
 
 Um registro de antes desta regra é lido como estava, e dele se usa o que o fim da tentativa diz. De uma que foi
 cortada, ele não diz nada: ela conta como de modelo real, e um passo pode ter mostrado qualquer caso. Isso vale até

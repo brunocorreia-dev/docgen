@@ -287,7 +287,15 @@ class Session:
         yield from self.workplace.run(keys, self._execute, self._exposure)
 
     def _exposure(self, key: Key) -> Exposure:
-        """What the record says of an attempt before the model has anything of the case."""
+        """What the record says of an attempt before the model has anything of the case.
+
+        The list has to be the one of now. A draw sees nobody at work in the folder of a session
+        that is still opening, nor in one that it does not look at.
+        """
+        if Frozen.load(self.setting.frozen) != self.frozen:
+            raise SessionError(
+                "the list of the cases changed after this session read it: run the command again"
+            )
         case = self.steps[key.case].case if key.case in self.steps else self.cases[key.case]
         facts = str(self.configurations[key.configuration].facts)
         return Exposure(facts, self.provider.simulated, case.id, case.asked_sha256)

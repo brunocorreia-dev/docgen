@@ -16,6 +16,7 @@ from typing import Any
 
 from docgen_eval.evaluation import Key, Outcome, Workplace
 from docgen_eval.facts import Facts
+from docgen_eval.frozen import FROZEN
 from docgen_eval.httpd import Address
 from docgen_eval.inference import Server
 from docgen_eval.journal import Journal
@@ -32,11 +33,22 @@ CONTENT = "What the case asks, and its files."
 """In the place of what a real model would learn of a case."""
 
 
-def opened(folder: Path, ollama: Address, *, simulated: bool = True) -> Session:
+def opened(
+    folder: Path,
+    ollama: Address,
+    *,
+    simulated: bool = True,
+    frozen: Path = FROZEN,
+    meanwhile: Callable[[], None] | None = None,
+) -> Session:
     """Whoever answers is the fake one. ``simulated`` is what the evaluator takes it for: nothing
-    is known of a real model that is not known here of one that says it is real."""
-    origin = Origin("1" * 40, True, "0.1.0", "1.7", {}, "b" * 64)
-    session = Session(Setting(folder, Product(folder, origin), Server((), (), simulated=simulated)))
+    is known of a real model that is not known here of one that says it is real. ``meanwhile`` is
+    after it read the list of the cases, and before its folder is in use."""
+    product = Product(folder, Origin("1" * 40, True, "0.1.0", "1.7", {}, "b" * 64))
+    server = Server((), (), simulated=simulated)
+    session = Session(Setting(folder, product, server, frozen=frozen))
+    if meanwhile:
+        meanwhile()
     session.version, session.evaluation, session.f0_passed = "0.40.25", "e1", True
     session.workplace = Workplace(folder)
     session.facts = Facts(Journal(folder / FACTS))

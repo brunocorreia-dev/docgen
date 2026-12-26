@@ -8,6 +8,7 @@ import shutil
 import threading
 from collections.abc import Callable, Iterator, Mapping
 from datetime import datetime
+from itertools import product
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -492,6 +493,38 @@ def test_nobody_draws_while_an_evaluator_works(run: Run, folder: Path, frozen: P
     assert frozen.read_bytes() == before
 
 
+@pytest.mark.parametrize("elsewhere", [False, True], ids=["before the lock", "from elsewhere"])
+@a_task_and_a_step
+def test_a_session_shows_nothing_by_a_list_that_changed(
+    ollama: FakeOllama,
+    run: Run,
+    folder: Path,
+    frozen: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    asked: str,
+    elsewhere: bool,
+) -> None:
+    """The draw saw nobody at work: the session had read the list and its folder was not in use
+    yet, or it works in a folder that no draw looks at."""
+    made_again(monkeypatch)
+
+    def draws() -> None:
+        assert run(*SEED)[0] == 0
+
+    place = folder.with_name("elsewhere") if elsewhere else folder
+    meanwhile = None if elsewhere else draws
+    session = session_child.opened(
+        place, ollama.address, simulated=False, frozen=frozen, meanwhile=meanwhile
+    )
+    with contextlib.closing(session.workplace):
+        if elsewhere:
+            draws()
+        with pytest.raises(SessionError, match="the list of the cases changed"):
+            next(session_child.run(session, asked))
+        assert not ollama.chats()
+        assert not list(session.workplace.executions.all())
+
+
 # ---------- the same case with another name ----------
 
 
@@ -533,12 +566,15 @@ def test_what_the_beginning_says_has_its_type(folder: Path, wrong: dict[str, Any
         record(folder)
 
 
+CHANGES = [{"facts": "0" * 64}, {"simulated": True}, {"source": "another"}, {"asked": "0" * 64}]
+
+
 @pytest.mark.parametrize(
-    "other",
-    [{"facts": "0" * 64}, {"simulated": True}, {"source": "another"}, {"asked": "0" * 64}],
-    ids=["facts", "simulated", "source", "asked"],
+    ("event", "other"),
+    # Whether anything was shown is only known when the attempt ends.
+    [*product(("end", "judge"), CHANGES), ("judge", {"shown": False})],
+    ids=lambda one: one if isinstance(one, str) else next(iter(one)),
 )
-@pytest.mark.parametrize("event", ["end", "judge"])
 def test_a_later_line_does_not_change_what_was_shown(
     folder: Path, event: str, other: dict[str, Any]
 ) -> None:
