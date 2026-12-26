@@ -205,6 +205,22 @@ def test_results_of_cpu_and_of_gpu_do_not_choose_the_reference_together(
             plan.reference()
 
 
+def test_a_result_that_nobody_confirmed_decides_nothing(place: Workplace, plan: Phases) -> None:
+    """An old one may be of another model than the one of its name (plan, 6.4). It does not take
+    that model out of the triage, and does not make it the reference."""
+
+    def answers(model: str, _: str) -> Outcome:
+        old = {"a": ended(True), "b": no_result(NOT_LOADED)}.get(model)
+        if old is None:
+            return ended(False)
+        return dataclasses.replace(old, result={**old.result, "identity": None})
+
+    for phase in phases.TRIAGE:
+        run(place, plan, phase, answers)
+    assert plan.survivors() == ["a", "b", "c"]
+    assert plan.reference() == "c"
+
+
 def test_who_has_no_time_does_not_win_by_it(place: Workplace, plan: Phases) -> None:
     """What has nothing to say how long it took was taken for the fastest of all."""
     right = ended().result

@@ -551,6 +551,7 @@ def test_an_old_result_of_a_simulated_model_is_read_as_before(record: Record) ->
     old(record, right=True, simulated=True)
     page = record.page()
     assert page["Triagem"][1][1:4] == [str(len(every(True)))] * 3
+    assert [row[1] for row in page["Fases"][1:3]] == ["2 de 6", "6 de 12"]
     assert "Resultados que não valem" not in page
 
 

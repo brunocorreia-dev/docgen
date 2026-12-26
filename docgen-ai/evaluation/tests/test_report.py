@@ -130,8 +130,15 @@ def page(place: Workplace, known: Facts) -> dict[str, list[list[str]]]:
 
 @pytest.fixture
 def result(place: Workplace, tmp_path: Path) -> Mapping[str, list[list[str]]]:
-    """All the phases, with models that are known to be good, weak and too big."""
-    known = Facts(Journal(tmp_path / "eval" / "facts.jsonl"))
+    return measured(place, tmp_path)
+
+
+def measured(
+    place: Workplace, folder: Path, others: Mapping[str, Mapping[str, Any]] | None = None
+) -> dict[str, list[list[str]]]:
+    """All the phases, with models that are known to be good, weak and too big. ``others`` is what
+    the results of a case say besides."""
+    known = Facts(Journal(folder / "eval" / "facts.jsonl"))
     names: dict[str, str] = {}
 
     def name(model: str, controlled: bool) -> str:
@@ -142,6 +149,7 @@ def result(place: Workplace, tmp_path: Path) -> Mapping[str, list[list[str]]]:
     def execute(key: Key, _: Path) -> Outcome:
         outcome = answer(key.configuration.partition("@")[0], key)
         about = {"facts": names[key.configuration], "firstRequest": "same", **CONFIRMED}
+        about |= (others or {}).get(key.case, {})
         return Outcome(outcome.state, outcome.causes, {**outcome.result, **about})
 
     plan = Phases("e1", place.executions, FROZEN, tuple(STEPS), CANDIDATES, name)
@@ -295,6 +303,15 @@ def test_what_showed_a_reserved_case_is_no_evidence(place: Workplace, tmp_path: 
     [[said]] = found["Resultados que não valem"]
     assert "antes da última fase, direto ou por um passo tirado dele: **2**." in said
     assert kept not in str(found)
+
+
+def test_a_phase_does_not_count_what_showed_a_reserved_case(
+    place: Workplace, tmp_path: Path
+) -> None:
+    """The step is still on the list, and it was taken from another case when the model had it."""
+    found = measured(place, tmp_path, {"planner-java-bug": {"source": FROZEN.reserved[0]}})
+    every = len(FROZEN.development) + len(STEPS)
+    assert found["Fases"][4][:3] == ["F4", f"{every - 1} de {every}", "0"]
 
 
 def test_what_has_no_result_is_no_failure_of_a_model(place: Workplace, tmp_path: Path) -> None:
