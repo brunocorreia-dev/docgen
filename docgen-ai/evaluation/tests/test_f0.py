@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from conftest import CONFIRMED
 from docgen_eval import f0
 from docgen_eval.case import load_all
 from docgen_eval.evaluation import Key, Outcome, Workplace
@@ -25,7 +26,7 @@ def record(
     def execute(key: Key, _: Path) -> Outcome:
         model = "knows" if key.configuration.startswith(f"{f0.KNOWS}@") else "mistakes"
         success = None if key.case == "note" else model == "knows"
-        end = {"success": success, "firstRequest": f"of {key.case}", "leaked": []}
+        end = {"success": success, "firstRequest": f"of {key.case}", "leaked": [], **CONFIRMED}
         if key.case == "one":
             end |= changed.get(model, {})
         return Outcome("concluded", (), end)
@@ -54,6 +55,11 @@ def test_the_whole_of_it_has_to_be_as_it_should(tmp_path: Path) -> None:
         ({"mistakes": {"success": True}}, "the mistake was accepted"),
         ({"mistakes": {"firstRequest": "of another"}}, "the first request was not the same"),
         ({"knows": {"leaked": ["a token"]}}, "a secret of the case reached the model"),
+        ({"mistakes": {"identity": None}}, "nobody confirmed which model answered"),
+        (
+            {"knows": {"identity": {"state": "same", "expected": "a" * 64, "loaded": "b" * 64}}},
+            "nobody confirmed which model answered",
+        ),
     ],
 )
 def test_one_case_that_is_not_right_is_enough(
@@ -118,7 +124,7 @@ def test_the_one_of_the_repository_is_whole() -> None:
 
 
 def test_nobody_but_a_person_says_that_a_note_is_right() -> None:
-    end = {"success": True, "firstRequest": "the same", "leaked": []}
+    end = {"success": True, "firstRequest": "the same", "leaked": [], **CONFIRMED}
     assert f0.problems(end, {**end, "success": False}) == []
     assert f0.problems(end, end, waits=True) == [
         "the right answer was not accepted",

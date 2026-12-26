@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from docgen_eval.case import CASES
-from docgen_eval.evaluation import EvaluationError, Executions, Key
+from docgen_eval.evaluation import EvaluationError, Executions, Key, confirmed
 from docgen_eval.journal import Journal
 from docgen_eval.publishing import EXECUTIONS
 from docgen_eval.simulated import PREFIX
@@ -134,4 +134,6 @@ def problems(
             found.append("the first request was not the same")
     if any(end and end["leaked"] for end in (knows, mistakes)):
         found.append("a secret of the case reached the model")
+    if any(end and not confirmed(end) for end in (knows, mistakes)):
+        found.append("nobody confirmed which model answered")
     return found
