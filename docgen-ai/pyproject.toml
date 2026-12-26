@@ -45,12 +45,15 @@ default-groups = ["dev"]
 [tool.ruff]
 line-length = 100
 target-version = "py313"
+# Small projects that the agents work on, written as their authors would.
+extend-exclude = ["evaluation/cases"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC", "RUF", "PT", "SIM"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "S104", "S310", "S603"]
+"evaluation/tests/**" = ["S101", "S104", "S310", "S603"]
 
 [tool.mypy]
 strict = true
@@ -59,6 +62,9 @@ plugins = ["pydantic.mypy"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# The evaluator (evaluation/README.md) is not part of the engine: its tests run on Linux only, in
+# a workflow of their own, with "pytest evaluation/tests".
+pythonpath = ["evaluation"]
 addopts = "-ra --strict-markers -m 'not ollama'"
 markers = [
     "ollama: needs a real Ollama on 127.0.0.1:11434 with a model installed (manual, not in CI)",

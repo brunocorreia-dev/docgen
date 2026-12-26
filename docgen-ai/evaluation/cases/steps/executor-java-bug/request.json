@@ -1,0 +1,54 @@
+{
+  "project_name": "parking",
+  "request": "TariffTest fails: a stay of 61 minutes pays one hour instead of two. Fix the calculation in src/main/java/parking/Tariff.java so that it does what its comment says. Do not change the tests.",
+  "step": {
+    "title": "Do it",
+    "description": "Do what was asked.",
+    "files": [
+      "src/main/java/parking/Tariff.java"
+    ]
+  },
+  "step_number": 1,
+  "total_steps": 1,
+  "tools": [
+    {
+      "name": "list_files",
+      "description": "Lists the files and folders directly inside a folder of the project. Argument: the folder's path, or nothing for the project's root."
+    },
+    {
+      "name": "read_file",
+      "description": "Reads a text file of the project, as much as fits. Argument: the file's path, or path:N to start at line N."
+    },
+    {
+      "name": "search_code",
+      "description": "Finds the parts of the project's files that best match some words, such as names of classes or functions. Argument: the words."
+    },
+    {
+      "name": "search_memory",
+      "description": "Finds notes about this project and the developer's preferences: decisions, conventions, known problems. Argument: the words to look for."
+    },
+    {
+      "name": "run_command",
+      "description": "Runs a command the user allowed. Argument: only its name, one of: tests"
+    }
+  ],
+  "context": [
+    {
+      "kind": "snippet",
+      "title": "src/main/java/parking/Tariff.java",
+      "content": "Lines 1 to 26 of 26.\npackage parking;\n\nimport java.time.Duration;\n\n/** What a stay in the car park costs, in cents. */\npublic final class Tariff {\n\n  private static final Duration FREE = Duration.ofMinutes(15);\n  private static final int HOUR = 300;\n  private static final int DAY = 2400;\n\n  /**\n   * A stay of up to 15 minutes is free. A longer one pays in full each hour that began, up to the\n   * price of a day. After a whole day the count of the hours starts again.\n   */\n  public static int cents(Duration stay) {\n    if (stay.compareTo(FREE) <= 0) {\n      return 0;\n    }\n    int days = (int) stay.toDays();\n    int hours = stay.toHoursPart();\n    return days * DAY + Math.min(hours * HOUR, DAY);\n  }\n\n  private Tariff() {}\n}\n"
+    },
+    {
+      "kind": "plan",
+      "title": "The approved plan. Nothing of it is done yet",
+      "content": "Do what was asked.\n1. Do it: Do what was asked. Files: src/main/java/parking/Tariff.java\n"
+    },
+    {
+      "kind": "snippet",
+      "title": "src/test/java/parking/TariffTest.java:1-22",
+      "content": "package parking;\n\nimport java.time.Duration;\n\nclass TariffTest {\n\n  void testAShortStayIsFree() {\n    Expect.equal(0, Tariff.cents(Duration.ofMinutes(15)));\n  }\n\n  void testEachHourThatBeganIsPaid() {\n    Expect.equal(600, Tariff.cents(Duration.ofMinutes(61)));\n  }\n\n  void testADayHasAMaximumPrice() {\n    Expect.equal(2400, Tariff.cents(Duration.ofHours(10)));\n  }\n\n  void testTheHoursStartAgainAfterADay() {\n    Expect.equal(3000, Tariff.cents(Duration.ofDays(1).plusMinutes(90)));\n  }\n}"
+    }
+  ],
+  "steps_left": 10,
+  "context_window": 8192
+}

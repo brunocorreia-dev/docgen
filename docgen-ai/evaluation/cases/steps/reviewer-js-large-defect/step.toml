@@ -1,0 +1,18 @@
+# The gift card no longer pays for the shipping.
+agent = "reviewer"
+case = "js-large"
+applied = "wrong"
+
+[expected]
+path = "src/pricing/total.js"
+says = 'gift ?cards?.*(shipping|both|only|products)|(shipping|both).*gift ?card|covers'
+
+[example]
+summary = "There is a defect in the change."
+
+[[example.findings]]
+category = "quality"
+severity = "high"
+path = "src/pricing/total.js"
+message = "The gift card now covers only the products. The request says that it goes on paying for the shipping too."
+suggestion = "Pass the price with the shipping to giftCard.covers."

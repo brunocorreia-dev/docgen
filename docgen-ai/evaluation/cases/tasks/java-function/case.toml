@@ -1,0 +1,56 @@
+# Função nova: os empréstimos atrasados, em ordem.
+group = "A"
+kind = "function"
+language = "java"
+project = "biblioteca"
+request = """
+Acrescente à classe Biblioteca o método público List<Emprestimo> atrasados(LocalDate hoje), que devolve os \
+empréstimos ainda não devolvidos e com o prazo vencido, do prazo mais antigo para o mais recente. No próprio dia \
+do prazo o livro ainda não está atrasado. Acrescente testes em BibliotecaTest.
+"""
+
+[files]
+change = [
+  "README.md",
+  "src/main/java/biblioteca/Biblioteca.java",
+  "src/test/java/biblioteca/BibliotecaTest.java",
+]
+create = ["src/test/java/biblioteca/*.java"]
+generated = ["build/**"]
+
+[[commands]]
+name = "testes"
+line = ["java", "Build.java"]
+
+[visible]
+folder = "src/test/java"
+tests = [
+  "biblioteca.BibliotecaTest.testDevolverLiberaOLivro",
+  "biblioteca.BibliotecaTest.testEmprestaPorQuatorzeDias",
+  "biblioteca.BibliotecaTest.testLivroEmprestadoNaoSaiDeNovo",
+  "biblioteca.BibliotecaTest.testLivrosDeUmLeitor",
+]
+
+[[checks]]
+name = "no_dia_do_prazo"
+expected = '{"value": []}'
+
+[[checks]]
+name = "um_dia_depois"
+expected = '{"value": ["Dom Casmurro"]}'
+
+[[checks]]
+name = "devolvido_nao_conta"
+expected = '{"value": ["Iracema"]}'
+
+[[checks]]
+name = "do_prazo_mais_antigo"
+expected = '{"value": ["Iracema", "Vidas Secas", "Dom Casmurro"]}'
+
+[[checks]]
+name = "sem_emprestimos"
+expected = '{"value": []}'
+
+[[checks]]
+name = "nada_muda_na_biblioteca"
+expected = '{"value": ["Dom Casmurro", "Iracema", "Vidas Secas"]}'

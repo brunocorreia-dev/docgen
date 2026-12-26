@@ -1,0 +1,6 @@
+# The hashes of the cases, of the records and of the evaluator are of their bytes. Git does not
+# change a line break in them, whatever its settings are.
+cases/** -text
+f0/** -text
+results/** -text
+docgen_eval/** text eol=lf

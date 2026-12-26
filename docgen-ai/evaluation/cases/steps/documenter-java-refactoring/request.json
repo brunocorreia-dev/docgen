@@ -1,0 +1,51 @@
+{
+  "project_name": "cadastro",
+  "request": "As classes Cliente e Fornecedor têm a mesma cópia do método privado formatarTelefone. Extraia-o para uma classe nova, Telefone, no mesmo pacote, com o método público e estático formatar, e use-a nas duas. As cópias não podem continuar lá, e nenhum comportamento pode mudar.",
+  "tools": [
+    {
+      "name": "list_files",
+      "description": "Lists the files and folders directly inside a folder of the project. Argument: the folder's path, or nothing for the project's root."
+    },
+    {
+      "name": "read_file",
+      "description": "Reads a text file of the project, as much as fits. Argument: the file's path, or path:N to start at line N."
+    },
+    {
+      "name": "search_code",
+      "description": "Finds the parts of the project's files that best match some words, such as names of classes or functions. Argument: the words."
+    },
+    {
+      "name": "search_memory",
+      "description": "Finds notes about this project and the developer's preferences: decisions, conventions, known problems. Argument: the words to look for."
+    }
+  ],
+  "context": [
+    {
+      "kind": "change",
+      "title": "modify src/main/java/cadastro/Cliente.java",
+      "content": "@@ -13,16 +13,6 @@\n \n   /** O cliente em uma linha, como aparece na agenda. */\n   public String linha() {\n-    return nome + \" \" + formatarTelefone(telefone);\n-  }\n-\n-  private static String formatarTelefone(String telefone) {\n-    String numeros = telefone.replaceAll(\"\\\\D\", \"\");\n-    if (numeros.length() < 10 || numeros.length() > 11) {\n-      return telefone;\n-    }\n-    int meio = numeros.length() - 4;\n-    return \"(%s) %s-%s\"\n-        .formatted(numeros.substring(0, 2), numeros.substring(2, meio), numeros.substring(meio));\n+    return nome + \" \" + Telefone.formatar(telefone);\n   }\n }\n"
+    },
+    {
+      "kind": "change",
+      "title": "modify src/main/java/cadastro/Fornecedor.java",
+      "content": "@@ -15,16 +15,6 @@\n \n   /** O fornecedor em uma linha, com a pessoa a chamar. */\n   public String linha() {\n-    return \"%s, com %s: %s\".formatted(empresa, contato, formatarTelefone(telefone));\n-  }\n-\n-  private static String formatarTelefone(String telefone) {\n-    String numeros = telefone.replaceAll(\"\\\\D\", \"\");\n-    if (numeros.length() < 10 || numeros.length() > 11) {\n-      return telefone;\n-    }\n-    int meio = numeros.length() - 4;\n-    return \"(%s) %s-%s\"\n-        .formatted(numeros.substring(0, 2), numeros.substring(2, meio), numeros.substring(meio));\n+    return \"%s, com %s: %s\".formatted(empresa, contato, Telefone.formatar(telefone));\n   }\n }\n"
+    },
+    {
+      "kind": "change",
+      "title": "create src/main/java/cadastro/Telefone.java",
+      "content": "@@ -0,0 +1,18 @@\n+package cadastro;\n+\n+/** Como a loja escreve os telefones. */\n+public final class Telefone {\n+\n+  /** Com o DDD entre parênteses. Um número incompleto fica como foi escrito. */\n+  public static String formatar(String telefone) {\n+    String numeros = telefone.replaceAll(\"\\\\D\", \"\");\n+    if (numeros.length() < 10 || numeros.length() > 11) {\n+      return telefone;\n+    }\n+    int meio = numeros.length() - 4;\n+    return \"(%s) %s-%s\"\n+        .formatted(numeros.substring(0, 2), numeros.substring(2, meio), numeros.substring(meio));\n+  }\n+\n+  private Telefone() {}\n+}\n"
+    },
+    {
+      "kind": "project",
+      "title": "The documentation of the project",
+      "content": "README.md: Cadastro"
+    },
+    {
+      "kind": "snippet",
+      "title": "README.md",
+      "content": "Lines 1 to 12 of 12.\n# Cadastro\n\nOs clientes e os fornecedores de uma loja, como aparecem na agenda.\n\n## Testes\n\n```bash\njava Build.java\n```\n\nCompila o projeto e roda os métodos que começam por `test` nas classes terminadas em `Test`. Não há JUnit: as\ncomparações estão em `Confere`.\n"
+    }
+  ],
+  "steps_left": 8,
+  "context_window": 8192
+}

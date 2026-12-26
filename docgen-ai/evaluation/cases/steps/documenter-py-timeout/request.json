@@ -1,0 +1,41 @@
+{
+  "project_name": "monitor",
+  "request": "Os sites andam lentos. Em src/monitor.py, aumente de 10 para 30 segundos o tempo que cada site tem para responder. O número de tentativas continua o mesmo.",
+  "tools": [
+    {
+      "name": "list_files",
+      "description": "Lists the files and folders directly inside a folder of the project. Argument: the folder's path, or nothing for the project's root."
+    },
+    {
+      "name": "read_file",
+      "description": "Reads a text file of the project, as much as fits. Argument: the file's path, or path:N to start at line N."
+    },
+    {
+      "name": "search_code",
+      "description": "Finds the parts of the project's files that best match some words, such as names of classes or functions. Argument: the words."
+    },
+    {
+      "name": "search_memory",
+      "description": "Finds notes about this project and the developer's preferences: decisions, conventions, known problems. Argument: the words to look for."
+    }
+  ],
+  "context": [
+    {
+      "kind": "change",
+      "title": "modify src/monitor.py",
+      "content": "@@ -1,6 +1,6 @@\n \"\"\"Confere se os sites da empresa respondem.\"\"\"\n \n-ESPERA = 10\n+ESPERA = 30\n \"\"\"Segundos que um site tem para responder.\"\"\"\n \n TENTATIVAS = 3\n"
+    },
+    {
+      "kind": "project",
+      "title": "The documentation of the project",
+      "content": "README.md: Monitor"
+    },
+    {
+      "kind": "snippet",
+      "title": "README.md",
+      "content": "Lines 1 to 11 of 11.\n# Monitor\n\nConfere se os sites da empresa respondem.\n\nCada site tem 10 segundos para responder. Depois de 3 tentativas sem resposta, ele é dado como fora do ar.\n\n## Testes\n\n```bash\npython3 -m unittest discover -s tests\n```\n"
+    }
+  ],
+  "steps_left": 8,
+  "context_window": 8192
+}

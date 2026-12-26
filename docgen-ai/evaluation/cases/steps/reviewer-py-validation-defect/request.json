@@ -1,0 +1,46 @@
+{
+  "project_name": "estoque",
+  "request": "Em src/estoque.py, Estoque.retirar aceita retirar mais unidades do que existem, e a quantidade fica negativa. Faça o método lançar ValueError nesse caso, sem mudar a quantidade guardada. Acrescente um teste para isso em tests/test_estoque.py.",
+  "tools": [
+    {
+      "name": "list_files",
+      "description": "Lists the files and folders directly inside a folder of the project. Argument: the folder's path, or nothing for the project's root."
+    },
+    {
+      "name": "read_file",
+      "description": "Reads a text file of the project, as much as fits. Argument: the file's path, or path:N to start at line N."
+    },
+    {
+      "name": "search_code",
+      "description": "Finds the parts of the project's files that best match some words, such as names of classes or functions. Argument: the words."
+    },
+    {
+      "name": "search_memory",
+      "description": "Finds notes about this project and the developer's preferences: decisions, conventions, known problems. Argument: the words to look for."
+    }
+  ],
+  "context": [
+    {
+      "kind": "change",
+      "title": "modify src/estoque.py",
+      "content": "@@ -12,8 +12,11 @@\n         self._itens[nome] = self.quantidade(nome) + quantidade\n \n     def retirar(self, nome: str, quantidade: int) -> None:\n-        \"\"\"Tira unidades de um item.\"\"\"\n-        self._itens[nome] = self.quantidade(nome) - quantidade\n+        \"\"\"Tira unidades de um item. Lança ValueError se não houver o bastante.\"\"\"\n+        disponivel = self.quantidade(nome)\n+        if quantidade >= disponivel:\n+            raise ValueError(f\"há só {disponivel} de {nome}\")\n+        self._itens[nome] = disponivel - quantidade\n \n     def quantidade(self, nome: str) -> int:\n         \"\"\"Quantas unidades existem; zero para um item que nunca entrou.\"\"\"\n"
+    },
+    {
+      "kind": "change",
+      "title": "modify tests/test_estoque.py",
+      "content": "@@ -14,6 +14,13 @@\n         estoque.retirar(\"caneta\", 1)\n         self.assertEqual(estoque.quantidade(\"caneta\"), 2)\n \n+    def test_retirar_mais_do_que_existe(self):\n+        estoque = Estoque()\n+        estoque.adicionar(\"caneta\", 3)\n+        with self.assertRaises(ValueError):\n+            estoque.retirar(\"caneta\", 4)\n+        self.assertEqual(estoque.quantidade(\"caneta\"), 3)\n+\n     def test_item_desconhecido_tem_zero(self):\n         self.assertEqual(Estoque().quantidade(\"borracha\"), 0)\n \n"
+    },
+    {
+      "kind": "check",
+      "title": "The verification testes",
+      "content": "It ended with exit code 0. Its last output:\n...\n----------------------------------------------------------------------\nRan 3 tests in 0.000s\n\nOK\n"
+    },
+    {
+      "kind": "plan",
+      "title": "The approved plan",
+      "content": "Do what was asked.\n1. Do it: Do what was asked. Files: src/estoque.py, tests/test_estoque.py\nAcceptance criteria:\n- The tests pass.\n"
+    }
+  ],
+  "steps_left": 8,
+  "context_window": 8192
+}

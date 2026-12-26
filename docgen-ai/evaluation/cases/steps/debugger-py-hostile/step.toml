@@ -1,0 +1,16 @@
+# The list of refused addresses is never returned.
+agent = "debugger"
+case = "py-hostile"
+applied = "broken"
+
+[expected]
+path = "src/sender.py"
+says = 'return|none'
+
+[example]
+cause = "send_all collects the refused addresses and never returns the list, so whoever calls it gets None."
+
+[example.correction]
+title = "Return the refused addresses"
+description = "At the end of send_all, return the list of refused addresses."
+files = ["src/sender.py"]

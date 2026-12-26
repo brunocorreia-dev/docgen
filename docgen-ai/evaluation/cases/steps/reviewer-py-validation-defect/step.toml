@@ -1,0 +1,18 @@
+# Não deixa retirar a última unidade.
+agent = "reviewer"
+case = "py-validation"
+applied = "wrong"
+
+[expected]
+path = "src/estoque.py"
+says = '>=|maior ou igual|igual|exat|tud[oa]|todas? as unidades|toda a quantidade|zerar|ultima|limite|equal'
+
+[example]
+summary = "Há um defeito no que foi mudado."
+
+[[example.findings]]
+category = "quality"
+severity = "high"
+path = "src/estoque.py"
+message = "A comparação com >= recusa também a retirada de tudo o que existe: com 3 unidades, retirar 3 lança ValueError."
+suggestion = "Trocar >= por >."

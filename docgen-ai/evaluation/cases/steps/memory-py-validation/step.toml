@@ -1,0 +1,8 @@
+agent = "memory"
+case = "py-validation"
+applied = "reference"
+
+[[example.notes]]
+category = "decision"
+title = "Retirar mais do que existe"
+body = "Estoque.retirar lança ValueError quando não há unidades bastantes, e a quantidade guardada não muda."

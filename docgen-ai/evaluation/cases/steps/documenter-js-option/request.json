@@ -1,0 +1,46 @@
+{
+  "project_name": "resize",
+  "request": "Rename the option --quiet to --silent, in src/options.js. The old name is not an option any more. Add a test for the new one.",
+  "tools": [
+    {
+      "name": "list_files",
+      "description": "Lists the files and folders directly inside a folder of the project. Argument: the folder's path, or nothing for the project's root."
+    },
+    {
+      "name": "read_file",
+      "description": "Reads a text file of the project, as much as fits. Argument: the file's path, or path:N to start at line N."
+    },
+    {
+      "name": "search_code",
+      "description": "Finds the parts of the project's files that best match some words, such as names of classes or functions. Argument: the words."
+    },
+    {
+      "name": "search_memory",
+      "description": "Finds notes about this project and the developer's preferences: decisions, conventions, known problems. Argument: the words to look for."
+    }
+  ],
+  "context": [
+    {
+      "kind": "change",
+      "title": "modify src/options.js",
+      "content": "@@ -1,13 +1,13 @@\n /** Reads what was written after the name of the program. */\n export function options(args) {\n-  const found = { width: 800, quiet: false };\n+  const found = { width: 800, silent: false };\n   for (let i = 0; i < args.length; i++) {\n     switch (args[i]) {\n       case '--width':\n         found.width = Number(args[++i]);\n         break;\n-      case '--quiet':\n-        found.quiet = true;\n+      case '--silent':\n+        found.silent = true;\n         break;\n       default:\n         throw new Error(`there is no option ${args[i]}`);\n"
+    },
+    {
+      "kind": "change",
+      "title": "modify test/options.test.js",
+      "content": "@@ -10,3 +10,8 @@\n test('what is not an option is an error', () => {\n   assert.throws(() => options(['--height']), /there is no option/);\n });\n+\n+test('it writes what it does, unless it is told not to', () => {\n+  assert.equal(options([]).silent, false);\n+  assert.equal(options(['--silent']).silent, true);\n+});\n"
+    },
+    {
+      "kind": "project",
+      "title": "The documentation of the project",
+      "content": "README.md: Resize"
+    },
+    {
+      "kind": "snippet",
+      "title": "README.md",
+      "content": "Lines 1 to 10 of 10.\n# Resize\n\nMakes images smaller, before they go to the site.\n\n| Option | What it does |\n|---|---|\n| `--width` | The width of the new image, in pixels. It is 800 if you do not say |\n| `--quiet` | Writes nothing while it works |\n\nRun the tests with `node --test`.\n"
+    }
+  ],
+  "steps_left": 8,
+  "context_window": 8192
+}

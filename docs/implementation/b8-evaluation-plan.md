@@ -3,12 +3,12 @@
 | Campo | Valor |
 |---|---|
 | Documento | Plano da fase B8: o que medir, como medir e o que fazer com o resultado |
-| Status | **Proposta**, 2ª versão (2026-12-24). Aguarda a aprovação do autor. Decisão: [D-50](../architecture/architecture-decisions.md#d-50) |
+| Status | **Aprovado** pelo autor em 2026-12-24, na 2ª versão e como recomendado. Decisão: [D-50](../architecture/architecture-decisions.md#d-50). B8.1 em construção |
 | Relacionados | [Roadmap](backend-roadmap.md), [R-02 e R-04](../planejamento/matriz-de-riscos.md), [spike do Ollama](../desenvolvimento/spike-ollama.md), [ADR 0005](../adr/0005-local-first-e-integracao-ollama.md), [modelo de ameaças](../arquitetura/modelo-de-ameacas.md) |
 
 A 2ª versão corrige cinco problemas de método que uma revisão independente apontou: estado que passava de
 uma execução para outra, linha de base e sementes, classificação e estatística, hardware, e proteção dos
-testes ocultos. **Nada da B8 está implementado.** O que depende do autor está na
+testes ocultos. **Nenhum resultado da B8 existe ainda.** O que ainda depende do autor está na
 [seção 15](#15-decisões-do-autor).
 
 Um resumo de uma tela está na [D-50](../architecture/architecture-decisions.md#d-50). Números marcados como
@@ -417,7 +417,7 @@ exatamente uma classe.
 | 65% certas, 94% de conformidade | Experimental | Experimental |
 | 25 de 36 (69,4%), 96% de conformidade | Nenhuma classe | Experimental |
 
-Os valores são **propostas** e só valem com a aprovação do autor, antes da primeira medida.
+O autor aprovou os valores em 2026-12-24, antes da primeira medida. Depois dela, eles não mudam.
 
 **O que o rótulo garante.** Pouco, com 12 casos. A tabela mostra a chance de cada classe conforme a taxa
 verdadeira do modelo (*simulação*, só pelos critérios de tarefas certas, valores arredondados):
@@ -530,7 +530,8 @@ Tudo o que é obrigatório vem de fontes que já existem. Nenhuma dependência n
 
 ### 9.4. No computador do autor
 
-Proposta, **não autorizada**. Esta seção não permite instalar, baixar nem executar nada.
+Adiado pelo autor em 2026-12-24 e **não autorizado**. Esta seção não permite instalar, baixar nem executar
+nada.
 
 | Item | Proposta |
 |---|---|
@@ -813,22 +814,22 @@ Nenhuma decisão aprovada, de D-01 a D-49, precisa mudar para este plano.
 
 ## 15. Decisões do autor
 
-Nada disto está aprovado. Cada linha traz a recomendação e o efeito de decidir diferente.
+Em 2026-12-24 o autor aprovou a D-50 com estas recomendações. A última coluna diz o que ainda depende dele.
 
-| Nº | Decisão | Recomendação | Se for diferente |
-|---|---|---|---|
-| 1 | [D-50](../architecture/architecture-decisions.md#d-50), como um todo | Aprovar depois da próxima revisão independente | Sem ela, a B8.1 não começa |
-| 2 | Três entregas | Manter: medir, melhorar, expor | Juntar B8.1 e B8.2 apaga a linha de base; adiantar a B8.3 publica um catálogo sem medida |
-| 3 | Linhas de base | Produto completa e controlada pequena, num modelo de referência | Só a do produto economiza menos de 2 h e perde o diagnóstico; as duas completas custam 1,6 a 2,4 h a mais por modelo pequeno, com pouca informação nova |
-| 4 | Critérios: 70 e 95, 40 e 90, e 50 nos reservados | Aprovar **antes** de medir | Mais altos: menos recomendações erradas e mais chance de nenhum modelo passar. Mais baixos: o contrário |
-| 5 | Evidência mínima: 33 de 36, 2 por caso; 0 de 8 elimina | Aprovar | Exigir 36 de 36 trava a classificação por uma queda de sessão; aceitar menos enfraquece o rótulo |
-| 6 | Candidatos da seção 12 | Três pequenos no caminho mínimo e dois médios só na fumaça | Mais candidatos custam a partir de 1,6 h cada; manter o `qwen2.5` 3B gasta tempo com um modelo que não pode ser recomendado |
-| 7 | Avaliação progressiva (seção 11) | Aprovar o caminho mínimo e decidir os médios depois da F1 | A matriz completa de cinco modelos custa 42 a 62 h antes de qualquer melhoria |
-| 8 | Quem escreve os 4 reservados | O autor, ou ao menos ele sorteia e guarda os quatro | Se quem ajusta os prompts escrever todos, a reserva fica mais fraca, e o relatório diz isso |
-| 9 | Tempo: o teto de 60 min da avaliação e o que é aceitável para o usuário | Aprovar o teto agora, como limite técnico, e decidir o aceitável depois da F2 | Um teto menor corta os modelos que raciocinam. Fixar hoje o tempo aceitável seria chute |
-| 10 | Computador do autor (seção 9.4) | Adiar. Informar memória, GPU e sistema já ajuda a planejar | Sem ele, 30B e tempos reais ficam **Não avaliado** |
-| 11 | Ambiente de nuvem alcançar a biblioteca do Ollama | Permitir só esse endereço, antes da F1 | Sem isso, os modelos vêm do Docker Hub, e o recomendado precisa repetir a F7 com o artefato da biblioteca |
-| 12 | Começar a B8.1 | Depois das decisões 1 a 8 | — |
+| Nº | Decisão | Recomendação aprovada | Se fosse diferente | Situação |
+|---|---|---|---|---|
+| 1 | [D-50](../architecture/architecture-decisions.md#d-50), como um todo | Aprovar depois da próxima revisão independente | Sem ela, a B8.1 não começa | Aprovada |
+| 2 | Três entregas | Manter: medir, melhorar, expor | Juntar B8.1 e B8.2 apaga a linha de base; adiantar a B8.3 publica um catálogo sem medida | Aprovada |
+| 3 | Linhas de base | Produto completa e controlada pequena, num modelo de referência | Só a do produto economiza menos de 2 h e perde o diagnóstico; as duas completas custam 1,6 a 2,4 h a mais por modelo pequeno, com pouca informação nova | Aprovada |
+| 4 | Critérios: 70 e 95, 40 e 90, e 50 nos reservados | Aprovar **antes** de medir | Mais altos: menos recomendações erradas e mais chance de nenhum modelo passar. Mais baixos: o contrário | Aprovada |
+| 5 | Evidência mínima: 33 de 36, 2 por caso; 0 de 8 elimina | Aprovar | Exigir 36 de 36 trava a classificação por uma queda de sessão; aceitar menos enfraquece o rótulo | Aprovada |
+| 6 | Candidatos da seção 12 | Três pequenos no caminho mínimo e dois médios só na fumaça | Mais candidatos custam a partir de 1,6 h cada; manter o `qwen2.5` 3B gasta tempo com um modelo que não pode ser recomendado | Aprovada |
+| 7 | Avaliação progressiva (seção 11) | Aprovar o caminho mínimo e decidir os médios depois da F1 | A matriz completa de cinco modelos custa 42 a 62 h antes de qualquer melhoria | Aprovada |
+| 8 | Quem escreve os 4 reservados | O autor, ou ao menos ele sorteia e guarda os quatro | Se quem ajusta os prompts escrever todos, a reserva fica mais fraca, e o relatório diz isso | **Falta o autor**, antes da F1 |
+| 9 | Tempo: o teto de 60 min da avaliação e o que é aceitável para o usuário | Aprovar o teto agora, como limite técnico, e decidir o aceitável depois da F2 | Um teto menor corta os modelos que raciocinam. Fixar hoje o tempo aceitável seria chute | Teto aprovado; o aceitável, depois da F2 |
+| 10 | Computador do autor (seção 9.4) | Adiar. Informar memória, GPU e sistema já ajuda a planejar | Sem ele, 30B e tempos reais ficam **Não avaliado** | Adiada |
+| 11 | Ambiente de nuvem alcançar a biblioteca do Ollama | Permitir só esse endereço, antes da F1 | Sem isso, os modelos vêm do Docker Hub, e o recomendado precisa repetir a F7 com o artefato da biblioteca | **Falta o autor**, antes da F1 |
+| 12 | Começar a B8.1 | Depois das decisões 1 a 8 | — | Aprovada |
 
 ## 16. Fora da B8
 

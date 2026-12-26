@@ -78,7 +78,7 @@ class EngineAiPipelinesTest {
 
   @BeforeAll
   static void start() {
-    engine = new EngineProcessManager(TestEngines.properties(TestEngines.fakeProviderEngine()));
+    engine = TestEngines.manager(TestEngines.properties(TestEngines.fakeProviderEngine()));
     assertThat(engine.start().state()).isEqualTo(State.AVAILABLE);
   }
 

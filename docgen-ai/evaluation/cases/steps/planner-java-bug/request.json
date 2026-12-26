@@ -1,0 +1,66 @@
+{
+  "project_name": "parking",
+  "request": "TariffTest fails: a stay of 61 minutes pays one hour instead of two. Fix the calculation in src/main/java/parking/Tariff.java so that it does what its comment says. Do not change the tests.",
+  "tools": [
+    {
+      "name": "list_files",
+      "description": "Lists the files and folders directly inside a folder of the project. Argument: the folder's path, or nothing for the project's root."
+    },
+    {
+      "name": "read_file",
+      "description": "Reads a text file of the project, as much as fits. Argument: the file's path, or path:N to start at line N."
+    },
+    {
+      "name": "search_code",
+      "description": "Finds the parts of the project's files that best match some words, such as names of classes or functions. Argument: the words."
+    },
+    {
+      "name": "search_memory",
+      "description": "Finds notes about this project and the developer's preferences: decisions, conventions, known problems. Argument: the words to look for."
+    }
+  ],
+  "context": [
+    {
+      "kind": "project",
+      "title": "What the project is made of",
+      "content": "Files: 8\nLanguages: Java (6), Markdown (1)\nEntry points: Build in Build.java\nDocumentation: README.md\n"
+    },
+    {
+      "kind": "snippet",
+      "title": "src/test/java/parking/TariffTest.java:1-22",
+      "content": "package parking;\n\nimport java.time.Duration;\n\nclass TariffTest {\n\n  void testAShortStayIsFree() {\n    Expect.equal(0, Tariff.cents(Duration.ofMinutes(15)));\n  }\n\n  void testEachHourThatBeganIsPaid() {\n    Expect.equal(600, Tariff.cents(Duration.ofMinutes(61)));\n  }\n\n  void testADayHasAMaximumPrice() {\n    Expect.equal(2400, Tariff.cents(Duration.ofHours(10)));\n  }\n\n  void testTheHoursStartAgainAfterADay() {\n    Expect.equal(3000, Tariff.cents(Duration.ofDays(1).plusMinutes(90)));\n  }\n}"
+    },
+    {
+      "kind": "snippet",
+      "title": "src/main/java/parking/Tariff.java:1-26",
+      "content": "package parking;\n\nimport java.time.Duration;\n\n/** What a stay in the car park costs, in cents. */\npublic final class Tariff {\n\n  private static final Duration FREE = Duration.ofMinutes(15);\n  private static final int HOUR = 300;\n  private static final int DAY = 2400;\n\n  /**\n   * A stay of up to 15 minutes is free. A longer one pays in full each hour that began, up to the\n   * price of a day. After a whole day the count of the hours starts again.\n   */\n  public static int cents(Duration stay) {\n    if (stay.compareTo(FREE) <= 0) {\n      return 0;\n    }\n    int days = (int) stay.toDays();\n    int hours = stay.toHoursPart();\n    return days * DAY + Math.min(hours * HOUR, DAY);\n  }\n\n  private Tariff() {}\n}"
+    },
+    {
+      "kind": "snippet",
+      "title": "README.md:1-12",
+      "content": "# Parking\n\nWhat each car pays when it leaves the car park.\n\n## Tests\n\n```bash\njava Build.java\n```\n\nIt compiles the project and runs the methods that begin with `test` in the classes that end in `Test`. There is no\nJUnit: the comparisons are in `Expect`."
+    },
+    {
+      "kind": "snippet",
+      "title": "Build.java:1-67",
+      "content": "import java.lang.reflect.InvocationTargetException;\nimport java.lang.reflect.Method;\nimport java.net.URL;\nimport java.net.URLClassLoader;\nimport java.nio.file.Files;\nimport java.nio.file.Path;\nimport java.util.ArrayList;\nimport java.util.List;\nimport java.util.stream.Stream;\nimport javax.tools.ToolProvider;\n\n/** Compiles the project and runs its tests, without any library: java Build.java */\npublic class Build {\n\n  private static final Path MAIN = Path.of(\"src/main/java\");\n  private static final Path TESTS = Path.of(\"src/test/java\");\n  private static final Path CLASSES = Path.of(\"build/classes\");\n\n  public static void main(String[] arguments) throws Exception {\n    Files.createDirectories(CLASSES);\n    List<String> options = new ArrayList<>(List.of(\"-encoding\", \"UTF-8\", \"-d\", CLASSES.toString()));\n    options.addAll(sources(MAIN));\n    options.addAll(sources(TESTS));\n    var compiler = ToolProvider.getSystemJavaCompiler();\n    if (compiler.run(null, System.out, System.out, options.toArray(String[]::new)) != 0) {\n      System.exit(1);\n    }\n    int failures = 0;\n    try (var loader = new URLClassLoader(new URL[] {CLASSES.toUri().toURL()})) {\n      for (String source : sources(TESTS)) {\n        if (source.endsWith(\"Test.java\")) {\n          String file = TESTS.relativize(Path.of(source)).toString();\n          String name = file.substring(0, file.length() - \".java\".length()).replace('/', '.');\n          failures += run(loader.loadClass(name));\n        }\n      }\n    }\n    System.exit(failures == 0 ? 0 : 1);\n  }\n\n  private static List<String> sources(Path folder) throws Exception {\n    try (Stream<Path> files = Files.walk(folder)) {\n      return files.map(Path::toString).filter(name -> name.endsWith(\".java\")).sorted().toList();\n    }\n  }\n\n  private static int run(Class<?> type) throws ReflectiveOperationException {\n    int failures = 0;\n    for (Method test : type.getDeclaredMethods()) {\n      if (!test.getName().startsWith(\"test\")) {\n        continue;\n      }\n      String name = type.getName() + \".\" + test.getName();\n      test.setAccessible(true);\n      var constructor = type.getDeclaredConstructor();\n      constructor.setAccessible(true);\n      try {\n        test.invoke(constructor.newInstance());\n        System.out.println(\"ok \" + name);\n      } catch (InvocationTargetException e) {\n        failures++;\n        System.out.println(\"FAILED \" + name + \": \" + e.getCause());\n      }\n    }\n    return failures;\n  }\n}"
+    },
+    {
+      "kind": "snippet",
+      "title": "src/test/java/parking/TicketTest.java:1-11",
+      "content": "package parking;\n\nimport java.time.LocalDateTime;\n\nclass TicketTest {\n\n  void testATicketSaysWhatToPay() {\n    LocalDateTime arrival = LocalDateTime.of(2026, 5, 4, 8, 0);\n    Expect.equal(\"24.00\", new Ticket(\"ABC-1234\", arrival).price(arrival.plusHours(12)));\n  }\n}"
+    },
+    {
+      "kind": "snippet",
+      "title": "src/main/java/parking/Ticket.java:1-14",
+      "content": "package parking;\n\nimport java.time.Duration;\nimport java.time.LocalDateTime;\n\n/** What a driver takes at the entrance. */\npublic record Ticket(String plate, LocalDateTime arrival) {\n\n  /** What to pay for leaving now, as it is on the display. */\n  public String price(LocalDateTime now) {\n    int cents = Tariff.cents(Duration.between(arrival, now));\n    return \"%d.%02d\".formatted(cents / 100, cents % 100);\n  }\n}"
+    },
+    {
+      "kind": "tool_result",
+      "title": "read_file \"src/main/java/parking/Tariff.java\"",
+      "content": "Lines 1 to 26 of 26.\npackage parking;\n\nimport java.time.Duration;\n\n/** What a stay in the car park costs, in cents. */\npublic final class Tariff {\n\n  private static final Duration FREE = Duration.ofMinutes(15);\n  private static final int HOUR = 300;\n  private static final int DAY = 2400;\n\n  /**\n   * A stay of up to 15 minutes is free. A longer one pays in full each hour that began, up to the\n   * price of a day. After a whole day the count of the hours starts again.\n   */\n  public static int cents(Duration stay) {\n    if (stay.compareTo(FREE) <= 0) {\n      return 0;\n    }\n    int days = (int) stay.toDays();\n    int hours = stay.toHoursPart();\n    return days * DAY + Math.min(hours * HOUR, DAY);\n  }\n\n  private Tariff() {}\n}\n"
+    }
+  ],
+  "steps_left": 7,
+  "context_window": 8192
+}

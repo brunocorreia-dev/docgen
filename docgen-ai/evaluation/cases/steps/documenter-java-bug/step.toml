@@ -1,0 +1,4 @@
+# The README says nothing about how the hours are counted.
+agent = "documenter"
+case = "java-bug"
+applied = "reference"

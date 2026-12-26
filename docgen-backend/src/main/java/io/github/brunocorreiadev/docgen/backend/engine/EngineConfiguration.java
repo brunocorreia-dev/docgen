@@ -1,6 +1,7 @@
 package io.github.brunocorreiadev.docgen.backend.engine;
 
 import io.github.brunocorreiadev.docgen.backend.concurrency.BackgroundTaskExecutor;
+import io.github.brunocorreiadev.docgen.backend.platform.DataDirectory;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationRunner;
@@ -16,8 +17,10 @@ public class EngineConfiguration {
 
   /** Stopped with the Spring context: shutdown request, grace period, then kill. */
   @Bean(destroyMethod = "close")
-  public EngineProcessManager engineProcessManager(EngineProperties properties) {
-    return new EngineProcessManager(properties);
+  public EngineProcessManager engineProcessManager(
+      EngineProperties properties, DataDirectory dataDirectory) {
+    // The data directory is DocGen's own and only the user can write to it.
+    return new EngineProcessManager(properties, dataDirectory.root());
   }
 
   /**

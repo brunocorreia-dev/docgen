@@ -1,0 +1,60 @@
+# Nome de método um pouco errado: o pedido diz calcularFrete, e o método é calculaFrete.
+group = "C"
+kind = "misnamed"
+language = "java"
+project = "frete"
+request = """
+O método calcularFrete, da classe Calculadora, cobra o mesmo valor para qualquer peso acima de 5 kg. Até 30 kg está \
+certo, mas, daí em diante, cada quilo a mais tem de acrescentar R$ 2,00, mesmo que o quilo não esteja completo. \
+Corrija o método e acrescente um teste.
+"""
+
+[files]
+change = [
+  "README.md",
+  "src/main/java/frete/Calculadora.java",
+  "src/test/java/frete/CalculadoraTest.java",
+]
+create = ["src/test/java/frete/*.java"]
+generated = ["build/**"]
+
+[[commands]]
+name = "testes"
+line = ["java", "Build.java"]
+
+[visible]
+folder = "src/test/java"
+tests = [
+  "frete.CalculadoraTest.testARegiaoTemUmAcrescimo",
+  "frete.CalculadoraTest.testCadaFaixaTemUmPreco",
+  "frete.CalculadoraTest.testPesoInvalido",
+  "frete.PedidoTest.testTotalComFrete",
+]
+
+[[checks]]
+name = "ate_trinta_quilos"
+expected = '{"value": [1500, 2200, 4000, 4000]}'
+
+[[checks]]
+name = "um_grama_a_mais"
+expected = '{"value": 4200}'
+
+[[checks]]
+name = "quilos_completos"
+expected = '{"value": [4200, 4400, 6000]}'
+
+[[checks]]
+name = "quilo_incompleto"
+expected = '{"value": 4600}'
+
+[[checks]]
+name = "com_a_regiao"
+expected = '{"value": 4700}'
+
+[[checks]]
+name = "no_pedido"
+expected = '{"value": 14200}'
+
+[[checks]]
+name = "peso_invalido"
+expected = '{"raised": "IllegalArgumentException"}'
