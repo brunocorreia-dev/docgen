@@ -141,11 +141,18 @@ const CONTENT_RULES = [
   {
     ruleId: 'HARDCODED_BEARER_TOKEN',
     category: 'credential',
-    // Matches literal Bearer tokens in Authorization header strings, JS objects, JSON,
-    // Headers.set(), and Headers.append(), while preserving legitimate runtime variables
-    // such as `Bearer ${token}` or `"Bearer " + token`.
-    pattern:
-      /(?:\.(?:set|append)\(\s*['"`]authorization['"`]\s*,\s*['"`]Bearer\s+[A-Za-z0-9._~+/-]{12,}['"`]\s*\)|['"`]?authorization['"`]?\s*[:=]\s*['"`]Bearer\s+[A-Za-z0-9._~+/-]{12,}['"`]?)/gi,
+    // Separate linear-time patterns for distinct literal Bearer representations:
+    // 1. Headers.set() / Headers.append() calls
+    // 2. Header tuple arrays (['Authorization', 'Bearer ...'])
+    // 3. Full HTTP headers (plain text, JS/JSON strings, minified) and Authorization
+    //    properties/assignments in JS/JSON objects.
+    // Preserves legitimate runtime constructions (`Bearer ${token}`, `"Bearer " + token`,
+    // `"Bearer ".concat(token)`) because `$` and quote delimiters are excluded from token chars.
+    patterns: [
+      /\.(?:set|append)\(\s{0,32}['"`]authorization['"`]\s{0,32},\s{0,32}['"`]Bearer[ \t]+[A-Za-z0-9._~+/-]{12,}(?:={0,2})['"`]\s{0,32}\)/gi,
+      /\[\s{0,16}['"`]authorization['"`]\s{0,16},\s{0,16}['"`]Bearer[ \t]+[A-Za-z0-9._~+/-]{12,}(?:={0,2})['"`]\s{0,16}\]/gi,
+      /(?:^|[^A-Za-z0-9_])(?:\\?['"`])?authorization(?:\\?['"`])?[ \t]{0,16}[:=]\s{0,16}(?:\\?['"`])?Bearer[ \t]+[A-Za-z0-9._~+/-]{12,}(?:={0,2})/gi,
+    ],
   },
   {
     ruleId: 'PRIVATE_KEY_MATERIAL',
@@ -233,6 +240,65 @@ function countRegexMatches(content, regex) {
     if (regex.lastIndex === 0) break;
   }
   return count;
+}
+
+/**
+ * Evaluates either a single-pattern or multi-pattern rule without double-counting
+ * overlapping matches from different representations of the same occurrence.
+ */
+function countRuleMatches(content, rule) {
+  if (rule.pattern) {
+    return countRegexMatches(content, rule.pattern);
+  }
+  if (!Array.isArray(rule.patterns) || rule.patterns.length === 0) {
+    return 0;
+  }
+
+  const spans = [];
+  for (const regex of rule.patterns) {
+    regex.lastIndex = 0;
+    let match = regex.exec(content);
+    while (match !== null) {
+      const start = match.index;
+      const end = start + match[0].length;
+      if (end > start) {
+        spans.push([start, end]);
+      }
+      if (regex.lastIndex === 0) break;
+      match = regex.exec(content);
+    }
+  }
+
+  if (spans.length <= 1) {
+    return spans.length;
+  }
+
+  spans.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  let distinctCount = 1;
+  let currentEnd = spans[0][1];
+  for (let i = 1; i < spans.length; i += 1) {
+    const [start, end] = spans[i];
+    if (start >= currentEnd) {
+      distinctCount += 1;
+      currentEnd = end;
+    } else if (end > currentEnd) {
+      currentEnd = end;
+    }
+  }
+  return distinctCount;
+}
+
+/**
+ * Strips ASCII control characters from displayed relative filenames so untrusted
+ * artifact names cannot inject terminal escape sequences or fake log lines.
+ */
+function sanitizeFilenameForOutput(relPath) {
+  let out = '';
+  for (let i = 0; i < relPath.length; i += 1) {
+    const code = relPath.charCodeAt(i);
+    out += code < 0x20 || code === 0x7f ? '?' : relPath[i];
+  }
+  return out;
 }
 
 function countLiteralOccurrences(content, literal) {
@@ -377,7 +443,7 @@ export function auditProductionBundle(distDir, options = {}) {
     textFilesScanned += 1;
 
     for (const rule of CONTENT_RULES) {
-      const count = countRegexMatches(decodedText, rule.pattern);
+      const count = countRuleMatches(decodedText, rule);
       if (count > 0) {
         addViolation(relPath, rule.ruleId, rule.category, count);
       }
@@ -435,7 +501,9 @@ if (invokedAsCli) {
     `BUNDLE_AUDIT_FAIL: found ${report.violations.length} violation(s) across ${report.filesDiscovered} discovered file(s) (textScanned=${report.textFilesScanned}, binaries=${report.binaryFilesClassified}, rejected=${report.filesRejected}, unreadable=${report.unreadableFiles}):`,
   );
   for (const finding of report.violations) {
-    console.error(`  - [${finding.category}:${finding.ruleId}] ${finding.file} (matches=${finding.count})`);
+    console.error(
+      `  - [${finding.category}:${finding.ruleId}] ${sanitizeFilenameForOutput(finding.file)} (matches=${finding.count})`,
+    );
   }
   process.exit(1);
 }

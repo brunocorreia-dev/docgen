@@ -278,6 +278,166 @@ describe('auditProductionBundle (P1-02 — Layer 3 production artifact audit B01
       expect.arrayContaining(['MISSING_INDEX_HTML', 'MISSING_JS_CHUNKS']),
     );
   });
+
+  describe('P1-02 residual — full Authorization header detection (B29–B48)', () => {
+    const makeSyntheticBearer = (tag: string) => `${'SYNTH'}_${tag}_${'0'.repeat(12)}`;
+
+    it.each([
+      [
+        'B29 (.txt full HTTP header)',
+        'notes.txt',
+        (tok: string) => `GET /api/v1/status HTTP/1.1\nAuthorization: Bearer ${tok}\n`,
+      ],
+      [
+        'B30 (JS string full HTTP header)',
+        'assets/index-str.js',
+        (tok: string) => `export const rawHeader = "Authorization: Bearer ${tok}";`,
+      ],
+      [
+        'B31 (JSON string full HTTP header)',
+        'config.json',
+        (tok: string) => JSON.stringify({ rawHeader: `Authorization: Bearer ${tok}` }),
+      ],
+      [
+        'B32 (extensionless text file)',
+        'RAW_HEADERS',
+        (tok: string) => `Authorization: Bearer ${tok}\n`,
+      ],
+      [
+        'B33 (unknown text extension)',
+        'payload.customfmt',
+        (tok: string) => `Authorization: Bearer ${tok}\n`,
+      ],
+      [
+        'B34 (header and scheme capitalization variations)',
+        'casing.txt',
+        (tok: string) => `AuThOrIzAtIoN: bEaReR ${tok}\n`,
+      ],
+      [
+        'B35 (spaces and tabs between components)',
+        'spacing.txt',
+        (tok: string) => `Authorization \t :\t  Bearer\t ${tok}\n`,
+      ],
+      [
+        'B36 (minified JavaScript full header string)',
+        'assets/index-min.js',
+        (tok: string) => `const a="Authorization:Bearer ${tok}";export{a};`,
+      ],
+      [
+        'B37 (JS object Authorization property)',
+        'assets/index-obj.js',
+        (tok: string) => `export const h = { Authorization: "Bearer ${tok}" };`,
+      ],
+      [
+        'B38 (JSON Authorization property)',
+        'headers.json',
+        (tok: string) => JSON.stringify({ Authorization: `Bearer ${tok}` }),
+      ],
+      [
+        'B39 (Headers.set call)',
+        'assets/index-set.js',
+        (tok: string) => `headers.set('Authorization', 'Bearer ${tok}');`,
+      ],
+      [
+        'B40 (Headers.append call)',
+        'assets/index-append.js',
+        (tok: string) => `headers.append("authorization", "Bearer ${tok}");`,
+      ],
+    ])('%s: detects hardcoded Bearer token without echoing secret value', (label, relPath, build) => {
+      const token = makeSyntheticBearer(label.slice(0, 3));
+      const files: Record<string, string> = {
+        'index.html': '<!doctype html><html><body></body></html>',
+        'assets/index-clean.js': 'export const ok = true;',
+      };
+      files[relPath] = build(token);
+
+      const dir = createBundleDir(files);
+      const report = auditProductionBundle(dir);
+
+      expect(report.ok).toBe(false);
+      const finding = report.violations.find(
+        (v) => v.file === relPath && v.ruleId === 'HARDCODED_BEARER_TOKEN',
+      );
+      expect(finding).toBeDefined();
+      expect(finding?.category).toBe('credential');
+      expect(finding?.count).toBe(1);
+      // B45: synthetic credential value must never leak into serialized report.
+      expect(JSON.stringify(report)).not.toContain(token);
+    });
+
+    it('B41–B43: allows dynamic runtime auth construction and isolated Authorization / Bearer words', () => {
+      const dir = createBundleDir({
+        'index.html': '<!doctype html><html><body></body></html>',
+        'assets/index-safe.js': [
+          'export const headerName = "Authorization";',
+          'export const schemeName = "Bearer";',
+          'export const cookieNote = "Session uses HttpOnly cookie without Authorization header";',
+          'export function buildAuth(headers, runtimeToken) {',
+          '  const s1 = "Authorization: Bearer " + runtimeToken;',
+          '  const s2 = `Authorization: Bearer ${runtimeToken}`;',
+          '  headers.set("Authorization", `Bearer ${runtimeToken}`);',
+          '  headers.append("Authorization", "Bearer " + runtimeToken);',
+          '  return { s1, s2, Authorization: "Bearer ".concat(runtimeToken) };',
+          '}',
+        ].join('\n'),
+      });
+
+      const report = auditProductionBundle(dir);
+      expect(report.ok).toBe(true);
+      expect(report.violations).toEqual([]);
+    });
+
+    it('B44 & B45: counts multiple distinct hardcoded headers accurately without double-counting or leaking secrets', () => {
+      const tok1 = makeSyntheticBearer('M1');
+      const tok2 = makeSyntheticBearer('M2');
+      const tok3 = makeSyntheticBearer('M3');
+      const tok4 = makeSyntheticBearer('M4');
+      const dir = createBundleDir({
+        'index.html': '<!doctype html><html><body></body></html>',
+        'assets/index-multi.js': [
+          `const a = "Authorization: Bearer ${tok1}";`,
+          `const b = { Authorization: "Bearer ${tok2}" };`,
+          `headers.set("Authorization", "Bearer ${tok3}");`,
+          `headers.append('authorization', 'Bearer ${tok4}');`,
+        ].join('\n'),
+      });
+
+      const report = auditProductionBundle(dir);
+      expect(report.ok).toBe(false);
+      const finding = report.violations.find(
+        (v) => v.file === 'assets/index-multi.js' && v.ruleId === 'HARDCODED_BEARER_TOKEN',
+      );
+      expect(finding?.count).toBe(4);
+      const serialized = JSON.stringify(report);
+      for (const tok of [tok1, tok2, tok3, tok4]) {
+        expect(serialized).not.toContain(tok);
+      }
+    });
+
+    it('B46: scans a large textual file within the size limit efficiently without ReDoS and detects trailing header', () => {
+      const tok = makeSyntheticBearer('LARGE');
+      const padding = 'const okLine = "Authorization without hardcoded secret value";\n'.repeat(25_000);
+      const largeContent = `${padding}export const leaked = "Authorization: Bearer ${tok}";\n`;
+      expect(Buffer.byteLength(largeContent, 'utf8')).toBeGreaterThan(1_000_000);
+
+      const dir = createBundleDir({
+        'index.html': '<!doctype html><html><body></body></html>',
+        'assets/index-large.js': largeContent,
+      });
+
+      const started = Date.now();
+      const report = auditProductionBundle(dir);
+      const elapsedMs = Date.now() - started;
+
+      expect(elapsedMs).toBeLessThan(5_000);
+      expect(report.ok).toBe(false);
+      const finding = report.violations.find(
+        (v) => v.file === 'assets/index-large.js' && v.ruleId === 'HARDCODED_BEARER_TOKEN',
+      );
+      expect(finding?.count).toBe(1);
+      expect(JSON.stringify(report)).not.toContain(tok);
+    });
+  });
 });
 
 describe('buildDevDemoLaunchSpec (cross-platform dev:demo launcher)', () => {
