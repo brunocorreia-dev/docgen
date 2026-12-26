@@ -18,6 +18,7 @@ from docgen_eval.case import Case, load_all
 from docgen_eval.configurations import Identity
 from docgen_eval.docgen import START
 from docgen_eval.evaluation import (
+    Exposure,
     Key,
     Outcome,
     Workplace,
@@ -104,8 +105,9 @@ class Session:
         # A draw that was made in another folder did not know of the results of this one.
         if shown := self.frozen.shown(self.facts.of_real_models(self.workplace.executions)):
             raise SessionError(
-                f"a real model already had what is reserved now, in {len(shown)} executions: this "
-                "list and these results do not go together"
+                "a real model already had what is reserved now, or nobody can say that it did not "
+                f"({self.facts.explained(shown)}): this list and these results do not go "
+                "together. Bring back the list that they had"
             )
         self._place = private_folder(setting.folder / "session")
         stack.callback(shutil.rmtree, self._place, ignore_errors=True)
@@ -271,7 +273,13 @@ class Session:
         keys = list(keys)
         if refused := self.refused(keys):
             raise FrozenError("; ".join(refused))
-        yield from self.workplace.run(keys, self._execute)
+        yield from self.workplace.run(keys, self._execute, self._exposure)
+
+    def _exposure(self, key: Key) -> Exposure:
+        """What the record says of an attempt before the model has anything of the case."""
+        case = self.steps[key.case].case if key.case in self.steps else self.cases[key.case]
+        facts = str(self.configurations[key.configuration].facts)
+        return Exposure(facts, self.provider.simulated, case.id, case.asked_sha256)
 
     def _execute(self, key: Key, folder: Path) -> Outcome:
         self.inference.ready()

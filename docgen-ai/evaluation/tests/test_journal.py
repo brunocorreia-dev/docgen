@@ -37,12 +37,18 @@ def test_a_line_cut_by_a_crash_does_not_take_the_next_one_with_it(tmp_path: Path
 def test_a_record_is_on_the_disk_before_anybody_counts_on_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    journal = Journal(tmp_path / "runs.jsonl")
-    synced = []
-    monkeypatch.setattr(os, "fsync", lambda _: synced.append(list(journal)))
+    journal, synced = Journal(tmp_path / "runs.jsonl"), []
+
+    def sync(descriptor: int) -> None:
+        name = Path(os.readlink(f"/proc/self/fd/{descriptor}")).name
+        synced.append((name, list(journal)))
+
+    monkeypatch.setattr(os, "fsync", sync)
     journal.append({"n": 1})
     journal.append({"n": 2})
-    assert synced == [[{"n": 1}], [{"n": 1}, {"n": 2}]]
+    one, both = [{"n": 1}], [{"n": 1}, {"n": 2}]
+    # The name of a new file is in its folder, and without it the file would be lost.
+    assert synced == [("runs.jsonl", one), (tmp_path.name, one), ("runs.jsonl", both)]
 
 
 def test_a_crash_may_cut_the_last_line_anywhere(tmp_path: Path) -> None:

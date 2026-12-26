@@ -8,12 +8,13 @@ import shutil
 from collections.abc import Sequence
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from docgen_eval import session as sessions
 from docgen_eval.case import TASKS, Case, load_all
 from docgen_eval.evaluation import Key, Outcome, Workplace
+from docgen_eval.execute import Configuration
 from docgen_eval.facts import Facts
 from docgen_eval.frozen import Frozen, FrozenError, draw
 from docgen_eval.journal import Journal
@@ -207,7 +208,11 @@ def test_a_simulated_model_may_have_any_case(setting: Setting) -> None:
 
 
 def test_a_phase_does_not_reach_the_step_of_a_reserved_case(setting: Setting) -> None:
-    session = opened(setting)
+    session, nothing = opened(setting), cast(Any, None)
+    session.configurations = {
+        f"a model {controlled}": Configuration(nothing, controlled, facts="its facts")
+        for controlled in (False, True)
+    }
     answers = {"agents": {"planner": {"steps": 1, "valid": 1, "first": 1}}}
     end = {"success": True, "failure": None, "ended": "finished", "answers": answers}
     with contextlib.closing(Workplace(setting.folder)) as place:

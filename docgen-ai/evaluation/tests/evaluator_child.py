@@ -1,4 +1,5 @@
-"""An evaluator of one execution, which stops at the plan. A test kills it in the middle."""
+"""An evaluator of one execution, which stops at the plan. A test kills it in the middle. It takes
+the fake model for a real one."""
 
 import json
 import sys
@@ -6,9 +7,12 @@ from pathlib import Path
 
 from docgen_eval.case import TASKS, Case
 from docgen_eval.cgroups import Limits
-from docgen_eval.evaluation import Key, Outcome, Workplace
+from docgen_eval.evaluation import Exposure, Key, Outcome, Workplace
 from docgen_eval.execution import GIB, PROGRAMS_OF_CASES, Bounds, Conditions, Stage
+from docgen_eval.facts import Facts
+from docgen_eval.journal import Journal
 from docgen_eval.product import Product
+from docgen_eval.publishing import FACTS
 from docgen_eval.zone import Machine, own_mounts
 
 KEY = Key("e1", "baseline", "docgen+fake:1b", "py-validation", 1)
@@ -36,7 +40,9 @@ def run(product: Product, ollama: tuple[str, int], uid: int, folder: Path) -> Wo
         return Outcome("concluded", (), result)
 
     place = Workplace(folder)
-    list(place.run([KEY], execute))
+    facts = Facts(Journal(folder / FACTS)).add({"provider": {"simulated": False}})
+    exposure = Exposure(facts, False, case.id, case.asked_sha256)
+    list(place.run([KEY], execute, lambda _: exposure))
     return place
 
 

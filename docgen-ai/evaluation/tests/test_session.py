@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 from docgen_eval import environment, f0
 from docgen_eval.case import TASKS, Case, load_all
-from docgen_eval.evaluation import Key, Outcome
+from docgen_eval.evaluation import Executions, Exposure, Key, Outcome
 from docgen_eval.execution import PROGRAMS_OF_CASES
 from docgen_eval.frozen import FrozenError, close
 from docgen_eval.journal import Journal
@@ -93,6 +93,19 @@ def test_each_result_says_what_it_was_made_with(ran: Ran) -> None:
     assert sources == {TASK: None, **{name: steps[name].case.id for name in STEPS}}
 
 
+def test_what_a_model_will_have_is_written_before_it_has_it(ran: Ran) -> None:
+    """In the line of the beginning, and the end says nothing else (plan, 5.3)."""
+    cases = load_all()
+    shown = {TASK: cases[TASK], **{name: load_steps(cases)[name].case for name in STEPS}}
+    executions = Executions(Journal(ran.setting.folder / EXECUTIONS))
+    attempts = dict(executions.all())
+    assert attempts.keys() == ran.outcomes.keys()
+    for key, attempt in attempts.items():
+        case, facts = shown[key.case], attempt.end["facts"]
+        assert attempt.exposure == Exposure(facts, True, case.id, case.asked_sha256)
+        assert "shown" not in attempt.end
+
+
 def test_no_secret_of_the_machine_is_kept(ran: Ran) -> None:
     """A planted token, in a whole execution (plan, 10.7, item 15)."""
     kept = [path for path in ran.setting.folder.rglob("*") if path.is_file()]
@@ -141,6 +154,11 @@ def test_a_computer_without_room_for_any_small_model_has_its_page(ran: Ran, tmp_
             with pytest.raises(PhaseError, match="no small model finishes a task"):
                 next(plan.run(phase, session.run))
         executions = session.workplace.executions
+        # A model that never loads has nothing of the case, and only then does the record say so.
+        said = [
+            (f"{PREFIX}huge" in k.configuration, a.end.get("shown")) for k, a in executions.all()
+        ]
+        assert Counter(said) == {(True, False): 4, (False, None): 2}
         page = Report(
             *(executions, session.facts, session.evaluation, session.frozen, candidates)
         ).page()

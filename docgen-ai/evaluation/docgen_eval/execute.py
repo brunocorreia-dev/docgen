@@ -21,6 +21,9 @@ from docgen_eval.relay import CHAT, CallRecord, Control
 Origin = Literal["model", "product", "hardware"]
 Situation = Literal["right", "right, not completed", "completed, wrong", "wrong"]
 """The two in the middle are different failures for who uses DocGen."""
+NOT_SHOWN = {"shown": False}
+"""Of an attempt that ended before the task began, so no model had anything of the case. Where it
+is not said, the model may have had it."""
 
 
 @dataclass(frozen=True)
@@ -61,11 +64,11 @@ class Trial:
         with Stage(case, conditions, folder, control) as stage:
             state = stage.set_up()
             if wrong := stage.unexpected(state):
-                return Outcome("invalid", tuple(wrong), about)
+                return Outcome("invalid", tuple(wrong), {**about, **NOT_SHOWN})
             try:
                 loaded = self.provider.renew(conditions.model, CONTEXT_WINDOW)
             except NotLoadedError as error:
-                return by_hardware(self.executions, key, str(error), about)
+                return by_hardware(self.executions, key, str(error), {**about, **NOT_SHOWN})
             self.watch(stage)
             approver, killed = Approver(stage), False
             with Sampler(stage.zone.processes, self.ollama) as sampler:

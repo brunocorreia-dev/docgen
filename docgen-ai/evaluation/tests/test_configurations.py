@@ -344,7 +344,8 @@ def test_a_model_that_changed_under_its_name_has_no_result(
     def trial(key: Key, _: Path) -> Outcome:
         if key == keys[1]:
             moves(session, D)
-        return Outcome("concluded", (), {**task(True, 60), "facts": "x"})
+        known = session.configurations[name].facts
+        return Outcome("concluded", (), {**task(True, 60), "facts": known})
 
     monkeypatch.setattr(session, "_trial", lambda _: trial)
     ran = [(key, outcome.state) for key, outcome in session.run(keys)]

@@ -12,6 +12,7 @@ from docgen_eval.calls import execution_seed
 from docgen_eval.engine import EngineRoom
 from docgen_eval.evaluation import Executions, Key, Outcome
 from docgen_eval.execute import (
+    NOT_SHOWN,
     Configuration,
     by_hardware,
     failures,
@@ -58,7 +59,7 @@ class StepTrial:
             try:
                 loaded = self.provider.renew(conditions.model, CONTEXT_WINDOW)
             except NotLoadedError as error:
-                return by_hardware(self.executions, key, str(error), about)
+                return by_hardware(self.executions, key, str(error), {**about, **NOT_SHOWN})
             with Sampler(room.zone.processes, self.ollama) as sampler:
                 said = [room.ask(step.agent, step.request(), self.seconds)]
                 if step.agent == "debugger" and (correction := _correction(step, said[0])):

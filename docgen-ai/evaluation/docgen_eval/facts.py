@@ -5,13 +5,17 @@ line of it is the one that holds for it. Everything here can be published.
 """
 
 import json
-from collections.abc import Iterator, Mapping
+from collections import Counter
+from collections.abc import Iterable, Iterator, Mapping
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 
 from docgen_eval.evaluation import Attempt, Executions, Key
 from docgen_eval.journal import Journal, JournalError
 from docgen_eval.manifest import digest
+
+Nature = Literal["real", "simulated", "unknown"]
+"""Of the model that an attempt had. What is unknown is treated as real, and never the other way."""
 
 
 class Facts:
@@ -49,11 +53,38 @@ class Facts:
         """Where the execution of a result ran."""
         return str(self.of(end)["machine"]["processor"])
 
+    # ---------- which model it was ----------
+
+    def nature(self, attempt: Attempt) -> Nature:
+        """By what the record says of an attempt since it began or, in an old one, since it ended.
+
+        Only the facts can say that a model was simulated. If they are not here, or if the
+        attempt says otherwise, nobody makes that up.
+        """
+        said = attempt.exposure
+        name = said.facts if said else str(attempt.end.get("facts"))
+        provider = (self[name].get("provider") or {}) if name in self else {}
+        if provider.get("simulated") is False or (said and not said.simulated):
+            return "real"
+        return "simulated" if provider.get("simulated") is True else "unknown"
+
     def of_real_models(self, executions: Executions) -> Iterator[tuple[Key, Attempt]]:
-        """What real models had, whatever became of it. One that never had facts is left out: the
-        evaluator was cut or failed, and there is no result to see. One whose facts are lost is
-        taken for a real one."""
+        """All that a real model had, or that nobody can say that it did not: with a result or
+        without one, running, cut with the evaluator, invalid or taken back. What was seen stays
+        seen (plan, 5.3)."""
         for key, attempt in executions.all():
-            name = attempt.end.get("facts")
-            if name is not None and not (name in self and self[name]["provider"]["simulated"]):
+            if self.nature(attempt) != "simulated":
                 yield key, attempt
+
+    def explained(self, had: Iterable[tuple[Key, Attempt]]) -> str:
+        """How many of these are of each kind, for a person to know what to look for."""
+        found = Counter(self.nature(attempt) for _, attempt in had)
+        said = []
+        if real := found["real"]:
+            said.append(f"executions with a real model: {real}")
+        if unknown := found["unknown"]:
+            said.append(
+                f"executions whose model nobody knows: {unknown}, and they count as real unless "
+                f"{self._journal.path.name} says that it was simulated"
+            )
+        return "; ".join(said)

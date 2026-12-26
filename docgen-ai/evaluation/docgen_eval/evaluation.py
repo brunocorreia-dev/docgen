@@ -14,10 +14,10 @@ import threading
 import traceback
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Literal, get_args
+from typing import IO, Any, Literal, get_args
 
 from docgen_eval.cgroups import remove_leftovers
 from docgen_eval.journal import Journal, JournalError, private_folder, write_private
@@ -78,6 +78,23 @@ class Key:
         return f"{self.set}/{self.configuration}/{self.case}/{self.repetition}"
 
 
+@dataclass(frozen=True)
+class Exposure:
+    """What an attempt may show, and to which model. The record has it before the model has
+    anything, so nothing that becomes of the attempt takes it away (plan, 5.3)."""
+
+    facts: str
+    """The name of the facts of its configuration."""
+    simulated: bool
+    source: str
+    """The case whose files are shown: its own or, for a step, the one that it was taken from."""
+    asked: str
+    """The hash of what that case asks. A copy with another name has the same one."""
+
+
+EXPOSURE = tuple(one.name for one in fields(Exposure))
+
+
 @dataclass
 class Attempt:
     number: int
@@ -86,6 +103,8 @@ class Attempt:
     end: Mapping[str, Any] = field(default_factory=dict)
     began: str = ""
     """When, as the record says."""
+    exposure: Exposure | None = None
+    """None in a record of before this was written down when an attempt began."""
 
     @property
     def hours(self) -> float:
@@ -167,6 +186,7 @@ class Executions:
             case {"event": "begin", "key": about, "attempt": int(number)}:
                 key = _key(about)
                 attempts = self.attempts(key)
+                _exposure(line)
                 if self.blocked(key.evaluation):
                     raise EvaluationError(
                         f"{key} cannot begin: {key.evaluation} has an invalid execution, and "
@@ -191,9 +211,18 @@ class Executions:
                 "causes": [*causes],
             } if all(isinstance(cause, str) for cause in causes):
                 key = _key(about)
-                earlier = next((a.state for a in self.attempts(key) if a.number == number), None)
-                if state not in NEXT.get((event, earlier), ()):
+                attempt = next((a for a in self.attempts(key) if a.number == number), None)
+                if state not in NEXT.get((event, attempt.state if attempt else None), ()):
                     raise EvaluationError(f"{key}: attempt {number} cannot become {state}")
+                if attempt and attempt.exposure and _changes(line, asdict(attempt.exposure)):
+                    raise EvaluationError(f"{key}: attempt {number} showed something else")
+                if "shown" in line and (
+                    line["shown"] is not False or line.get("firstRequest") or line.get("calls")
+                ):
+                    raise EvaluationError(
+                        f"{key}: only an attempt that showed nothing says that, and attempt "
+                        f"{number} does not look like one"
+                    )
                 if (state == "concluded") == bool(causes) or not all(map(str.strip, causes)):
                     raise EvaluationError(
                         "only an execution without a result has a cause, and it needs one"
@@ -227,6 +256,9 @@ class Executions:
                 judged = next((a for a in self.attempts(key) if a.number == number), None)
                 if judged is None or judged.state != "concluded":
                     raise EvaluationError(f"{key}: attempt {number} has no result to judge again")
+                known = {**judged.end, **(asdict(judged.exposure) if judged.exposure else {})}
+                if _changes(line, known, (*EXPOSURE, "shown")):
+                    raise EvaluationError(f"{key}: attempt {number} showed something else")
                 if (judged.end.get("judgement") or {}).get("case") in (None, checks):
                     raise EvaluationError(f"{key} was already judged by these checks, or never was")
                 if not reason.strip():
@@ -254,7 +286,8 @@ class Executions:
         key = Key(**line["key"])
         attempts = self._attempts.setdefault(key, [])
         if line["event"] == "begin":
-            attempts.append(Attempt(line["attempt"], began=line.get("at", "")))
+            began, exposure = line.get("at", ""), _exposure(line)
+            attempts.append(Attempt(line["attempt"], began=began, exposure=exposure))
             return
         attempt = next(a for a in attempts if a.number == line["attempt"])
         if line["event"] == "judge":
@@ -357,8 +390,10 @@ class Executions:
             self.end(key, attempt.number, "interrupted", [CUT], **known)
         return [key for key, _ in cut]
 
-    def begin(self, key: Key, **about: Any) -> int:
-        number = len(self.attempts(key)) + 1
+    def begin(self, key: Key, exposure: Exposure | None = None) -> int:
+        """Nothing of the case may be shown before this returns: the disk has the line by then.
+        Without the exposure, whoever reads it later takes it for the worst."""
+        number, about = len(self.attempts(key)) + 1, asdict(exposure) if exposure else {}
         self._write("begin", key=asdict(key), attempt=number, **about)
         return number
 
@@ -414,6 +449,24 @@ def _key(about: Any) -> Key:
     raise EvaluationError("it does not say which execution it is about")
 
 
+def _exposure(line: Mapping[str, Any]) -> Exposure | None:
+    """What the line of a beginning says of it: all of it or, in an old one, nothing."""
+    said = {name: line[name] for name in EXPOSURE if name in line}
+    match said:
+        case {"facts": str(), "simulated": bool(), "source": str(), "asked": str()}:
+            return Exposure(**said)
+        case _ if said:
+            raise EvaluationError("it does not say what is shown, and to which model")
+    return None
+
+
+def _changes(
+    line: Mapping[str, Any], known: Mapping[str, Any], names: Iterable[str] = EXPOSURE
+) -> bool:
+    """Whether a later line says another thing of what was known before the model had anything."""
+    return any(name in line and line[name] != known.get(name) for name in names)
+
+
 # ---------- running them ----------
 
 
@@ -425,6 +478,39 @@ class Outcome:
     result: Mapping[str, Any] = field(default_factory=dict)
 
 
+def lock(folder: Path) -> IO[str]:
+    """Nobody else works in the folder of an evaluator until this is closed."""
+    file = (folder / "lock").open("w")
+    try:
+        fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError as error:
+        file.close()
+        raise EvaluationError("another evaluator is using this folder") from error
+    return file
+
+
+def place_of(folder: Path, key: Key, attempt: int) -> Path:
+    """The private records of an attempt, as what the model received and answered."""
+    return folder / "attempts" / digest(asdict(key))[:16] / str(attempt)
+
+
+def recorded(folder: Path) -> Executions:
+    """The record of the executions of a folder, with all the attempts that it had.
+
+    What was lost from the end of the record looks like a crash, or like nothing at all. The
+    folders of the attempts tell. They are missing when the record came from another machine, and
+    that is fine.
+    """
+    executions = Executions(Journal(folder / "executions.jsonl"))
+    states = {place_of(folder, key, a.number): a.state for key, a in executions.all()}
+    for place in folder.glob("attempts/*/*"):
+        state = states.get(place)
+        if state is None or (state == "running" and (place / ENDED).exists()):
+            name = place.relative_to(folder)
+            raise JournalError(f"the record of the executions lost the lines of {name}")
+    return executions
+
+
 class Workplace:
     """The folder of the evaluator, which nobody else reads and no zone sees.
 
@@ -434,35 +520,14 @@ class Workplace:
 
     def __init__(self, folder: Path) -> None:
         self.folder = private_folder(folder)
-        self._lock = (folder / "lock").open("w")
-        try:
-            fcntl.flock(self._lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as error:
-            self._lock.close()
-            raise EvaluationError("another evaluator is using this folder") from error
+        self._lock = lock(folder)
         try:
             remove_leftovers()
-            self.executions = Executions(Journal(folder / "executions.jsonl"))
-            self._check_folders()
+            self.executions = recorded(folder)
             self.recovered = self.executions.recover(self._last_sign)
         except BaseException:
             self.close()
             raise
-
-    def _check_folders(self) -> None:
-        """What was lost from the end of the record looks like a crash, or like nothing at all.
-
-        The folders of the attempts tell. They are missing when the record came from another
-        machine, and that is fine.
-        """
-        states = {
-            self.place(key, attempt.number): attempt.state for key, attempt in self.executions.all()
-        }
-        for folder in self.folder.glob("attempts/*/*"):
-            state = states.get(folder)
-            if state is None or (state == "running" and (folder / ENDED).exists()):
-                name = folder.relative_to(self.folder)
-                raise JournalError(f"the record of the executions lost the lines of {name}")
 
     def _last_sign(self, key: Key, attempt: int) -> str | None:
         """The folder is missing, too, when the record came from another machine."""
@@ -476,11 +541,13 @@ class Workplace:
         self._lock.close()
 
     def place(self, key: Key, attempt: int) -> Path:
-        """The private records of an attempt, as what the model received and answered."""
-        return self.folder / "attempts" / digest(asdict(key))[:16] / str(attempt)
+        return place_of(self.folder, key, attempt)
 
     def run(
-        self, keys: Iterable[Key], execute: Callable[[Key, Path], Outcome]
+        self,
+        keys: Iterable[Key],
+        execute: Callable[[Key, Path], Outcome],
+        exposure: Callable[[Key], Exposure | None] = lambda _: None,
     ) -> Iterator[tuple[Key, Outcome]]:
         """Runs what has no result yet, and says what became of each attempt before another one
         begins. An execution that is invalid, or that shows a change that nobody approved, stops
@@ -494,7 +561,7 @@ class Workplace:
             while not (reason := self.executions.stopped(key.evaluation)):
                 if not self.executions.pending([key]):
                     break
-                attempt = self.executions.begin(key)
+                attempt = self.executions.begin(key, exposure(key))
                 folder = private_folder(self.place(key, attempt))
                 with _alive(folder):
                     outcome = _outcome(execute, key, folder)

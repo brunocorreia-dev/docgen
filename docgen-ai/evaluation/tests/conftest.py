@@ -1,3 +1,4 @@
+import dataclasses
 import json
 import os
 import pwd
@@ -8,15 +9,17 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from docgen_eval import __main__ as commands
 from docgen_eval import zone as zones
 from docgen_eval.calls import AGENT_SCHEMAS, sha256
-from docgen_eval.case import TASKS, Case
+from docgen_eval.case import TASKS, Case, load_all
 from docgen_eval.cgroups import Limits
 from docgen_eval.execution import GIB, PROGRAMS_OF_CASES, Bounds, Conditions
 from docgen_eval.fake_ollama import FakeAnswer, FakeModel, FakeOllama
 from docgen_eval.product import IMAGE, Product
 from docgen_eval.publishing import CHECKOUT
 from docgen_eval.relay import Relay, RelaySettings
+from docgen_eval.steps import StepCase, load_steps
 from docgen_eval.zone import (
     HOME,
     PROGRAMS,
@@ -276,3 +279,46 @@ def conditions(product: Product) -> Callable[..., Conditions]:
 def two_models(answers: Any = by_agent) -> FakeOllama:
     """It outlives the executions, as the real one does."""
     return FakeOllama(answers, (FakeModel(MODEL), FakeModel(OTHER_MODEL, digest="e" * 64)))
+
+
+# ---------- the commands, without a zone ----------
+
+type Run = Callable[..., tuple[int, str, str]]
+
+
+@pytest.fixture
+def folder(tmp_path: Path) -> Path:
+    return tmp_path / "eval"
+
+
+@pytest.fixture
+def run(folder: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> Run:
+    """The command line, without the zones. Returns its status and what it said."""
+    monkeypatch.setattr(commands.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(commands, "own_mounts", lambda: None)
+
+    def run(*arguments: str) -> tuple[int, str, str]:
+        status = commands.main(["--folder", str(folder), *arguments])
+        said = capsys.readouterr()
+        return status, said.out, said.err
+
+    return run
+
+
+@pytest.fixture
+def frozen(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The list of the repository, where the commands may change it."""
+    frozen = tmp_path / "frozen.json"
+    frozen.write_bytes(commands.FROZEN.read_bytes())
+    monkeypatch.setattr(commands, "FROZEN", frozen)
+    monkeypatch.setattr(commands, "RESULTS", tmp_path / "results")
+    return frozen
+
+
+def made_again(monkeypatch: pytest.MonkeyPatch) -> dict[str, StepCase]:
+    """The same steps, as if somebody had made them of a repository that nobody draws."""
+    steps = load_steps(load_all())
+    material = steps["documenter-py-timeout"].case
+    steps = {name: dataclasses.replace(step, case=material) for name, step in steps.items()}
+    monkeypatch.setattr(commands, "load_steps", lambda *_: steps)
+    return steps

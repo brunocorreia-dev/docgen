@@ -15,8 +15,11 @@ import evaluator_child
 import pytest
 from conftest import PRODUCT_UID, by_agent, product_prompts, two_models
 from docgen_eval.calls import read_call
+from docgen_eval.facts import Facts
 from docgen_eval.fake_ollama import FakeAnswer
+from docgen_eval.journal import Journal
 from docgen_eval.product import Product
+from docgen_eval.publishing import FACTS
 from docgen_eval.zone import processes_of
 from evaluator_child import KEY
 
@@ -74,5 +77,10 @@ def test_a_killed_evaluator_starts_the_execution_again_from_nothing(
     bodies = place.place(KEY, 1) / "calls" / "bodies"
     chat = max(bodies.glob("*.request.json")).read_bytes()
     assert read_call(chat, product_prompts()).sha256 == second.end["firstRequest"]
+    # Only one of them has a result, and the model had the case in both.
+    had = Facts(Journal(folder / FACTS)).of_real_models(place.executions)
+    assert [(key, attempt.exposure) for key, attempt in had] == [(KEY, second.exposure)] * 2
+    assert second.exposure is not None
+    assert second.exposure.source == KEY.case
     # And nothing of either is left but the private records.
     assert not list(place.folder.glob("attempts/*/2/place"))

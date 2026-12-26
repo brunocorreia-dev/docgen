@@ -15,7 +15,7 @@ from typing import Any
 from docgen_eval.configurations import Identity, Way, shortened, way_of
 from docgen_eval.evaluation import EvaluationError, Executions, Key
 from docgen_eval.facts import Facts
-from docgen_eval.frozen import Frozen, summary
+from docgen_eval.frozen import ANY, Frozen, summary
 from docgen_eval.phases import (
     PHASES,
     TOO_SLOW,
@@ -152,10 +152,14 @@ class Report:
             for key, end in executions.concluded().items()
             if key.evaluation == evaluation
         ]
-        shown = set(frozen.shown(facts.of_real_models(executions)))
-        self.runs = [run for run in runs if run.key not in shown]
-        self._not_valid = {run.key: run for run in runs if run.key in shown}
-        """What showed a reserved case before the last phase. It is in no table."""
+        had = list(facts.of_real_models(executions))
+        self._opened = {name for name in (frozen.opened(*one) for one in had) if name}
+        """The reserved cases that a real model may already have had, in any phase."""
+        self._too_soon = frozen.shown(had)
+        """The attempts that showed one before the last phase, with a result or without one."""
+        self._not_valid = {key for key, a in self._too_soon if a.state == "concluded"}
+        """These results are in no table."""
+        self.runs = [run for run in runs if run.key not in self._not_valid]
         self._ways: dict[Configuration, set[Way]] = {}
         """Of each configuration of the page, where Ollama put the model."""
         for key, attempt in executions.all():
@@ -262,25 +266,39 @@ class Report:
     def _reserved(self) -> str:
         """How many there are, and whether a real model saw one. Never which ones they are."""
         kept = ", ".join(f"{g}: {about['reserved']}" for g, about in summary(self._frozen).items())
-        opened = {
-            run.source
-            for run in (*self.runs, *self._not_valid.values())
-            if run.source in self._frozen.reserved and not run.facts["provider"]["simulated"]
-        }
-        seen = f"**{len(opened)} já abertos**" if opened else "nenhum rodou com modelo real"
+        opened = len(self._opened - {ANY})
+        seen = f"**{opened} já abertos**" if opened else "nenhum rodou com modelo real"
+        if ANY in self._opened:
+            seen = f"**{opened} já abertos, e talvez outros**"
         return f"{kept}; {seen}"
 
     def _too_early(self) -> str:
-        """The list says now that these cases are reserved, and a real model already had them."""
-        if not self._not_valid:
+        """The list says now that these cases are reserved, and a real model already had them. An
+        attempt without a result showed as much as the others."""
+        if not self._too_soon:
             return ""
-        return (
-            "## Resultados que não valem\n\n"
-            "Execuções com modelo real que mostraram um caso reservado antes da última fase, "
-            f"direto ou por um passo tirado dele: **{len(self._not_valid)}**. A lista dos casos "
-            "mudou depois delas. Não entram em nenhuma tabela, e esses casos não servem mais de "
-            "reserva (plano, 5.3)."
-        )
+        certain = [
+            attempt
+            for key, attempt in self._too_soon
+            if self._facts.nature(attempt) == "real" and self._frozen.opened(key, attempt) != ANY
+        ]
+        text = ["## Resultados que não valem"]
+        if certain:
+            without = sum(attempt.state != "concluded" for attempt in certain)
+            text.append(
+                "Execuções com modelo real que mostraram um caso reservado antes da última fase, "
+                f"direto ou por um passo tirado dele: **{len(certain)}**. "
+                + (f"Entre elas, sem resultado: **{without}**. " if without else "")
+                + "A lista dos casos mudou depois delas. Não entram em nenhuma tabela, e esses "
+                "casos não servem mais de reserva (plano, 5.3)."
+            )
+        if doubtful := len(self._too_soon) - len(certain):
+            text.append(
+                "Execuções que podem ter mostrado um caso reservado a um modelo real, porque o "
+                f"registro não diz qual foi o modelo ou qual foi o caso: **{doubtful}**. Contam "
+                "como se tivessem mostrado, e também não entram em nenhuma tabela."
+            )
+        return "\n\n".join(text)
 
     def _f0(self) -> str:
         """Each case with a model that knows the answer and with one that makes the mistake. It
@@ -397,7 +415,7 @@ class Report:
                 rows.append((phase, closed, NOTHING, hours))
                 continue
             keys = plan.keys(phase)
-            done = f"{len(plan.ends(keys).keys() - self._not_valid.keys())} de {len(keys)}"
+            done = f"{len(plan.ends(keys).keys() - self._not_valid)} de {len(keys)}"
             rows.append((phase, done, len(plan.pending(phase)), hours))
         text = [_table(("Fase", "Com resultado", "Por rodar", "Horas"), rows)]
         text += [

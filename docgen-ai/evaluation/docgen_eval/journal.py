@@ -30,6 +30,15 @@ def write_private(path: Path, data: bytes) -> None:
         file.write(data)
 
 
+def _keep_name(path: Path) -> None:
+    """A new file is on the disk, and it is the folder that has its name."""
+    folder = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    try:
+        os.fsync(folder)
+    finally:
+        os.close(folder)
+
+
 class JournalError(Exception):
     """The file is not as it was written, so nobody can tell what it used to say."""
 
@@ -70,6 +79,8 @@ class Journal:
             if written != len(line):
                 raise OSError(f"{self.path.name}: the record was cut while it was written")
             os.fsync(descriptor)
+            if not before:
+                _keep_name(self.path)
         finally:
             os.close(descriptor)
 

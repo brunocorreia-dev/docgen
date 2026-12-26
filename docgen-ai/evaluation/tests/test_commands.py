@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from conftest import Run, made_again
 from docgen_eval import __main__ as commands
 from docgen_eval import phases
 from docgen_eval.case import CASES, load_all
@@ -21,36 +22,15 @@ from docgen_eval.frozen import Frozen
 from docgen_eval.journal import Journal
 from docgen_eval.provider import OUT_OF_MEMORY, NotLoadedError
 from docgen_eval.publishing import EXECUTIONS, FACTS
-from docgen_eval.steps import AGENTS, StepCase, load_steps
+from docgen_eval.steps import AGENTS, load_steps
 from docgen_eval.validation import Validation
 from test_configurations import about, whole
 from test_reference import lost
 from test_report import task
 
-type Run = Callable[..., tuple[int, str, str]]
-
 KEYS = [Key("e1", "baseline", "a model", case, 1) for case in ("one", "two")]
 CUT = Outcome("interrupted", ("provider: cut",))
 ENDED = {"failure": None, "ended": "finished"}
-
-
-@pytest.fixture
-def folder(tmp_path: Path) -> Path:
-    return tmp_path / "eval"
-
-
-@pytest.fixture
-def run(folder: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> Run:
-    """The command line, without the zones. Returns its status and what it said."""
-    monkeypatch.setattr(commands.os, "geteuid", lambda: 0)
-    monkeypatch.setattr(commands, "own_mounts", lambda: None)
-
-    def run(*arguments: str) -> tuple[int, str, str]:
-        status = commands.main(["--folder", str(folder), *arguments])
-        said = capsys.readouterr()
-        return status, said.out, said.err
-
-    return run
 
 
 def recorded(folder: Path) -> list[Any]:
@@ -268,25 +248,6 @@ def test_more_time_is_a_number_of_hours(run: Run, folder: Path, hours: str) -> N
     assert error == "error: more time for a phase needs its hours and a reason\n"
 
 
-@pytest.fixture
-def frozen(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """The list of the repository, where the commands may change it."""
-    frozen = tmp_path / "frozen.json"
-    frozen.write_bytes(commands.FROZEN.read_bytes())
-    monkeypatch.setattr(commands, "FROZEN", frozen)
-    monkeypatch.setattr(commands, "RESULTS", tmp_path / "results")
-    return frozen
-
-
-def made_again(monkeypatch: pytest.MonkeyPatch) -> dict[str, StepCase]:
-    """The same steps, as if somebody had made them of a repository that nobody draws."""
-    steps = load_steps(load_all())
-    material = steps["documenter-py-timeout"].case
-    steps = {name: dataclasses.replace(step, case=material) for name, step in steps.items()}
-    monkeypatch.setattr(commands, "load_steps", lambda *_: steps)
-    return steps
-
-
 def test_the_list_is_closed_once(
     run: Run, frozen: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -376,16 +337,15 @@ def test_nobody_draws_after_a_real_model_ran(
     assert frozen.read_bytes() == before
 
 
-@pytest.mark.parametrize(("facts", "status"), [({}, 0), ({"facts": "a name that is lost"}, 1)])
+@pytest.mark.parametrize("facts", [{}, {"facts": "a name that is lost"}])
 def test_who_lost_its_facts_is_taken_for_a_real_model(
-    run: Run, folder: Path, frozen: Path, facts: dict[str, str], status: int
+    run: Run, folder: Path, frozen: Path, facts: dict[str, str]
 ) -> None:
-    """Nobody knows any more which model had the case. What was cut before it had facts showed
-    nothing."""
+    """Nobody knows any more which model had the case, or whether it had it at all."""
     before, causes = frozen.read_bytes(), iter(("one", "two", "three"))
     with contextlib.closing(Workplace(folder)) as place:
         list(place.run(KEYS[:1], lambda *_: Outcome("interrupted", (next(causes),), facts)))
-    assert run("draw", "--again")[0] == status
+    assert run("draw", "--again")[0] == 1
     assert frozen.read_bytes() == before
 
 

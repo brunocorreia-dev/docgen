@@ -22,6 +22,8 @@ RESERVED = {"A": 2, "B": 1, "C": 1}
 """How many cases of each group nobody sees a result of before the last phase."""
 LAST_PHASE = "classification"
 """The only set with the reserved cases. It belongs to the end of B8.2."""
+ANY = "?"
+"""In the place of the name of a case, when nobody knows which one it was."""
 
 
 class FrozenError(Exception):
@@ -87,10 +89,15 @@ class Frozen:
         return tuple(name for name, about in self.cases.items() if not about.reserved)
 
     def keeps(self, case: Case) -> bool:
-        """Whether no real model may have it before the last phase. The same request about the same
+        """Whether no real model may have it before the last phase."""
+        return self._kept(case.id, case.asked_sha256) is not None
+
+    def _kept(self, name: str, asked: str | None = None) -> str | None:
+        """Which of the reserved cases this one is, if it is one. The same request about the same
         repository is the same case, whatever its name."""
-        kept = {name: self.cases[name].asked_sha256 for name in self.reserved}
-        return case.id in kept or case.asked_sha256 in kept.values()
+        return next(
+            (kept for kept in self.reserved if asked == self.cases[kept].asked_sha256), None
+        ) or (name if name in self.reserved else None)
 
     def problems(self, cases: Mapping[str, Case], steps: Mapping[str, StepCase]) -> list[str]:
         """Why nobody may work with this list: what is not as it was when it was closed, and what
@@ -115,13 +122,27 @@ class Frozen:
             found.append(f"{many} a reserved case before the last phase: {', '.join(shown)}")
         return found
 
-    def shown(self, had: Iterable[tuple[Key, Attempt]]) -> list[Key]:
-        """Of what real models had, the executions before the last phase that showed a case that is
-        reserved now. There are none, unless the list changed after them."""
+    def opened(self, key: Key, attempt: Attempt) -> str | None:
+        """Which of the cases that are reserved now an attempt may have shown, if it is one of
+        them. Whether it has a result says nothing about that.
+
+        An old record only names the case, and only when the attempt ended. A step that was cut
+        does not say which one it was taken from, so it may have been any of them.
+        """
+        if attempt.end.get("shown") is False:
+            return None
+        if attempt.exposure:
+            return self._kept(attempt.exposure.source, attempt.exposure.asked)
+        source = attempt.end.get("source") or (key.case if key.case in self.cases else None)
+        return self._kept(source) if source else ANY
+
+    def shown(self, had: Iterable[tuple[Key, Attempt]]) -> list[tuple[Key, Attempt]]:
+        """Of what real models had, or may have had, the attempts before the last phase that
+        showed a case that is reserved now. There are none, unless the list changed after them."""
         return [
-            key
+            (key, attempt)
             for key, attempt in had
-            if key.set != LAST_PHASE and attempt.end.get("source", key.case) in self.reserved
+            if key.set != LAST_PHASE and self.opened(key, attempt)
         ]
 
     def correct(self, case: Case, reason: str) -> Self:

@@ -18,7 +18,15 @@ from pathlib import Path
 
 from docgen_eval import f0
 from docgen_eval.case import Case, CaseError, load_all
-from docgen_eval.evaluation import EvaluationError, Executions, Key, Outcome, Workplace
+from docgen_eval.evaluation import (
+    EvaluationError,
+    Executions,
+    Key,
+    Outcome,
+    Workplace,
+    lock,
+    recorded,
+)
 from docgen_eval.execution import PROGRAMS_OF_CASES
 from docgen_eval.facts import Facts
 from docgen_eval.frozen import FROZEN, Frozen, FrozenError, close, summary
@@ -94,15 +102,27 @@ class Commands:
 
     def draw(self) -> int:
         """Chooses the reserved cases and closes the list with the hash of every case (5.3)."""
-        executions = Executions(Journal(self.folder / EXECUTIONS))
-        real = Facts(Journal(self.folder / FACTS)).of_real_models(executions)
-        if RESULTS.exists() or next(real, None):
-            raise FrozenError("there are results already: the list does not change any more")
-        if FROZEN.exists() and not self.options.again:
-            raise FrozenError("the list is closed: --again makes another draw")
-        cases = load_all()
-        frozen = close(cases, load_steps(cases), self.options.seed)
-        frozen.write(FROZEN)
+        folders = {self.folder}
+        if not self.options.folder and FOLDER.exists():
+            folders.add(FOLDER)  # with --simulated too: it is of the real models that this is
+        with contextlib.ExitStack() as stack:
+            for folder in folders:
+                # An evaluator at work may show a case at any moment, by the list that it has read.
+                stack.enter_context(lock(folder))
+            if RESULTS.exists():
+                raise FrozenError("there are results already: the list does not change any more")
+            for folder in folders:
+                facts = Facts(Journal(folder / FACTS))
+                if had := list(facts.of_real_models(recorded(folder))):
+                    raise FrozenError(
+                        "there are results already, or attempts that may have shown a case to a "
+                        f"real model ({facts.explained(had)}): the list does not change any more"
+                    )
+            if FROZEN.exists() and not self.options.again:
+                raise FrozenError("the list is closed: --again makes another draw")
+            cases = load_all()
+            frozen = close(cases, load_steps(cases), self.options.seed)
+            frozen.write(FROZEN)
         self.say(f"{len(frozen.steps)} steps, {summary(frozen)}")
         return 0
 
