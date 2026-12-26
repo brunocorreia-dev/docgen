@@ -102,6 +102,12 @@ jobs:
       - name: Audit production bundle (Layer 3 dist/ verification)
         run: npm run verify:bundle
 
+      # Proves shell-free Node + npm-cli.js invocation on Windows (prevents spawnSync npm.cmd EINVAL)
+      # without duplicating external registry queries on Linux/macOS (covered by the audit job).
+      - name: Verify npm run audit:deps portability on Windows
+        if: runner.os == 'Windows'
+        run: npm run audit:deps
+
       - name: Write counts-only summary
         if: ${{ always() && matrix.collect_coverage }}
         run: node scripts/writeCiSummary.mjs reports/vitest-results.json coverage/coverage-summary.json
@@ -209,7 +215,7 @@ jobs:
         run: npm ci
 
       - name: Audit npm dependencies (counts-only summary and registry health check)
-        run: node scripts/runNpmAudit.mjs
+        run: npm run audit:deps
 
       - name: Enforce npm audit gate (production dependencies >= high)
         run: npm audit --omit=dev --audit-level=high
