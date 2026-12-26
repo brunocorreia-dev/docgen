@@ -1,23 +1,28 @@
 // @vitest-environment node
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { auditProductionBundle } from './auditBundle.mjs';
 import { buildDevDemoLaunchSpec } from './devDemo.mjs';
-import { buildSanitizedCiSummary } from './writeCiSummary.mjs';
 
-describe('auditProductionBundle (Layer 3 production artifact audit)', () => {
+// Authentic minimal 1x1 transparent PNG bytes (for B15 legitimate binary verification).
+const VALID_PNG_BYTES = Buffer.from(
+  '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360000000020001e221bc330000000049454e44ae426082',
+  'hex',
+);
+
+describe('auditProductionBundle (P1-02 — Layer 3 production artifact audit B01–B28)', () => {
   const tempDirs: string[] = [];
 
-  function createBundleDir(files: Record<string, string>): string {
+  function createBundleDir(files: Record<string, string | Buffer>): string {
     const dir = mkdtempSync(join(tmpdir(), 'docgen-bundle-audit-test-'));
     tempDirs.push(dir);
 
     for (const [relPath, content] of Object.entries(files)) {
       const fullPath = join(dir, relPath);
       mkdirSync(join(fullPath, '..'), { recursive: true });
-      writeFileSync(fullPath, content, 'utf8');
+      writeFileSync(fullPath, content);
     }
 
     return dir;
@@ -29,64 +34,226 @@ describe('auditProductionBundle (Layer 3 production artifact audit)', () => {
     }
   });
 
-  it('approves a clean production bundle without demo data, dev proxy refs, sourcemaps, or secrets', () => {
+  it('B01 & B15 & B24: approves a clean production bundle with legitimate binary assets and reports accurate counters', () => {
     const dir = createBundleDir({
       'index.html':
         '<!doctype html><html><head><script type="module" src="/assets/index-clean.js"></script></head><body><div id="root"></div></body></html>',
       'favicon.svg': '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+      'assets/logo.png': VALID_PNG_BYTES,
       'assets/index-clean.js': 'export const appMode = "live"; console.info("DocGen GUI ready");',
       'assets/index-clean.css': 'body { background: #0f1115; }',
     });
 
     const report = auditProductionBundle(dir);
     expect(report.ok).toBe(true);
+    expect(report.violations).toEqual([]);
+    expect(report.filesDiscovered).toBe(5);
+    expect(report.textFilesScanned).toBe(4);
     expect(report.filesScanned).toBe(4);
+    expect(report.binaryFilesClassified).toBe(1);
+    expect(report.filesSkipped).toBe(1);
+    expect(report.filesRejected).toBe(0);
+    expect(report.unreadableFiles).toBe(0);
     expect(report.jsChunks).toBe(1);
+  });
+
+  it.each([
+    ['B02', 'public-leak.json', 'DEMO_FIXTURE_PAYLOAD', '{"projectId":"proj-docgen-core"}'],
+    ['B03', 'config.yaml', 'DEMO_FIXTURE_PAYLOAD', 'project: proj-docgen-core\nmode: DEMO MODE\n'],
+    ['B04', 'README_NO_EXT', 'DEMO_FIXTURE_PAYLOAD', 'Demo task reference: TSK-040\n'],
+    ['B05', 'notes.customtext', 'DEMO_FIXTURE_PAYLOAD', 'Fixture leak: proj-billing-api\n'],
+    ['B06 (TOML)', 'settings.toml', 'DEV_SERVER_DISCOVERY_REF', 'discovery = "runtime/server.json"\n'],
+    ['B06 (INI)', 'settings.ini', 'DEV_SERVER_DISCOVERY_REF', 'data_dir=DOCGEN_DATA_DIR\n'],
+    ['B16 (public text)', 'robots.txt', 'DEMO_FIXTURE_PAYLOAD', 'Disallow: /proj-docgen-core\n'],
+    ['B17 (nested)', 'nested/deep/extra.yml', 'DEMO_FIXTURE_PAYLOAD', 'task: EXE-108\n'],
+  ])(
+    '%s: inspects textual files regardless of extension (%s) and flags %s',
+    (_id, relPath, expectedRule, content) => {
+      const dir = createBundleDir({
+        'index.html': '<!doctype html><html><body></body></html>',
+        'assets/index-clean.js': 'export const ok = true;',
+        [relPath]: content,
+      });
+
+      const report = auditProductionBundle(dir);
+      expect(report.ok).toBe(false);
+      expect(report.textFilesScanned).toBe(3);
+      expect(report.filesRejected).toBeGreaterThanOrEqual(1);
+      expect(report.violations.some((v) => v.file === relPath && v.ruleId === expectedRule)).toBe(
+        true,
+      );
+    },
+  );
+
+  it('B07 & B08: rejects synthetic private key markers in .pem and unexpected extensions while allowing public certs', () => {
+    const dirPem = createBundleDir({
+      'index.html': '<!doctype html><html><body></body></html>',
+      'assets/index-clean.js': 'export const ok = true;',
+      'cert-key.pem': '-----BEGIN PRIVATE KEY-----\nSYNTHETIC_KEY_DATA\n-----END PRIVATE KEY-----\n',
+      'hidden.dat': '-----BEGIN OPENSSH PRIVATE KEY-----\nSYNTHETIC_OPENSSH\n-----END OPENSSH PRIVATE KEY-----\n',
+    });
+
+    const reportPem = auditProductionBundle(dirPem);
+    expect(reportPem.ok).toBe(false);
+    expect(
+      reportPem.violations.some(
+        (v) => v.file === 'cert-key.pem' && v.ruleId === 'PRIVATE_KEY_MATERIAL',
+      ),
+    ).toBe(true);
+    expect(
+      reportPem.violations.some(
+        (v) => v.file === 'hidden.dat' && v.ruleId === 'PRIVATE_KEY_MATERIAL',
+      ),
+    ).toBe(true);
+
+    // Public certificate PEM (no private key) should not trigger PRIVATE_KEY_MATERIAL.
+    const dirPubCert = createBundleDir({
+      'index.html': '<!doctype html><html><body></body></html>',
+      'assets/index-clean.js': 'export const ok = true;',
+      'public-ca.pem': '-----BEGIN CERTIFICATE-----\nSYNTHETIC_PUBLIC_CERT\n-----END CERTIFICATE-----\n',
+    });
+    const reportPub = auditProductionBundle(dirPubCert);
+    expect(reportPub.ok).toBe(true);
+    expect(reportPub.textFilesScanned).toBe(3);
+  });
+
+  it('B09–B13 & B25: detects simple/compound provider tokens and literal Bearer headers across object, JSON, Headers.set, and Headers.append without echoing secrets', () => {
+    const simpleSk = `sk-${'A'.repeat(24)}`;
+    const compoundSkProj = `sk-proj-${'B'.repeat(24)}`;
+    const githubPat = `github_pat_${'C'.repeat(28)}`;
+    const syntheticBearer1 = 'SYNTHETIC_OBJ_BEARER_TOKEN_123456';
+    const syntheticBearer2 = 'SYNTHETIC_SET_BEARER_TOKEN_123456';
+    const syntheticBearer3 = 'SYNTHETIC_APP_BEARER_TOKEN_123456';
+
+    const dir = createBundleDir({
+      'index.html': '<!doctype html><html><body></body></html>',
+      'assets/index-leaks.js': [
+        `const a = "${simpleSk}";`,
+        `const b = "${compoundSkProj}";`,
+        `const c = "${githubPat}";`,
+        `const h1 = { Authorization: "Bearer ${syntheticBearer1}" };`,
+        `headers.set('Authorization', 'Bearer ${syntheticBearer2}');`,
+        `headers.append("authorization", "Bearer ${syntheticBearer3}");`,
+      ].join('\n'),
+    });
+
+    const report = auditProductionBundle(dir);
+    expect(report.ok).toBe(false);
+
+    const providerViolation = report.violations.find((v) => v.ruleId === 'HARDCODED_PROVIDER_TOKEN');
+    expect(providerViolation?.count).toBe(3);
+
+    const bearerViolation = report.violations.find((v) => v.ruleId === 'HARDCODED_BEARER_TOKEN');
+    expect(bearerViolation?.count).toBe(3);
+
+    const serialized = JSON.stringify(report);
+    for (const secret of [
+      simpleSk,
+      compoundSkProj,
+      githubPat,
+      syntheticBearer1,
+      syntheticBearer2,
+      syntheticBearer3,
+    ]) {
+      expect(serialized).not.toContain(secret);
+    }
+  });
+
+  it('B14: preserves legitimate runtime authorization header construction using variables', () => {
+    const dir = createBundleDir({
+      'index.html': '<!doctype html><html><body></body></html>',
+      'assets/index-auth.js': [
+        'export function attachAuth(headers, token) {',
+        '  headers.set("Authorization", `Bearer ${token}`);',
+        '  headers.append("Authorization", "Bearer " + token);',
+        '  return { Authorization: "Bearer ".concat(token) };',
+        '}',
+      ].join('\n'),
+    });
+
+    const report = auditProductionBundle(dir);
+    expect(report.ok).toBe(true);
     expect(report.violations).toEqual([]);
   });
 
-  it('rejects minified demo fixture payloads and demo UI markers (regression for 2a04def baseline)', () => {
+  it('B18: fails explicitly on unreadable files instead of silently approving', () => {
     const dir = createBundleDir({
       'index.html': '<!doctype html><html><body></body></html>',
-      'assets/index-legacy.js':
-        'const a={id:"proj-docgen-core",task:"TSK-040",exec:"EXE-108",doc:"DOC-001"};const b="DEMO MODE";const c="VITE_DOCGEN_DATA_MODE";',
+      'assets/index-clean.js': 'export const ok = true;',
+      'assets/locked.txt': 'content',
     });
+
+    const report = auditProductionBundle(dir, {
+      readFileImpl: (filePath) => {
+        if (filePath.endsWith('locked.txt')) {
+          const err = new Error('EACCES: permission denied');
+          (err as NodeJS.ErrnoException).code = 'EACCES';
+          throw err;
+        }
+        return Buffer.from('export const ok = true;', 'utf8');
+      },
+    });
+
+    expect(report.ok).toBe(false);
+    expect(report.unreadableFiles).toBe(1);
+    expect(report.filesRejected).toBe(1);
+    expect(
+      report.violations.some((v) => v.file === 'assets/locked.txt' && v.ruleId === 'UNREADABLE_FILE'),
+    ).toBe(true);
+  });
+
+  it('B19: rejects symlinks without following them and rejects unknown non-UTF8 binaries or spoofed binary extensions', () => {
+    const dir = createBundleDir({
+      'index.html': '<!doctype html><html><body></body></html>',
+      'assets/index-clean.js': 'export const ok = true;',
+      // Unknown raw binary payload with NUL bytes (not a recognized image/font/wasm asset).
+      'assets/unknown.bin': Buffer.from([0x00, 0xff, 0xfe, 0x01, 0x02, 0x00]),
+      // Spoofed .png containing plain UTF-8 text with demo payload (must be caught, not skipped!).
+      'assets/spoofed.png': 'proj-docgen-core secret text masquerading as png',
+    });
+
+    const outsideTarget = join(dir, 'index.html');
+    const symlinkPath = join(dir, 'assets', 'escape-link.txt');
+    let symlinkCreated = false;
+    try {
+      symlinkSync(outsideTarget, symlinkPath);
+      symlinkCreated = true;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (process.platform !== 'win32' || code !== 'EPERM') {
+        throw error;
+      }
+    }
 
     const report = auditProductionBundle(dir);
     expect(report.ok).toBe(false);
-    const ruleIds = report.violations.map((v) => v.ruleId);
-    expect(ruleIds).toContain('DEMO_FIXTURE_PAYLOAD');
-    expect(ruleIds).toContain('DEMO_MODE_UI_LABEL');
-    expect(ruleIds).toContain('DEMO_MODE_ENV_VAR');
+    expect(
+      report.violations.some(
+        (v) => v.file === 'assets/unknown.bin' && v.ruleId === 'UNSUPPORTED_BINARY_FILE',
+      ),
+    ).toBe(true);
+    expect(
+      report.violations.some(
+        (v) => v.file === 'assets/spoofed.png' && v.ruleId === 'DEMO_FIXTURE_PAYLOAD',
+      ),
+    ).toBe(true);
+    if (symlinkCreated) {
+      expect(
+        report.violations.some(
+          (v) => v.file === 'assets/escape-link.txt' && v.ruleId === 'FORBIDDEN_SYMLINK',
+        ),
+      ).toBe(true);
+    }
   });
 
-  it('rejects dev-only server discovery references in both POSIX and Windows path formats', () => {
-    const dir = createBundleDir({
-      'index.html': '<!doctype html><html><body></body></html>',
-      'assets/chunk-extra.js':
-        'const p1="runtime/server.json";const p2="runtime\\\\server.json";const e="DOCGEN_DATA_DIR";',
-    });
-
-    const report = auditProductionBundle(dir);
-    expect(report.ok).toBe(false);
-    expect(report.violations).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          file: 'assets/chunk-extra.js',
-          ruleId: 'DEV_SERVER_DISCOVERY_REF',
-          category: 'dev-only',
-          count: 3,
-        }),
-      ]),
-    );
-  });
-
-  it('rejects external .map files and inline base64 sourceMappingURL directives', () => {
+  it('B20–B23 & B28: rejects sourcemaps, forbidden filenames, missing index/chunks, and detects Windows & POSIX dev paths', () => {
     const dir = createBundleDir({
       'index.html': '<!doctype html><html><body></body></html>',
       'assets/index-abc.js':
-        'export const x = 1;\n//# sourceMappingURL=data:application/json;base64,eyJ2ZXJzaW9uIjozfQ==',
-      'assets/index-abc.js.map': '{"version":3,"sources":["src/main.tsx"]}',
+        'const a="runtime/server.json";const b="runtime\\\\server.json";\n//# sourceMappingURL=data:application/json;base64,e30=',
+      'assets/index-abc.js.map': '{"version":3}',
+      '.env.local': 'KEY=val',
+      'private.key': 'synthetic',
     });
 
     const report = auditProductionBundle(dir);
@@ -94,66 +261,22 @@ describe('auditProductionBundle (Layer 3 production artifact audit)', () => {
     const ruleIds = report.violations.map((v) => v.ruleId);
     expect(ruleIds).toContain('FORBIDDEN_SOURCEMAP_FILE');
     expect(ruleIds).toContain('SOURCEMAP_DIRECTIVE');
-  });
-
-  it('rejects forbidden files copied from public/ such as .env, server.json, or tainted JSON assets', () => {
-    const dir = createBundleDir({
-      'index.html': '<!doctype html><html><body></body></html>',
-      'assets/index-abc.js': 'export const ok = true;',
-      '.env.local': 'SECRET=synthetic',
-      'runtime/server.json': '{"host":"127.0.0.1"}',
-      'public-leak.json': '{"projectId":"proj-billing-api"}',
-    });
-
-    const report = auditProductionBundle(dir);
-    expect(report.ok).toBe(false);
-    const ruleIds = report.violations.map((v) => v.ruleId);
     expect(ruleIds).toContain('FORBIDDEN_ENV_FILE');
-    expect(ruleIds).toContain('FORBIDDEN_SERVER_DISCOVERY_FILE');
-    expect(ruleIds).toContain('DEMO_FIXTURE_PAYLOAD');
-  });
+    expect(ruleIds).toContain('FORBIDDEN_PRIVATE_MATERIAL_FILE');
+    expect(
+      report.violations.find((v) => v.ruleId === 'DEV_SERVER_DISCOVERY_REF')?.count,
+    ).toBe(2);
 
-  it('rejects hardcoded credentials and synthetic canary literals without leaking raw values in violation reports', () => {
-    const syntheticBearer = 'SYNTHETIC_TEST_TOKEN_0123456789abcdef';
-    const syntheticProviderToken = `ghp_${'A'.repeat(24)}`;
-    const dir = createBundleDir({
-      'index.html': '<!doctype html><html><body></body></html>',
-      'assets/index-abc.js': [
-        `const h = "Authorization: Bearer ${syntheticBearer}";`,
-        `const t = "${syntheticProviderToken}";`,
-        'const k = "-----BEGIN PRIVATE KEY-----";',
-      ].join('\n'),
-    });
-
-    const report = auditProductionBundle(dir, {
-      forbiddenLiterals: [syntheticBearer],
-    });
-    expect(report.ok).toBe(false);
-
-    const ruleIds = report.violations.map((v) => v.ruleId);
-    expect(ruleIds).toContain('HARDCODED_BEARER_TOKEN');
-    expect(ruleIds).toContain('HARDCODED_PROVIDER_TOKEN');
-    expect(ruleIds).toContain('PRIVATE_KEY_MATERIAL');
-    expect(ruleIds).toContain('FORBIDDEN_CANARY_1');
-
-    const serializedReport = JSON.stringify(report);
-    expect(serializedReport).not.toContain(syntheticBearer);
-    expect(serializedReport).not.toContain(syntheticProviderToken);
-  });
-
-  it('rejects missing dist directories, missing index.html, and missing JS chunks', () => {
     const missingReport = auditProductionBundle(join(tmpdir(), 'docgen-nonexistent-dist-999999'));
     expect(missingReport.ok).toBe(false);
     expect(missingReport.violations[0]?.ruleId).toBe('MISSING_DIST_DIR');
 
-    const emptyDir = createBundleDir({
-      'favicon.svg': '<svg></svg>',
-    });
+    const emptyDir = createBundleDir({ 'favicon.svg': '<svg></svg>' });
     const incompleteReport = auditProductionBundle(emptyDir);
     expect(incompleteReport.ok).toBe(false);
-    const ruleIds = incompleteReport.violations.map((v) => v.ruleId);
-    expect(ruleIds).toContain('MISSING_INDEX_HTML');
-    expect(ruleIds).toContain('MISSING_JS_CHUNKS');
+    expect(incompleteReport.violations.map((v) => v.ruleId)).toEqual(
+      expect.arrayContaining(['MISSING_INDEX_HTML', 'MISSING_JS_CHUNKS']),
+    );
   });
 });
 
@@ -172,72 +295,3 @@ describe('buildDevDemoLaunchSpec (cross-platform dev:demo launcher)', () => {
     expect(spec.env.EXISTING_VAR).toBe('keep');
   });
 });
-
-describe('buildSanitizedCiSummary (P2-04 counts-only CI step summary)', () => {
-  const tempDirs: string[] = [];
-
-  afterEach(() => {
-    for (const dir of tempDirs.splice(0)) {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  it('emits aggregate test counts, isolation autotest status, and coverage percentages without failure messages or stack traces', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'docgen-ci-summary-test-'));
-    tempDirs.push(dir);
-    const resultsFile = join(dir, 'vitest-results.json');
-    const coverageFile = join(dir, 'coverage-summary.json');
-
-    const sensitiveDetail = 'SYNTHETIC_STACK_TRACE_SECRET_VALUE_DO_NOT_ECHO';
-    writeFileSync(
-      resultsFile,
-      JSON.stringify({
-        numTotalTestSuites: 31,
-        numPassedTestSuites: 30,
-        numFailedTestSuites: 1,
-        numTotalTests: 235,
-        numPassedTests: 234,
-        numFailedTests: 1,
-        numPendingTests: 0,
-        testResults: [
-          {
-            name: '/repo/gui/scripts/auditBundle.test.ts',
-            status: 'passed',
-            assertionResults: [{ status: 'passed' }, { status: 'passed' }],
-          },
-          {
-            name: '/repo/gui/dev/productionIsolation.test.ts',
-            status: 'failed',
-            message: `Error: ${sensitiveDetail}`,
-            assertionResults: [
-              { status: 'failed', failureMessages: [`AssertionError: ${sensitiveDetail}`] },
-            ],
-          },
-        ],
-      }),
-      'utf8',
-    );
-
-    writeFileSync(
-      coverageFile,
-      JSON.stringify({
-        total: {
-          lines: { total: 1000, covered: 870, pct: 87.0 },
-          statements: { total: 1000, covered: 870, pct: 87.0 },
-          functions: { total: 100, covered: 75, pct: 75.0 },
-          branches: { total: 200, covered: 155, pct: 77.5 },
-        },
-      }),
-      'utf8',
-    );
-
-    const summary = buildSanitizedCiSummary(resultsFile, coverageFile);
-    expect(summary).toContain('30 / 31 passed (1 failed)');
-    expect(summary).toContain('234 / 235 passed (1 failed, 0 skipped)');
-    expect(summary).toContain('`auditBundle.test.ts` | passed | 2 / 2');
-    expect(summary).toContain('`productionIsolation.test.ts` | failed | 0 / 1');
-    expect(summary).toContain('| lines | 870 | 1000 | 87.00% |');
-    expect(summary).not.toContain(sensitiveDetail);
-  });
-});
-

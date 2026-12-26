@@ -1,21 +1,9 @@
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { extname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const TEXT_EXTENSIONS = new Set([
-  '.html',
-  '.htm',
-  '.js',
-  '.mjs',
-  '.cjs',
-  '.css',
-  '.json',
-  '.svg',
-  '.txt',
-  '.xml',
-  '.webmanifest',
-  '.map',
-]);
+const MAX_AUDITED_FILE_BYTES = 20 * 1024 * 1024; // 20 MiB upper bound per emitted asset
+const UTF8_STRICT_DECODER = new TextDecoder('utf-8', { fatal: true });
 
 const FORBIDDEN_FILENAME_RULES = [
   {
@@ -38,8 +26,80 @@ const FORBIDDEN_FILENAME_RULES = [
     category: 'dev-only',
     test: (relPosix) => /\.(test|spec)\.[cm]?[jt]sx?$/i.test(relPosix),
   },
+  {
+    ruleId: 'FORBIDDEN_PRIVATE_MATERIAL_FILE',
+    category: 'credential',
+    test: (relPosix) =>
+      /\.(?:key|p12|pfx|jks|keystore)$/i.test(relPosix) ||
+      /(^|\/)(?:id_rsa|id_ed25519|id_ecdsa|\.npmrc|\.netrc|\.pypirc|credentials\.json|secrets\.(?:json|ya?ml))$/i.test(
+        relPosix,
+      ),
+  },
 ];
 
+/**
+ * Legitimate static binary asset types recognized ONLY when BOTH the extension
+ * AND authentic magic-byte signature match. A text file disguised under one of
+ * these extensions fails the magic check and falls through to full text scanning.
+ */
+const RECOGNIZED_BINARY_SIGNATURES = new Map([
+  ['.png', (buf) => buf.length >= 8 && buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))],
+  ['.jpg', (buf) => buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff],
+  ['.jpeg', (buf) => buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff],
+  [
+    '.gif',
+    (buf) =>
+      buf.length >= 6 &&
+      (buf.subarray(0, 6).toString('ascii') === 'GIF87a' ||
+        buf.subarray(0, 6).toString('ascii') === 'GIF89a'),
+  ],
+  [
+    '.webp',
+    (buf) =>
+      buf.length >= 12 &&
+      buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
+      buf.subarray(8, 12).toString('ascii') === 'WEBP',
+  ],
+  [
+    '.ico',
+    (buf) =>
+      buf.length >= 4 &&
+      buf[0] === 0x00 &&
+      buf[1] === 0x00 &&
+      (buf[2] === 0x01 || buf[2] === 0x02) &&
+      buf[3] === 0x00,
+  ],
+  ['.woff', (buf) => buf.length >= 4 && buf.subarray(0, 4).toString('ascii') === 'wOFF'],
+  ['.woff2', (buf) => buf.length >= 4 && buf.subarray(0, 4).toString('ascii') === 'wOF2'],
+  [
+    '.ttf',
+    (buf) =>
+      buf.length >= 4 &&
+      (buf.subarray(0, 4).equals(Buffer.from([0x00, 0x01, 0x00, 0x00])) ||
+        buf.subarray(0, 4).toString('ascii') === 'true'),
+  ],
+  ['.otf', (buf) => buf.length >= 4 && buf.subarray(0, 4).toString('ascii') === 'OTTO'],
+  ['.wasm', (buf) => buf.length >= 4 && buf.subarray(0, 4).equals(Buffer.from([0x00, 0x61, 0x73, 0x6d]))],
+  [
+    '.avif',
+    (buf) =>
+      buf.length >= 12 &&
+      buf.subarray(4, 8).toString('ascii') === 'ftyp' &&
+      (buf.subarray(8, 12).toString('ascii') === 'avif' ||
+        buf.subarray(8, 12).toString('ascii') === 'avis'),
+  ],
+  ['.pdf', (buf) => buf.length >= 5 && buf.subarray(0, 5).toString('ascii') === '%PDF-'],
+]);
+
+/**
+ * Static content rules applied to EVERY textual file discovered in `dist/`,
+ * regardless of file extension.
+ *
+ * Limitations (documented transparently): static pattern matching catches known
+ * demo markers, dev/proxy leaks, sourcemaps, private-key blocks, and common
+ * hardcoded token/Bearer formats, but cannot mathematically guarantee the absence
+ * of arbitrary unknown high-entropy secrets.
+ */
 const CONTENT_RULES = [
   {
     ruleId: 'SOURCEMAP_DIRECTIVE',
@@ -81,17 +141,22 @@ const CONTENT_RULES = [
   {
     ruleId: 'HARDCODED_BEARER_TOKEN',
     category: 'credential',
-    pattern: /Authorization['"]?\s*[:=]\s*['"]?Bearer\s+[A-Za-z0-9._~+/-]{16,}/gi,
+    // Matches literal Bearer tokens in Authorization header strings, JS objects, JSON,
+    // Headers.set(), and Headers.append(), while preserving legitimate runtime variables
+    // such as `Bearer ${token}` or `"Bearer " + token`.
+    pattern:
+      /(?:\.(?:set|append)\(\s*['"`]authorization['"`]\s*,\s*['"`]Bearer\s+[A-Za-z0-9._~+/-]{12,}['"`]\s*\)|['"`]?authorization['"`]?\s*[:=]\s*['"`]Bearer\s+[A-Za-z0-9._~+/-]{12,}['"`]?)/gi,
   },
   {
     ruleId: 'PRIVATE_KEY_MATERIAL',
     category: 'credential',
-    pattern: /-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----/g,
+    pattern: /-----BEGIN (?:[A-Z0-9 ]{1,32} )?PRIVATE KEY-----/g,
   },
   {
     ruleId: 'HARDCODED_PROVIDER_TOKEN',
     category: 'credential',
-    pattern: /\b(?:ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9]{20,})\b/g,
+    pattern:
+      /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-(?:[a-z]{2,12}-)?[A-Za-z0-9_-]{20,}|AIza[A-Za-z0-9_-]{35})\b/g,
   },
 ];
 
@@ -99,16 +164,65 @@ function toPosix(filePath) {
   return filePath.replace(/\\/g, '/');
 }
 
-function collectFilesRecursively(rootDir, currentDir = rootDir, acc = []) {
-  for (const entry of readdirSync(currentDir, { withFileTypes: true })) {
-    const fullPath = join(currentDir, entry.name);
-    if (entry.isDirectory()) {
-      collectFilesRecursively(rootDir, fullPath, acc);
-    } else if (entry.isFile()) {
-      acc.push(fullPath);
-    }
+function isRecognizedLegitimateBinary(relPosix, buf) {
+  const ext = extname(relPosix).toLowerCase();
+  const checker = RECOGNIZED_BINARY_SIGNATURES.get(ext);
+  if (!checker) return false;
+  return checker(buf);
+}
+
+function tryDecodeUtf8Text(buf) {
+  if (buf.includes(0x00)) {
+    return null;
   }
-  return acc;
+  try {
+    return UTF8_STRICT_DECODER.decode(buf);
+  } catch {
+    return null;
+  }
+}
+
+function collectEntriesRecursively(rootDir, currentDir, acc) {
+  let entries;
+  try {
+    entries = readdirSync(currentDir, { withFileTypes: true });
+  } catch {
+    const rel = toPosix(relative(rootDir, currentDir)) || '.';
+    acc.push({ absPath: currentDir, relPath: rel, kind: 'unreadable' });
+    return;
+  }
+
+  entries.sort((a, b) => a.name.localeCompare(b.name));
+
+  for (const entry of entries) {
+    const fullPath = join(currentDir, entry.name);
+    const relPath = toPosix(relative(rootDir, fullPath));
+
+    let stat;
+    try {
+      stat = lstatSync(fullPath);
+    } catch {
+      acc.push({ absPath: fullPath, relPath, kind: 'unreadable' });
+      continue;
+    }
+
+    if (stat.isSymbolicLink()) {
+      acc.push({ absPath: fullPath, relPath, kind: 'symlink' });
+      continue;
+    }
+
+    if (stat.isDirectory()) {
+      collectEntriesRecursively(rootDir, fullPath, acc);
+      continue;
+    }
+
+    if (stat.isFile()) {
+      acc.push({ absPath: fullPath, relPath, kind: 'file', size: stat.size });
+      continue;
+    }
+
+    acc.push({ absPath: fullPath, relPath, kind: 'special' });
+  }
 }
 
 function countRegexMatches(content, regex) {
@@ -133,22 +247,45 @@ function countLiteralOccurrences(content, literal) {
 }
 
 /**
- * Audits all emitted artifacts under `distDir` (HTML, JS chunks, CSS, SVG, JSON,
- * and files copied from `public/`).
+ * Audits EVERY entry discovered under `distDir` (HTML, JS chunks, CSS, SVG, JSON,
+ * YAML/TOML/INI/PEM, extensionless files, assets copied from `public/`, binaries,
+ * symlinks, and read errors).
  *
  * SECURITY INVARIANT:
- * Findings NEVER include raw matched text, snippets, or secret values — only the
- * relative file path, rule identifier, category, and match count.
+ * Findings NEVER include raw matched text, snippets, token values, or private key
+ * lines — only the relative file path, rule identifier, category, and match count.
  */
 export function auditProductionBundle(distDir, options = {}) {
   const resolvedDir = resolve(distDir);
+  const readFile = typeof options.readFileImpl === 'function' ? options.readFileImpl : readFileSync;
   const violations = [];
+  const rejectedFiles = new Set();
 
-  if (!existsSync(resolvedDir) || !statSync(resolvedDir).isDirectory()) {
+  function addViolation(file, ruleId, category, count = 1, trackRejected = true) {
+    violations.push({ file, ruleId, category, count });
+    if (trackRejected) {
+      rejectedFiles.add(file);
+    }
+  }
+
+  let rootStat;
+  try {
+    rootStat = existsSync(resolvedDir) ? lstatSync(resolvedDir) : null;
+  } catch {
+    rootStat = null;
+  }
+
+  if (!rootStat || !rootStat.isDirectory() || rootStat.isSymbolicLink()) {
     return {
       ok: false,
       distDir: toPosix(resolvedDir),
+      filesDiscovered: 0,
       filesScanned: 0,
+      textFilesScanned: 0,
+      binaryFilesClassified: 0,
+      filesRejected: 0,
+      filesSkipped: 0,
+      unreadableFiles: 0,
       jsChunks: 0,
       violations: [
         {
@@ -161,78 +298,95 @@ export function auditProductionBundle(distDir, options = {}) {
     };
   }
 
-  const absoluteFiles = collectFilesRecursively(resolvedDir).sort();
-  const relativeFiles = absoluteFiles.map((filePath) => toPosix(relative(resolvedDir, filePath)));
+  const discoveredEntries = [];
+  collectEntriesRecursively(resolvedDir, resolvedDir, discoveredEntries);
 
-  if (!relativeFiles.includes('index.html')) {
-    violations.push({
-      file: 'index.html',
-      ruleId: 'MISSING_INDEX_HTML',
-      category: 'structure',
-      count: 1,
-    });
+  const regularFiles = discoveredEntries.filter((entry) => entry.kind === 'file');
+  const regularRelPaths = regularFiles.map((entry) => entry.relPath);
+
+  if (!regularRelPaths.includes('index.html')) {
+    addViolation('index.html', 'MISSING_INDEX_HTML', 'structure', 1, false);
   }
 
-  const jsChunks = relativeFiles.filter(
+  const jsChunks = regularRelPaths.filter(
     (relPath) => relPath.startsWith('assets/') && /\.[cm]?js$/.test(relPath),
   );
   if (jsChunks.length === 0) {
-    violations.push({
-      file: 'assets/',
-      ruleId: 'MISSING_JS_CHUNKS',
-      category: 'structure',
-      count: 1,
-    });
+    addViolation('assets/', 'MISSING_JS_CHUNKS', 'structure', 1, false);
   }
 
   const forbiddenLiterals = Array.isArray(options.forbiddenLiterals)
     ? options.forbiddenLiterals.filter((value) => typeof value === 'string' && value.length > 0)
     : [];
 
-  for (let i = 0; i < absoluteFiles.length; i += 1) {
-    const absPath = absoluteFiles[i];
-    const relPath = relativeFiles[i];
+  let textFilesScanned = 0;
+  let binaryFilesClassified = 0;
+  let unreadableFiles = 0;
 
-    for (const fileRule of FORBIDDEN_FILENAME_RULES) {
-      if (fileRule.test(relPath)) {
-        violations.push({
-          file: relPath,
-          ruleId: fileRule.ruleId,
-          category: fileRule.category,
-          count: 1,
-        });
-      }
-    }
+  for (const entry of discoveredEntries) {
+    const { absPath, relPath, kind } = entry;
 
-    const ext = extname(relPath).toLowerCase();
-    const shouldInspectText = TEXT_EXTENSIONS.has(ext) || relPath.endsWith('.env');
-    if (!shouldInspectText) {
+    if (kind === 'symlink') {
+      addViolation(relPath, 'FORBIDDEN_SYMLINK', 'structure', 1);
       continue;
     }
 
-    const content = readFileSync(absPath, 'utf8');
+    if (kind === 'special') {
+      addViolation(relPath, 'FORBIDDEN_SPECIAL_ENTRY', 'structure', 1);
+      continue;
+    }
+
+    if (kind === 'unreadable') {
+      unreadableFiles += 1;
+      addViolation(relPath, 'UNREADABLE_FILE', 'read-error', 1);
+      continue;
+    }
+
+    for (const fileRule of FORBIDDEN_FILENAME_RULES) {
+      if (fileRule.test(relPath)) {
+        addViolation(relPath, fileRule.ruleId, fileRule.category, 1);
+      }
+    }
+
+    if (typeof entry.size === 'number' && entry.size > MAX_AUDITED_FILE_BYTES) {
+      addViolation(relPath, 'UNSUPPORTED_OVERSIZED_FILE', 'unsupported', 1);
+      continue;
+    }
+
+    let rawBuffer;
+    try {
+      const readResult = readFile(absPath);
+      rawBuffer = Buffer.isBuffer(readResult) ? readResult : Buffer.from(String(readResult), 'utf8');
+    } catch {
+      unreadableFiles += 1;
+      addViolation(relPath, 'UNREADABLE_FILE', 'read-error', 1);
+      continue;
+    }
+
+    if (isRecognizedLegitimateBinary(relPath, rawBuffer)) {
+      binaryFilesClassified += 1;
+      continue;
+    }
+
+    const decodedText = tryDecodeUtf8Text(rawBuffer);
+    if (decodedText === null) {
+      addViolation(relPath, 'UNSUPPORTED_BINARY_FILE', 'unsupported', 1);
+      continue;
+    }
+
+    textFilesScanned += 1;
 
     for (const rule of CONTENT_RULES) {
-      const count = countRegexMatches(content, rule.pattern);
+      const count = countRegexMatches(decodedText, rule.pattern);
       if (count > 0) {
-        violations.push({
-          file: relPath,
-          ruleId: rule.ruleId,
-          category: rule.category,
-          count,
-        });
+        addViolation(relPath, rule.ruleId, rule.category, count);
       }
     }
 
     for (let literalIndex = 0; literalIndex < forbiddenLiterals.length; literalIndex += 1) {
-      const count = countLiteralOccurrences(content, forbiddenLiterals[literalIndex]);
+      const count = countLiteralOccurrences(decodedText, forbiddenLiterals[literalIndex]);
       if (count > 0) {
-        violations.push({
-          file: relPath,
-          ruleId: `FORBIDDEN_CANARY_${literalIndex + 1}`,
-          category: 'isolation',
-          count,
-        });
+        addViolation(relPath, `FORBIDDEN_CANARY_${literalIndex + 1}`, 'isolation', count);
       }
     }
   }
@@ -240,7 +394,13 @@ export function auditProductionBundle(distDir, options = {}) {
   return {
     ok: violations.length === 0,
     distDir: toPosix(resolvedDir),
-    filesScanned: relativeFiles.length,
+    filesDiscovered: discoveredEntries.length,
+    filesScanned: textFilesScanned,
+    textFilesScanned,
+    binaryFilesClassified,
+    filesRejected: rejectedFiles.size,
+    filesSkipped: binaryFilesClassified,
+    unreadableFiles,
     jsChunks: jsChunks.length,
     violations,
   };
@@ -266,13 +426,13 @@ if (invokedAsCli) {
 
   if (report.ok) {
     console.log(
-      `BUNDLE_AUDIT_PASS: scanned ${report.filesScanned} file(s) (${report.jsChunks} JS chunk(s)) — 0 violations.`,
+      `BUNDLE_AUDIT_PASS: discovered=${report.filesDiscovered} textScanned=${report.textFilesScanned} binaries=${report.binaryFilesClassified} skipped=${report.filesSkipped} unreadable=${report.unreadableFiles} jsChunks=${report.jsChunks} violations=0`,
     );
     process.exit(0);
   }
 
   console.error(
-    `BUNDLE_AUDIT_FAIL: found ${report.violations.length} violation(s) across ${report.filesScanned} scanned file(s):`,
+    `BUNDLE_AUDIT_FAIL: found ${report.violations.length} violation(s) across ${report.filesDiscovered} discovered file(s) (textScanned=${report.textFilesScanned}, binaries=${report.binaryFilesClassified}, rejected=${report.filesRejected}, unreadable=${report.unreadableFiles}):`,
   );
   for (const finding of report.violations) {
     console.error(`  - [${finding.category}:${finding.ruleId}] ${finding.file} (matches=${finding.count})`);
