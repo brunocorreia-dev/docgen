@@ -313,7 +313,7 @@ export function SettingsPage() {
                             className="h-4 w-4 rounded border-[var(--dg-border-default)] bg-[var(--dg-bg-canvas)] accent-[var(--dg-accent)]"
                           />
                           <span className="font-mono">
-                            {Boolean(value) ? 'ENABLED' : 'DISABLED'}
+                            {value ? 'ENABLED' : 'DISABLED'}
                           </span>
                         </label>
                       ) : item.valueType === 'SELECT' && item.options ? (

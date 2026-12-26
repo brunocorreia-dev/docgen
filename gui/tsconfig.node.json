@@ -13,7 +13,15 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true,
-    "types": ["node"]
+    "types": ["node", "vitest/globals"]
   },
-  "include": ["vite.config.ts", "vitest.config.ts", "playwright.config.ts", "dev/**/*.ts", "e2e/**/*.ts"]
+  "include": [
+    "vite.config.ts",
+    "vitest.config.ts",
+    "playwright.config.ts",
+    "dev/**/*.ts",
+    "e2e/**/*.ts",
+    "scripts/**/*.ts",
+    "scripts/**/*.d.mts"
+  ]
 }

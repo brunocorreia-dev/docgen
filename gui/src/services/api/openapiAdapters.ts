@@ -152,13 +152,11 @@ export const OpenApiTaskSchema = z.object({
 });
 export type OpenApiTask = z.infer<typeof OpenApiTaskSchema>;
 
-export const OpenApiTaskCreateSchema = z
-  .object({
-    projectId: z.string().min(1),
-    request: z.string().trim().min(1).max(8000),
-    model: z.string().trim().min(1).max(200).optional(),
-  })
-  .strict();
+export const OpenApiTaskCreateSchema = z.strictObject({
+  projectId: z.string().min(1),
+  request: z.string().trim().min(1).max(8000),
+  model: z.string().trim().min(1).max(200).optional(),
+});
 
 export const OpenApiTaskPageSchema = z.object({
   items: z.array(OpenApiTaskSchema),
@@ -196,28 +194,24 @@ export const OpenApiPlanSchema = z.object({
 });
 export type OpenApiPlan = z.infer<typeof OpenApiPlanSchema>;
 
-export const OpenApiApprovalDecisionSchema = z
-  .object({
-    kind: ApprovalKindSchema,
-    version: z.number().int().min(1),
-  })
-  .strict();
+export const OpenApiApprovalDecisionSchema = z.strictObject({
+  kind: ApprovalKindSchema,
+  version: z.number().int().min(1),
+});
 
-export const OpenApiRejectionDecisionSchema = z
-  .object({
-    kind: ApprovalKindSchema,
-    version: z.number().int().min(1),
-    comment: z
-      .string()
-      .trim()
-      .min(1, 'Rejection comment must not be blank.')
-      .max(4000, 'Rejection comment must be at most 4000 characters.')
-      .refine(
-        (value) => !hasDisallowedCommentCharacters(value),
-        'Rejection comment cannot contain control or invisible formatting characters.',
-      ),
-  })
-  .strict();
+export const OpenApiRejectionDecisionSchema = z.strictObject({
+  kind: ApprovalKindSchema,
+  version: z.number().int().min(1),
+  comment: z
+    .string()
+    .trim()
+    .min(1, 'Rejection comment must not be blank.')
+    .max(4000, 'Rejection comment must be at most 4000 characters.')
+    .refine(
+      (value) => !hasDisallowedCommentCharacters(value),
+      'Rejection comment cannot contain control or invisible formatting characters.',
+    ),
+});
 
 // --- B7.2 / B7.3 Executions, Operations & Reviews (`0.6.0-draft` / `0.7.0-draft`) ---
 
@@ -287,24 +281,21 @@ export const OpenApiNotePageSchema = z.object({
 });
 export type OpenApiNotePage = z.infer<typeof OpenApiNotePageSchema>;
 
-export const OpenApiNoteCreateSchema = z
-  .object({
-    category: MemoryCategorySchema,
-    projectId: z.string().nullable().optional(),
-    title: z.string().trim().min(1).max(200),
-    body: z.string().min(1).max(100_000),
-  })
-  .strict();
+export const OpenApiNoteCreateSchema = z.strictObject({
+  category: MemoryCategorySchema,
+  projectId: z.string().nullable().optional(),
+  title: z.string().trim().min(1).max(200),
+  body: z.string().min(1).max(100_000),
+});
 
 export const OpenApiNoteUpdateSchema = z
-  .object({
+  .strictObject({
     title: z.string().trim().min(1).max(200).optional(),
     body: z.string().min(1).max(100_000).optional(),
     baseHash: z.string().regex(OPENAPI_SHA256_PATTERN, 'baseHash must be a 64-char SHA-256 hex digest.'),
   })
-  .strict()
   .refine((val) => val.title !== undefined || val.body !== undefined, {
-    message: 'Either title or body must be provided.',
+    error: 'Either title or body must be provided.',
   });
 
 export const OpenApiSearchHitSchema = z.object({
@@ -353,13 +344,11 @@ export const OpenApiSyncReportSchema = z.object({
 });
 export type OpenApiSyncReport = z.infer<typeof OpenApiSyncReportSchema>;
 
-export const OpenApiVaultConnectSchema = z
-  .object({
-    path: z.string().trim().min(1).max(4096),
-    includedFolders: z.array(z.string().trim().min(1).max(500)).max(20).optional(),
-    exportInternalNotes: z.boolean().optional(),
-  })
-  .strict();
+export const OpenApiVaultConnectSchema = z.strictObject({
+  path: z.string().trim().min(1).max(4096),
+  includedFolders: z.array(z.string().trim().min(1).max(500)).max(20).optional(),
+  exportInternalNotes: z.boolean().optional(),
+});
 
 export const OpenApiVaultConnectedSchema = z.object({
   status: OpenApiMemoryStatusSchema,

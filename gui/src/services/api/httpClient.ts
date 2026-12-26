@@ -1,4 +1,4 @@
-import type { ZodType, ZodTypeDef } from 'zod';
+import type { ZodType } from 'zod';
 import { ApiError, classifyHttpStatus, type ApiFieldError } from './errors';
 
 export interface HttpClientOptions {
@@ -13,7 +13,7 @@ export interface RequestOptions<TResponse> {
   headers?: Record<string, string>;
   signal?: AbortSignal;
   timeoutMs?: number;
-  schema?: ZodType<TResponse, ZodTypeDef, unknown>;
+  schema?: ZodType<TResponse, unknown>;
 }
 
 /**
