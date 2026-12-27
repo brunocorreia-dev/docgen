@@ -245,14 +245,16 @@ Se o avaliador for morto no meio do trabalho, rode o mesmo comando outra vez. Na
 
 - O registro continua inteiro. A tentativa cortada é fechada como interrompida, com o que o modelo recebeu, e a
   execução recomeça do zero.
-- As pastas de trabalho que ficaram para trás são refeitas: `session`, `inference/area`, `inference/serve` e o
-  pacote do DocGen que ficou pela metade em `products`. Nenhuma guarda resultado.
+- As pastas de trabalho que ficaram para trás são refeitas: `session`, `inference/area` e o pacote do DocGen que
+  ficou pela metade em `products`. Nenhuma guarda resultado.
+- Também é refeita a cópia dos registros publicados para uma pasta nova, se ela ficou pela metade.
 - Um julgamento cortado no meio de `judge` continua onde está, e o novo ganha uma pasta ao lado.
 - Só quem tem a trava da pasta apaga essas sobras. Com um avaliador trabalhando, o segundo para com
   `another evaluator is using this folder` e não muda nada.
 
 Três quedas seguidas no meio de execuções são três interrupções pela mesma causa, e a avaliação para até alguém
-dizer com `resume` o que corrigiu.
+dizer com `resume` o que corrigiu. Se as três cortaram a mesma execução, ela já gastou as tentativas e fica sem
+resultado.
 
 Não troque de pasta depois de uma queda: o que os modelos já viram está no registro desta, e um sorteio feito sem
 ele não teria como saber.

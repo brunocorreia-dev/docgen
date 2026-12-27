@@ -93,8 +93,7 @@ class Inference:
         )
 
     def __enter__(self) -> Self:
-        for name in ("serve", "area"):
-            remove_left(self._folder / name)
+        remove_left(self._folder / "area")
         self.ready()
         return self
 

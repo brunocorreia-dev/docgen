@@ -1,6 +1,9 @@
 """What leaves the folder of the evaluator, and how another machine goes on (plan, 6.4 and 10.6)."""
 
+import signal
 import stat
+import subprocess
+import sys
 import tarfile
 from pathlib import Path
 
@@ -11,6 +14,8 @@ from docgen_eval.journal import Journal
 from docgen_eval.publishing import (
     CHECKOUT,
     EXECUTIONS,
+    FACTS,
+    RECORDS,
     PublishingError,
     go_on,
     pack,
@@ -18,6 +23,23 @@ from docgen_eval.publishing import (
 )
 
 KEYS = [Key("e1", "baseline", "a model", case, 1) for case in ("one", "two", "three")]
+KILLED = """
+import os, signal, sys
+from pathlib import Path
+from docgen_eval import publishing
+
+write, left, kept = publishing.write_private, [int(sys.argv[1])], float(sys.argv[2])
+
+def killed(path, data):
+    left[0] -= 1
+    write(path, data if left[0] else data[:int(len(data) * kept)])
+    if not left[0]:
+        os.kill(os.getpid(), signal.SIGKILL)
+
+publishing.write_private = killed
+publishing.go_on(Path(sys.argv[3]), Path(sys.argv[4]))
+"""
+"""Goes on from what was published, and is killed in the so many-th file that it writes."""
 
 
 def work(folder: Path, keys: list[Key], result: str = "done") -> list[Key]:
@@ -32,6 +54,14 @@ def work(folder: Path, keys: list[Key], result: str = "done") -> list[Key]:
         return [key for key, _ in place.run(keys, execute)]
     finally:
         place.close()
+
+
+def published_in(results: Path) -> Path:
+    """Both records. Only how they are copied matters, so any text will do."""
+    results.mkdir()
+    for name in RECORDS:
+        (results / name).write_text(f"a line of {name}\nand another one\n")
+    return results
 
 
 def test_another_machine_goes_on_from_what_was_published(tmp_path: Path) -> None:
@@ -70,6 +100,33 @@ def test_a_folder_with_its_own_record_keeps_it(tmp_path: Path) -> None:
     work(tmp_path / "one", KEYS)
     assert not go_on(tmp_path / "one", results)
     assert work(tmp_path / "one", KEYS) == []
+
+
+@pytest.mark.parametrize("kept", [0.5, 1], ids=["in the middle", "at the end"])
+@pytest.mark.parametrize("file", [1, 2])
+def test_a_copy_that_was_cut_is_made_again(tmp_path: Path, file: int, kept: float) -> None:
+    """A part of what was published does not look like the record of this folder."""
+    results, folder = published_in(tmp_path / "results"), tmp_path / "second"
+    child = [sys.executable, "-c", KILLED, str(file), str(kept), str(folder), str(results)]
+    done = subprocess.run(child, cwd=Path(__file__).parents[1])
+    assert done.returncode == -signal.SIGKILL
+
+    go_on(folder, results)
+    assert {name: (folder / name).read_bytes() for name in RECORDS} == {
+        name: (results / name).read_bytes() for name in RECORDS
+    }
+
+
+def test_facts_of_its_own_are_not_a_copy_that_was_cut(tmp_path: Path) -> None:
+    """A session that opened here and showed nothing yet leaves them alone, without executions."""
+    results, folder = published_in(tmp_path / "results"), tmp_path / "second"
+    folder.mkdir()
+    (folder / FACTS).write_text("a line of another session\n")
+    with pytest.raises(PublishingError, match="lines that this folder does not"):
+        go_on(folder, results)
+    assert {file.name: file.read_text() for file in folder.iterdir()} == {
+        FACTS: "a line of another session\n"
+    }
 
 
 def test_a_record_with_a_folder_of_this_machine_is_not_published(tmp_path: Path) -> None:

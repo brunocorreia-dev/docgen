@@ -54,11 +54,15 @@ def go_on(folder: Path, results: Path = RESULTS) -> bool:
     """Brings the published records to a new folder. A folder that has its own keeps them, unless
     it lacks a part of what is published: its results would be taken for the only ones."""
     published = {name: _read(results / name) for name in RECORDS}
-    if not any((folder / name).exists() for name in RECORDS):
+    # The executions come last: until they are there, a copy that was cut is made again.
+    if not (folder / EXECUTIONS).exists() and published[FACTS].startswith(_read(folder / FACTS)):
         private_folder(folder)
-        for name, text in published.items():
-            if text:
-                write_private(folder / name, text)
+        for name in (FACTS, EXECUTIONS):
+            if published[name]:
+                partial = folder / f"{name}.partial"
+                partial.unlink(missing_ok=True)
+                write_private(partial, published[name])
+                partial.replace(folder / name)
         return any(published.values())
     for name, text in published.items():
         if not _read(folder / name).startswith(text):
