@@ -162,9 +162,11 @@ def test_a_build_that_was_cut_does_not_stop_the_next_one(
     # Git says this until the whole checkout is there.
     (checkout / ".git" / "worktrees" / left.name / "locked").write_text("initializing")
 
-    run, built = products._run, []
+    run, built, tied_to_us = products._run, [], []
 
-    def only_git(command: Sequence[str], folder: Path, **_: bool) -> str:
+    def only_git(command: Sequence[str], folder: Path, *, tied: bool = False) -> str:
+        if tied:
+            tied_to_us.append(Path(command[0]).name)
         return run(command, folder) if command[0] == "git" else ""
 
     def add(_: Path, source: Path, *, clean: bool) -> None:
@@ -174,6 +176,7 @@ def test_a_build_that_was_cut_does_not_stop_the_next_one(
     monkeypatch.setattr(Product, "add", add)
     Product.build(store, checkout, commit)
     assert built == [(True, {".git", "Main.java"})]
+    assert tied_to_us == ["git", "uv", "package.sh"]
     assert not left.exists()
 
 

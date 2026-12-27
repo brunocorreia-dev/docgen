@@ -5,7 +5,13 @@ import threading
 from pathlib import Path
 
 import pytest
-from docgen_eval.journal import Journal, JournalError, private_folder, write_private
+from docgen_eval.journal import (
+    Journal,
+    JournalError,
+    private_folder,
+    remove_left,
+    write_private,
+)
 
 
 def mode(path: Path) -> int:
@@ -185,3 +191,15 @@ def test_a_stored_body_is_never_replaced(tmp_path: Path) -> None:
         write_private(tmp_path / "body", b"second")
 
     assert (tmp_path / "body").read_bytes() == b"first"
+
+
+def test_only_a_folder_that_is_not_there_is_nothing_to_remove(tmp_path: Path) -> None:
+    """Whatever else goes wrong is told, and not left for the next one to find."""
+    left = tmp_path / "session"
+    remove_left(left)
+    (left / "judge" / "tools").mkdir(parents=True)
+    remove_left(left)
+    assert not left.exists()
+    left.touch()
+    with pytest.raises(NotADirectoryError):
+        remove_left(left)
