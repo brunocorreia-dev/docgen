@@ -251,6 +251,8 @@ Se o avaliador for morto no meio do trabalho, rode o mesmo comando outra vez. Na
 - Um julgamento cortado no meio de `judge` continua onde está, e o novo ganha uma pasta ao lado.
 - Só quem tem a trava da pasta apaga essas sobras. Com um avaliador trabalhando, o segundo para com
   `another evaluator is using this folder` e não muda nada.
+- De uma validação cortada sobra uma pasta `scratch-…`, que não atrapalha nada. Com o avaliador parado, pode ser
+  apagada.
 
 Três quedas seguidas no meio de execuções são três interrupções pela mesma causa, e a avaliação para até alguém
 dizer com `resume` o que corrigiu. Se as três cortaram a mesma execução, ela já gastou as tentativas e fica sem
