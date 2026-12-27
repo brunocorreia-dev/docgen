@@ -35,6 +35,22 @@ def test_the_repository_is_always_the_same(validation: Case, tmp_path: Path) -> 
     assert len(commits) == len(trees) == 1
 
 
+def test_git_leaves_nothing_at_work_behind_it(
+    validation: Case, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """After a commit, the newer ones go on with their maintenance on their own. It writes in the
+    repository while the execution already compares it."""
+    said, git, folder = tmp_path / "said.txt", tmp_path / "bin" / "git", tmp_path / "repository"
+    git.parent.mkdir()
+    git.write_text(f'#!/bin/sh\nGIT_TRACE="{said}" exec "{shutil.which("git")}" "$@"\n')
+    git.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{git.parent}:{os.environ['PATH']}")
+    folder.mkdir()
+    validation.write_repository(folder)
+    assert "git commit" in said.read_text()
+    assert "git maintenance" not in said.read_text()
+
+
 def test_a_solution_is_written_over_the_repository(validation: Case, tmp_path: Path) -> None:
     validation.write_repository(tmp_path)
     before = scan(tmp_path)

@@ -216,7 +216,11 @@ def copy_into(source: Path, target: Path) -> None:
 
 
 def _git(folder: Path, *arguments: str) -> str:
-    """Git without the settings of this machine, and with a fixed author and date."""
+    """Git without the settings of this machine, and with a fixed author and date.
+
+    Nothing of it is left at work: the newer ones go on with their maintenance after a commit, and
+    write in the repository while it is already being compared.
+    """
     who = {
         "NAME": "DocGen evaluation",
         "EMAIL": "evaluation@localhost",
@@ -233,8 +237,9 @@ def _git(folder: Path, *arguments: str) -> str:
             for name, value in who.items()
         },
     }
+    command = ["git", "-c", "maintenance.auto=false", "-C", str(folder), *arguments]
     result = subprocess.run(  # noqa: S603 - fixed arguments, over files of this repository
-        ["git", "-C", str(folder), *arguments],  # noqa: S607 - the one of the PATH
+        command,
         env=environment,
         umask=0o022,
         check=False,
