@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Self
 
 from docgen_eval.calls import sha256
+from docgen_eval.journal import remove_left
 from docgen_eval.manifest import scan, tree_sha256
 
 IMAGE = Path("docgen-desktop/target/package/app-image/DocGen")
@@ -24,6 +25,12 @@ MODULES = ("docgen-backend", "docgen-api", "docgen-cli", "docgen-desktop")
 INFO = "product.json"
 NOT_THE_PRODUCT = ("docs/**", ".github/**", "docgen-ai/evaluation/**", "**/README.md", "*.md")
 """What a commit may change and leave the product as it was. The rest counts, whatever it is."""
+
+TIED = (
+    *("setpriv", "--pdeathsig", "KILL"),
+    *("unshare", "--pid", "--kill-child", "--mount-proc"),
+)
+"""Before a command, which then ends with the evaluator, together with all that it started."""
 
 # Asked to the engine of the checkout, whose sources are the ones in the package.
 ABOUT_ENGINE = """
@@ -112,8 +119,7 @@ class Product:
         if not product.folder.exists():
             # Written under another name first: a folder with the final name is always whole.
             partial = store / f"{_name(origin)}.partial"
-            if partial.exists():
-                shutil.rmtree(partial)
+            remove_left(partial)
             shutil.copytree(image, partial / "package", symlinks=True)
             (partial / INFO).write_text(json.dumps(asdict(origin), indent=2), encoding="utf-8")
             partial.rename(product.folder)
@@ -139,10 +145,15 @@ class Product:
     def build(cls, store: Path, repository: Path, commit: str) -> Self:
         """The package of a commit, from a checkout with nothing else in it."""
         source = store / f"source-{commit[:12]}"
-        _run(["git", "worktree", "add", "--detach", "--force", str(source), commit], repository)
+        remove_left(source)
+        # The second one is for a checkout that was cut: for Git it is locked until it is whole.
+        add = ["git", "worktree", "add", "--detach", "--force", "--force", str(source), commit]
+        _run(add, repository, tied=True)
         try:
-            _run(["uv", "sync", "--quiet", "--locked", "--project", "docgen-ai"], source)
-            _run([str(source / "infrastructure/packaging/desktop/package.sh")], source)
+            sync = ["uv", "sync", "--quiet", "--locked", "--project", "docgen-ai"]
+            _run(sync, source, tied=True)
+            package = str(source / "infrastructure/packaging/desktop/package.sh")
+            _run([package], source, tied=True)
             return cls.add(store, source, clean=True)
         finally:
             _run(["git", "worktree", "remove", "--force", str(source)], repository)
@@ -196,11 +207,18 @@ def _contents(folder: Path) -> dict[str, str]:
     return {path: entry.content for path, entry in scan(folder).items()}
 
 
-def _run(command: Sequence[str], folder: Path) -> str:
+def _run(command: Sequence[str], folder: Path, *, tied: bool = False) -> str:
+    """What a program says. Only root can have it ``tied``, and then nothing of it goes on after
+    an evaluator that is killed."""
     # The environment of the evaluator's own interpreter would be taken for the checkout's.
     environment = {k: v for k, v in os.environ.items() if k not in ("VIRTUAL_ENV", "PYTHONPATH")}
     result = subprocess.run(  # noqa: S603 - fixed programs, over a checkout of this repository
-        command, cwd=folder, env=environment, capture_output=True, text=True, check=False
+        [*(TIED if tied else ()), *command],
+        cwd=folder,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
     )
     if result.returncode != 0:
         # Maven says what went wrong in its output.

@@ -142,10 +142,12 @@ class Commands:
     def _product(self) -> Product:
         products = self.folder / "products"
         products.mkdir(exist_ok=True)
-        if self.options.packaged:
-            return Product.add(products, CHECKOUT)
-        self.say(f"the package of {self.options.commit}")
-        return Product.of(products, CHECKOUT, self.options.commit)
+        # The session has the lock only later, and a package that is half made is made again.
+        with lock(self.folder):
+            if self.options.packaged:
+                return Product.add(products, CHECKOUT)
+            self.say(f"the package of {self.options.commit}")
+            return Product.of(products, CHECKOUT, self.options.commit)
 
     @contextlib.contextmanager
     def _scratch(self) -> Iterator[Path]:

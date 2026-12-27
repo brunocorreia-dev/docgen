@@ -195,6 +195,20 @@ def test_the_folder_is_never_a_personal_one(capsys: pytest.CaptureFixture[str], 
     assert not (Path.home() / "eval").exists()
 
 
+def test_only_one_evaluator_makes_the_package(
+    run: Run, folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """For another one, what is being made looks like what a killed one left."""
+    made: list[Any] = []
+    monkeypatch.setattr(commands.Product, "of", lambda *asked: made.append(asked))
+    monkeypatch.setattr(commands.Product, "add", lambda *asked: made.append(asked))
+    with contextlib.closing(Workplace(folder)):
+        for arguments in (["check"], ["--packaged", "check"]):
+            status, _, error = run("--simulated", *arguments)
+            assert (status, error) == (1, "error: another evaluator is using this folder\n")
+    assert made == []
+
+
 def test_simulated_results_have_a_folder_of_their_own() -> None:
     folders = {
         commands.folder_of(commands.parser().parse_args([*arguments, "report"]))
