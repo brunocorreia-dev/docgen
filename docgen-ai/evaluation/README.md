@@ -241,7 +241,7 @@ de reiniciado. As outras avaliações não são afetadas. Só uma pessoa a liber
 
 ### Depois de uma queda
 
-Se o avaliador for morto no meio do trabalho, rode o mesmo comando outra vez. Nada precisa ser apagado à mão:
+Se o avaliador for morto no meio do trabalho, rode o mesmo comando outra vez, sem apagar nada à mão:
 
 - O registro continua inteiro. A tentativa cortada é fechada como interrompida, com o que o modelo recebeu, e a
   execução recomeça do zero.
@@ -253,6 +253,9 @@ Se o avaliador for morto no meio do trabalho, rode o mesmo comando outra vez. Na
   `another evaluator is using this folder` e não muda nada.
 - De uma validação cortada sobra uma pasta `scratch-…`, que não atrapalha nada. Com o avaliador parado, pode ser
   apagada.
+
+Só o `pack` é diferente, porque nunca escreve por cima de um arquivo. Se ele for cortado, apague o arquivo que ficou
+incompleto ou use outro nome.
 
 Três quedas seguidas no meio de execuções são três interrupções pela mesma causa, e a avaliação para até alguém
 dizer com `resume` o que corrigiu. Se as três cortaram a mesma execução, ela já gastou as tentativas e fica sem
