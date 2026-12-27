@@ -196,10 +196,13 @@ def test_a_build_ends_with_its_evaluator(tmp_path: Path) -> None:
             assert evaluator.poll() is None
         finally:
             evaluator.kill()
-    time.sleep(0.2)
-    size = written.stat().st_size
-    time.sleep(0.3)
-    assert written.stat().st_size == size
+
+    def nobody_writes() -> bool:
+        size = written.stat().st_size
+        time.sleep(0.3)
+        return written.stat().st_size == size
+
+    wait_for(nobody_writes)
 
 
 def test_two_commits_that_begin_alike_are_not_the_same_product(
