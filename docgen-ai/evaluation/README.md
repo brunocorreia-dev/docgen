@@ -253,9 +253,8 @@ Se o avaliador for morto no meio do trabalho, rode o mesmo comando outra vez, se
   `another evaluator is using this folder` e não muda nada.
 - De uma validação cortada sobra uma pasta `scratch-…`, que não atrapalha nada. Com o avaliador parado, pode ser
   apagada.
-
-Só o `pack` é diferente, porque nunca escreve por cima de um arquivo. Se ele for cortado, apague o arquivo que ficou
-incompleto ou use outro nome.
+- O `pack` só dá ao arquivo o nome pedido quando ele está inteiro, e nunca escreve por cima de outro. De um `pack`
+  cortado sobra um arquivo `.partial` ao lado, com dados privados: apague-o.
 
 Três quedas seguidas no meio de execuções são três interrupções pela mesma causa, e a avaliação para até alguém
 dizer com `resume` o que corrigiu. Se as três cortaram a mesma execução, ela já gastou as tentativas e fica sem
