@@ -184,6 +184,7 @@ export function ReviewFindingItem({
 export function ReviewReportContent({ review }: { review: TaskReview }) {
   const [severityFilter, setSeverityFilter] = useState<ReviewFindingSeverity | 'ALL'>('ALL');
   const [sourceFilter, setSourceFilter] = useState<ReviewFindingSource | 'ALL'>('ALL');
+  const [groupByFile, setGroupByFile] = useState(false);
 
   const highCount = review.findings.filter((f) => f.severity === 'HIGH').length;
   const mediumCount = review.findings.filter((f) => f.severity === 'MEDIUM').length;
@@ -196,6 +197,21 @@ export function ReviewReportContent({ review }: { review: TaskReview }) {
     if (sourceFilter !== 'ALL' && finding.source !== sourceFilter) return false;
     return true;
   });
+
+  const groupedByFile = groupByFile
+    ? Array.from(
+        visibleFindings.reduce<Map<string, Array<{ finding: ReviewFinding; originalIndex: number }>>>(
+          (acc, finding, idx) => {
+            const key = finding.path ?? '(General / No file specified)';
+            const list = acc.get(key) ?? [];
+            list.push({ finding, originalIndex: idx });
+            acc.set(key, list);
+            return acc;
+          },
+          new Map(),
+        ),
+      )
+    : [];
 
   return (
     <div className="space-y-5">
@@ -365,6 +381,14 @@ export function ReviewReportContent({ review }: { review: TaskReview }) {
                 </Button>
               ))}
             </div>
+            <Button
+              size="sm"
+              variant={groupByFile ? 'primary' : 'secondary'}
+              aria-pressed={groupByFile}
+              onClick={() => setGroupByFile((prev) => !prev)}
+            >
+              {groupByFile ? 'Grouped by file' : 'Group by file'}
+            </Button>
           </div>
         }
       >
@@ -379,6 +403,30 @@ export function ReviewReportContent({ review }: { review: TaskReview }) {
                 : 'Adjust the severity or source filters to inspect other findings.'
             }
           />
+        ) : groupByFile ? (
+          <div className="space-y-4">
+            {groupedByFile.map(([filePath, entries]) => (
+              <div key={filePath} className="space-y-2">
+                <div className="flex items-center justify-between gap-2 border-b border-[var(--dg-border-subtle)] pb-1">
+                  <span className="font-mono text-[12px] font-semibold text-[var(--dg-text-primary)]">
+                    {filePath}
+                  </span>
+                  <Badge tone="neutral" mono>
+                    {entries.length}
+                  </Badge>
+                </div>
+                <ul className="space-y-2.5" aria-label={`Findings for ${filePath}`}>
+                  {entries.map(({ finding, originalIndex }) => (
+                    <ReviewFindingItem
+                      key={`${finding.source}-${finding.category}-${finding.severity}-${originalIndex}`}
+                      finding={finding}
+                      index={originalIndex}
+                    />
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
         ) : (
           <ul className="space-y-3" aria-label="Review findings">
             {visibleFindings.map((finding, idx) => (

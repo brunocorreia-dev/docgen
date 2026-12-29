@@ -183,7 +183,7 @@ export function AgentsPage() {
                       }`}
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <StatusDot tone={runtimeTone(agent.state)} active={isWorking} />
                           <span className="text-[13px] font-semibold text-[var(--dg-text-primary)]">
                             {agent.role}
@@ -191,6 +191,16 @@ export function AgentsPage() {
                           <span className="font-mono text-[11px] text-[var(--dg-text-muted)]">
                             ({agent.id})
                           </span>
+                          <Badge tone={agent.role === 'Orchestrator' ? 'accent' : 'info'}>
+                            {agent.role === 'Orchestrator'
+                              ? 'Deterministic (Java)'
+                              : 'LLM Inference'}
+                          </Badge>
+                          {(agent.role === 'Orchestrator' ||
+                            agent.role === 'Planner' ||
+                            agent.role === 'Executor') && (
+                            <Badge tone="warning">Human Approval Gate</Badge>
+                          )}
                         </div>
                         <div className="flex items-center gap-1.5">
                           <Badge tone={agent.available ? 'success' : 'danger'} mono>
@@ -398,6 +408,36 @@ export function AgentsPage() {
             )}
           </div>
         </div>
+
+        {/* Explanatory reference lifecycle (explicitly NOT a live trace) */}
+        <Panel
+          title="DocGen Supervised Engineering Flow (Explanatory)"
+          subtitle="Reference lifecycle overview — not a live trace of a specific task"
+        >
+          <ol className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+            {[
+              { step: '1', title: 'Request', desc: 'Deterministic Java Orchestrator records task' },
+              { step: '2', title: 'Plan', desc: 'Planner inspects repo read-only via File Guardian' },
+              { step: '3', title: 'Human Gate', desc: 'Explicit user approval required before edits' },
+              { step: '4', title: 'Execute', desc: 'Executor proposes diffs, deletions, or commands' },
+              { step: '5', title: 'Verify & Review', desc: 'Deterministic checks + Reviewer findings' },
+              { step: '6', title: 'Memory & Docs', desc: 'H2/Obsidian proposals & project docs' },
+            ].map((stage) => (
+              <li
+                key={stage.step}
+                className="rounded-[var(--dg-radius-md)] border border-[var(--dg-border-subtle)] bg-[var(--dg-bg-canvas)] p-2.5 text-[11px]"
+              >
+                <div className="flex items-center gap-1.5">
+                  <Badge tone="neutral" mono>
+                    {stage.step}
+                  </Badge>
+                  <span className="font-semibold text-[var(--dg-text-primary)]">{stage.title}</span>
+                </div>
+                <p className="mt-1 text-[var(--dg-text-secondary)]">{stage.desc}</p>
+              </li>
+            ))}
+          </ol>
+        </Panel>
         </>
       )}
     </div>

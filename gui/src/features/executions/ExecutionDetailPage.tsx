@@ -1,5 +1,6 @@
 import {
   AlertCircle,
+  ArrowDownToLine,
   ArrowLeft,
   CheckCircle2,
   ListChecks,
@@ -7,8 +8,9 @@ import {
   RefreshCw,
   Terminal,
   WifiOff,
+  WrapText,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useWorkspace } from '@/app/providers/AppProviders';
 import {
@@ -20,12 +22,14 @@ import {
 import { ExecutionStatusBadge } from '@/components/shared/ExecutionStatusBadge';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { StatusDot } from '@/components/shared/StatusDot';
+import { Alert } from '@/components/ui/Alert';
 import { Badge, type BadgeProps } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Panel } from '@/components/ui/Panel';
 import { useExecutionDetail, useSynchronizedExecutionLogs } from '@/hooks/useExecutions';
 import { formatDurationMs, formatShortTimestamp } from '@/lib/format';
+import { useUiPreferences } from '@/preferences/useUiPreferences';
 import { isApiError } from '@/services/api/errors';
 import type {
   ExecutionLogLevel,
@@ -80,6 +84,7 @@ const EMPTY_LOGS: readonly never[] = [];
 export function ExecutionDetailPage() {
   const { executionId } = useParams<{ executionId: string }>();
   const { baseUrl, sseState, sseReconnectAttempt, reconnectSse } = useWorkspace();
+  const { preferences, setLogAutoScroll, setLogLineWrap, t } = useUiPreferences();
   const executionQuery = useExecutionDetail(executionId);
   const {
     logs: mergedLogs,
@@ -91,6 +96,15 @@ export function ExecutionDetailPage() {
 
   const [levelFilter, setLevelFilter] = useState<ExecutionLogLevel | 'ALL'>('ALL');
   const [logSearch, setLogSearch] = useState('');
+  const logContainerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!preferences.logAutoScroll) return;
+    const container = logContainerRef.current;
+    if (container) {
+      container.scrollTop = container.scrollHeight;
+    }
+  }, [mergedLogs.length, preferences.logAutoScroll]);
 
   if (executionQuery.isPending) {
     return (
@@ -404,7 +418,25 @@ export function ExecutionDetailPage() {
         title="Execution Logs"
         subtitle={`${visibleLogs.length} of ${mergedLogs.length} log line(s) · rendered safely as plain text`}
         action={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button
+              size="sm"
+              variant={preferences.logAutoScroll ? 'primary' : 'ghost'}
+              aria-pressed={preferences.logAutoScroll}
+              onClick={() => setLogAutoScroll(!preferences.logAutoScroll)}
+            >
+              <ArrowDownToLine aria-hidden="true" className="h-3 w-3" />
+              {t('executions.autoScroll')}
+            </Button>
+            <Button
+              size="sm"
+              variant={preferences.logLineWrap ? 'primary' : 'ghost'}
+              aria-pressed={preferences.logLineWrap}
+              onClick={() => setLogLineWrap(!preferences.logLineWrap)}
+            >
+              <WrapText aria-hidden="true" className="h-3 w-3" />
+              {t('executions.lineWrap')}
+            </Button>
             <Button
               size="sm"
               variant="ghost"
@@ -421,6 +453,21 @@ export function ExecutionDetailPage() {
           </div>
         }
       >
+        {canReconnect && (
+          <div className="mb-3">
+            <Alert
+              tone="warning"
+              action={
+                <Button size="sm" variant="secondary" onClick={reconnectSse}>
+                  {t('common.reconnect')}
+                </Button>
+              }
+            >
+              {t('executions.staleWarning')}
+            </Alert>
+          </div>
+        )}
+
         {Boolean(syncError) && (
           <div className="mb-3">
             <ErrorState
@@ -453,6 +500,20 @@ export function ExecutionDetailPage() {
             <option value="WARN">WARN</option>
             <option value="ERROR">ERROR</option>
           </select>
+          {visibleLogs.length > 0 && (
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => {
+                if (logContainerRef.current) {
+                  logContainerRef.current.scrollTop = logContainerRef.current.scrollHeight;
+                }
+              }}
+            >
+              <ArrowDownToLine aria-hidden="true" className="h-3.5 w-3.5" />
+              {t('executions.jumpToBottom')}
+            </Button>
+          )}
         </div>
 
         {visibleLogs.length === 0 ? (
@@ -466,9 +527,10 @@ export function ExecutionDetailPage() {
           />
         ) : (
           <div
+            ref={logContainerRef}
             role="log"
             aria-label="Execution output logs"
-            className="max-h-96 overflow-y-auto rounded-[var(--dg-radius-md)] border border-[var(--dg-border-subtle)] bg-[var(--dg-bg-canvas)] p-3 font-mono text-[12px]"
+            className="max-h-96 overflow-auto rounded-[var(--dg-radius-md)] border border-[var(--dg-border-subtle)] bg-[var(--dg-bg-canvas)] p-3 font-mono text-[12px]"
           >
             <ol className="space-y-1.5">
               {visibleLogs.map((entry) => (
@@ -489,7 +551,13 @@ export function ExecutionDetailPage() {
                       [{entry.source}]
                     </span>
                   )}
-                  <span className="min-w-0 flex-1 break-words whitespace-pre-wrap text-[var(--dg-text-primary)]">
+                  <span
+                    className={`min-w-0 flex-1 text-[var(--dg-text-primary)] ${
+                      preferences.logLineWrap
+                        ? 'whitespace-pre-wrap break-words'
+                        : 'whitespace-pre'
+                    }`}
+                  >
                     {entry.message}
                   </span>
                 </li>
