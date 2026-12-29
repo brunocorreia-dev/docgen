@@ -13,10 +13,12 @@ import {
   ShieldCheck,
   type LucideIcon,
 } from 'lucide-react';
+import type { TranslationKey } from '@/i18n';
 
 export interface NavItemConfig {
   path: string;
   label: string;
+  labelKey: TranslationKey;
   group: 'Workspace' | 'Engineering' | 'Knowledge' | 'System';
   icon: LucideIcon;
   implementedInStage: number;
@@ -26,14 +28,17 @@ export interface NavItemConfig {
 
 export const NAV_GROUPS: Array<{
   title: NavItemConfig['group'];
+  titleKey: TranslationKey;
   items: NavItemConfig[];
 }> = [
   {
     title: 'Workspace',
+    titleKey: 'nav.group.Workspace',
     items: [
       {
         path: '/overview',
         label: 'Overview',
+        labelKey: 'nav.overview',
         group: 'Workspace',
         icon: LayoutDashboard,
         implementedInStage: 1,
@@ -43,6 +48,7 @@ export const NAV_GROUPS: Array<{
       {
         path: '/projects',
         label: 'Projects',
+        labelKey: 'nav.projects',
         group: 'Workspace',
         icon: FolderKanban,
         implementedInStage: 2,
@@ -53,10 +59,12 @@ export const NAV_GROUPS: Array<{
   },
   {
     title: 'Engineering',
+    titleKey: 'nav.group.Engineering',
     items: [
       {
         path: '/tasks',
         label: 'Tasks',
+        labelKey: 'nav.tasks',
         group: 'Engineering',
         icon: CheckSquare,
         implementedInStage: 2,
@@ -72,6 +80,7 @@ export const NAV_GROUPS: Array<{
       {
         path: '/executions',
         label: 'Executions',
+        labelKey: 'nav.executions',
         group: 'Engineering',
         icon: PlayCircle,
         implementedInStage: 3,
@@ -81,6 +90,7 @@ export const NAV_GROUPS: Array<{
       {
         path: '/agents',
         label: 'Agents',
+        labelKey: 'nav.agents',
         group: 'Engineering',
         icon: Bot,
         implementedInStage: 3,
@@ -90,6 +100,7 @@ export const NAV_GROUPS: Array<{
       {
         path: '/reviews',
         label: 'Reviews',
+        labelKey: 'nav.reviews',
         group: 'Engineering',
         icon: ShieldCheck,
         implementedInStage: 4,
@@ -104,10 +115,12 @@ export const NAV_GROUPS: Array<{
   },
   {
     title: 'Knowledge',
+    titleKey: 'nav.group.Knowledge',
     items: [
       {
         path: '/architecture',
         label: 'Architecture',
+        labelKey: 'nav.architecture',
         group: 'Knowledge',
         icon: Boxes,
         implementedInStage: 4,
@@ -117,6 +130,7 @@ export const NAV_GROUPS: Array<{
       {
         path: '/documentation',
         label: 'Documentation',
+        labelKey: 'nav.documentation',
         group: 'Knowledge',
         icon: FileText,
         implementedInStage: 4,
@@ -126,6 +140,7 @@ export const NAV_GROUPS: Array<{
       {
         path: '/memory',
         label: 'Memory',
+        labelKey: 'nav.memory',
         group: 'Knowledge',
         icon: Database,
         implementedInStage: 5,
@@ -141,10 +156,12 @@ export const NAV_GROUPS: Array<{
   },
   {
     title: 'System',
+    titleKey: 'nav.group.System',
     items: [
       {
         path: '/models',
         label: 'Models',
+        labelKey: 'nav.models',
         group: 'System',
         icon: Cpu,
         implementedInStage: 5,
@@ -154,6 +171,7 @@ export const NAV_GROUPS: Array<{
       {
         path: '/settings',
         label: 'Settings',
+        labelKey: 'nav.settings',
         group: 'System',
         icon: Settings,
         implementedInStage: 5,

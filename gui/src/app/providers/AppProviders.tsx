@@ -13,6 +13,8 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { UiPreferencesProvider } from '@/preferences/UiPreferencesContext';
+import type { UiPreferences } from '@/preferences/uiPreferences';
 import { resolveRuntimeConfig, type ApiRuntimeConfig } from '@/services/api/config';
 import { createDocGenClient, type DocGenApiClient } from '@/services/api/docgenClient';
 import { isApiError } from '@/services/api/errors';
@@ -328,6 +330,7 @@ function WorkspaceStateProvider({
     sseClientRef.current?.stop();
     sseClientRef.current = null;
     setSseState('disconnected');
+    setActiveProjectId(null);
     queryClient.clear();
     setSessionStatus('ended');
   }, [apiClient, queryClient]);
@@ -372,6 +375,7 @@ export interface AppProvidersProps {
   queryClient?: QueryClient;
   enableRealtime?: boolean;
   sseEventSourceFactory?: (url: string) => EventSource;
+  initialPreferences?: Partial<UiPreferences>;
 }
 
 export function AppProviders({
@@ -381,6 +385,7 @@ export function AppProviders({
   queryClient: providedQueryClient,
   enableRealtime = true,
   sseEventSourceFactory,
+  initialPreferences,
 }: AppProvidersProps) {
   const [queryClient] = useState(() => providedQueryClient ?? createAppQueryClient());
   const apiClient = useMemo(
@@ -389,15 +394,17 @@ export function AppProviders({
   );
 
   return (
-    <QueryClientProvider client={queryClient}>
-      <WorkspaceStateProvider
-        apiClient={apiClient}
-        enableRealtime={enableRealtime}
-        sseEventSourceFactory={sseEventSourceFactory}
-      >
-        {children}
-      </WorkspaceStateProvider>
-    </QueryClientProvider>
+    <UiPreferencesProvider initialPreferences={initialPreferences}>
+      <QueryClientProvider client={queryClient}>
+        <WorkspaceStateProvider
+          apiClient={apiClient}
+          enableRealtime={enableRealtime}
+          sseEventSourceFactory={sseEventSourceFactory}
+        >
+          {children}
+        </WorkspaceStateProvider>
+      </QueryClientProvider>
+    </UiPreferencesProvider>
   );
 }
 

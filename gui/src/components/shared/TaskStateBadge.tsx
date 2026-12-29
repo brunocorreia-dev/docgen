@@ -13,6 +13,8 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { Badge, type BadgeProps } from '@/components/ui/Badge';
+import { getTaskStateLabel } from '@/i18n';
+import { useI18n } from '@/preferences/useUiPreferences';
 import type { TaskStatus } from '@/types/domain';
 
 interface TaskStateMeta {
@@ -40,11 +42,21 @@ export interface TaskStateBadgeProps {
 }
 
 export function TaskStateBadge({ status, className }: TaskStateBadgeProps) {
+  const { locale } = useI18n();
   const { tone, icon: Icon } = TASK_STATE_META[status];
+  const friendlyLabel = getTaskStateLabel(status, locale);
+  const displayText = locale === 'pt-BR' ? friendlyLabel : status;
   return (
-    <Badge tone={tone} mono className={className} data-task-status={status}>
+    <Badge
+      tone={tone}
+      mono={locale !== 'pt-BR'}
+      className={className}
+      data-task-status={status}
+      title={locale === 'pt-BR' ? `${friendlyLabel} (${status})` : friendlyLabel}
+      aria-label={`${friendlyLabel} (${status})`}
+    >
       <Icon aria-hidden="true" className="h-3 w-3 shrink-0" />
-      <span>{status}</span>
+      <span>{displayText}</span>
     </Badge>
   );
 }

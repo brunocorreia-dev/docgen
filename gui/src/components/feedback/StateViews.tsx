@@ -1,5 +1,7 @@
 import {
   AlertCircle,
+  ChevronDown,
+  ChevronRight,
   FlaskConical,
   Inbox,
   KeyRound,
@@ -9,21 +11,25 @@ import {
   Terminal,
   WifiOff,
 } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/Skeleton';
+import type { TranslationKey } from '@/i18n';
+import { useI18n } from '@/preferences/useUiPreferences';
 import { isApiError } from '@/services/api/errors';
 
-export function LoadingState({ label = 'Loading data…' }: { label?: string }) {
+export function LoadingState({ label }: { label?: string }) {
+  const { t } = useI18n();
+  const effectiveLabel = label ?? t('common.loading');
   return (
-    <div role="status" aria-busy="true" aria-label={label} className="space-y-3">
+    <div role="status" aria-busy="true" aria-label={effectiveLabel} className="space-y-3">
       <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
         <Skeleton className="h-24 w-full" />
         <Skeleton className="h-24 w-full" />
         <Skeleton className="h-24 w-full" />
       </div>
       <Skeleton className="h-44 w-full" />
-      <span className="sr-only">{label}</span>
+      <span className="sr-only">{effectiveLabel}</span>
     </div>
   );
 }
@@ -53,40 +59,27 @@ export interface ErrorStateProps {
   onRetry?: () => void;
 }
 
-function problemRecoveryHint(code: string | undefined): string | null {
-  switch (code) {
-    case 'APPROVAL_OUTDATED':
-      return 'The plan or change set was updated since you opened it. Review the latest version before approving.';
-    case 'INVALID_STATE':
-      return 'This resource changed state outside this view (for example, via the CLI). Reload to inspect the current state.';
-    case 'RESUME_CONFLICT':
-      return 'Repository files changed after the interruption (listed above). Restore the modified files or cancel this task.';
-    case 'TASK_ACTIVE':
-      return 'This project still has an active task. Cancel or wait for active tasks to finish before removing the registration.';
-    case 'MODEL_NOT_CHOSEN':
-      return 'No default model is configured and no model was provided. Specify a local model name and retry creating the task.';
-    case 'REPOSITORY_UNAVAILABLE':
-      return 'The project repository directory is currently unreachable on disk. Verify the local path and retry.';
-    case 'NOTE_EXISTS':
-      return 'A note with the same category, project, and title already exists. Open the existing note (ID listed above) to update it.';
-    case 'NOTE_CONFLICT':
-      return 'The note body changed outside this editor (for example, in Obsidian or the CLI). Reload the latest version before saving again.';
-    case 'NOTE_READ_ONLY':
-      return 'This note lives in an unmanaged Obsidian folder outside DocGen/. Edit it directly in Obsidian.';
-    case 'VAULT_NOT_CONNECTED':
-      return 'No Obsidian vault is currently connected. Connect a vault before syncing.';
-    case 'VAULT_UNAVAILABLE':
-      return 'The connected Obsidian vault cannot be accessed right now (reason above). Search continues using the last scan until the vault returns.';
-    case 'DEPENDENCY_UNAVAILABLE':
-      return 'A local dependency (engine or Ollama) is currently unavailable. Check System Status or Models.';
-    case 'RATE_LIMITED':
-      return 'Too many requests sent to the local server. Wait briefly before retrying.';
-    default:
-      return null;
-  }
-}
+const KNOWN_ERROR_HINT_KEYS: Record<string, TranslationKey> = {
+  APPROVAL_OUTDATED: 'errors.hint.APPROVAL_OUTDATED',
+  INVALID_STATE: 'errors.hint.INVALID_STATE',
+  RESUME_CONFLICT: 'errors.hint.RESUME_CONFLICT',
+  TASK_ACTIVE: 'errors.hint.TASK_ACTIVE',
+  MODEL_NOT_CHOSEN: 'errors.hint.MODEL_NOT_CHOSEN',
+  REPOSITORY_UNAVAILABLE: 'errors.hint.REPOSITORY_UNAVAILABLE',
+  NOTE_EXISTS: 'errors.hint.NOTE_EXISTS',
+  NOTE_CONFLICT: 'errors.hint.NOTE_CONFLICT',
+  NOTE_READ_ONLY: 'errors.hint.NOTE_READ_ONLY',
+  VAULT_NOT_CONNECTED: 'errors.hint.VAULT_NOT_CONNECTED',
+  VAULT_UNAVAILABLE: 'errors.hint.VAULT_UNAVAILABLE',
+  DEPENDENCY_UNAVAILABLE: 'errors.hint.DEPENDENCY_UNAVAILABLE',
+  RATE_LIMITED: 'errors.hint.RATE_LIMITED',
+  WRITE_NOT_ALLOWED: 'errors.hint.WRITE_NOT_ALLOWED',
+};
 
-export function ErrorState({ title = 'Unable to load data', error, onRetry }: ErrorStateProps) {
+export function ErrorState({ title, error, onRetry }: ErrorStateProps) {
+  const { t } = useI18n();
+  const [detailsOpen, setDetailsOpen] = useState(false);
+
   if (isApiError(error) && error.kind === 'BACKEND_UNAVAILABLE') {
     return <BackendUnavailableState message={error.message} onRetry={onRetry} />;
   }
@@ -97,14 +90,15 @@ export function ErrorState({ title = 'Unable to load data', error, onRetry }: Er
     return <PermissionDeniedState message={error.message} />;
   }
 
-  const message =
-    error instanceof Error
-      ? error.message
-      : 'An unexpected error occurred while contacting the backend.';
+  const effectiveTitle = title ?? t('errors.unableToLoad');
+  const message = error instanceof Error ? error.message : t('errors.unexpected');
   const code = isApiError(error) ? error.code : undefined;
+  const status = isApiError(error) ? error.status : undefined;
   const traceId = isApiError(error) ? error.traceId : undefined;
   const fieldErrors = isApiError(error) ? error.fieldErrors : [];
-  const recoveryHint = problemRecoveryHint(code);
+  const hintKey = code ? KNOWN_ERROR_HINT_KEYS[code] : undefined;
+  const recoveryHint = hintKey ? t(hintKey) : null;
+  const hasTechnicalDetails = Boolean(code || traceId || status);
 
   return (
     <div
@@ -114,7 +108,7 @@ export function ErrorState({ title = 'Unable to load data', error, onRetry }: Er
       <div className="flex items-start gap-2.5">
         <AlertCircle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-[var(--dg-danger)]" />
         <div className="min-w-0 flex-1">
-          <h3 className="text-[13px] font-semibold text-[var(--dg-text-primary)]">{title}</h3>
+          <h3 className="text-[13px] font-semibold text-[var(--dg-text-primary)]">{effectiveTitle}</h3>
           <p className="mt-1 text-[12px] text-[var(--dg-text-secondary)]">{message}</p>
           {recoveryHint && (
             <p className="mt-1 text-[12px] text-[var(--dg-text-primary)]">{recoveryHint}</p>
@@ -131,16 +125,61 @@ export function ErrorState({ title = 'Unable to load data', error, onRetry }: Er
           )}
           {(code || traceId) && (
             <p className="mt-1.5 font-mono text-[11px] text-[var(--dg-text-muted)]">
-              {code ? `Code: ${code}` : ''}
+              {code ? `${t('common.errorCode')}: ${code}` : ''}
               {code && traceId ? ' · ' : ''}
               {traceId ? `Trace: ${traceId}` : ''}
             </p>
+          )}
+          {hasTechnicalDetails && (
+            <div className="mt-2">
+              <button
+                type="button"
+                aria-expanded={detailsOpen}
+                onClick={() => setDetailsOpen((open) => !open)}
+                className="inline-flex items-center gap-1 rounded-[var(--dg-radius-sm)] text-[11px] font-medium text-[var(--dg-text-secondary)] hover:text-[var(--dg-text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--dg-accent)]"
+              >
+                {detailsOpen ? (
+                  <ChevronDown aria-hidden="true" className="h-3.5 w-3.5" />
+                ) : (
+                  <ChevronRight aria-hidden="true" className="h-3.5 w-3.5" />
+                )}
+                <span>{detailsOpen ? t('common.hideDetails') : t('common.expandDetails')}</span>
+              </button>
+              {detailsOpen && (
+                <dl className="mt-1.5 grid grid-cols-1 gap-1 rounded-[var(--dg-radius-md)] border border-[var(--dg-border-subtle)] bg-[var(--dg-bg-canvas)] px-3 py-2 font-mono text-[11px] text-[var(--dg-text-secondary)] sm:grid-cols-2">
+                  {code && (
+                    <div>
+                      <dt className="inline text-[var(--dg-text-muted)]">{t('common.errorCode')}: </dt>
+                      <dd className="inline text-[var(--dg-text-primary)]">{code}</dd>
+                    </div>
+                  )}
+                  {typeof status === 'number' && status > 0 && (
+                    <div>
+                      <dt className="inline text-[var(--dg-text-muted)]">HTTP: </dt>
+                      <dd className="inline text-[var(--dg-text-primary)]">{status}</dd>
+                    </div>
+                  )}
+                  {traceId && (
+                    <div className="sm:col-span-2">
+                      <dt className="inline text-[var(--dg-text-muted)]">{t('common.traceId')}: </dt>
+                      <dd className="inline break-all text-[var(--dg-text-primary)]">{traceId}</dd>
+                    </div>
+                  )}
+                  {recoveryHint && (
+                    <div className="sm:col-span-2">
+                      <dt className="inline text-[var(--dg-text-muted)]">{t('common.nextAction')}: </dt>
+                      <dd className="inline font-sans text-[var(--dg-text-primary)]">{recoveryHint}</dd>
+                    </div>
+                  )}
+                </dl>
+              )}
+            </div>
           )}
           {onRetry && (
             <div className="mt-3">
               <Button size="sm" variant="secondary" onClick={onRetry}>
                 <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />
-                Retry
+                {t('common.retry')}
               </Button>
             </div>
           )}
@@ -156,7 +195,7 @@ export function ErrorState({ title = 'Unable to load data', error, onRetry }: Er
  * exchanged for HttpOnly cookies — there is no password login form.
  */
 export function SessionExpiredState({
-  title = 'Local Session Required',
+  title,
   message,
   traceId,
   onRetry,
@@ -166,6 +205,7 @@ export function SessionExpiredState({
   traceId?: string;
   onRetry?: () => void;
 }) {
+  const { t } = useI18n();
   return (
     <div
       role="alert"
@@ -174,19 +214,18 @@ export function SessionExpiredState({
       <div className="flex items-start gap-3">
         <KeyRound aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-[var(--dg-warning)]" />
         <div className="min-w-0 flex-1">
-          <h3 className="text-[14px] font-semibold text-[var(--dg-text-primary)]">{title}</h3>
+          <h3 className="text-[14px] font-semibold text-[var(--dg-text-primary)]">
+            {title ?? t('errors.sessionRequiredTitle')}
+          </h3>
           <p className="mt-1 text-[13px] text-[var(--dg-text-secondary)]">
-            {message ||
-              'Your local DocGen session cookie is missing, expired, or was closed. Re-open this interface from the terminal to issue a fresh single-use launch code.'}
+            {message || t('errors.sessionRequiredBody')}
           </p>
           <div className="mt-3 inline-flex items-center gap-2 rounded-[var(--dg-radius-md)] border border-[var(--dg-border-default)] bg-[var(--dg-bg-canvas)] px-3 py-1.5 font-mono text-[12px] text-[var(--dg-text-primary)]">
             <Terminal aria-hidden="true" className="h-3.5 w-3.5 text-[var(--dg-accent)]" />
             <code>docgen ui</code>
           </div>
           <p className="mt-2 text-[12px] text-[var(--dg-text-muted)]">
-            Launch codes are single-use and expire after 60 seconds. Sessions are authenticated
-            exclusively through <code className="font-mono">HttpOnly</code> cookies without
-            storing tokens in browser storage.
+            {t('errors.sessionCookieNote')}
           </p>
           {traceId && (
             <p className="mt-1.5 font-mono text-[11px] text-[var(--dg-text-muted)]">
@@ -197,7 +236,7 @@ export function SessionExpiredState({
             <div className="mt-3">
               <Button size="sm" variant="secondary" onClick={onRetry}>
                 <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />
-                Check Session
+                {t('errors.checkSession')}
               </Button>
             </div>
           )}
@@ -216,6 +255,7 @@ export function BackendUnavailableState({
   message?: string;
   onRetry?: () => void;
 }) {
+  const { t } = useI18n();
   return (
     <div
       role="alert"
@@ -225,11 +265,10 @@ export function BackendUnavailableState({
         <ServerOff aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-[var(--dg-danger)]" />
         <div className="min-w-0 flex-1">
           <h3 className="text-[14px] font-semibold text-[var(--dg-text-primary)]">
-            Local DocGen Backend Unavailable
+            {t('errors.backendUnavailableTitle')}
           </h3>
           <p className="mt-1 text-[13px] text-[var(--dg-text-secondary)]">
-            {message ||
-              'The web interface could not connect to the local DocGen API server. Start the DocGen backend daemon locally and retry.'}
+            {message || t('errors.backendUnavailableBody')}
           </p>
           {baseUrl && (
             <p className="mt-2 font-mono text-[12px] text-[var(--dg-text-muted)]">
@@ -237,14 +276,13 @@ export function BackendUnavailableState({
             </p>
           )}
           <p className="mt-2 text-[12px] text-[var(--dg-text-muted)]">
-            This interface does not simulate backend state in live mode. You can continue operating
-            DocGen directly from the CLI while the local API is offline.
+            {t('errors.backendUnavailableNote')}
           </p>
           {onRetry && (
             <div className="mt-3">
               <Button size="sm" variant="primary" onClick={onRetry}>
                 <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />
-                Reconnect
+                {t('common.reconnect')}
               </Button>
             </div>
           )}
@@ -255,6 +293,7 @@ export function BackendUnavailableState({
 }
 
 export function PermissionDeniedState({ message }: { message?: string }) {
+  const { t } = useI18n();
   return (
     <div
       role="alert"
@@ -264,11 +303,10 @@ export function PermissionDeniedState({ message }: { message?: string }) {
         <Lock aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-[var(--dg-warning)]" />
         <div>
           <h3 className="text-[13px] font-semibold text-[var(--dg-text-primary)]">
-            Operation Not Permitted
+            {t('errors.permissionDeniedTitle')}
           </h3>
           <p className="mt-1 text-[12px] text-[var(--dg-text-secondary)]">
-            {message ||
-              'The DocGen backend rejected this action according to local workspace security policies.'}
+            {message || t('errors.permissionDeniedBody')}
           </p>
         </div>
       </div>
@@ -277,6 +315,7 @@ export function PermissionDeniedState({ message }: { message?: string }) {
 }
 
 export function DemoModeBanner() {
+  const { t } = useI18n();
   return (
     <div
       role="status"
@@ -285,24 +324,24 @@ export function DemoModeBanner() {
     >
       <div className="flex items-center gap-2">
         <FlaskConical aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-        <span className="font-mono font-semibold uppercase tracking-wide">Demo Mode</span>
-        <span className="text-[var(--dg-text-primary)]">
-          Showing development fixtures while <code className="font-mono">docs/api/openapi.yaml</code>{' '}
-          endpoints are pending. Realtime agent activity is not simulated.
+        <span className="font-mono font-semibold uppercase tracking-wide">
+          {t('shell.demoBannerTitle')}
         </span>
+        <span className="text-[var(--dg-text-primary)]">{t('shell.demoBannerBody')}</span>
       </div>
     </div>
   );
 }
 
 export function OfflineBanner() {
+  const { t } = useI18n();
   return (
     <div
       role="status"
       className="flex items-center gap-2 border-b border-[var(--dg-danger-border)] bg-[var(--dg-danger-bg)] px-4 py-1.5 text-[12px] text-[var(--dg-danger)]"
     >
       <WifiOff aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-      <span>Browser is offline. Local requests will resume once connectivity is restored.</span>
+      <span>{t('shell.offlineBanner')}</span>
     </div>
   );
 }
