@@ -53,8 +53,9 @@ o Java e a engine tem o seu próprio registro em
   mudança, e `project summary` um projeto numa tela só. `task report` junta uma tarefa inteira num
   documento, e `architecture --export` grava o mapa num arquivo. As mensagens de erro dizem o próximo
   passo ([guia](docs/cli/README.md)).
-- O instalador traz a CLI como um segundo lançador, `docgen-cli`. Um link `docgen` no `PATH` dá o
-  comando curto no Linux e no macOS. No Windows, o comando `docgen` no `PATH` ainda não existe.
+- O instalador traz a CLI como um segundo lançador, `docgen-cli`. O comando curto, `docgen`, vem de um
+  link no Linux e no macOS e da pasta `bin` no Windows
+  ([guia](docs/cli/README.md#7-instalação-o-comando-docgen-no-path)).
 
 ### Corrigido
 

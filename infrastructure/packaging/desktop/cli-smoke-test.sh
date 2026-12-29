@@ -2,8 +2,9 @@
 # Smoke test of the packaged command line, the docgen-cli launcher (D-43, B2-T11). With the
 # package's own runtime, jars and engine, it checks that:
 #   - `--version` answers without starting the Core: the data directory stays empty;
-#   - a link named docgen that points at the launcher works, which is how users put the command
-#     on their PATH (Linux and macOS; docs/cli/README.md);
+#   - the command as users type it works: a link named docgen that points at the launcher on Linux
+#     and macOS, the package's bin folder on Windows (docs/cli/README.md); what they type arrives
+#     as they typed it;
 #   - `project add` and `project list` open the database (H2 and Flyway in the jlink runtime);
 #   - `status` starts the packaged engine, reports it UP, and leaves no engine process behind;
 #   - `analyze` sends a project through the packaged engine, with its fake model, and the secret
@@ -11,7 +12,8 @@
 #   - `serve` runs the API, other commands send their work to it (D-30), and once it stops the
 #     commands open the database again. On Linux and macOS SIGTERM stops it and it removes its
 #     discovery file; on Windows it is killed, so this checks that the file left behind is
-#     removed by the next command.
+#     removed by the next command;
+#   - `serve --stop` stops it on every system, without a signal.
 #
 # Usage: infrastructure/packaging/desktop/cli-smoke-test.sh [APP_IMAGE_DIR | LAUNCHER]
 #   default: docgen-desktop/target/package/app-image
@@ -106,14 +108,24 @@ if [[ -f "$version_file" ]]; then
 fi
 [[ -z "$(ls -A "$data_dir")" ]] || fail "--version wrote to the data directory"
 
-# 2. The command as users type it: a link named docgen on the PATH.
-if [[ "$os" != windows ]]; then
-  mkdir -p "$work/bin"
-  ln -s "$launcher" "$work/bin/docgen"
-  run "docgen --help (through a link)" env PATH="$work/bin:$PATH" docgen --help
-  [[ "$status" -eq 0 ]] || fail "exit status $status"
-  grep -q "Usage: docgen" "$work/out" || fail "no usage through the link"
+# 2. The command as users type it, docgen on the PATH.
+if [[ "$os" == windows ]]; then
+  commands="$(cd "$(dirname "$launcher")" && pwd)/bin"
+else
+  commands="$work/bin"
+  mkdir -p "$commands"
+  ln -s "$launcher" "$commands/docgen"
 fi
+run "docgen --help (on the PATH)" env PATH="$commands:$PATH" docgen --help
+[[ "$status" -eq 0 ]] || fail "exit status $status"
+grep -q "Usage: docgen" "$work/out" || fail "no usage"
+# What a shell or a wrapper script would read again; the message repeats what arrived. The
+# database opens here for the first time.
+typed='R&D "50%" %PATH% ^ é'
+run "docgen project summary (special characters)" \
+  env PATH="$commands:$PATH" docgen project summary "$typed"
+[[ "$status" -eq 3 ]] || fail "exit status $status, expected 3"
+grep -qF "$typed" "$work/err" || fail "the argument changed on the way"
 
 # A small Node project with a secret in .env, which the file guardian must keep back.
 repository="$work/sample"
@@ -160,24 +172,28 @@ grep -q '"path":".env"' <<<"$(compact)" || fail ".env not among the excluded fil
 ! grep -q "$secret" "$work/out" "$log" || fail "the secret left the project"
 
 # 6. The local server, and the same commands as its clients.
-step="docgen-cli serve"
-"$launcher" serve --port 0 -o json >"$work/serve.out" 2>"$work/serve.err" &
-serve_job=$!
-for _ in $(seq 1 120); do
-  grep -q '^{' "$work/serve.out" 2>/dev/null && break
-  kill -0 "$serve_job" 2>/dev/null || break
-  sleep 1
-done
-ready="$(grep -m 1 '^{' "$work/serve.out" | tr -d ' \r')" || {
-  cp "$work/serve.err" "$work/err"
-  fail "the server did not become ready"
+start_server() {
+  step="docgen-cli serve"
+  : >"$work/serve.out"
+  "$launcher" serve --port 0 -o json >"$work/serve.out" 2>"$work/serve.err" &
+  serve_job=$!
+  for _ in $(seq 1 120); do
+    grep -q '^{' "$work/serve.out" 2>/dev/null && break
+    kill -0 "$serve_job" 2>/dev/null || break
+    sleep 1
+  done
+  ready="$(grep -m 1 '^{' "$work/serve.out" | tr -d ' \r')" || {
+    cp "$work/serve.err" "$work/err"
+    fail "the server did not become ready"
+  }
+  # The PID the server reports is the JVM's; on Windows it differs from the shell's job.
+  server_pid="$(sed -n 's/.*"pid":\([0-9][0-9]*\).*/\1/p' <<<"$ready")"
+  url="$(sed -n 's/.*"url":"\([^"]*\)".*/\1/p' <<<"$ready")"
+  [[ -n "$server_pid" && -n "$url" ]] || fail "unexpected ready line: $ready"
+  echo "$step: ready at $url (PID $server_pid)"
+  [[ -f "$data_dir/runtime/server.json" ]] || fail "no discovery file"
 }
-# The PID the server reports is the JVM's; on Windows it differs from the shell's job.
-server_pid="$(sed -n 's/.*"pid":\([0-9][0-9]*\).*/\1/p' <<<"$ready")"
-url="$(sed -n 's/.*"url":"\([^"]*\)".*/\1/p' <<<"$ready")"
-[[ -n "$server_pid" && -n "$url" ]] || fail "unexpected ready line: $ready"
-echo "$step: ready at $url (PID $server_pid)"
-[[ -f "$data_dir/runtime/server.json" ]] || fail "no discovery file"
+start_server
 ! grep -q '"token"' "$work/serve.out" || fail "the token reached standard output"
 
 run "docgen-cli project list (client)" "$launcher" project list -o json
@@ -214,5 +230,18 @@ run "docgen-cli project list (after the server)" "$launcher" project list -o jso
 [[ "$status" -eq 0 ]] || fail "exit status $status"
 grep -q '"name":"sample"' <<<"$(compact)" || fail "project not listed"
 [[ ! -f "$data_dir/runtime/server.json" ]] || fail "the stale discovery file is still there"
+
+# 7. The same stop on every system: the server ends by itself when another terminal asks.
+start_server
+run "docgen-cli serve --stop" "$launcher" serve --stop -o json
+[[ "$status" -eq 0 ]] || fail "exit status $status"
+grep -q "\"stopped\":true.*\"pid\":$server_pid" <<<"$(compact)" || fail "another answer"
+set +e
+wait "$serve_job"
+serve_status=$?
+set -e
+server_pid=""
+[[ "$serve_status" -eq 0 ]] || fail "serve exited $serve_status after --stop, expected 0"
+[[ ! -f "$data_dir/runtime/server.json" ]] || fail "the server left its discovery file"
 
 echo "CLI smoke test passed: $launcher"

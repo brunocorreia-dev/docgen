@@ -8,7 +8,8 @@
 #      second launcher, docgen-cli, for the command line (D-43);
 #   4. the legal/ folder of the app: DocGen's license and the third-party notices of every jar
 #      and Python distribution in the package (infrastructure/packaging/legal);
-#   5. optionally a native installer (deb/rpm, msi/exe, dmg/pkg).
+#   5. on Windows, bin/docgen.exe: the command line under its short name, for the PATH;
+#   6. optionally a native installer (deb/rpm, msi/exe, dmg/pkg).
 #
 # The engine goes into the application directory as engine/; the launcher passes its location
 # with -Ddocgen.engine.directory=$APPDIR/engine, so the installed app starts it (EP03-T11).
@@ -26,7 +27,8 @@
 #
 # The CLI launcher is docgen-cli, not docgen: macOS and Windows file systems ignore case, so a
 # docgen launcher (and its docgen.cfg) would overwrite DocGen. Users reach it as `docgen` through
-# a link on their PATH (docs/cli/README.md).
+# a link on their PATH on Linux and macOS, and through the bin folder on Windows
+# (docs/cli/README.md).
 # Requires: JDK 21 with jlink and jpackage on PATH or in JAVA_HOME, and uv for the engine build.
 # Runs under bash 3.2+ on Linux, macOS and Windows (Git Bash).
 set -euo pipefail
@@ -193,6 +195,24 @@ UV_PROJECT_ENVIRONMENT="$repo_root/docgen-ai/target/engine-venv" \
   --jars "$out/lib" "$out/fx" \
   --runtime "$out/runtime" --engine-build docgen-ai/target/engine/build/docgen-engine
 [[ -f "$app_dir/legal/THIRD-PARTY-NOTICES.md" ]] || { echo "no third-party notices" >&2; exit 1; }
+
+if [[ "$os" == windows ]]; then
+  # The command as users type it. In the folder of DocGen.exe it could not exist, and that folder
+  # on the PATH would make `docgen` open the desktop. A .cmd that calls docgen-cli.exe would do for
+  # simple arguments only: cmd reads &, % and quotes of the request again, and Ctrl+C asks
+  # "Terminate batch job?". So this is the same launcher, whose settings point at the runtime and
+  # the jars of the folder above. $ROOTDIR is the launcher's folder.
+  mkdir -p "$image/bin/app"
+  cp "$image/docgen-cli.exe" "$image/bin/docgen.exe"
+  {
+    printf '[Application]\r\napp.runtime=$ROOTDIR\\..\\runtime\r\n'
+    sed -e '/^\[Application\]/d' -e 's|\$APPDIR|$ROOTDIR\\..\\app|g' "$app_dir/docgen-cli.cfg"
+  } >"$image/bin/app/docgen.cfg"
+  if grep -qF '$APPDIR' "$image/bin/app/docgen.cfg"; then
+    echo "bin/app/docgen.cfg still points at its own folder" >&2
+    exit 1
+  fi
+fi
 
 if [[ "$os" == mac ]]; then
   # The real version for Finder and "About", then a new ad hoc signature over the whole bundle:

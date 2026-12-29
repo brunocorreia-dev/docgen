@@ -32,6 +32,12 @@ class InstallationTest {
     assertThat(installed(windows.resolve("docgen-cli.exe"), OperatingSystem.WINDOWS))
         .isEqualTo(
             new Installation(windows.resolve("docgen-cli.exe"), windows, windows.resolve("app")));
+    Path command = windows.resolve("bin").resolve("docgen.exe");
+    assertThat(installed(command, OperatingSystem.WINDOWS))
+        .isEqualTo(new Installation(command, windows, windows.resolve("app")));
+    Path awkward = temp.resolve("bin");
+    assertThat(installed(awkward.resolve("docgen-cli.exe"), OperatingSystem.WINDOWS).root())
+        .isEqualTo(awkward);
 
     Path linux = temp.resolve("opt").resolve("docgen");
     Path linuxLauncher = linux.resolve("bin").resolve("docgen-cli");

@@ -361,8 +361,10 @@ Detalhes que valem para scripts:
 
 O instalador do DocGen traz dois lançadores: `DocGen`, o aplicativo, e `docgen-cli`, a linha de
 comando (D-43). O segundo não se chama `docgen` porque macOS e Windows não diferenciam maiúsculas
-de minúsculas no nome de arquivo: um `docgen` sobrescreveria o `DocGen`. Crie um link com o nome
-`docgen` numa pasta do seu `PATH`:
+de minúsculas no nome de arquivo: na mesma pasta, um `docgen` sobrescreveria o `DocGen`. O
+instalador não muda o seu `PATH`.
+
+No Linux e no macOS, crie um link com o nome `docgen` numa pasta do seu `PATH`.
 
 **Linux (deb):**
 
@@ -378,10 +380,15 @@ sudo ln -sf /Applications/DocGen.app/Contents/MacOS/docgen-cli /usr/local/bin/do
 
 Se o app estiver em `~/Applications`, troque o caminho de origem.
 
-**Windows:** use `docgen-cli.exe`, na pasta de instalação (por padrão
-`%LOCALAPPDATA%\DocGen-App`). Colocar essa pasta no `PATH` **não** dá o comando `docgen`: o Windows
-não diferencia maiúsculas de minúsculas e acharia `DocGen.exe`, o aplicativo. O instalador ainda não
-registra a CLI no `PATH` (pendência da B2-T11).
+**Windows:** a pasta `bin`, dentro da pasta de instalação (por padrão
+`%LOCALAPPDATA%\DocGen-App\bin`), tem o mesmo lançador com o nome `docgen.exe`. Coloque essa pasta no
+`PATH`, e não a de cima: lá o Windows acharia `DocGen.exe`, o aplicativo. Para esta janela do
+PowerShell:
+
+```powershell
+$env:Path = "$env:LOCALAPPDATA\DocGen-App\bin;$env:Path"
+docgen --version
+```
 
 **A partir do código** (depois de `./mvnw install`):
 

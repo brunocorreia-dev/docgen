@@ -53,7 +53,11 @@ public record Installation(Path launcher, Path root, Path application) {
       return Optional.empty();
     }
     if (system == OperatingSystem.WINDOWS) {
-      return Optional.of(new Installation(launcher, folder, folder.resolve("app")));
+      // docgen-cli.exe is beside DocGen.exe, and the command for the PATH is bin\docgen.exe: in
+      // the folder of DocGen.exe, that name is the desktop's.
+      boolean command = launcher.getFileName().toString().equalsIgnoreCase("docgen.exe");
+      Path root = command && folder.getParent() != null ? folder.getParent() : folder;
+      return Optional.of(new Installation(launcher, root, root.resolve("app")));
     }
     // Linux: bin/docgen-cli and lib/app. macOS: DocGen.app/Contents/MacOS/docgen-cli and app.
     Path above = folder.getParent();
