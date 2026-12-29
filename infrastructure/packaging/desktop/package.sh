@@ -9,7 +9,9 @@
 #   4. the legal/ folder of the app: DocGen's license and the third-party notices of every jar
 #      and Python distribution in the package (infrastructure/packaging/legal);
 #   5. on Windows, bin/docgen.exe: the command line under its short name, for the PATH;
-#   6. optionally a native installer (deb/rpm, msi/exe, dmg/pkg).
+#   6. what `docgen doctor` compares the installation with: the SHA-256 of its files, and the
+#      version, the commit and the time of the build;
+#   7. optionally a native installer (deb/rpm, msi/exe, dmg/pkg).
 #
 # The engine goes into the application directory as engine/; the launcher passes its location
 # with -Ddocgen.engine.directory=$APPDIR/engine, so the installed app starts it (EP03-T11).
@@ -214,6 +216,29 @@ if [[ "$os" == windows ]]; then
   fi
 fi
 
+# Which build this is. For a pull request the CI names the commit: what it checks out is a merge
+# that nobody can check out later.
+commit="${DOCGEN_BUILD_COMMIT:-$(git rev-parse HEAD 2>/dev/null || true)}"
+{
+  echo "version=$app_version"
+  if [[ -n "$commit" ]]; then echo "commit=$commit"; fi
+  echo "built-at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+} >"$app_dir/docgen-build.properties"
+
+# The jars, the engine and the notices: what an antivirus or an interrupted copy can take away.
+# Not the launchers: they are outside this folder, and on macOS the signature changes them.
+sha256=(sha256sum)
+command -v sha256sum >/dev/null 2>&1 || sha256=(shasum -a 256)
+(
+  cd "$app_dir"
+  {
+    find . -maxdepth 1 -type f -name '*.jar' -print0
+    find ./engine ./legal -type f -print0
+    # Text mode markers differ between tools; keep the common "<hash>  <name>" form.
+  } | xargs -0 "${sha256[@]}" | sed 's|^\([0-9a-f]*\) [ *]\./|\1  |' >docgen-files.sha256
+)
+echo "$(grep -c . "$app_dir/docgen-files.sha256") files listed in docgen-files.sha256"
+
 if [[ "$os" == mac ]]; then
   # The real version for Finder and "About", then a new ad hoc signature over the whole bundle:
   # the engine, the legal folder and the edited Info.plist came in after jpackage signed it, and
@@ -256,12 +281,7 @@ if [[ -n "$installer_type" ]]; then
   # Installers are not signed yet (D-22): a SHA-256 list lets users check what they downloaded.
   (
     cd "$out/installer"
-    if command -v sha256sum >/dev/null 2>&1; then
-      sha256sum -- * >SHA256SUMS.tmp
-    else
-      shasum -a 256 -- * >SHA256SUMS.tmp
-    fi
-    # Text mode markers differ between tools; keep the common "<hash>  <name>" form.
+    "${sha256[@]}" -- * >SHA256SUMS.tmp
     sed 's/ \*/  /' SHA256SUMS.tmp >SHA256SUMS
     rm SHA256SUMS.tmp
     cat SHA256SUMS

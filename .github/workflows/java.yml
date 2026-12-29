@@ -154,6 +154,18 @@ jobs:
           version: "0.11.32"
           enable-cache: true
           cache-dependency-glob: docgen-ai/uv.lock
+      # The package says which commit it is. A pull request checks out a merge that GitHub makes and
+      # nobody can check out later; with the same files as the branch, the branch's commit is it.
+      - name: Commit of the package
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          BRANCH_COMMIT: ${{ github.event.pull_request.head.sha }}
+        run: |
+          git fetch --quiet --depth=1 origin "$BRANCH_COMMIT"
+          if [[ "$(git rev-parse "HEAD^{tree}")" == "$(git rev-parse "$BRANCH_COMMIT^{tree}")" ]]; then
+            echo "DOCGEN_BUILD_COMMIT=$BRANCH_COMMIT" >>"$GITHUB_ENV"
+          fi
       - name: Build app-image and installer
         shell: bash
         run: infrastructure/packaging/desktop/package.sh --installer ${{ matrix.installer }}

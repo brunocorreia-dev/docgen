@@ -5,6 +5,7 @@
 #   - the command as users type it works: a link named docgen that points at the launcher on Linux
 #     and macOS, the package's bin folder on Windows (docs/cli/README.md); what they type arrives
 #     as they typed it;
+#   - `doctor` finds every file of the package as it was packaged;
 #   - `project add` and `project list` open the database (H2 and Flyway in the jlink runtime);
 #   - `status` starts the packaged engine, reports it UP, and leaves no engine process behind;
 #   - `analyze` sends a project through the packaged engine, with its fake model, and the secret
@@ -141,6 +142,12 @@ run "docgen-cli project add" "$launcher" project add "$(native "$repository")"
 run "docgen-cli project list" "$launcher" project list -o json
 [[ "$status" -eq 0 ]] || fail "exit status $status"
 grep -q '"name":"sample"' <<<"$(compact)" || fail "project not listed"
+
+# The files of the package are the ones that were packaged. Without Ollama, doctor may end with a
+# warning about AI, and that is not a failure of this test.
+run "docgen-cli doctor" "$launcher" doctor -o json
+[[ "$status" -eq 0 || "$status" -eq 5 ]] || fail "exit status $status"
+grep -q '"id":"installation",[^}]*"state":"OK"' <<<"$(compact)" || fail "the package changed"
 
 # 4. The packaged engine, found through -Ddocgen.engine.directory=$APPDIR/engine.
 run "docgen-cli status" "$launcher" status -o json
