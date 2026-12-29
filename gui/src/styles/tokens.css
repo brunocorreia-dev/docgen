@@ -1,6 +1,7 @@
-/* DocGen Design System Tokens — Dark-first technical engineering palette */
+/* DocGen Design System Tokens — Technical engineering palette (Dark + Light + Density) */
 
-:root {
+:root,
+:root[data-theme='dark'] {
   color-scheme: dark;
 
   /* Surface & Structure */
@@ -15,53 +16,123 @@
   --dg-border-default: #2b3548;
   --dg-border-strong: #3b4861;
 
-  /* Typography colors */
+  /* Typography colors (WCAG AA contrast >= 4.5:1 against canvas/surface) */
   --dg-text-primary: #e6ecf5;
-  --dg-text-secondary: #9aa6ba;
-  --dg-text-muted: #6d7a90;
+  --dg-text-secondary: #a5b1c5;
+  --dg-text-muted: #7f8da5;
   --dg-text-inverse: #0b0e14;
 
   /* Accent */
-  --dg-accent: #4c82f7;
-  --dg-accent-hover: #6393fa;
-  --dg-accent-bg: rgba(76, 130, 247, 0.14);
-  --dg-accent-border: rgba(76, 130, 247, 0.35);
+  --dg-accent: #528bff;
+  --dg-accent-hover: #6b9dff;
+  --dg-accent-bg: rgba(82, 139, 255, 0.14);
+  --dg-accent-border: rgba(82, 139, 255, 0.36);
 
   /* Semantic states */
   --dg-info: #38bdf8;
   --dg-info-bg: rgba(56, 189, 248, 0.12);
-  --dg-info-border: rgba(56, 189, 248, 0.3);
+  --dg-info-border: rgba(56, 189, 248, 0.32);
 
   --dg-success: #34d399;
   --dg-success-bg: rgba(52, 211, 153, 0.12);
-  --dg-success-border: rgba(52, 211, 153, 0.3);
+  --dg-success-border: rgba(52, 211, 153, 0.32);
 
   --dg-warning: #f59e0b;
-  --dg-warning-bg: rgba(245, 158, 11, 0.13);
-  --dg-warning-border: rgba(245, 158, 11, 0.34);
+  --dg-warning-bg: rgba(245, 158, 11, 0.14);
+  --dg-warning-border: rgba(245, 158, 11, 0.36);
 
   --dg-danger: #f87171;
   --dg-danger-bg: rgba(248, 113, 113, 0.12);
-  --dg-danger-border: rgba(248, 113, 113, 0.32);
+  --dg-danger-border: rgba(248, 113, 113, 0.34);
 
-  --dg-neutral: #8b98ae;
-  --dg-neutral-bg: rgba(139, 152, 174, 0.12);
-  --dg-neutral-border: rgba(139, 152, 174, 0.28);
+  --dg-neutral: #94a3b8;
+  --dg-neutral-bg: rgba(148, 163, 184, 0.12);
+  --dg-neutral-border: rgba(148, 163, 184, 0.28);
 
   /* Typography */
   --dg-font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --dg-font-mono: ui-monospace, "JetBrains Mono", "Fira Code", "SFMono-Regular", Menlo, Consolas, monospace;
+
+  /* Spacing & Density */
+  --dg-space-page: 1.25rem;
+  --dg-space-card: 1rem;
+  --dg-space-gap: 1rem;
 
   /* Radii */
   --dg-radius-sm: 4px;
   --dg-radius-md: 6px;
   --dg-radius-lg: 8px;
 
+  /* Transitions */
+  --dg-transition-fast: 120ms;
+  --dg-transition-base: 180ms;
+
   /* Elevation (used strictly for overlays/modals) */
-  --dg-shadow-overlay: 0 12px 32px rgba(0, 0, 0, 0.45);
+  --dg-shadow-overlay: 0 12px 32px rgba(0, 0, 0, 0.48);
+  --dg-backdrop: rgba(0, 0, 0, 0.65);
 
   /* Layout metrics */
-  --dg-sidebar-width: 240px;
+  --dg-sidebar-width: 244px;
+  --dg-sidebar-collapsed-width: 60px;
   --dg-topbar-height: 48px;
   --dg-statusbar-height: 28px;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+
+  /* Surface & Structure — sober neutral engineering daylight theme */
+  --dg-bg-canvas: #f5f7fa;
+  --dg-bg-sidebar: #eef1f6;
+  --dg-bg-surface: #ffffff;
+  --dg-bg-elevated: #ffffff;
+  --dg-bg-subtle: #e6ebf3;
+
+  /* Borders */
+  --dg-border-subtle: #dde3ee;
+  --dg-border-default: #c7d1e2;
+  --dg-border-strong: #9fb0ca;
+
+  /* Typography colors (WCAG AA contrast >= 4.5:1 on light surfaces) */
+  --dg-text-primary: #111827;
+  --dg-text-secondary: #374151;
+  --dg-text-muted: #526075;
+  --dg-text-inverse: #ffffff;
+
+  /* Accent */
+  --dg-accent: #1d5fd6;
+  --dg-accent-hover: #174eb4;
+  --dg-accent-bg: rgba(29, 95, 214, 0.1);
+  --dg-accent-border: rgba(29, 95, 214, 0.34);
+
+  /* Semantic states — darkened for strong light-mode contrast */
+  --dg-info: #0369a1;
+  --dg-info-bg: rgba(3, 105, 161, 0.09);
+  --dg-info-border: rgba(3, 105, 161, 0.28);
+
+  --dg-success: #047857;
+  --dg-success-bg: rgba(4, 120, 87, 0.09);
+  --dg-success-border: rgba(4, 120, 87, 0.28);
+
+  --dg-warning: #b45309;
+  --dg-warning-bg: rgba(180, 83, 9, 0.1);
+  --dg-warning-border: rgba(180, 83, 9, 0.3);
+
+  --dg-danger: #b91c1c;
+  --dg-danger-bg: rgba(185, 28, 28, 0.09);
+  --dg-danger-border: rgba(185, 28, 28, 0.28);
+
+  --dg-neutral: #475569;
+  --dg-neutral-bg: rgba(71, 85, 105, 0.09);
+  --dg-neutral-border: rgba(71, 85, 105, 0.24);
+
+  /* Elevation */
+  --dg-shadow-overlay: 0 12px 32px rgba(15, 23, 42, 0.16);
+  --dg-backdrop: rgba(15, 23, 42, 0.42);
+}
+
+:root[data-density='compact'] {
+  --dg-space-page: 0.875rem;
+  --dg-space-card: 0.75rem;
+  --dg-space-gap: 0.75rem;
 }

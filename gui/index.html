@@ -1,11 +1,34 @@
 <!doctype html>
-<html lang="en" class="dark">
+<html lang="en" data-theme="dark" data-density="comfortable">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="color-scheme" content="dark" />
+    <meta name="color-scheme" content="dark light" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>DocGen — Local Engineering Console</title>
+    <script>
+      (function () {
+        try {
+          var raw = window.localStorage.getItem('docgen.ui.preferences.v1');
+          var parsed = raw ? JSON.parse(raw) : null;
+          var pref = parsed && typeof parsed.theme === 'string' ? parsed.theme : 'system';
+          var resolved =
+            pref === 'light' || pref === 'dark'
+              ? pref
+              : window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches
+                ? 'light'
+                : 'dark';
+          var density = parsed && parsed.density === 'compact' ? 'compact' : 'comfortable';
+          var root = document.documentElement;
+          root.dataset.theme = resolved;
+          root.dataset.density = density;
+          root.classList.toggle('dark', resolved === 'dark');
+          root.classList.toggle('light', resolved === 'light');
+        } catch (_) {
+          document.documentElement.dataset.theme = 'dark';
+        }
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>
