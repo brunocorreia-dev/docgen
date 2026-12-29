@@ -3,8 +3,8 @@
 | Campo | Valor |
 |---|---|
 | Documento | Guia da CLI `docgen` |
-| Status | Fase B7.1: os comandos desta página funcionam; os demais ainda não existem |
-| Relacionados | [ADR 0011](../adr/0011-plataforma-cli-first-com-gui-web.md), [Decisões D-28 a D-47](../architecture/architecture-decisions.md), [Roadmap do backend](../implementation/backend-roadmap.md), [Contrato da API](../api/openapi.yaml) |
+| Status | Fase B7.3: os comandos desta página funcionam; os demais ainda não existem |
+| Relacionados | [ADR 0011](../adr/0011-plataforma-cli-first-com-gui-web.md), [Decisões D-28 a D-49](../architecture/architecture-decisions.md), [Roadmap do backend](../implementation/backend-roadmap.md), [Contrato da API](../api/openapi.yaml) |
 
 A CLI usa os mesmos serviços do Core que a API local e a interface gráfica. Os nomes de campo do JSON
 seguem o contrato em `docs/api/openapi.yaml`. Um script que hoje lê a saída da CLI poderá passar
@@ -15,8 +15,9 @@ para a API sem mudar o mapeamento.
 | Comando | O que faz | Inicia o Core | Usa a engine |
 |---|---|---|---|
 | `docgen --version`, `docgen --help` | Versão e ajuda | Não | Não |
-| `docgen init` | Prepara a pasta de dados, o banco criptografado e a chave dele; depois verifica a engine e o Ollama. Pode rodar de novo | Sim | Sim, para verificar |
+| `docgen init [--guided]` | Prepara a pasta de dados, o banco criptografado e a chave dele; depois verifica a engine e o Ollama. Com `--guided`, examina tudo e pergunta o que falta (seção 15). Pode rodar de novo | Sim | Sim, para verificar |
 | `docgen status` | Estado do banco, do cofre de chaves, da engine, do provedor de modelos e da memória | Sim | Sim, para verificar |
+| `docgen doctor [--verbose]` | Examina a instalação, os dados, a engine, o Ollama e a máquina, e diz o que fazer (seção 15). Funciona antes do `init` e quando o Core não abre | Se já houver dados | Sim, para verificar |
 | `docgen project add [<caminho>] [--name=<nome>]` | Registra um repositório local como projeto (padrão: a pasta atual) | Sim | Não |
 | `docgen project list` | Lista os projetos registrados | Sim | Não |
 | `docgen project inspect [<projeto>]` | Mostra o que o DocGen pode ler no projeto, o que fica de fora e por quê. Lê só nomes e tamanhos de arquivo | Sim | Não |
@@ -143,7 +144,8 @@ Valem para todos os comandos:
 
 `docgen status` e `docgen init` saem com 0 quando o estado geral é `UP` ou `DEGRADED`, e com 5
 quando é `DOWN`, o que só acontece se o banco ou o cofre de chaves não funcionar. Com o Ollama
-desligado, o estado é `DEGRADED`, e `docgen status && …` continua.
+desligado, o estado é `DEGRADED`, e `docgen status && …` continua. `docgen doctor` segue a mesma
+regra: 0 quando o DocGen funciona, mesmo sem uma parte, e 5 quando não funciona (`ERROR`).
 
 ### Formatos JSON
 
@@ -262,8 +264,8 @@ Os comandos `memory` devolvem os schemas da tag Memory do contrato:
 
 ## 4. Engine e modelo
 
-`status`, `init`, `analyze` e `architecture --summary` iniciam a engine Python (`docgen-ai`) e a
-encerram quando o comando termina. Nenhum processo fica rodando depois. Com um `docgen serve` ligado,
+`status`, `doctor`, `init`, `analyze` e `architecture --summary` iniciam a engine Python
+(`docgen-ai`) e a encerram quando o comando termina. Nenhum processo fica rodando depois. Com um `docgen serve` ligado,
 quem inicia e encerra a engine é o servidor.
 
 - **Instalado:** a engine vem no pacote e é encontrada sozinha.
@@ -282,7 +284,7 @@ Um `application.yml` ou `application.properties` na pasta em que você está é 
 DocGen não o lê. A engine também não roda nessa pasta: ela roda na pasta de dados do DocGen.
 
 `analyze` precisa do Ollama em `127.0.0.1:11434` com o modelo escolhido. Sem `--model`, vale o
-modelo configurado nas preferências.
+modelo configurado nas preferências, que se escolhe em `docgen init --guided` ou no aplicativo.
 
 ## 5. Cancelamento com `Ctrl+C`
 
@@ -761,3 +763,50 @@ docgen project command enable
 > **O DocGen não é um sandbox.** Um comando roda com as suas permissões. Rodar os testes executa o
 > código do projeto, inclusive o que o agente escreveu e você aprovou no diff. Com um comando
 > pré-aprovado, aprovar o diff é também aprovar que esse código rode.
+
+## 15. Primeiro uso e diagnóstico (`docgen init --guided`, `docgen doctor`)
+
+**`docgen init --guided`** é o primeiro comando de quem acabou de instalar. Ele prepara o DocGen como o
+`init`, mostra o mesmo exame do `doctor` e pergunta só o que falta:
+
+1. **O modelo padrão**, entre os que o Ollama já tem, quando nenhum foi escolhido ou o escolhido não
+   está mais lá. O DocGen não baixa modelos.
+2. **A pasta do primeiro projeto**, quando nenhum foi registrado.
+
+`Enter` deixa a pergunta para depois. O comando não troca uma escolha sem perguntar, não deixa o
+DocGen escrever em nenhum projeto e não roda nada do projeto. Rodar de novo num DocGen já configurado
+não pergunta nada. Sem terminal, com `--non-interactive` ou com `-o json`, ele só mostra o exame e os
+próximos comandos.
+
+**`docgen doctor`** responde "o que está errado aqui?". O `status` para quando o Core não abre; o
+`doctor` relata essa falha e segue com o que ainda dá para examinar:
+
+| Grupo | O que examina |
+|---|---|
+| Aplicação | Versão, arquivos do pacote (comparados com a lista de SHA-256 gravada na montagem), o que o nome `docgen` abre no terminal, plataforma, pasta de dados, espaço em disco |
+| Core | Se abre, se outro processo está com a pasta de dados, servidor local, banco e migrações, cofre de chaves, memória |
+| IA | Engine, Ollama, modelos instalados e modelo padrão |
+| Máquina | Processador, memória e placas de vídeo, só como o sistema informa |
+
+Cada item sai como `OK`, `WARNING` (o DocGen funciona, uma parte não), `ERROR` (o DocGen não funciona
+até resolver) ou `UNKNOWN` (não deu para saber, e o DocGen não adivinha). Depois vêm o que dá para fazer
+agora, com e sem IA, e a próxima ação. `--verbose` mostra também as versões, os modelos e todas as
+ações.
+
+O que ele **não** faz: não cria a pasta de dados, não conserta nada, não baixa nem roda modelo, não
+liga nem desliga o Ollama. Ele só pergunta ao Ollama a versão e a lista de modelos. Como em qualquer
+comando, abrir o banco de uma versão anterior o atualiza, depois de uma cópia.
+
+Com um `docgen serve` ligado, quem responde pelo Core é o servidor. O modelo padrão e a lista de
+modelos ficam `UNKNOWN`, porque a API ainda não os oferece. Com o aplicativo desktop aberto, os itens
+do Core ficam `UNKNOWN`: feche-o para examinar tudo.
+
+Com `-o json`, o documento tem `generatedAt`, `overall`, `versions`, `machine`, `checks` (`id`, `group`,
+`label`, `state`, `detail`, `action`), `capabilities` (`id`, `label`, `state`, `reason`), `models`,
+`projects` e `nextAction`. O que não se soube vem como `null`. O `init --guided` devolve
+`dataDirectory`, `created`, `keyProtection`, esse documento em `environment` e `nextSteps` (`command`,
+`purpose`), o recomendado primeiro.
+
+```bash
+docgen doctor -o json | jq -r '.checks[] | select(.state == "ERROR") | .action'
+```
