@@ -55,7 +55,8 @@ ROUTES = frozenset({"GET /api/version", "GET /api/tags", SHOW, CHAT})
 ENGINE_CLIENT = "python-httpx2/"
 MAX_RESPONSE = 64 * 1024 * 1024
 MAX_REFUSALS = 200
-"""Recorded per execution. The code under evaluation can ask as often as it wants."""
+"""Recorded per execution, and as many again of who says it is the engine. The code under
+evaluation can ask as often as it wants."""
 READ_SIZE = 64 * 1024
 CONNECT_SECONDS = 10.0
 
@@ -227,7 +228,8 @@ class Relay:
         self._lock = threading.Lock()
         self._stopping = threading.Event()
         self._numbers = 0
-        self._refusals = 0
+        self._refused: Mapping[bool, set[int]] = {False: set(), True: set()}
+        """The refused requests that are recorded, by number. The ones of the engine are apart."""
         self._steps: Counter[str] = Counter()
         self.records: list[CallRecord] = []
         self.answered: Callable[[CallRecord], None] = lambda _: None
@@ -285,7 +287,7 @@ class Relay:
             try:
                 call, step = self._identify(body, record)
             except RefusedError:
-                if self._refusals < MAX_REFUSALS:
+                if self._recorded(record):
                     self._write(record, "refused.json", body)
                 raise
             self._write(record, "request.json", body)
@@ -443,15 +445,25 @@ class Relay:
                 started_at=datetime.now(UTC).isoformat(timespec="milliseconds"),
             )
 
+    def _recorded(self, record: CallRecord) -> bool:
+        """Whether a refused request is one of those that are recorded, with its body if it has one.
+
+        It is counted before anything of it is written, because others come at the same time. One of
+        the engine makes the execution invalid, so a flood of the others may not hide it.
+        """
+        with self._lock:
+            recorded = self._refused[record.from_engine]
+            if len(recorded) < MAX_REFUSALS:
+                recorded.add(record.number)
+            return record.number in recorded
+
     def _write(self, record: CallRecord, name: str, data: bytes) -> None:
         write_private(self._bodies / f"{record.number:04d}.{name}", data)
 
     def _keep(self, record: CallRecord) -> None:
+        if record.ended == "refused" and not self._recorded(record):
+            return
         with self._lock:
-            if record.ended == "refused":
-                self._refusals += 1
-                if self._refusals > MAX_REFUSALS:
-                    return
             self.records.append(record)
         self._journal.append(record.published())
 
