@@ -39,7 +39,7 @@ export function ModuleDependencyGraph({
 }: ModuleDependencyGraphProps) {
   const { t } = useUiPreferences();
 
-  const { nodes, visibleEdges, truncatedCount } = useMemo(() => {
+  const { nodes, visibleEdges, svgHeight, truncatedCount } = useMemo(() => {
     const degreeMap = new Map<string, number>();
     for (const rel of relationships) {
       degreeMap.set(rel.fromComponentId, (degreeMap.get(rel.fromComponentId) ?? 0) + 1);
@@ -57,8 +57,9 @@ export function ModuleDependencyGraph({
 
     const cols = Math.min(4, Math.max(1, Math.ceil(Math.sqrt(capped.length))));
     const rows = Math.max(1, Math.ceil(capped.length / cols));
+    const svgHeight = rows <= 1 ? 140 : rows === 2 ? 220 : SVG_HEIGHT;
     const xStep = SVG_WIDTH / (cols + 1);
-    const yStep = SVG_HEIGHT / (rows + 1);
+    const yStep = svgHeight / (rows + 1);
 
     const positioned: PositionedNode[] = capped.map((component, idx) => {
       const col = idx % cols;
@@ -74,6 +75,7 @@ export function ModuleDependencyGraph({
     return {
       nodes: positioned,
       visibleEdges: edges,
+      svgHeight,
       truncatedCount: Math.max(0, components.length - capped.length),
     };
   }, [components, relationships]);
@@ -115,7 +117,7 @@ export function ModuleDependencyGraph({
         <svg
           role="img"
           aria-label={`${t('architecture.graphTitle')} (${nodes.length} modules, ${visibleEdges.length} edges)`}
-          viewBox={`0 0 ${SVG_WIDTH} ${SVG_HEIGHT}`}
+          viewBox={`0 0 ${SVG_WIDTH} ${svgHeight}`}
           className="h-auto w-full min-w-[520px]"
         >
           <defs>

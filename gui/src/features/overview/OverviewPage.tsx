@@ -132,7 +132,9 @@ export function OverviewPage() {
         description={
           activeProject
             ? `Scoped to project ${activeProject.name} (${activeProject.repositoryPath})`
-            : 'Operational status across all registered local projects.'
+            : locale === 'pt-BR'
+              ? 'Status operacional de todos os projetos locais cadastrados.'
+              : 'Operational status across all registered local projects.'
         }
         actions={
           <>

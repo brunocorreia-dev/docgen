@@ -252,7 +252,7 @@ export function SettingsPage() {
     return (
       <div className="space-y-5">
         <PageHeader
-          title="Settings"
+          title={t('nav.settings')}
           description="Local interface preferences and Backend product configuration."
         />
         <LocalInterfacePreferencesPanel />
@@ -265,7 +265,7 @@ export function SettingsPage() {
     return (
       <div className="space-y-5">
         <PageHeader
-          title="Settings"
+          title={t('nav.settings')}
           description="Local interface preferences take effect immediately; Backend product configuration awaits phase B8.3."
         />
         <LocalInterfacePreferencesPanel />
@@ -285,7 +285,7 @@ export function SettingsPage() {
     return (
       <div className="space-y-5">
         <PageHeader
-          title="Settings"
+          title={t('nav.settings')}
           description="Local DocGen configuration organized by domain."
         />
         <LocalInterfacePreferencesPanel />
@@ -351,7 +351,7 @@ export function SettingsPage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Settings"
+        title={t('nav.settings')}
         description={`Backend-managed local configuration · last updated ${formatShortTimestamp(snapshot.updatedAt)}`}
         actions={
           <>
