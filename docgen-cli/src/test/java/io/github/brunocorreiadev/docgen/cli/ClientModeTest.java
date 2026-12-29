@@ -282,6 +282,15 @@ class ClientModeTest {
             List.of("memory", "disconnect", "--yes"),
             List.of("memory", "connect", temp.resolve("missing").toString()),
             List.of("memory", "connect", vault.toString(), "--include-folder", "../outside"),
+            List.of(
+                "memory",
+                "add",
+                "--category",
+                "PREFERENCE",
+                "--title",
+                "A \u0007 title",
+                "--body",
+                "text"),
             List.of("memory", "list", "--limit", "0"));
     Map<List<String>, Result> remote = runAll(client(), commands);
     server.close();

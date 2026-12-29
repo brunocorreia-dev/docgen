@@ -121,7 +121,12 @@ class BackupCommandTest {
     Path copy = projectAndCopy();
     Path database = data.resolve("database").resolve("docgen.mv.db");
     Files.write(database, new byte[200_000], StandardOpenOption.WRITE);
-    assertThat(runWithCore(data, "project", "list").exitCode()).isNotZero();
+    Result refused = runWithCore(data, "project", "list");
+    assertThat(refused.exitCode()).isNotZero();
+    // From the failure to the diagnosis, and from there to the copy.
+    assertThat(refused.err()).contains("'docgen doctor'");
+    assertThat(runWithCore(data, "doctor").out())
+        .contains("Next action: ", "'docgen backup verify'", "'docgen backup restore'");
 
     assertThat(run("backup", "verify", copy.toString()).exitCode()).isZero();
     Path restored = temp.resolve("restored");

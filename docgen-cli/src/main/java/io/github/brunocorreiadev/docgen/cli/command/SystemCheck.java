@@ -8,6 +8,7 @@ import io.github.brunocorreiadev.docgen.backend.system.SystemStatusService;
 import io.github.brunocorreiadev.docgen.cli.CliContext;
 import io.github.brunocorreiadev.docgen.cli.CliException;
 import io.github.brunocorreiadev.docgen.cli.ExitCodes;
+import io.github.brunocorreiadev.docgen.cli.core.AgentHints;
 import io.github.brunocorreiadev.docgen.cli.output.Output;
 import io.github.brunocorreiadev.docgen.cli.output.Output.Style;
 import java.util.List;
@@ -66,14 +67,14 @@ final class SystemCheck {
               "DEPENDENCY_UNAVAILABLE",
               "No DocGen engine is configured: " + status.detail() + ".",
               "Install DocGen with its engine, or point DOCGEN_ENGINE_COMMAND at a docgen-ai"
-                  + " build.");
+                  + " build. 'docgen doctor' shows what works without it.");
       default ->
           throw new CliException(
               ExitCodes.UNAVAILABLE,
               "DEPENDENCY_UNAVAILABLE",
               "The DocGen engine did not start"
                   + (status.detail() == null ? "." : ": " + status.detail()),
-              "Run 'docgen status' to check it; the log file has the engine's output.");
+              AgentHints.DOCTOR);
     }
   }
 

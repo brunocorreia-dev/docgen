@@ -44,6 +44,12 @@ class RootCommandTest {
   }
 
   @Test
+  void helpTellsANewUserWhereToStart() {
+    assertThat(cli.run("--help").out().replaceAll("\\s+", " "))
+        .contains("docgen init --guided", "docgen project add <path>", "docgen doctor");
+  }
+
+  @Test
   void withoutACommandTheUsageGoesToStandardErrorAsAUsageError() {
     Result result = cli.run();
 

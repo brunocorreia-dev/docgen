@@ -479,7 +479,7 @@ final class TaskFollower {
     String resume = "'docgen task resume " + id + "'.";
     String hint =
         switch (code) {
-          case "ENGINE_UNAVAILABLE" -> "Run 'docgen status' to see why, then " + resume;
+          case "ENGINE_UNAVAILABLE" -> "Run 'docgen doctor' to see why, then " + resume;
           case "PROVIDER_UNAVAILABLE" -> "Start Ollama, then run " + resume;
           case "MODEL_NOT_FOUND" ->
               "Pull the model with 'ollama pull " + task.model() + "', then run " + resume;

@@ -60,6 +60,7 @@ public final class CliContext implements AutoCloseable {
   private final GlobalOptions options = new GlobalOptions();
   private final Object outputLock = new Object();
   private CoreAccess core;
+  private boolean coreFailed;
   private Gateway gateway;
   private boolean closed;
   private Output output;
@@ -245,7 +246,9 @@ public final class CliContext implements AutoCloseable {
       throw new IllegalStateException("This invocation is over; its Core is closed");
     }
     if (core == null) {
+      coreFailed = true;
       core = opener.apply(dataDirectory());
+      coreFailed = false;
       if (interrupted) {
         // Ctrl+C arrived while Spring was starting, which cannot be cut short.
         close();
@@ -292,6 +295,11 @@ public final class CliContext implements AutoCloseable {
   public CliException explain(RuntimeException failure) {
     ErrorReporter.Failure shown = new ErrorReporter(this).classify(failure);
     return new CliException(shown.exitCode(), shown.code(), shown.message(), shown.hint());
+  }
+
+  /** Whether this invocation tried to open the Core and it did not start. */
+  synchronized boolean coreFailed() {
+    return coreFailed;
   }
 
   /** Whether the Core was opened by this invocation (for status reporting and cleanup). */

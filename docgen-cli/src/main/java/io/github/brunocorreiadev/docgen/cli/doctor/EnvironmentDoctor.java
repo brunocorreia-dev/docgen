@@ -8,6 +8,7 @@ import io.github.brunocorreiadev.docgen.backend.engine.EngineContract;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineException;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineStatus;
 import io.github.brunocorreiadev.docgen.backend.engine.EngineUnavailableException;
+import io.github.brunocorreiadev.docgen.backend.persistence.DatabaseCopies;
 import io.github.brunocorreiadev.docgen.backend.persistence.DatabaseKeyException;
 import io.github.brunocorreiadev.docgen.backend.persistence.SchemaService;
 import io.github.brunocorreiadev.docgen.backend.persistence.SchemaStatus;
@@ -389,16 +390,35 @@ public final class EnvironmentDoctor {
           local(
               "The database could not be opened: " + e.getMessage(),
               "The database could not be opened with its key."),
-          "Leave the folder as it is; DocGen deleted nothing. A data directory only opens in the"
-              + " account and on the computer where it was made.");
+          copies(data)
+              ? "DocGen deleted nothing. Run 'docgen backup verify': if the newest copy opens, the"
+                  + " database is damaged, and 'docgen backup restore' puts the copy in a new"
+                  + " folder. If it does not open, this is the data of another account or computer."
+              : "Leave the folder as it is; DocGen deleted nothing. A data directory only opens in"
+                  + " the account and on the computer where it was made.");
       return;
     } catch (RuntimeException e) {
       log.error("The Core did not start", e);
-      doesNotStart(open("DocGen could not start (" + e.getClass().getSimpleName() + ")."), LOG);
+      doesNotStart(
+          open("DocGen could not start (" + e.getClass().getSimpleName() + ")."),
+          copies(data)
+              ? LOG
+                  + " If the database is damaged, 'docgen backup verify' says whether the newest"
+                  + " copy is good, and 'docgen backup restore' puts it in a new folder."
+              : LOG);
       return;
     }
     double seconds = (System.nanoTime() - start) / 1e9;
     opened(gateway, open ? "Started." : String.format(Locale.ROOT, "Started in %.1f s.", seconds));
+  }
+
+  /** Whether there is a copy of the database to go back to; it opens none. */
+  private static boolean copies(Path data) {
+    try {
+      return !DatabaseCopies.list(DataDirectory.ensureCreated(data).backupsDirectory()).isEmpty();
+    } catch (IOException | RuntimeException e) {
+      return false;
+    }
   }
 
   private void doesNotStart(Detail detail, String action) {

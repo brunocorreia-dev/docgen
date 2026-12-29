@@ -1,6 +1,7 @@
 package io.github.brunocorreiadev.docgen.cli;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 import io.github.brunocorreiadev.docgen.backend.settings.Settings;
 import io.github.brunocorreiadev.docgen.backend.settings.SettingsService;
@@ -9,11 +10,15 @@ import io.github.brunocorreiadev.docgen.cli.core.InProcessCore;
 import io.github.brunocorreiadev.docgen.cli.core.ServerCore;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.Arrays;
+import java.util.List;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -281,10 +286,35 @@ class DoctorCommandTest {
     JsonNode report = JSON.readTree(result.out());
     assertThat(report.get("overall").asString()).isEqualTo("ERROR");
     assertThat(state(report, "core")).isEqualTo("ERROR");
-    assertThat(check(report, "core").get("action").asString()).isNotBlank();
+    // Without a copy to go back to, no command that needs one is suggested.
+    assertThat(check(report, "core").get("action").asString())
+        .isNotBlank()
+        .doesNotContain("backup");
     assertThat(state(report, "processor")).isEqualTo("OK");
     assertThat(capability(report, "projects").get("state").asString()).isEqualTo("UNAVAILABLE");
     assertThat(database).hasBinaryContent(damaged);
+  }
+
+  /** A folder that is there and refuses, and one that cannot even be made. */
+  @Test
+  @DisabledOnOs(OS.WINDOWS)
+  void aFolderThatCannotBeWrittenIsAnErrorAndNothingIsOpened() throws Exception {
+    Path closed = Files.createDirectory(workingDirectory.resolve("closed"));
+    Files.setPosixFilePermissions(closed, PosixFilePermissions.fromString("r-x------"));
+    assumeFalse(Files.isWritable(closed), "root writes everywhere");
+
+    for (Path data : List.of(closed, closed.resolve("data"))) {
+      // Without a Core: opening one fails the test.
+      Result result =
+          new CliRunner(workingDirectory)
+              .env(CliContext.DATA_DIR_ENV, data.toString())
+              .run("doctor", "-o", "json");
+
+      assertThat(result.exitCode()).as(result.err()).isEqualTo(ExitCodes.UNAVAILABLE);
+      JsonNode found = check(JSON.readTree(result.out()), "dataDirectory");
+      assertThat(found.get("state").asString()).isEqualTo("ERROR");
+      assertThat(found.get("action").asString()).contains("--data-dir");
+    }
   }
 
   /** One cause, one line: a new user is told what to run, not the same thing twelve times. */

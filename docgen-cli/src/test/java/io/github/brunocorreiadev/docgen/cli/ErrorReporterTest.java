@@ -18,6 +18,7 @@ import io.github.brunocorreiadev.docgen.cli.core.MemoryHints;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import org.junit.jupiter.api.BeforeEach;
@@ -69,6 +70,17 @@ class ErrorReporterTest {
     Failure failure = reporter.classify(WorkspaceExceptions.of(Reason.INVALID_NAME, ""));
 
     assertThat(failure.exitCode()).isEqualTo(ExitCodes.USAGE);
+    assertThat(failure.hint()).contains("--name");
+  }
+
+  @Test
+  void anInputTheCoreRefusesLeadsToTheHelpOfTheCommand() {
+    Failure failure =
+        reporter.classify(
+            MemoryExceptions.of(MemoryException.Reason.INVALID_INPUT, "title has a control"));
+
+    assertThat(failure.exitCode()).isEqualTo(ExitCodes.USAGE);
+    assertThat(failure.hint()).contains("--help");
   }
 
   @ParameterizedTest
@@ -130,6 +142,19 @@ class ErrorReporterTest {
         .isEqualTo(ExitCodes.UNAVAILABLE);
     assertThat(reporter.classify(new EngineException(ErrorCode.TIMEOUT, "slow")).exitCode())
         .isEqualTo(ExitCodes.UNAVAILABLE);
+  }
+
+  /** 'docgen doctor' is the one command that works when the rest does not. */
+  @Test
+  void whatIsWrongWithTheEnvironmentLeadsToTheDiagnosis() {
+    assertThat(
+            List.of(
+                reporter.classify(new EngineUnavailableException("down")),
+                reporter.classify(new DatabaseKeyException("sealed")),
+                reporter.classify(new EngineException(ErrorCode.OUTPUT_INVALID, "bad json"))))
+        .allSatisfy(failure -> assertThat(failure.hint()).contains("'docgen doctor'"));
+    assertThat(reporter.classify(new EngineException(ErrorCode.TIMEOUT, "slow")).hint())
+        .contains("--model");
   }
 
   @Test

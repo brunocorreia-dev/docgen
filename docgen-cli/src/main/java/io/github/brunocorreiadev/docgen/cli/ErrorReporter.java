@@ -116,7 +116,7 @@ final class ErrorReporter implements IExecutionExceptionHandler, IParameterExcep
               ExitCodes.UNAVAILABLE,
               "DEPENDENCY_UNAVAILABLE",
               "The DocGen engine is not available.",
-              "Run 'docgen status' to see why; the engine needs the docgen-ai build or package.");
+              AgentHints.DOCTOR);
       case EngineException e -> engine(e);
       case ConfirmationRequiredException e ->
           new Failure(
@@ -129,12 +129,19 @@ final class ErrorReporter implements IExecutionExceptionHandler, IParameterExcep
               ExitCodes.UNAVAILABLE,
               "DEPENDENCY_UNAVAILABLE",
               "The database key could not be opened: " + e.getMessage(),
-              "The key is sealed by the system keychain of this user account; see the log file.");
+              AgentHints.DOCTOR);
       default -> unexpected(ex);
     };
   }
 
   private Failure unexpected(Throwable ex) {
+    if (context.coreFailed()) {
+      return new Failure(
+          ExitCodes.FAILURE,
+          "INTERNAL_ERROR",
+          "DocGen could not start (" + ex.getClass().getSimpleName() + ").",
+          AgentHints.DOCTOR);
+    }
     String hint =
         context.coreOpened()
             ? "Details are in the log file: " + context.core().dataDirectory().logFile()
@@ -168,7 +175,10 @@ final class ErrorReporter implements IExecutionExceptionHandler, IParameterExcep
               "Run 'docgen project list' to find it.");
       case INVALID_QUERY ->
           new Failure(
-              ExitCodes.USAGE, "VALIDATION_FAILED", "Invalid input: " + detail(e) + ".", null);
+              ExitCodes.USAGE,
+              "VALIDATION_FAILED",
+              "Invalid input: " + detail(e) + ".",
+              AgentHints.INVALID_INPUT);
       case PROJECT_HAS_ACTIVE_TASKS ->
           new Failure(
               ExitCodes.CONFLICT,
@@ -224,7 +234,10 @@ final class ErrorReporter implements IExecutionExceptionHandler, IParameterExcep
               "Put the repository back where it was registered and run the command again.");
       case INVALID_INPUT ->
           new Failure(
-              ExitCodes.USAGE, "VALIDATION_FAILED", "Invalid input: " + detail(e) + ".", null);
+              ExitCodes.USAGE,
+              "VALIDATION_FAILED",
+              "Invalid input: " + detail(e) + ".",
+              AgentHints.INVALID_INPUT);
     };
   }
 
@@ -242,7 +255,7 @@ final class ErrorReporter implements IExecutionExceptionHandler, IParameterExcep
               ExitCodes.USAGE,
               "VALIDATION_FAILED",
               "One or more fields are invalid: model is not a valid model name.",
-              null);
+              AgentHints.INVALID_INPUT);
     };
   }
 
@@ -259,7 +272,7 @@ final class ErrorReporter implements IExecutionExceptionHandler, IParameterExcep
               ExitCodes.USAGE,
               "VALIDATION_FAILED",
               "One or more fields are invalid: model is not a valid model name.",
-              null);
+              AgentHints.INVALID_INPUT);
       case REPOSITORY_UNAVAILABLE ->
           new Failure(
               ExitCodes.CONFLICT,
@@ -283,7 +296,10 @@ final class ErrorReporter implements IExecutionExceptionHandler, IParameterExcep
   private static Failure review(ReviewException e) {
     if (e.reason() == ReviewException.Reason.REVIEW_NOT_FOUND) {
       return new Failure(
-          ExitCodes.NOT_FOUND, "NOT_FOUND", "The task has no review with this number.", null);
+          ExitCodes.NOT_FOUND,
+          "NOT_FOUND",
+          "The task has no review with this number.",
+          "Run 'docgen task report <task>' to see its reviews.");
     }
     String why =
         switch (e.reason()) {
@@ -324,7 +340,10 @@ final class ErrorReporter implements IExecutionExceptionHandler, IParameterExcep
               ExitCodes.NOT_FOUND, "NOT_FOUND", "No such command.", AgentHints.COMMAND_NOT_FOUND);
       case INVALID_COMMAND, TOO_MANY_COMMANDS ->
           new Failure(
-              ExitCodes.USAGE, "VALIDATION_FAILED", "Invalid input: " + e.detail() + ".", null);
+              ExitCodes.USAGE,
+              "VALIDATION_FAILED",
+              "Invalid input: " + e.detail() + ".",
+              AgentHints.INVALID_INPUT);
     };
   }
 
@@ -338,7 +357,10 @@ final class ErrorReporter implements IExecutionExceptionHandler, IParameterExcep
               "Run 'docgen architecture' to see the modules.");
       case INVALID_QUERY ->
           new Failure(
-              ExitCodes.USAGE, "VALIDATION_FAILED", "Invalid input: " + detail(e) + ".", null);
+              ExitCodes.USAGE,
+              "VALIDATION_FAILED",
+              "Invalid input: " + detail(e) + ".",
+              AgentHints.INVALID_INPUT);
       case REPOSITORY_UNAVAILABLE ->
           new Failure(
               ExitCodes.CONFLICT,
@@ -360,7 +382,10 @@ final class ErrorReporter implements IExecutionExceptionHandler, IParameterExcep
               ExitCodes.NOT_FOUND, "NOT_FOUND", "No such note.", MemoryHints.NOTE_NOT_FOUND);
       case INVALID_INPUT ->
           new Failure(
-              ExitCodes.USAGE, "VALIDATION_FAILED", "Invalid input: " + detail(e) + ".", null);
+              ExitCodes.USAGE,
+              "VALIDATION_FAILED",
+              "Invalid input: " + detail(e) + ".",
+              AgentHints.INVALID_INPUT);
       case NOTE_EXISTS ->
           new Failure(
               ExitCodes.CONFLICT,
@@ -479,13 +504,13 @@ final class ErrorReporter implements IExecutionExceptionHandler, IParameterExcep
               ExitCodes.UNAVAILABLE,
               "DEPENDENCY_UNAVAILABLE",
               "The engine did not answer in time: " + e.getMessage(),
-              null);
+              "Try again. If it goes on, choose a smaller model with --model.");
       default ->
           new Failure(
               ExitCodes.FAILURE,
               "INTERNAL_ERROR",
               "The engine reported an error (" + code + "): " + e.getMessage(),
-              null);
+              "Run 'docgen doctor' to check the engine; its output is in the log file.");
     };
   }
 

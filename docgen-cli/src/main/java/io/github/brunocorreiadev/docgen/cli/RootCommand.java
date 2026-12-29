@@ -38,7 +38,11 @@ import picocli.CommandLine.Spec;
     name = "docgen",
     mixinStandardHelpOptions = true,
     versionProvider = VersionProvider.class,
-    description = "Local-first software engineering assistant.",
+    description = {
+      "Local-first software engineering assistant.",
+      "New here? Run 'docgen init --guided', then 'docgen project add <path>'. 'docgen workspace'"
+          + " shows what waits for you, and 'docgen doctor' what is wrong."
+    },
     synopsisSubcommandLabel = "COMMAND",
     scope = ScopeType.INHERIT,
     subcommands = {
