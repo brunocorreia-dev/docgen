@@ -17,7 +17,7 @@ para a API sem mudar o mapeamento.
 | `docgen --version`, `docgen --help` | Versão e ajuda | Não | Não |
 | `docgen init [--guided]` | Prepara a pasta de dados, o banco criptografado e a chave dele; depois verifica a engine e o Ollama. Com `--guided`, examina tudo e pergunta o que falta (seção 15). Pode rodar de novo | Sim | Sim, para verificar |
 | `docgen status` | Estado do banco, do cofre de chaves, da engine, do provedor de modelos e da memória | Sim | Sim, para verificar |
-| `docgen doctor [--verbose]` | Examina a instalação, os dados, a engine, o Ollama e a máquina, e diz o que fazer (seção 15). Funciona antes do `init` e quando o Core não abre | Se já houver dados | Sim, para verificar |
+| `docgen doctor [--verbose] [--export=<arquivo>]` | Examina a instalação, os dados, a engine, o Ollama e a máquina, e diz o que fazer (seção 15). Funciona antes do `init` e quando o Core não abre | Se já houver dados | Sim, para verificar |
 | `docgen project add [<caminho>] [--name=<nome>]` | Registra um repositório local como projeto (padrão: a pasta atual) | Sim | Não |
 | `docgen project list` | Lista os projetos registrados | Sim | Não |
 | `docgen project inspect [<projeto>]` | Mostra o que o DocGen pode ler no projeto, o que fica de fora e por quê. Lê só nomes e tamanhos de arquivo | Sim | Não |
@@ -125,9 +125,9 @@ Valem para todos os comandos:
   `INVALID_STATE`, `APPROVAL_OUTDATED`, `RESUME_CONFLICT`, `REPOSITORY_UNAVAILABLE`,
   `MODEL_NOT_CHOSEN`, `WRITE_NOT_ALLOWED`,
   `NOTE_EXISTS`, `NOTE_CONFLICT`, `NOTE_READ_ONLY`, `VAULT_NOT_CONNECTED`, `VAULT_UNAVAILABLE`,
-  `DEPENDENCY_UNAVAILABLE`, `INTERNAL_ERROR`). Cinco códigos são só da CLI: `INSTANCE_BUSY`,
-  `SERVER_RUNNING`, `PORT_IN_USE`, `APPROVAL_REQUIRED` e `CANCELLED`. Quando uma tarefa falha, `code` é
-  o motivo da falha da tarefa (seção 12).
+  `DEPENDENCY_UNAVAILABLE`, `INTERNAL_ERROR`). Outros são só da CLI: `INSTANCE_BUSY`,
+  `SERVER_RUNNING`, `PORT_IN_USE`, `APPROVAL_REQUIRED`, `CANCELLED`, `FILE_EXISTS` e
+  `FILE_NOT_WRITABLE`. Quando uma tarefa falha, `code` é o motivo da falha da tarefa (seção 12).
 - Texto vindo de nomes de arquivo ou do modelo passa por um filtro: caracteres de controle não chegam
   ao terminal (ameaça T-06 do [modelo de ameaças](../arquitetura/modelo-de-ameacas.md)).
 
@@ -810,3 +810,15 @@ Com `-o json`, o documento tem `generatedAt`, `overall`, `versions`, `machine`, 
 ```bash
 docgen doctor -o json | jq -r '.checks[] | select(.state == "ERROR") | .action'
 ```
+
+### 15.1. Relatório para pedir ajuda (`docgen doctor --export=<arquivo>`)
+
+Grava o mesmo exame num arquivo novo: Markdown se o nome terminar em `.md`, JSON se terminar em
+`.json`. O DocGen não troca um arquivo que já existe, não cria a pasta e não envia o arquivo a ninguém.
+
+O arquivo é escrito para poder sair da máquina. Ele leva versões, sistema, estado de cada item, códigos
+de erro, o que fazer, os modelos do Ollama e **quantos** projetos existem. Não leva caminhos, nomes de
+projetos, conteúdo de arquivos, prompts, respostas de modelos, memórias, chaves nem variáveis de
+ambiente. Cada item tem um texto para a tela e outro para o arquivo; por garantia, um texto que ainda
+cite uma pasta da máquina é trocado por um aviso, e o nome da sua conta, por `<user>`. Leia o arquivo
+antes de enviar.

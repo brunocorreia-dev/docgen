@@ -103,7 +103,9 @@ public final class InitCommand implements Callable<Integer> {
 
   private int guide(Path root, boolean created, KeyProtection protection) {
     EnvironmentReport environment =
-        new EnvironmentDoctor(context, SystemCheck::startEngine, Surroundings.current()).examine();
+        new EnvironmentDoctor(context, SystemCheck::startEngine, Surroundings.current())
+            .examine()
+            .report();
     GuidedSetup setup = new GuidedSetup(context, environment);
     Output output = context.output();
     if (output.json()) {

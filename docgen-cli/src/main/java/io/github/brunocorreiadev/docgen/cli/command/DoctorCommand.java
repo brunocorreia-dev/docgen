@@ -6,6 +6,7 @@ import io.github.brunocorreiadev.docgen.cli.doctor.Check;
 import io.github.brunocorreiadev.docgen.cli.doctor.EnvironmentDoctor;
 import io.github.brunocorreiadev.docgen.cli.doctor.EnvironmentReport;
 import io.github.brunocorreiadev.docgen.cli.doctor.Surroundings;
+import java.nio.file.Path;
 import java.util.concurrent.Callable;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
@@ -33,6 +34,22 @@ public final class DoctorCommand implements Callable<Integer> {
       description = "Show the versions, the installed models and every action, not only the next.")
   private boolean verbose;
 
+  @Option(
+      names = "--export",
+      paramLabel = "<file>",
+      description = {
+        "Also write the report to a new file, to send to whoever helps you: Markdown (.md) or JSON"
+            + " (.json).",
+        "It leaves out paths, names of projects and anything they contain."
+      })
+  private Path export;
+
+  /** What the exported file says about itself. */
+  static final String LEFT_OUT =
+      "This file was written without paths, names of projects, contents, prompts, answers of"
+          + " models, memories, keys or variables of the environment. Read it before you send it to"
+          + " someone; DocGen sends it nowhere.";
+
   private final CliContext context;
 
   DoctorCommand(CliContext context) {
@@ -41,12 +58,19 @@ public final class DoctorCommand implements Callable<Integer> {
 
   @Override
   public Integer call() {
-    EnvironmentReport report =
+    ExportFile file = export == null ? null : ExportFile.of(context, export);
+    EnvironmentDoctor.Examination found =
         new EnvironmentDoctor(context, SystemCheck::startEngine, Surroundings.current()).examine();
+    EnvironmentReport report = found.report();
     if (context.output().json()) {
       context.output().json(report);
     } else {
       new EnvironmentText(context.output()).print(report, verbose);
+    }
+    if (file != null) {
+      Path written = file.write(found.shareable(), () -> EnvironmentMarkdown.of(found.shareable()));
+      context.output().notice("Written to " + written + ", without paths or names of projects.");
+      context.output().notice("Read it before you send it to someone; DocGen sends it nowhere.");
     }
     return exitCode(report);
   }

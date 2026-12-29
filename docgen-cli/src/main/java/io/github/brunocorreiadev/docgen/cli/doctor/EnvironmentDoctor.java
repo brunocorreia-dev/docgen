@@ -57,7 +57,7 @@ import org.slf4j.LoggerFactory;
  * started to ask it about Ollama and stops with the command, as in {@code docgen status}; and as
  * with any command, opening the database of an earlier version brings it up to date, after a copy.
  *
- * <p>One instance makes one report.
+ * <p>One instance makes one examination.
  */
 public final class EnvironmentDoctor {
 
@@ -69,6 +69,10 @@ public final class EnvironmentDoctor {
 
   private static final int MODELS_LISTED = 5;
 
+  private static final String LOG =
+      "Look for the reason at the end of logs/docgen.log, in the data directory, and run 'docgen"
+          + " doctor' again.";
+
   private static final Logger log = LoggerFactory.getLogger(EnvironmentDoctor.class);
 
   private final CliContext context;
@@ -77,7 +81,17 @@ public final class EnvironmentDoctor {
   private final Programs programs;
   private final Optional<Installation> installation;
 
+  /**
+   * What the examination found, twice.
+   *
+   * @param report for the screen of the user, with the paths of this machine
+   * @param shareable the same, without names of files, folders, projects or people, for a file that
+   *     may be sent to someone
+   */
+  public record Examination(EnvironmentReport report, EnvironmentReport shareable) {}
+
   private final List<Check> checks = new ArrayList<>();
+  private final List<Check> shareableChecks = new ArrayList<>();
   private final List<Capability> capabilities = new ArrayList<>();
   private String engineVersion;
   private List<Model> models;
@@ -101,7 +115,7 @@ public final class EnvironmentDoctor {
     this.installation = Installation.find(surroundings.properties(), surroundings.system());
   }
 
-  public EnvironmentReport examine() {
+  public Examination examine() {
     Path data = context.dataDirectory();
     Optional<HardwareInfo> hardware = hardware(data);
     application();
@@ -121,7 +135,8 @@ public final class EnvironmentDoctor {
               "The data directory cannot be used.");
     }
     machine(hardware);
-    return report(hardware);
+    EnvironmentReport report = report(hardware);
+    return new Examination(report, shareable(report));
   }
 
   // The application
@@ -162,7 +177,9 @@ public final class EnvironmentDoctor {
           Group.APPLICATION,
           "Installation",
           State.WARNING,
-          "The files in " + root + " could not be checked: " + e.getMessage() + ".",
+          local(
+              "The files in " + root + " could not be checked: " + e.getMessage() + ".",
+              "Its files could not be checked (" + e.getClass().getSimpleName() + ")."),
           "Check that you can read the installation folder, or install DocGen again.");
       return;
     }
@@ -172,7 +189,9 @@ public final class EnvironmentDoctor {
           Group.APPLICATION,
           "Installation",
           State.UNKNOWN,
-          root + " has no list of its files to compare with.",
+          local(
+              root + " has no list of its files to compare with.",
+              "The package has no list of its files to compare with."),
           null);
       return;
     }
@@ -183,24 +202,25 @@ public final class EnvironmentDoctor {
           Group.APPLICATION,
           "Installation",
           State.OK,
-          root + " (" + integrity.files() + " files checked)",
+          local(
+              root + " (" + integrity.files() + " files checked)",
+              "As it was packaged (" + integrity.files() + " files checked)."),
           null);
       return;
     }
     List<String> damaged = new ArrayList<>(integrity.missing());
     damaged.addAll(integrity.changed());
+    String count =
+        integrity.missing().size()
+            + " missing and "
+            + integrity.changed().size()
+            + " changed files";
     add(
         "installation",
         Group.APPLICATION,
         "Installation",
         State.ERROR,
-        integrity.missing().size()
-            + " missing and "
-            + integrity.changed().size()
-            + " changed files in "
-            + root
-            + ": "
-            + listed(damaged, 3),
+        local(count + " in " + root + ": " + listed(damaged, 3), count + ": " + listed(damaged, 3)),
         "Install DocGen again; your data stays. If a file goes missing again, look at the"
             + " quarantine of your antivirus.");
   }
@@ -218,7 +238,9 @@ public final class EnvironmentDoctor {
           Group.APPLICATION,
           "Command",
           State.OK,
-          "'docgen' is not on the PATH, which is optional; this one runs as " + full + ".",
+          local(
+              "'docgen' is not on the PATH, which is optional; this one runs as " + full + ".",
+              "'docgen' is not on the PATH, which is optional."),
           null);
       return;
     }
@@ -229,11 +251,19 @@ public final class EnvironmentDoctor {
           Group.APPLICATION,
           "Command",
           State.WARNING,
-          "'docgen' opens the desktop application: " + program.getParent() + " is on the PATH.",
+          local(
+              "'docgen' opens the desktop application: " + program.getParent() + " is on the PATH.",
+              "'docgen' opens the desktop application: its folder is on the PATH."),
           "Put its 'bin' folder on the PATH instead; there, 'docgen' is the command line.");
       return;
     }
-    add("command", Group.APPLICATION, "Command", State.OK, "'docgen' runs " + program + ".", null);
+    add(
+        "command",
+        Group.APPLICATION,
+        "Command",
+        State.OK,
+        local("'docgen' runs " + program + ".", "'docgen' runs a program on the PATH."),
+        null);
   }
 
   /** Windows ignores case, so there {@code docgen} finds {@code DocGen.exe} in its folder. */
@@ -273,14 +303,12 @@ public final class EnvironmentDoctor {
     if (!Files.exists(data, LinkOption.NOFOLLOW_LINKS)) {
       Path above = existing(data);
       return Files.isDirectory(above) && Files.isWritable(above)
-          ? folder(State.WARNING, data + " does not exist: DocGen was not set up here yet.", setUp)
-          : folder(State.ERROR, data + " does not exist and cannot be created.", choose);
+          ? folder(State.WARNING, data, " does not exist: DocGen was not set up here yet.", setUp)
+          : folder(State.ERROR, data, " does not exist and cannot be created.", choose);
     }
     if (Files.isSymbolicLink(data) || !Files.isDirectory(data, LinkOption.NOFOLLOW_LINKS)) {
       return folder(
-          State.ERROR,
-          data + " is not a folder of its own.",
-          "Choose another one with --data-dir.");
+          State.ERROR, data, " is not a folder of its own.", "Choose another one with --data-dir.");
     }
     try {
       // Permissions alone do not tell on every system; a file does.
@@ -288,17 +316,26 @@ public final class EnvironmentDoctor {
     } catch (IOException e) {
       return folder(
           State.ERROR,
-          "DocGen cannot write in " + data + " (" + e.getClass().getSimpleName() + ").",
+          data,
+          " does not let DocGen write in it (" + e.getClass().getSimpleName() + ").",
           choose);
     }
     // Opening the Core there would set it up, and that is what 'docgen init' is for.
     return DataDirectory.isSetUp(data)
-        ? folder(State.OK, data.toString(), null)
-        : folder(State.WARNING, data + " has no DocGen data yet.", setUp);
+        ? folder(State.OK, data, "", null)
+        : folder(State.WARNING, data, " has no DocGen data yet.", setUp);
   }
 
-  private State folder(State state, String detail, String action) {
-    add("dataDirectory", Group.APPLICATION, "Data directory", state, detail, action);
+  private State folder(State state, Path data, String finding, String action) {
+    add(
+        "dataDirectory",
+        Group.APPLICATION,
+        "Data directory",
+        state,
+        local(
+            data + finding,
+            finding.isEmpty() ? "It exists and DocGen can write in it." : "It" + finding),
+        action);
     return state;
   }
 
@@ -344,29 +381,28 @@ public final class EnvironmentDoctor {
       if (e.exitCode() == ExitCodes.CONFLICT) {
         inUse(e);
       } else {
-        doesNotStart(e.getMessage(), e.hint());
+        doesNotStart(local(e.getMessage(), "DocGen could not start (" + e.code() + ")."), e.hint());
       }
       return;
     } catch (DatabaseKeyException e) {
       doesNotStart(
-          "The database could not be opened: " + e.getMessage(),
+          local(
+              "The database could not be opened: " + e.getMessage(),
+              "The database could not be opened with its key."),
           "Leave the folder as it is; DocGen deleted nothing. A data directory only opens in the"
               + " account and on the computer where it was made.");
       return;
     } catch (RuntimeException e) {
       log.error("The Core did not start", e);
-      doesNotStart(
-          "DocGen could not start (" + e.getClass().getSimpleName() + ").",
-          "Look for the reason at the end of the log file: "
-              + data.resolve("logs").resolve("docgen.log"));
+      doesNotStart(open("DocGen could not start (" + e.getClass().getSimpleName() + ")."), LOG);
       return;
     }
     double seconds = (System.nanoTime() - start) / 1e9;
     opened(gateway, open ? "Started." : String.format(Locale.ROOT, "Started in %.1f s.", seconds));
   }
 
-  private void doesNotStart(String detail, String action) {
-    addCore(State.ERROR, detail, action);
+  private void doesNotStart(Detail detail, String action) {
+    add("core", Group.CORE, "Core", State.ERROR, detail, action);
     nothingBehindTheCore("Not checked: DocGen did not start.");
     capabilities(
         Availability.UNAVAILABLE,
@@ -375,9 +411,9 @@ public final class EnvironmentDoctor {
         "DocGen does not start.");
   }
 
-  private void notOpened(String detail, Availability capabilities, String reason) {
-    addCore(State.UNKNOWN, detail, null);
-    nothingBehindTheCore(detail);
+  private void notOpened(String notChecked, Availability capabilities, String reason) {
+    addCore(notChecked);
+    nothingBehindTheCore(notChecked);
     capabilities(capabilities, reason, capabilities, reason);
   }
 
@@ -391,8 +427,16 @@ public final class EnvironmentDoctor {
   private void inUse(CliException refusal) {
     String notChecked = "Not checked: another DocGen process is using the data directory.";
     boolean server = "SERVER_RUNNING".equals(refusal.code());
-    addCore(State.UNKNOWN, notChecked, null);
-    add("instance", Group.CORE, "Instance", State.WARNING, refusal.getMessage(), refusal.hint());
+    addCore(notChecked);
+    add(
+        "instance",
+        Group.CORE,
+        "Instance",
+        State.WARNING,
+        local(
+            refusal.getMessage(),
+            "Another DocGen process is using the data directory (" + refusal.code() + ")."),
+        refusal.hint());
     add(
         "server",
         Group.CORE,
@@ -416,14 +460,14 @@ public final class EnvironmentDoctor {
     modelsNotChecked(why);
   }
 
-  private void addCore(State state, String detail, String action) {
-    add("core", Group.CORE, "Core", state, detail, action);
+  private void addCore(String notChecked) {
+    add("core", Group.CORE, "Core", State.UNKNOWN, notChecked, null);
   }
 
   private void opened(Gateway gateway, String started) {
     Optional<String> server = gateway.server();
     if (server.isPresent()) {
-      addCore(State.OK, "Runs in the local server.", null);
+      add("core", Group.CORE, "Core", State.OK, "Runs in the local server.", null);
       add(
           "instance",
           Group.CORE,
@@ -439,7 +483,7 @@ public final class EnvironmentDoctor {
           "Running at " + server.get() + ", contract " + ApiVersion.CONTRACT + ".",
           null);
     } else {
-      addCore(State.OK, started, null);
+      add("core", Group.CORE, "Core", State.OK, started, null);
       add(
           "instance",
           Group.CORE,
@@ -474,13 +518,7 @@ public final class EnvironmentDoctor {
 
   private boolean database(StatusView.Component component, boolean here) {
     if (!isUp(component)) {
-      add(
-          "database",
-          Group.CORE,
-          "Database",
-          State.ERROR,
-          component.detail(),
-          "Look for the reason at the end of the log file, then run 'docgen doctor' again.");
+      add("database", Group.CORE, "Database", State.ERROR, component.detail(), LOG);
       return false;
     }
     if (!here) {
@@ -564,7 +602,9 @@ public final class EnvironmentDoctor {
         Group.AI,
         "Python engine",
         State.WARNING,
-        missing ? "Not found." : "It did not start: " + engine.detail(),
+        missing
+            ? open("Not found.")
+            : local("It did not start: " + engine.detail(), "It did not start."),
         installation.isPresent()
             ? "Install DocGen again: the engine is part of the package. If it goes missing again,"
                 + " look at the quarantine of your antivirus."
@@ -669,13 +709,14 @@ public final class EnvironmentDoctor {
 
   private void ollamaDown(String detail) {
     boolean installed = programs.ollama().isPresent();
+    String found =
+        installed ? "Installed, but it does not answer" : "Not found, and it does not answer";
     add(
         "ollama",
         Group.AI,
         "Ollama",
         State.WARNING,
-        (installed ? "Installed, but it does not answer" : "Not found, and it does not answer")
-            + (detail == null ? "." : " (" + detail + ")."),
+        detail == null ? open(found + ".") : local(found + " (" + detail + ").", found + "."),
         installed
             ? "Start Ollama and run 'docgen doctor' again."
             : "Install Ollama from https://ollama.com and start it; everything that needs no AI"
@@ -832,6 +873,44 @@ public final class EnvironmentDoctor {
         nextAction());
   }
 
+  /** The report as it may leave this machine; {@link Shareable} looks at every text once more. */
+  private EnvironmentReport shareable(EnvironmentReport report) {
+    Shareable shareable =
+        new Shareable(
+            List.of(context.userHome(), context.dataDirectory(), context.workingDirectory()),
+            surroundings.properties().apply("user.name"));
+    List<Check> reviewed =
+        shareableChecks.stream()
+            .map(check ->
+                new Check(
+                    check.id(),
+                    check.group(),
+                    check.label(),
+                    check.state(),
+                    shareable.of(check.detail()),
+                    shareable.of(check.action())))
+            .toList();
+    return new EnvironmentReport(
+        report.generatedAt(),
+        report.overall(),
+        report.versions(),
+        report.machine(),
+        reviewed,
+        report.capabilities(),
+        report.models() == null
+            ? null
+            : report.models().stream()
+                .map(model ->
+                    new Model(
+                        shareable.of(model.name()),
+                        model.sizeBytes(),
+                        model.parameterSize(),
+                        model.quantization()))
+                .toList(),
+        report.projects(),
+        shareable.of(report.nextAction()));
+  }
+
   private Machine machineView(Optional<HardwareInfo> found) {
     HardwareInfo hardware = found.orElse(null);
     boolean known = hardware != null;
@@ -879,7 +958,29 @@ public final class EnvironmentDoctor {
 
   private void add(
       String id, Group group, String label, State state, String detail, String action) {
-    checks.add(new Check(id, group, label, state, detail, action));
+    add(id, group, label, state, open(detail), action);
+  }
+
+  private void add(
+      String id, Group group, String label, State state, Detail detail, String action) {
+    checks.add(new Check(id, group, label, state, detail.here(), action));
+    shareableChecks.add(new Check(id, group, label, state, detail.shareable(), action));
+  }
+
+  /**
+   * @param here what the user reads on this machine
+   * @param shareable the same finding without names of files, folders or people
+   */
+  private record Detail(String here, String shareable) {}
+
+  /** A finding that says nothing private. */
+  private static Detail open(String detail) {
+    return new Detail(detail, detail);
+  }
+
+  /** A finding that names something of this machine, and what to say about it elsewhere. */
+  private static Detail local(String here, String shareable) {
+    return new Detail(here, shareable);
   }
 
   private static StatusView.Component component(StatusView status, String name) {

@@ -86,6 +86,14 @@ public final class Output {
     return json;
   }
 
+  /**
+   * The value as one JSON document, for a file in UTF-8. Same escaping as {@link #json(Object)}: a
+   * file ends up in a terminal too.
+   */
+  public static String document(Object value) {
+    return JSON.writeValueAsString(value);
+  }
+
   /** Writes the value as one JSON document on standard output. */
   public void json(Object value) {
     out.println(mapper.writeValueAsString(value));

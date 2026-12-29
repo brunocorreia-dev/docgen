@@ -46,7 +46,8 @@ class EnvironmentDoctorTest {
               throw new AssertionError("Without data there is no engine to start");
             },
             surroundings)
-        .examine();
+        .examine()
+        .report();
   }
 
   private static Surroundings surroundings(
