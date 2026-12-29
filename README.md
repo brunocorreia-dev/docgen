@@ -29,18 +29,19 @@ documents or conversations to external services.
 | Tasks | `docgen task` | Keeps every request with its history. An interrupted task can be resumed. |
 | Memory | `docgen memory` | Keeps preferences, decisions and project context in the local database or in an Obsidian vault. Agents can only propose notes. |
 | Local server | `docgen serve` | Serves the REST API and real-time events on `127.0.0.1`. |
+| Day to day | `docgen workspace`, `docgen doctor` | Shows what waits for you, checks the installation and the machine, and says what to do. |
+| Backup | `docgen backup` | Copies the local database and restores it into a new folder. |
 
 ```bash
 docgen project add .
-docgen plan "Add a health endpoint that returns the version" --model qwen3:8b
+docgen plan "Add a health endpoint that returns the version" --model <model>
 docgen plan approve <task> --version 1
 docgen project allow-writes
 docgen execute <task>
 ```
 
 Planning, execution, review and analysis need [Ollama](https://ollama.com) running, with the model already downloaded.
-To install DocGen or run it from the source code, see the
-[command-line guide](docs/cli/README.md#7-instalação-o-comando-docgen-no-path).
+To install DocGen and start, see the [first steps](docs/usuario/primeiros-passos.md) (in Portuguese).
 
 There are two graphical interfaces:
 
@@ -74,7 +75,8 @@ Project documentation is written in Brazilian Portuguese (pt-BR):
 
 - [Documentation index](docs/README.md)
 - [Command-line guide](docs/cli/README.md)
-- [Installation, first steps and uninstall](docs/usuario/instalacao.md)
+- [First steps](docs/usuario/primeiros-passos.md) and [troubleshooting](docs/usuario/solucao-de-problemas.md)
+- [Installation, update and uninstall](docs/usuario/instalacao.md)
 - [Changelog](CHANGELOG.md)
 - [Vision and scope](docs/produto/visao-e-escopo.md)
 - [Architecture](docs/architecture/target-architecture.md)

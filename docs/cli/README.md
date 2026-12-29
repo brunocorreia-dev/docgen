@@ -4,7 +4,7 @@
 |---|---|
 | Documento | Guia da CLI `docgen` |
 | Status | Fase B7.3: os comandos desta página funcionam; os demais ainda não existem |
-| Relacionados | [ADR 0011](../adr/0011-plataforma-cli-first-com-gui-web.md), [Decisões D-28 a D-49](../architecture/architecture-decisions.md), [Roadmap do backend](../implementation/backend-roadmap.md), [Contrato da API](../api/openapi.yaml) |
+| Relacionados | [ADR 0011](../adr/0011-plataforma-cli-first-com-gui-web.md), [Decisões D-28 a D-50](../architecture/architecture-decisions.md), [Roadmap do backend](../implementation/backend-roadmap.md), [Contrato da API](../api/openapi.yaml) |
 
 A CLI usa os mesmos serviços do Core que a API local e a interface gráfica. Os nomes de campo do JSON
 seguem o contrato em `docs/api/openapi.yaml`. Um script que hoje lê a saída da CLI poderá passar
@@ -466,9 +466,10 @@ Press Ctrl+C to stop it, or run 'docgen serve --stop' in another terminal.
 
 ### 9.1. Os outros comandos com o servidor ligado (modo cliente)
 
-Com um `docgen serve` rodando na mesma pasta de dados, os comandos `project`, `architecture`, `task`,
-`plan`, `execute`, `operation`, `agent`, `memory` e `status` mandam o trabalho para ele pela API, em vez de abrir o banco (D-30, ADR
-0013). Não há opção para isso: a escolha é automática, a cada comando.
+Com um `docgen serve` rodando na mesma pasta de dados, os comandos `project`, `architecture`, `analyze`,
+`task`, `plan`, `execute`, `operation`, `review`, `debug`, `agent`, `memory`, `workspace` e `status` mandam o
+trabalho para ele pela API, em vez de abrir o banco (D-30, ADR 0013). Não há opção para isso: a escolha é
+automática, a cada comando.
 
 - **Mesma saída.** Texto, JSON, mensagens de erro e códigos de saída são os mesmos nos dois modos.
   Um teste roda os mesmos comandos contra o servidor e no próprio processo e compara as saídas

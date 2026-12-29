@@ -9,9 +9,17 @@
 
 | Documento | Conteúdo |
 |---|---|
-| [Instalação](usuario/instalacao.md) | Instaladores, conferência do download, Ollama, primeiros passos, pasta de dados e desinstalação. |
-| [Changelog](../CHANGELOG.md) | Novidades e limitações conhecidas de cada versão. |
-| [Rodar hoje](usuario/rodar-hoje.md) | Os dois caminhos para usar o DocGen agora e o que acontece com os seus dados (banco cifrado). |
+| [Primeiros passos](usuario/primeiros-passos.md) | **Comece por aqui.** Do download ao primeiro projeto, com os comandos de cada sistema. |
+| [Instalação](usuario/instalacao.md) | Instaladores, conferência do download, pasta de dados, atualização e desinstalação. |
+| [IA com o Ollama](usuario/configuracao-ollama.md) | O que precisa de um modelo, como escolher um e a primeira análise. |
+| [Fluxo de trabalho](usuario/fluxo-de-trabalho.md) | O dia a dia: pedir um plano, aprovar, executar, revisar e retomar. |
+| [Memória e Obsidian](usuario/memoria-e-obsidian.md) | Escrever e achar notas, o que os agentes propõem e como ligar um vault. |
+| [Permissões e segurança](usuario/permissoes-e-seguranca.md) | O que o DocGen pode fazer, o que depende de você e como começar sem risco. |
+| [Backup e recuperação](usuario/backup-e-recuperacao.md) | Cópias de segurança, tarefas interrompidas e um banco que não abre. |
+| [Solução de problemas](usuario/solucao-de-problemas.md) | O diagnóstico com `docgen doctor` e o que fazer com cada mensagem. |
+| [Limitações conhecidas](usuario/limitacoes-conhecidas.md) | O que ainda não funciona, ou funciona com ressalvas. |
+| [Changelog](../CHANGELOG.md) | O que muda em cada versão. |
+| [Rodar a partir do código](usuario/rodar-hoje.md) | Para quem quer rodar o código, e o que acontece com os dados na primeira execução. |
 | [Linha de comando](cli/README.md) | Comandos `docgen` disponíveis, saída JSON, códigos de saída, cancelamento, instalação no `PATH` e tempo de partida. |
 
 ## Produto
