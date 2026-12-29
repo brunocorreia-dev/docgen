@@ -341,11 +341,11 @@ export const ptBR: Record<TranslationKey, string> = {
     'As contagens refletem os registros retornados no snapshot atual do workspace.',
   'overview.addProject': 'Cadastrar Projeto',
   'overview.newTask': 'Nova Tarefa',
-  'overview.viewApprovals': 'Aprovações',
-  'overview.exploreArch': 'Arquitetura',
+  'overview.viewApprovals': 'Revisar Aprovações',
+  'overview.exploreArch': 'Explorar Arquitetura',
   'overview.searchCode': 'Pesquisar Código',
-  'overview.openMemory': 'Memória',
-  'overview.runDiagnostics': 'Diagnóstico',
+  'overview.openMemory': 'Abrir Memória',
+  'overview.runDiagnostics': 'Executar Diagnóstico',
 
   // Projetos (Pacote 07)
   'projects.sortLabel': 'Ordenar por',

@@ -158,10 +158,17 @@ export function RegisterProjectDialog({
                   {fieldErrors.repositoryPath}
                 </p>
               ) : (
-                <p id="project-path-hint" className="mt-1 text-[11px] text-[var(--dg-text-muted)]">
-                  Provide the absolute local directory path. Canonical containment and sensitivity
-                  rules are verified by the Backend.
-                </p>
+                <div id="project-path-hint" className="mt-1 space-y-1 text-[11px] text-[var(--dg-text-muted)]">
+                  <p>
+                    Provide the absolute local directory path. Browsers cannot browse arbitrary
+                    host directories natively; canonical containment and sensitivity rules are
+                    verified by the Backend.
+                  </p>
+                  <p className="font-mono">
+                    Windows: C:\Users\name\projects\repo · Linux: /home/name/projects/repo · macOS:
+                    /Users/name/projects/repo
+                  </p>
+                </div>
               )}
             </div>
 

@@ -17,6 +17,11 @@ const TasksPage = lazy(() =>
 const TaskDetailPage = lazy(() =>
   import('@/features/tasks/TaskDetailPage').then((m) => ({ default: m.TaskDetailPage })),
 );
+const ApprovalsCenterPage = lazy(() =>
+  import('@/features/approvals/ApprovalsCenterPage').then((m) => ({
+    default: m.ApprovalsCenterPage,
+  })),
+);
 const ExecutionsPage = lazy(() =>
   import('@/features/executions/ExecutionsPage').then((m) => ({ default: m.ExecutionsPage })),
 );
@@ -67,6 +72,7 @@ export function AppRoutes() {
           <Route path="/tasks" element={<TasksPage />} />
           <Route path="/tasks/:taskId" element={<TaskDetailPage />} />
           <Route path="/tasks/:taskId/reviews/:reviewNumber" element={<ReviewDetailPage />} />
+          <Route path="/approvals" element={<ApprovalsCenterPage />} />
           <Route path="/executions" element={<ExecutionsPage />} />
           <Route path="/executions/:executionId" element={<ExecutionDetailPage />} />
           <Route path="/agents" element={<AgentsPage />} />

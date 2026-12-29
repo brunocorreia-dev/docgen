@@ -334,11 +334,11 @@ export const enUS = {
   'overview.scopePageNote': 'Counts reflect items returned in the current workspace overview snapshot.',
   'overview.addProject': 'Register Project',
   'overview.newTask': 'New Task',
-  'overview.viewApprovals': 'Approvals',
-  'overview.exploreArch': 'Architecture',
+  'overview.viewApprovals': 'Review Approvals',
+  'overview.exploreArch': 'Explore Architecture',
   'overview.searchCode': 'Search Code',
-  'overview.openMemory': 'Memory',
-  'overview.runDiagnostics': 'Diagnostics',
+  'overview.openMemory': 'Open Memory',
+  'overview.runDiagnostics': 'Run Diagnostics',
 
   // Projects (Pacote 07)
   'projects.sortLabel': 'Sort by',

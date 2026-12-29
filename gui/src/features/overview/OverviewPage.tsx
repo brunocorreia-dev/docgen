@@ -1,9 +1,15 @@
 import {
   Activity,
+  Boxes,
+  CheckSquare,
   Cpu,
   Database,
   FolderGit2,
+  FolderPlus,
   RefreshCw,
+  ShieldAlert,
+  Sparkles,
+  Stethoscope,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useWorkspace } from '@/app/providers/AppProviders';
@@ -16,11 +22,13 @@ import {
 import { PageHeader } from '@/components/shared/PageHeader';
 import { StatusDot, type StatusDotTone } from '@/components/shared/StatusDot';
 import { TaskStateBadge } from '@/components/shared/TaskStateBadge';
+import { Alert } from '@/components/ui/Alert';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Panel } from '@/components/ui/Panel';
 import { useOverview } from '@/hooks/useOverview';
 import { formatDurationMs, formatShortTimestamp } from '@/lib/format';
+import { useUiPreferences } from '@/preferences/useUiPreferences';
 import { isApiError } from '@/services/api/errors';
 import type { AgentRuntimeState } from '@/types/domain';
 
@@ -38,14 +46,22 @@ function agentTone(state: AgentRuntimeState): StatusDotTone {
 }
 
 export function OverviewPage() {
-  const { activeProjectId, setActiveProjectId, baseUrl, dataMode } = useWorkspace();
+  const {
+    activeProjectId,
+    setActiveProjectId,
+    baseUrl,
+    dataMode,
+    sseState,
+    reconnectSse,
+  } = useWorkspace();
+  const { locale, preferences, recordRecentProject, setOnboardingOpen, t } = useUiPreferences();
   const overviewQuery = useOverview();
 
   if (overviewQuery.isPending) {
     return (
       <div>
         <PageHeader
-          title="Overview"
+          title={t('overview.title')}
           description="Operational snapshot of projects, tasks, executions, agents, memory, and local AI runtime."
         />
         <LoadingState label="Loading workspace overview…" />
@@ -57,7 +73,7 @@ export function OverviewPage() {
     return (
       <div>
         <PageHeader
-          title="Overview"
+          title={t('overview.title')}
           description="Operational snapshot of projects, tasks, executions, agents, memory, and local AI runtime."
         />
         {isApiError(overviewQuery.error) &&
@@ -96,14 +112,23 @@ export function OverviewPage() {
       )
     : snapshot.recentActivity;
 
-  const waitingApprovalCount = filteredTasks.filter(
+  const waitingApprovalTasks = filteredTasks.filter(
     (task) => task.status === 'WAITING_APPROVAL',
-  ).length;
+  );
+  const waitingApprovalCount = waitingApprovalTasks.length;
+
+  const recentProjects = preferences.recentProjectIds
+    .map((id) => snapshot.projects.find((project) => project.id === id))
+    .filter((p): p is NonNullable<typeof p> => Boolean(p))
+    .slice(0, 3);
+
+  const sseDisconnected =
+    dataMode === 'live' && (sseState === 'disconnected' || sseState === 'unavailable');
 
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Overview"
+        title={t('overview.title')}
         description={
           activeProject
             ? `Scoped to project ${activeProject.name} (${activeProject.repositoryPath})`
@@ -126,11 +151,173 @@ export function OverviewPage() {
                 aria-hidden="true"
                 className={`h-3.5 w-3.5 ${overviewQuery.isFetching ? 'animate-spin' : ''}`}
               />
-              Refresh
+              {t('common.refresh')}
             </Button>
           </>
         }
       />
+
+      {/* First-Run Onboarding Prompt when workspace has zero projects */}
+      {snapshot.projects.length === 0 && (
+        <Alert
+          tone="info"
+          title={t('onboarding.bannerTitle')}
+          action={
+            <Button size="sm" variant="primary" onClick={() => setOnboardingOpen(true)}>
+              <Sparkles aria-hidden="true" className="h-3.5 w-3.5" />
+              {t('onboarding.bannerAction')}
+            </Button>
+          }
+        >
+          {t('onboarding.bannerDesc')}
+        </Alert>
+      )}
+
+      {/* Honest degradation banners for SSE disconnect or offline Ollama */}
+      {sseDisconnected && (
+        <Alert
+          tone="warning"
+          title={t('shell.sseDisconnected')}
+          action={
+            <Button size="sm" variant="secondary" onClick={reconnectSse}>
+              {t('common.reconnect')}
+            </Button>
+          }
+        >
+          {t('executions.staleWarning')}
+        </Alert>
+      )}
+
+      {snapshot.health.provider.status !== 'AVAILABLE' && (
+        <Alert
+          tone="warning"
+          title={`AI Provider (${snapshot.health.provider.provider}): ${snapshot.health.provider.status}`}
+          action={
+            <Link
+              to="/diagnostics"
+              className="inline-flex h-7 items-center gap-1 rounded-[var(--dg-radius-md)] border border-[var(--dg-border-default)] bg-[var(--dg-bg-elevated)] px-2.5 text-[12px] font-medium text-[var(--dg-text-primary)] hover:bg-[var(--dg-bg-subtle)]"
+            >
+              <Stethoscope aria-hidden="true" className="h-3.5 w-3.5" />
+              {t('overview.runDiagnostics')}
+            </Link>
+          }
+        >
+          {t('onboarding.step5.unavailable')}
+        </Alert>
+      )}
+
+      {/* Quick Operational Actions Strip */}
+      <div
+        aria-label={t('overview.quickActions')}
+        className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--dg-radius-lg)] border border-[var(--dg-border-subtle)] bg-[var(--dg-bg-surface)] px-3.5 py-2.5"
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            to="/projects"
+            className="inline-flex h-7 items-center gap-1.5 rounded-[var(--dg-radius-md)] bg-[var(--dg-accent)] px-2.5 text-[12px] font-medium text-white hover:bg-[var(--dg-accent-hover)]"
+          >
+            <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />
+            {t('overview.addProject')}
+          </Link>
+          <Link
+            to="/tasks"
+            className="inline-flex h-7 items-center gap-1.5 rounded-[var(--dg-radius-md)] border border-[var(--dg-border-default)] bg-[var(--dg-bg-elevated)] px-2.5 text-[12px] font-medium text-[var(--dg-text-primary)] hover:bg-[var(--dg-bg-subtle)]"
+          >
+            <CheckSquare aria-hidden="true" className="h-3.5 w-3.5" />
+            {t('overview.newTask')}
+          </Link>
+          <Link
+            to="/approvals"
+            className="inline-flex h-7 items-center gap-1.5 rounded-[var(--dg-radius-md)] border border-[var(--dg-border-default)] bg-[var(--dg-bg-elevated)] px-2.5 text-[12px] font-medium text-[var(--dg-text-primary)] hover:bg-[var(--dg-bg-subtle)]"
+          >
+            <ShieldAlert aria-hidden="true" className="h-3.5 w-3.5 text-[var(--dg-warning)]" />
+            {t('overview.viewApprovals')}
+            {waitingApprovalCount > 0 && (
+              <Badge tone="warning" mono>
+                {waitingApprovalCount}
+              </Badge>
+            )}
+          </Link>
+          <Link
+            to="/architecture"
+            className="inline-flex h-7 items-center gap-1.5 rounded-[var(--dg-radius-md)] border border-[var(--dg-border-default)] bg-[var(--dg-bg-elevated)] px-2.5 text-[12px] font-medium text-[var(--dg-text-primary)] hover:bg-[var(--dg-bg-subtle)]"
+          >
+            <Boxes aria-hidden="true" className="h-3.5 w-3.5" />
+            {t('overview.exploreArch')}
+          </Link>
+          <Link
+            to="/memory"
+            className="inline-flex h-7 items-center gap-1.5 rounded-[var(--dg-radius-md)] border border-[var(--dg-border-default)] bg-[var(--dg-bg-elevated)] px-2.5 text-[12px] font-medium text-[var(--dg-text-primary)] hover:bg-[var(--dg-bg-subtle)]"
+          >
+            <Database aria-hidden="true" className="h-3.5 w-3.5" />
+            {t('overview.openMemory')}
+          </Link>
+          <Link
+            to="/diagnostics"
+            className="inline-flex h-7 items-center gap-1.5 rounded-[var(--dg-radius-md)] border border-[var(--dg-border-default)] bg-[var(--dg-bg-elevated)] px-2.5 text-[12px] font-medium text-[var(--dg-text-primary)] hover:bg-[var(--dg-bg-subtle)]"
+          >
+            <Stethoscope aria-hidden="true" className="h-3.5 w-3.5" />
+            {t('overview.runDiagnostics')}
+          </Link>
+        </div>
+        <span className="text-[11px] text-[var(--dg-text-muted)]">
+          {t('overview.scopePageNote')}
+        </span>
+      </div>
+
+      {/* Continue Working strip when there are pending approvals or recent projects */}
+      {(waitingApprovalTasks.length > 0 || recentProjects.length > 0) && (
+        <Panel title={t('overview.continueWorking')}>
+          <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2 lg:grid-cols-3">
+            {waitingApprovalTasks.slice(0, 2).map((task) => (
+              <Link
+                key={task.id}
+                to={`/tasks/${task.id}`}
+                className="flex flex-col justify-between gap-2 rounded-[var(--dg-radius-md)] border border-[var(--dg-warning-border)] bg-[var(--dg-warning-bg)]/50 p-3 transition-colors hover:border-[var(--dg-warning)]"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <TaskStateBadge status={task.status} />
+                  <span className="font-mono text-[10px] text-[var(--dg-text-muted)]">
+                    {formatShortTimestamp(task.updatedAt, locale)}
+                  </span>
+                </div>
+                <p className="truncate text-[12px] font-semibold text-[var(--dg-text-primary)]">
+                  {task.title}
+                </p>
+                <span className="text-[11px] font-medium text-[var(--dg-accent)]">
+                  {t('approvals.reviewAndDecide')} →
+                </span>
+              </Link>
+            ))}
+            {recentProjects.map((project) => (
+              <Link
+                key={project.id}
+                to={`/projects/${project.id}`}
+                onClick={() => {
+                  setActiveProjectId(project.id);
+                  recordRecentProject(project.id);
+                }}
+                className="flex flex-col justify-between gap-2 rounded-[var(--dg-radius-md)] border border-[var(--dg-border-subtle)] bg-[var(--dg-bg-canvas)] p-3 transition-colors hover:border-[var(--dg-accent)]"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate text-[12px] font-semibold text-[var(--dg-text-primary)]">
+                    {project.name}
+                  </span>
+                  <Badge
+                    tone={project.repositoryStatus === 'AVAILABLE' ? 'success' : 'danger'}
+                    mono
+                  >
+                    {project.repositoryStatus}
+                  </Badge>
+                </div>
+                <p className="truncate font-mono text-[11px] text-[var(--dg-text-muted)]">
+                  {project.detectedStack.slice(0, 3).join(' · ') || project.analysisStatus}
+                </p>
+              </Link>
+            ))}
+          </div>
+        </Panel>
+      )}
 
       {/* Row 1: Operational Environment Status (Current Project, AI Provider, Memory) */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
@@ -176,7 +363,7 @@ export function OverviewPage() {
                 registered project(s). Select a project in the sidebar or list below to scope this view.
               </p>
               {waitingApprovalCount > 0 && (
-                <Link to="/tasks?status=WAITING_APPROVAL" className="inline-block">
+                <Link to="/approvals" className="inline-block">
                   <Badge tone="warning" mono>
                     {waitingApprovalCount} task(s) WAITING_APPROVAL
                   </Badge>
