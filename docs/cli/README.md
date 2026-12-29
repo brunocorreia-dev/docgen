@@ -58,6 +58,10 @@ para a API sem mudar o mapeamento.
 | `docgen memory edit <nota> [--title=<título>] [--body=<texto> \| --body-file=<arquivo>] [--base-hash=<hash>]` | Muda o título ou o texto de uma nota que o DocGen escreveu, sem passar por cima de outra mudança | Sim | Não |
 | `docgen memory approve <nota>` | Aprova uma nota, ou uma mudança de nota, proposta por um agente | Sim | Não |
 | `docgen memory reject <nota>` | Recusa uma proposta, que é apagada. Pede confirmação | Sim | Não |
+| `docgen backup create [--to=<pasta>]` | Copia tudo o que o DocGen guarda, abre a cópia e a lê inteira antes de dizer que está pronta (seção 16) | Sim | Não |
+| `docgen backup list [--from=<pasta>]` | Lista as cópias, a mais nova primeiro, sem abrir nenhuma | Não | Não |
+| `docgen backup verify [<cópia>]` | Confere se uma cópia está como foi escrita, abre com a chave daqui e é lida inteira (padrão: a mais nova) | Não | Não |
+| `docgen backup restore <cópia> --into=<pasta nova>` | Traz a cópia de volta numa pasta de dados nova, sem tocar na que está em uso | Não | Não |
 | `docgen serve [--port=<porta>]` | Roda o servidor local: a API REST em `127.0.0.1`, para a interface gráfica. Fica rodando até `Ctrl+C` (seção 9) | Sim | Não |
 
 `<projeto>` aceita o id, o começo do id, o nome ou a pasta do projeto. Sem ele, vale o projeto da
@@ -126,8 +130,10 @@ Valem para todos os comandos:
   `MODEL_NOT_CHOSEN`, `WRITE_NOT_ALLOWED`,
   `NOTE_EXISTS`, `NOTE_CONFLICT`, `NOTE_READ_ONLY`, `VAULT_NOT_CONNECTED`, `VAULT_UNAVAILABLE`,
   `DEPENDENCY_UNAVAILABLE`, `INTERNAL_ERROR`). Outros são só da CLI: `INSTANCE_BUSY`,
-  `SERVER_RUNNING`, `PORT_IN_USE`, `APPROVAL_REQUIRED`, `CANCELLED`, `FILE_EXISTS` e
-  `FILE_NOT_WRITABLE`. Quando uma tarefa falha, `code` é o motivo da falha da tarefa (seção 12).
+  `SERVER_RUNNING`, `PORT_IN_USE`, `APPROVAL_REQUIRED`, `CANCELLED`, `FILE_EXISTS`,
+  `FILE_NOT_WRITABLE`, `FILE_NOT_READABLE`, `DISK_FULL`, `BACKUP_INVALID`, `BACKUP_DAMAGED`,
+  `BACKUP_KEY_MISSING` e `BACKUP_KEY_MISMATCH`. Quando uma tarefa falha, `code` é o motivo da falha da
+  tarefa (seção 12).
 - Texto vindo de nomes de arquivo ou do modelo passa por um filtro: caracteres de controle não chegam
   ao terminal (ameaça T-06 do [modelo de ameaças](../arquitetura/modelo-de-ameacas.md)).
 
@@ -311,8 +317,8 @@ Detalhes que valem para scripts:
 - Só um processo abre o banco por vez. Se o aplicativo desktop ou outro comando `docgen` estiver
   usando a mesma pasta de dados, o comando sai com 4 (`INSTANCE_BUSY`). Se quem está usando é um
   `docgen serve`, os outros comandos enviam o trabalho para ele (seção 9.1). Os que precisam abrir o
-  banco no próprio processo (`init` e outro `serve`) saem com 4 (`SERVER_RUNNING`), e a mensagem diz o
-  endereço e o PID do servidor.
+  banco no próprio processo (`init`, `backup create` e outro `serve`) saem com 4 (`SERVER_RUNNING`), e
+  a mensagem diz o endereço e o PID do servidor.
 - A pasta de dados é a mesma do aplicativo desktop (veja a
   [seção 6 da instalação](../usuario/instalacao.md)). `--data-dir` ou `DOCGEN_DATA_DIR` escolhem outra.
 - O log fica em `<pasta de dados>/logs/docgen.log`. Segredos são mascarados antes de chegar ao log (ameaça T-09).
@@ -822,3 +828,49 @@ projetos, conteúdo de arquivos, prompts, respostas de modelos, memórias, chave
 ambiente. Cada item tem um texto para a tela e outro para o arquivo; por garantia, um texto que ainda
 cite uma pasta da máquina é trocado por um aviso, e o nome da sua conta, por `<user>`. Leia o arquivo
 antes de enviar.
+
+## 16. Cópia de segurança (`docgen backup`)
+
+Tudo o que o DocGen guarda está num banco só, cifrado: projetos, tarefas e o histórico delas, planos,
+aprovações, execuções, relatórios, documentos, configurações, auditoria e memórias.
+
+**`docgen backup create`** copia esse banco. O DocGen não copia os arquivos de um banco aberto, porque
+a cópia poderia ficar com meia alteração: quem escreve a cópia é o próprio H2. Depois o DocGen abre a
+cópia com a chave, lê todas as linhas e só então dá ao arquivo o nome final, como
+`backup-docgen-20261229-141607692-v14.zip`. O arquivo fica em `backups/`, na pasta de dados, ou na
+pasta de `--to`.
+
+O `.zip` tem o banco, **ainda cifrado**, e `docgen-backup.json`, com data, versões, contagens, tamanho e
+SHA-256. A chave não vai na cópia. O DocGen nunca apaga uma cópia que você pediu. Ele também copia o
+banco antes de atualizá-lo e guarda as cinco últimas dessas cópias; o `list` mostra os dois tipos.
+
+| Situação | A cópia resolve? |
+|---|---|
+| O banco estragou ou foi apagado, na mesma conta do mesmo computador, e a pasta `keys` está lá | Sim, com `docgen backup restore` |
+| Voltar ao que o DocGen guardava num dia anterior | Sim, numa pasta nova. Os repositórios não voltam: para isso há o Git |
+| Levar os dados para outro computador ou outra conta | **Não.** A chave só abre na conta em que nasceu (ADR 0009) |
+| A pasta `keys` ou o item do cofre do sistema se perdeu | **Não.** Ninguém abre a cópia, nem o DocGen |
+| Ter os dados num formato aberto | **Não.** Para ler as notas fora do DocGen há `docgen memory connect --export-notes`; o resto sai com `-o json`, comando por comando |
+
+No Linux e no macOS, se a chave estava num arquivo e passou para o cofre do sistema, as cópias
+anteriores não abrem mais: peça outra.
+
+**`docgen backup verify [<cópia>]`** confere se o arquivo é o que foi escrito, se abre com a chave desta
+pasta de dados e se todas as linhas são lidas. Não muda nada. `<cópia>` é um nome do `list` ou o caminho
+de um arquivo.
+
+**`docgen backup restore <cópia> --into=<pasta nova>`** cria uma pasta de dados com o banco da cópia e a
+mesma chave. Funciona também quando o banco em uso não abre mais. Ele não escreve por cima de nada e
+não muda a pasta em uso, nem passa a usar a nova sozinho:
+
+1. Veja o que voltou: `docgen --data-dir "<pasta nova>" project list`.
+2. Para continuar com ela, feche o aplicativo e o `docgen serve`, renomeie a pasta de dados atual e dê o
+   nome dela à nova. Guarde a antiga até ter certeza. As outras cópias também abrem com a pasta nova.
+
+As permissões de escrita e os comandos declarados voltam como eram no dia da cópia. O `restore` avisa
+quando há projeto em que o DocGen pode escrever: confira antes de rodar uma tarefa.
+
+Com `-o json`, `create` devolve a cópia (`file`, `kind`, `createdAt`, `bytes`, `schemaVersion`,
+`application`, `projects`, `tasks`, `notes`) e `list`, uma lista delas; o que uma cópia de antes de uma
+atualização não diz vem como `null`. `verify` e `restore` devolvem o que leram (`file`, `schemaVersion`,
+`newer`, `projects`, `writableProjects`, `tasks`, `notes`, `rows`, `restoredTo`).

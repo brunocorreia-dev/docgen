@@ -54,13 +54,25 @@ public final class DatabaseSettings {
         "spring.datasource.password", password(key));
   }
 
+  /**
+   * JDBC URL of a copy of the database in {@code folder}, to look at and not to change. Rows are
+   * read one at a time: a copy may be larger than the memory.
+   */
+  static String copyUrl(Path folder) {
+    return baseUrl(folder)
+        + ";CIPHER=AES;IFEXISTS=TRUE;ACCESS_MODE_DATA=r;LAZY_QUERY_EXECUTION=1;TRACE_LEVEL_FILE=0";
+  }
+
   private static String baseUrl(DataDirectory dataDirectory) {
-    Path base = dataDirectory.databaseDirectory().resolve(DATABASE_NAME).toAbsolutePath();
+    return baseUrl(dataDirectory.databaseDirectory());
+  }
+
+  private static String baseUrl(Path folder) {
+    Path base = folder.resolve(DATABASE_NAME).toAbsolutePath();
     String location = base.toString().replace('\\', '/');
     // ';' separates settings in an H2 URL: a path containing it would inject settings.
     if (location.contains(";")) {
-      throw new IllegalStateException(
-          "The data directory path must not contain ';': " + dataDirectory);
+      throw new IllegalStateException("The path of the database must not contain ';': " + folder);
     }
     return "jdbc:h2:file:" + location;
   }
