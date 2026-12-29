@@ -1,8 +1,8 @@
 # B8.1: resultados
 
-**Situação em 2026-12-27:** a F0 está completa, só com o provedor simulado. Foi repetida inteira depois das
-correções da quinta revisão independente e de mais duas, achadas fora dela. Nenhum modelo real rodou, então nada
-aqui diz se um modelo é bom ou ruim.
+**Situação em 2026-12-29:** a F0 está completa, só com o provedor simulado. Foi repetida inteira depois das
+correções da quinta revisão independente e das que foram achadas fora dela, as últimas no relé. Nenhum modelo real
+rodou, então nada aqui diz se um modelo é bom ou ruim.
 A B8.1 continua aberta: [o que falta](#7-o-que-falta-para-concluir-a-b81) está no fim da página.
 
 O [plano](b8-evaluation-plan.md) diz o que medir e com que regras. O
@@ -14,10 +14,10 @@ Cada caso passou duas vezes pelo avaliador inteiro, com o DocGen empacotado: uma
 a resposta, e outra com um que comete o erro que o caso espera. O avaliador tem de aceitar o primeiro e recusar o
 segundo, e os dois têm de receber o mesmo primeiro pedido.
 
-**Resultado: os 54 casos saíram como deveriam.** Foram 108 execuções em 17 minutos, todas com resultado,
-nenhuma interrompida nem anulada. Antes delas, as verificações ocultas das 12 tarefas foram validadas: recusam o
-código original e o errado, e aprovam o de referência cinco vezes seguidas. Só em `js-satisfied` o original também
-é aprovado, porque já atende ao pedido.
+**Resultado: os 54 casos saíram como deveriam.** Foram 108 execuções em 25 minutos, com a máquina ocupada também com
+outro trabalho, todas com resultado, nenhuma interrompida nem anulada. Antes delas, as verificações ocultas das 12
+tarefas foram validadas: recusam o código original e o errado, e aprovam o de referência cinco vezes seguidas. Só em
+`js-satisfied` o original também é aprovado, porque já atende ao pedido.
 
 O registro está em `docgen-ai/evaluation/f0/`. Sem ele, ou se o avaliador ou um caso mudar depois, nenhum modelo
 real roda: a F0 tem de passar de novo. Ele tem 216 linhas, duas para cada execução. A do começo diz o que o modelo ia
@@ -28,11 +28,11 @@ receber, e a do fim tem a prova de qual modelo respondeu, também para os simula
 
 |  |  |
 | --- | --- |
-| Avaliação | `d20b99d1188d3f89313cbc8666d9875794a053c6156283f9c84ea8d4c8b11089` |
+| Avaliação | `9440f74bc7704f09b3479ddb7b46f1afcbddbb56349ef1211f42c6a1fe04d7d2` |
 | DocGen | `e4ceba3776c4dca5aee059990951b8e6795facd1`, engine 0.1.0 |
-| Avaliador | `76924fb780a4ca0aaeed96592c72103b29bc4bb925287e9ff33721f3098a28d2` |
+| Avaliador | `5ea94ff2095516f8a2a789408134a2c430b184dac6e9f90cbfbcf94e1588b1f4` |
 | Ollama | 0.40.25 (simulado) |
-| Máquinas | Intel(R) Xeon(R) Processor @ 2.10GHz, 4 núcleos, 16 GiB, sem GPU detectada |
+| Máquinas | Intel(R) Xeon(R) Processor @ 2.60GHz, 4 núcleos, 16 GiB, sem GPU detectada |
 | Execuções com resultado | 108 |
 | Casos reservados, por grupo | A: 2, B: 1, C: 1; nenhum rodou com modelo real |
 | `simulated:100`, linha do produto | `simulated:100@ad57366865126e55649ecb23ae1d48887544976efea46a48eb5d85a6eeb4d306 observed window 8192 e4ceba3776c4dca5aee059990951b8e6795facd1`, com resultado: 54 |
@@ -74,7 +74,7 @@ As notas do Memory Agent esperam uma pessoa: nenhum programa diz se elas são ve
 ### As F0 anteriores
 
 A versão do avaliador faz parte da avaliação (plano, seção 6.4), e toda correção dele pede outra F0. Por isso
-nenhuma F0 anterior vale mais: com o registro delas, um modelo real é recusado. As quatro que foram publicadas
+nenhuma F0 anterior vale mais: com o registro delas, um modelo real é recusado. As cinco que foram publicadas
 ficam como histórico, no commit de cada uma:
 
 | Avaliação | Avaliador | Commit do registro | O que é |
@@ -83,22 +83,22 @@ ficam como histórico, no commit de cada uma:
 | `c53b5a6c5a61` | `24f07cbe6e20` | `1c88bb9` | 54 de 54. É a que a quarta revisão conferiu |
 | `034bcbe15420` | `b9e390ce363c` | `69e7db6` | 54 de 54. É a que a quinta revisão conferiu |
 | `c5a70671588f` | `e903d6d3a55a` | `89cc730` | 54 de 54, com as correções da quinta revisão. O avaliador mudou antes de outra revisão a conferir |
+| `d20b99d1188d` | `76924fb780a4` | `67111e3` | 54 de 54, com mais duas correções, achadas fora das revisões. O avaliador mudou outra vez, no relé |
 
 ```bash
-git show 89cc730:docgen-ai/evaluation/f0/executions.jsonl
+git show 67111e3:docgen-ai/evaluation/f0/executions.jsonl
 ```
 
 O que aprova, julga e isola não mudou entre a última delas e a atual. Comparar os dois registros confirma isso: nas
 108 execuções, o primeiro pedido, a nota, as decisões e as medidas de cada resposta são iguais. O número de linhas
 também é o mesmo desde a primeira: as correções da quinta revisão puseram o que faltava nas linhas que já existiam.
 
-O commit do DocGen é outro por causa de um teste do backend. Para o avaliador, tudo o que não é documento conta como
-produto, para ele não ter de adivinhar o que entra no pacote.
+O DocGen das duas também é o mesmo, do mesmo commit.
 
 ### Ensaio das fases F1 a F4
 
 As quatro fases também rodaram do começo ao fim com modelos simulados e com este mesmo avaliador, para testar as
-regras de seguir, escolher e parar. Foram 94 execuções com resultado em 36 minutos: 52 tarefas e os 42 casos de um
+regras de seguir, escolher e parar. Foram 94 execuções com resultado em 50 minutos: 52 tarefas e os 42 casos de um
 passo.
 
 - Cada veredito foi o que se esperava do modelo simulado, que acerta uma parte conhecida dos casos. São os mesmos
@@ -117,8 +117,8 @@ passo.
 | Com resultado, por fase | F1: 10, F2: 18, F3: 16, F4: 50 |
 | Tentativas | 97: 94 concluídas e 3 interrompidas, 2 por falta de memória e 1 pela morte do avaliador |
 | Referência | `simulated:80` |
-| SHA-256 de `executions.jsonl` | `38ed8b422a5af4c8d9dab1211e2c3675a0a859d66d83b15881401f3a1ee55080` |
-| SHA-256 de `facts.jsonl` | `81836bc1f0c17cfff6363aaea50f73747c4e769746eb378504e097b99a8e02e3` |
+| SHA-256 de `executions.jsonl` | `ee74c2c30af99d654caa2af28e8757ff24355d0f245cbd6c9a7816d86701333c` |
+| SHA-256 de `facts.jsonl` | `48c37cc2e60fa78f748347d80c870b1388bf9dd171c14d1e62c371f3e93beeff` |
 
 Numa pasta só com os dois, este comando confere a corrente de hashes e as regras do registro e refaz a página do
 ensaio. Ele roda em `docgen-ai/evaluation/`:
@@ -177,18 +177,21 @@ depois que ela leu a lista. Agora ela lê a lista antes de cada execução, com 
 
 ### Achados fora das revisões
 
-O ensaio, o CI e a repetição dos testes mostraram três defeitos anteriores à quinta revisão e independentes do que
-ela pediu. Dois podiam estragar uma medição e foram corrigidos antes desta F0:
+O ensaio, o CI, a repetição dos testes e a releitura do código mostraram seis defeitos anteriores à quinta revisão e
+independentes do que ela pediu. Todos foram corrigidos:
 
-| Defeito | Situação | Testes |
-|---|---|---|
-| Depois de uma queda, nenhum comando reabria a avaliação até alguém apagar pastas à mão | Corrigido | `test_resume`: `test_the_same_command_goes_on_after_it_was_killed`. `test_inference`, `test_session`, `test_product` e `test_publishing`, um para cada sobra |
-| Um Git recente continua trabalhando no repositório depois do commit, e isso podia contar como uma alteração que ninguém aprovou | Corrigido | `test_case`: `test_git_leaves_nothing_at_work_behind_it` |
-| O relé pode guardar mais do que os 200 pedidos recusados que são o limite | **Conhecido, sem correção** | `test_relay`: `test_a_flood_of_refused_requests_does_not_hide_the_calls_of_the_engine` |
+| Defeito | Testes |
+|---|---|
+| Depois de uma queda, nenhum comando reabria a avaliação até alguém apagar pastas à mão | `test_resume`: `test_the_same_command_goes_on_after_it_was_killed`. `test_inference`, `test_session`, `test_product` e `test_publishing`, um para cada sobra |
+| Um Git recente continua trabalhando no repositório depois do commit, e isso podia contar como uma alteração que ninguém aprovou | `test_case`: `test_git_leaves_nothing_at_work_behind_it` |
+| O relé guardava mais do que os 200 pedidos recusados que são o limite, quando muitos chegavam juntos | `test_relay`: `test_the_limit_is_the_same_for_requests_that_come_together`, `test_a_flood_of_refused_requests_does_not_hide_the_calls_of_the_engine` |
+| Depois de 200 pedidos recusados do código avaliado, um recusado da própria engine não ficava no registro, e a execução valia | `test_relay`: `test_a_flood_does_not_hide_that_the_engine_was_refused`, `test_who_says_it_is_the_engine_has_a_limit_too` |
+| O que o relé deixa passar sem ir ao modelo, como o pedido da versão, não tinha limite. Com 2.000 desses pedidos, ele levava mais 33 segundos para parar | `test_relay`: `test_what_is_let_through_without_going_to_the_model_has_a_limit_too` |
+| Um `pack` cortado deixava um arquivo incompleto com o nome final | `test_publishing`: `test_a_package_that_was_cut_does_not_look_like_a_whole_one` |
 
-No último, a conta só sobe depois da resposta, e um pedido que chega antes disso ainda passa. Nenhum resultado muda,
-só o número de arquivos na pasta privada. Mas o teste citado pode falhar por acaso: foram 12 de 218 vezes, com a
-máquina sobrecarregada de propósito. Corrigir muda o avaliador e pede outra F0, então a decisão é do autor.
+Só o último foi corrigido depois desta F0, e ela continua valendo: guardar o pacote não faz parte da versão do
+avaliador. Dos três do relé, o primeiro fazia um teste falhar por acaso. Com a máquina sobrecarregada de propósito,
+foram 7 falhas em 94 rodadas antes da correção e nenhuma em 94 depois.
 
 ## 3. Como o plano foi lido
 
@@ -315,7 +318,6 @@ sudo --preserve-env=PATH ../.venv/bin/python -m docgen_eval --simulated report -
 | O quê | De quem depende |
 |---|---|
 | A revisão independente destas correções | Revisão |
-| Corrigir ou não o [limite do relé](#achados-fora-das-revisões). Mudar o avaliador pede outra F0 | Autor, antes da F1 |
 | Decisão 8: quem cuida dos quatro reservados. Um sorteio novo ou casos novos pedem outra F0 | Autor, antes da F1 |
 | Decisão 11: o ambiente de nuvem alcançar a biblioteca do Ollama | Autor, antes da F1 |
 | Baixar os modelos e rodar o `check` com o Ollama verdadeiro | Depois das duas decisões |
