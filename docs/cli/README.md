@@ -20,6 +20,7 @@ para a API sem mudar o mapeamento.
 | `docgen doctor [--verbose] [--export=<arquivo>]` | Examina a instalação, os dados, a engine, o Ollama e a máquina, e diz o que fazer (seção 15). Funciona antes do `init` e quando o Core não abre | Se já houver dados | Sim, para verificar |
 | `docgen project add [<caminho>] [--name=<nome>]` | Registra um repositório local como projeto (padrão: a pasta atual) | Sim | Não |
 | `docgen project list` | Lista os projetos registrados | Sim | Não |
+| `docgen project recent [--limit=<n>]` | Lista os projetos pela última mudança de uma tarefa, de uma nota ou do próprio projeto, e diz qual foi (padrão: 10) | Sim | Não |
 | `docgen project inspect [<projeto>]` | Mostra o que o DocGen pode ler no projeto, o que fica de fora e por quê. Lê só nomes e tamanhos de arquivo | Sim | Não |
 | `docgen project search <palavras>... [--project=<projeto>] [--limit=<n>] [--max-tokens=<n>]` | Acha as partes dos arquivos que respondem à busca, a melhor primeiro, dentro de um limite de tokens (seção 11) | Sim | Não |
 | `docgen project allow-writes [<projeto>]`, `docgen project deny-writes [<projeto>]` | Deixa o DocGen escrever no repositório do projeto, o que `docgen execute` exige, ou volta a só ler (seção 13) | Sim | Não |
@@ -207,6 +208,11 @@ regra: 0 quando o DocGen funciona, mesmo sem uma parte, e 5 quando não funciona
 
 Esses três seguem os schemas `Project`, `ProjectPage`, `SystemStatus` e `ProjectInspection` do
 contrato.
+
+`project recent` devolve uma lista, a mudança mais nova primeiro. Cada item tem `project` (schema
+`Project`) e `latestChange`: `kind` (`TASK`, `NOTE`, `PROJECT_CHANGED` ou `PROJECT_REGISTERED`), `at`,
+`id` e `title`, os dois últimos `null` quando a mudança foi do próprio projeto. O DocGen não registra
+quando um projeto é aberto, então nenhuma dessas datas é de uso.
 
 `analyze` devolve o relatório: `narrative` (resumo, arquitetura, componentes, observações), `facts`
 (linguagens, manifestos, tecnologias), `analyzedFiles` e `context`. `context.included` traz `path`,

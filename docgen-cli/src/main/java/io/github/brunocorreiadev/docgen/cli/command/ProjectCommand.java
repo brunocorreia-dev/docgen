@@ -33,6 +33,7 @@ import picocli.CommandLine.Spec;
     subcommands = {
       ProjectCommand.Add.class,
       ProjectCommand.ListProjects.class,
+      ProjectRecentCommand.class,
       ProjectCommand.Inspect.class,
       ProjectCommand.Search.class,
       ProjectCommand.AllowWrites.class,
