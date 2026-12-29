@@ -255,7 +255,9 @@ Este documento continua a numeração do [registro de decisões](../arquitetura/
 - **No Windows (2026-12-29):** o pacote traz `bin\docgen.exe`, uma cópia do lançador `docgen-cli` numa
   pasta só dela, e é essa pasta que vai para o `PATH`. Um `docgen.cmd` que chamasse o `docgen-cli.exe`
   não serve: o `cmd` lê de novo `&`, `%` e aspas do pedido em texto livre, e o Ctrl+C passa a perguntar
-  se o lote deve terminar.
+  se o lote deve terminar. O próprio lançador do `jpackage` também muda o que foi digitado: ele inicia
+  a si mesmo uma segunda vez sem proteger aspas e barras, e converte o texto para a página de código do
+  sistema. A CLI lê no primeiro processo, que espera pelo segundo, o que foi digitado (`TypedArguments`).
 
 ### D-44
 **Tempo de partida da CLI**

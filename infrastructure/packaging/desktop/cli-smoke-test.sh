@@ -120,14 +120,17 @@ fi
 run "docgen --help (on the PATH)" env PATH="$commands:$PATH" docgen --help
 [[ "$status" -eq 0 ]] || fail "exit status $status"
 grep -q "Usage: docgen" "$work/out" || fail "no usage"
-# What a shell or a wrapper script would read again; the message repeats what arrived. Only ASCII,
-# because the message comes in the encoding of the system. The database opens here for the first
-# time.
-typed='R&D "50%" %PATH% ^ <a|b>'
-run "docgen project summary (special characters)" \
-  env PATH="$commands:$PATH" docgen project summary "$typed"
+# What a shell, a wrapper script or the launcher itself would read again: two characters of
+# Japanese, which most code pages do not have, quotes, and a backslash at the end. The message
+# repeats what arrived, in JSON, which writes as an escape what the output cannot carry. The
+# database opens here for the first time.
+japanese=$'\xe6\x97\xa5\xe6\x9c\xac'
+run "docgen project summary (special characters)" env PATH="$commands:$PATH" \
+  docgen project summary "$japanese "'R&D "50%" %PATH% ^ <a|b> C:\a b\' -o json
 [[ "$status" -eq 3 ]] || fail "exit status $status, expected 3"
-grep -qF "$typed" "$work/err" || fail "the argument changed on the way"
+arrived=' R&D \"50%\" %PATH% ^ <a|b> C:\\a b\\'
+grep -qF -e "$japanese$arrived" -e "\\u65e5\\u672c$arrived" "$work/err" ||
+  fail "the argument changed on the way"
 
 # A small Node project with a secret in .env, which the file guardian must keep back.
 repository="$work/sample"

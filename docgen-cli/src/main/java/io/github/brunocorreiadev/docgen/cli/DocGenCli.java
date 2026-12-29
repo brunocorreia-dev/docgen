@@ -34,7 +34,7 @@ public final class DocGenCli {
     // Spring's own hook is off in CLI mode, so this one decides the order: cancel, report, close.
     Runtime.getRuntime()
         .addShutdownHook(new Thread(() -> context.interrupt(INTERRUPT_GRACE), "docgen-interrupt"));
-    int exitCode = Cli.run(context, args);
+    int exitCode = Cli.run(context, TypedArguments.of(args));
     System.exit(exitCode);
   }
 

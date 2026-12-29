@@ -61,6 +61,9 @@ o Java e a engine tem o seu próprio registro em
 
 - No Windows, o que acontecia no mesmo milissegundo podia aparecer fora de ordem, como as linhas da
   execução e da atividade dos agentes. Agora cada registro tem um instante só dele.
+- No Windows, a linha de comando instalada recebe exatamente o que você digitou. Antes, aspas dentro de
+  um pedido sumiam, uma barra no fim de um caminho com espaços juntava dois argumentos, e caracteres
+  fora da página de código do sistema viravam `?`.
 
 ### Segurança
 
