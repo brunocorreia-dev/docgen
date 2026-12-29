@@ -1,0 +1,13 @@
+[project]
+name = "horta-cli"
+version = "1.2.0"
+description = "O programa de linha de comando da horta"
+requires-python = ">=3.11"
+dependencies = ["horta-core", "horta-report"]
+
+[project.scripts]
+horta = "horta_cli.command:run"
+
+[tool.uv.sources]
+horta-core = { workspace = true }
+horta-report = { workspace = true }

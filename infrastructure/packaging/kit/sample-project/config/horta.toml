@@ -1,0 +1,9 @@
+# Regras que cada horta ajusta. Os números são inventados.
+
+[chuva]
+# A partir de quantos milímetros a chuva do dia substitui a rega (RF-03).
+suficiente_mm = 5.0
+
+[calor]
+# Ainda sem uso: espera o RF-04.
+temperatura_alta_c = 32.0

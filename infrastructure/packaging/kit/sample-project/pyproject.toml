@@ -1,0 +1,8 @@
+[project]
+name = "horta"
+version = "1.2.0"
+description = "Rega de uma horta comunitária (projeto de demonstração do DocGen)"
+requires-python = ">=3.11"
+
+[tool.uv.workspace]
+members = ["packages/*"]
