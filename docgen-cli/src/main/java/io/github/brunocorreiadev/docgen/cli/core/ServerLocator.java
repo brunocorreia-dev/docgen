@@ -82,6 +82,14 @@ public final class ServerLocator {
   }
 
   /**
+   * The server of the discovery file, when its process is alive. That does not prove that the
+   * process is a server of DocGen: {@link #connect} does.
+   */
+  public static Optional<ServerDiscovery> alive(Path dataRoot) {
+    return read(dataRoot).filter(StartFailures::alive);
+  }
+
+  /**
    * The discovery file of {@code dataRoot}. A data directory that does not exist yet has none, and
    * looking must not create it. One that belongs to another user is refused by {@link
    * DataDirectory#ensureCreated}: its file could send the commands, and the paths they carry, to a

@@ -38,7 +38,7 @@ o Java e a engine tem o seu próprio registro em
   ([guia](docs/cli/README.md#11-arquitetura-e-busca-no-projeto)).
 - Servidor local `docgen serve`, só em `127.0.0.1`, com a API REST em `/api/v1`
   ([contrato](docs/api/openapi.yaml)) e eventos em tempo real. Com ele rodando, a CLI manda o
-  trabalho para ele, inclusive o `docgen analyze`.
+  trabalho para ele, inclusive o `docgen analyze`. `docgen serve --stop` o para de outro terminal.
 - Memória: `docgen memory` guarda preferências, convenções, decisões e contexto dos projetos no banco
   ou num vault do Obsidian, com busca por palavras. O DocGen só escreve na pasta `DocGen/` do vault,
   e o que um agente propuser espera aprovação ([guia](docs/cli/README.md#10-memória-docgen-memory)).

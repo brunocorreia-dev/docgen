@@ -5,6 +5,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.github.brunocorreiadev.docgen.api.server.ServerDiscovery;
 import io.github.brunocorreiadev.docgen.api.system.ApiVersion;
 import io.github.brunocorreiadev.docgen.backend.platform.DataDirectory;
+import io.github.brunocorreiadev.docgen.backend.tasks.TaskService;
+import io.github.brunocorreiadev.docgen.backend.tasks.TaskState;
+import io.github.brunocorreiadev.docgen.backend.tasks.TaskWorkflow;
+import io.github.brunocorreiadev.docgen.cli.CliRunner.Result;
+import io.github.brunocorreiadev.docgen.cli.core.CoreAccess;
 import io.github.brunocorreiadev.docgen.cli.core.InProcessCore;
 import java.io.IOException;
 import java.io.PrintWriter;
@@ -15,11 +20,15 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import tools.jackson.databind.JsonNode;
@@ -152,13 +161,125 @@ class ServeCommandTest {
     }
   }
 
+  /** As from another terminal: only the data directory is common to both. */
+  private Result stop(Path data, String... options) {
+    return new CliRunner(temp)
+        .env(CliContext.DATA_DIR_ENV, data.toString())
+        .run(
+            Stream.concat(Stream.of("serve", "--stop"), Arrays.stream(options))
+                .toArray(String[]::new));
+  }
+
+  @Test
+  void anotherTerminalStopsTheServerWithoutEndingItsProcess() throws Exception {
+    Path data = temp.resolve("data");
+    try (Serving serve = new Serving(data, "--port", "0")) {
+      ServerDiscovery discovery = serve.awaitReady(data);
+
+      Result stopped = stop(data);
+
+      assertThat(stopped.exitCode()).as(stopped.err()).isZero();
+      assertThat(stopped.out())
+          .contains("Stopped the server at " + discovery.baseUrl())
+          .doesNotContain(discovery.token());
+      // Its user asked for it: not an interruption, as Ctrl+C is.
+      assertThat(serve.exitCode.get(GRACE.toSeconds(), TimeUnit.SECONDS)).isZero();
+      assertThat(serve.err.toString()).contains("Server stopped.");
+    }
+
+    assertThat(DataDirectory.ensureCreated(data).runtimeDirectory()).isEmptyDirectory();
+    InProcessCore.open(data).close();
+    Result again = stop(data, "-o", "json");
+    assertThat(again.exitCode()).isZero();
+    assertThat(JSON.readTree(again.out()).get("stopped").asBoolean()).isFalse();
+  }
+
+  @Test
+  void aRequestLeftForAnotherRunStopsNothing() throws Exception {
+    Path data = temp.resolve("data");
+    try (Serving serve = new Serving(data, "--port", "0", "-o", "json")) {
+      ServerDiscovery discovery = serve.awaitReady(data);
+      Path request = DataDirectory.ensureCreated(data).runtimeDirectory().resolve("stop");
+      Files.writeString(request, discovery.pid() + " 2020-01-01T00:00:00Z");
+
+      Thread.sleep(2500);
+      assertThat(serve.exitCode).isNotDone();
+
+      Result stopped = stop(data, "-o", "json");
+      assertThat(stopped.exitCode()).as(stopped.err()).isZero();
+      assertThat(JSON.readTree(stopped.out()).get("pid").asLong()).isEqualTo(discovery.pid());
+      assertThat(serve.exitCode.get(GRACE.toSeconds(), TimeUnit.SECONDS)).isZero();
+    }
+  }
+
+  @Test
+  void aServerWithATaskAtWorkAsksBeforeItStops() throws Exception {
+    Path data = temp.resolve("data");
+    Path repository = Files.createDirectory(temp.resolve("shop"));
+    try (Serving serve = new Serving(data, "--port", "0", "-o", "json")) {
+      serve.awaitReady(data);
+      CoreAccess core = serve.context.core();
+      UUID project = AgentsByHand.project(core, repository);
+      UUID task = core.service(TaskService.class).create(project, "Say two").id();
+      core.service(TaskWorkflow.class).advance(task, TaskState.ANALYZING, "test");
+
+      Result refused = stop(data, "--non-interactive");
+      assertThat(refused.exitCode()).isEqualTo(ExitCodes.APPROVAL_REQUIRED);
+      assertThat(refused.err()).contains("1 task running there will stop");
+      assertThat(serve.exitCode).isNotDone();
+
+      assertThat(stop(data, "--yes").exitCode()).isZero();
+    }
+  }
+
+  /** The PID of a file that a killed server left may be the one of any other program by now. */
+  @Test
+  void aProcessThatDoesNotProveToBeTheServerIsLeftAlone() throws Exception {
+    Path data = temp.resolve("data");
+    Path file = ServerDiscovery.file(DataDirectory.ensureCreated(data));
+    int port;
+    try (ServerSocket free = new ServerSocket(0, 1, loopback())) {
+      port = free.getLocalPort();
+    }
+    Files.createDirectories(file.getParent());
+    Files.writeString(
+        file,
+        JSON.writeValueAsString(
+            new ServerDiscovery(
+                ServerDiscovery.FORMAT,
+                ProcessHandle.current().pid(),
+                "127.0.0.1",
+                port,
+                "t".repeat(43),
+                "0.1.0",
+                ApiVersion.CONTRACT,
+                "2026-01-01T00:00:00Z")));
+
+    Result result = stop(data);
+
+    assertThat(result.exitCode()).isEqualTo(ExitCodes.UNAVAILABLE);
+    assertThat(result.err()).contains("does not answer", "Nothing was stopped");
+    assertThat(file.resolveSibling("stop")).doesNotExist();
+  }
+
+  @Test
+  void withoutDataThereIsNoServerToStopAndNothingIsCreated() {
+    Path data = temp.resolve("data");
+
+    Result result = stop(data);
+
+    assertThat(result.exitCode()).isZero();
+    assertThat(result.out()).contains("No DocGen server is running");
+    assertThat(data).doesNotExist();
+  }
+
   @Test
   void aSecondServerOnTheSameDataIsRefusedWithTheAddressOfTheFirst() throws Exception {
     Path data = temp.resolve("data");
     try (Serving first = new Serving(data, "--port", "0")) {
       ServerDiscovery discovery = first.awaitReady(data);
 
-      CliRunner.Result second =
+      Result second =
           new CliRunner(temp)
               .env(CliContext.DATA_DIR_ENV, data.toString())
               .run("--output", "json", "serve");
@@ -174,7 +295,7 @@ class ServeCommandTest {
   void aPortTakenByAnotherProgramIsReportedAndReleasesTheLock() throws Exception {
     Path data = temp.resolve("data");
     try (ServerSocket taken = new ServerSocket(0, 1, loopback())) {
-      CliRunner.Result result =
+      Result result =
           new CliRunner(temp)
               .env(CliContext.DATA_DIR_ENV, data.toString())
               .run("--output", "json", "serve", "--port", Integer.toString(taken.getLocalPort()));
@@ -188,7 +309,7 @@ class ServeCommandTest {
   @Test
   void anInvalidPortIsAUsageErrorAndStartsNothing() {
     Path data = temp.resolve("data");
-    CliRunner.Result result =
+    Result result =
         new CliRunner(temp)
             .env(CliContext.DATA_DIR_ENV, data.toString())
             .run("--output", "json", "serve", "--port", "70000");

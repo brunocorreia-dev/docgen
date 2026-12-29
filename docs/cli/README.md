@@ -67,6 +67,7 @@ para a API sem mudar o mapeamento.
 | `docgen backup verify [<cópia>]` | Confere se uma cópia está como foi escrita, abre com a chave daqui e é lida inteira (padrão: a mais nova) | Não | Não |
 | `docgen backup restore <cópia> --into=<pasta nova>` | Traz a cópia de volta numa pasta de dados nova, sem tocar na que está em uso | Não | Não |
 | `docgen serve [--port=<porta>]` | Roda o servidor local: a API REST em `127.0.0.1`, para a interface gráfica. Fica rodando até `Ctrl+C` (seção 9) | Sim | Não |
+| `docgen serve --stop` | Pede, de outro terminal, que o servidor desta pasta de dados pare (seção 9.2) | Não | Não |
 
 `<projeto>` aceita o id, o começo do id, o nome ou a pasta do projeto. Sem ele, vale o projeto da
 pasta atual.
@@ -338,7 +339,8 @@ Detalhes que valem para scripts:
   reject`, `Ctrl+C` não perde o pedido (seção 12).
 - Numa pergunta, `Ctrl+C` encerra na hora e não conta como resposta: nada é aprovado nem recusado.
 - Em `docgen serve`, `Ctrl+C` é o jeito normal de parar: o aviso é "Stopping the server...", as
-  requisições em andamento terminam, os streams de eventos fecham e o comando sai com 130.
+  requisições em andamento terminam, os streams de eventos fecham e o comando sai com 130. De outro
+  terminal, `docgen serve --stop` pede o mesmo (seção 9.2).
 - Um comando iniciado em segundo plano (`&`) num shell não interativo ignora o `SIGINT`, como
   qualquer programa. Para cancelar, use `kill -TERM <pid>`, que segue o mesmo caminho e sai com
   143 (128 + 15, como `SIGTERM`). É assim que o teste de fumaça do pacote para o `docgen serve`.
@@ -424,7 +426,7 @@ Data:          /home/ana/.local/share/docgen
 Log:           /home/ana/.local/share/docgen/logs/docgen.log
 
 Other docgen commands on this data directory now send their work to this server.
-Press Ctrl+C to stop it.
+Press Ctrl+C to stop it, or run 'docgen serve --stop' in another terminal.
 ```
 
 - **Endereço:** só `127.0.0.1`, nunca a rede (D-31). A porta padrão é 7311; `--port` escolhe outra,
@@ -481,6 +483,27 @@ Com um `docgen serve` rodando na mesma pasta de dados, os comandos `project`, `a
   (`SERVER_RUNNING`).
 - **Uma análise por projeto de cada vez.** Se o servidor já está analisando o projeto, `analyze` sai com
   4 (`INVALID_STATE`).
+
+### 9.2. Parar o servidor de outro terminal (`docgen serve --stop`)
+
+```text
+$ docgen serve --stop
+Stopped the server at http://127.0.0.1:7311 (PID 48213).
+```
+
+- **Nenhum processo é encerrado de fora.** O comando deixa um pedido na pasta `runtime`, que só o seu
+  usuário lê, e o servidor para sozinho, como faz com `Ctrl+C`. Ele termina com 0, e não com 130: foi
+  o próprio usuário que pediu.
+- **Só o servidor certo.** Antes do pedido, o endereço do arquivo de descoberta precisa responder com
+  o token daquele servidor. Se ninguém responde, o comando sai com 5 e não para nada: o PID que um
+  servidor encerrado à força deixou pode já ser o de outro programa. O pedido vale só para aquela
+  execução do servidor.
+- **Tarefa em andamento.** Com um agente trabalhando no servidor, o comando pergunta antes. A tarefa
+  para e pode continuar depois com `docgen task resume`. `--yes` confirma de antemão.
+- O comando só termina quando a pasta de dados está livre, no máximo 30 segundos depois.
+- Sem servidor ligado, ele diz isso e sai com 0.
+- Com `-o json`: `{"stopped": true, "url": "http://127.0.0.1:7311", "pid": 48213}`; sem servidor,
+  `stopped` é `false`, e os outros campos são nulos.
 
 ## 10. Memória (`docgen memory`)
 

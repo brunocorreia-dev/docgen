@@ -41,7 +41,7 @@ final class StartFailures {
               + " (PID "
               + server.get().pid()
               + ").",
-          "Stop it with Ctrl+C in its terminal first.");
+          "Stop it first, with 'docgen serve --stop' or with Ctrl+C in its terminal.");
     }
     return new CliException(
         ExitCodes.CONFLICT,

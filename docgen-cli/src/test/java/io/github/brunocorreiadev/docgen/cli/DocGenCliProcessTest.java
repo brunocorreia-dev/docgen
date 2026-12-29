@@ -206,6 +206,30 @@ class DocGenCliProcessTest {
     }
   }
 
+  /** What Windows has no signal for: another process asks, and the server ends by itself. */
+  @Test
+  void aServerEndsByItselfWhenAnotherProcessAsks() throws Exception {
+    Process serve = start(List.of(), "serve", "--port", "0", "--output", "json");
+    Lines serveOut = new Lines(serve.getInputStream());
+    Lines serveErr = new Lines(serve.getErrorStream());
+    try {
+      assertThat(serveOut.await(line -> line.startsWith("{"), Duration.ofSeconds(90)))
+          .as("serve became ready: %s", serveErr)
+          .isTrue();
+
+      Run stopped = docgen("serve", "--stop");
+
+      assertThat(stopped.exitCode()).as(stopped.err()).isZero();
+      assertThat(stopped.out()).contains("Stopped the server at", "PID " + serve.pid());
+      assertThat(serve.waitFor(30, TimeUnit.SECONDS)).isTrue();
+      assertThat(serve.exitValue()).as(serveErr.toString()).isZero();
+      assertThat(dataDirectory.resolve("runtime")).isEmptyDirectory();
+    } finally {
+      serve.destroyForcibly();
+      serve.waitFor(30, TimeUnit.SECONDS);
+    }
+  }
+
   @Test
   void statusStartsTheRealEngineAndChecksTheModelProviderThroughIt() throws Exception {
     Path python = enginePython();
