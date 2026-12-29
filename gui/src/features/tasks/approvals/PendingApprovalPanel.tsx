@@ -13,12 +13,12 @@ import {
   XCircle,
 } from 'lucide-react';
 import { ErrorState, LoadingState } from '@/components/feedback/StateViews';
+import { DiffViewer } from '@/components/shared/DiffViewer';
 import { Badge, type BadgeProps } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Panel } from '@/components/ui/Panel';
 import { formatShortTimestamp } from '@/lib/format';
 import type {
-  FileDiff,
   OperationFile,
   TaskDetail,
   TaskOperationDetail,
@@ -38,51 +38,6 @@ function operationFileTone(action: OperationFile['action']): NonNullable<BadgePr
     case 'DELETE':
       return 'danger';
   }
-}
-
-/**
- * Renders unified diff text strictly as escaped plain text lines (never HTML),
- * applying subtle line-level styling for hunk headers (`@@`), additions (`+`), and removals (`-`).
- */
-function UnifiedDiffBlock({ diff }: { diff: FileDiff }) {
-  if (!diff.diff || diff.diff.trim().length === 0) {
-    return (
-      <div className="rounded-[var(--dg-radius-md)] border border-[var(--dg-border-subtle)] bg-[var(--dg-bg-canvas)] p-3 text-[12px] text-[var(--dg-text-muted)]">
-        <p className="font-mono text-[11px] font-semibold text-[var(--dg-text-primary)]">
-          {diff.path}
-        </p>
-        <p className="mt-1">
-          No textual diff lines returned for this empty file (0 lines added, 0 lines removed).
-        </p>
-      </div>
-    );
-  }
-
-  const lines = diff.diff.split('\n');
-  return (
-    <div className="overflow-hidden rounded-[var(--dg-radius-md)] border border-[var(--dg-border-subtle)] bg-[var(--dg-bg-canvas)]">
-      <div className="flex items-center justify-between gap-2 border-b border-[var(--dg-border-subtle)] bg-[var(--dg-bg-surface)] px-3 py-1.5 font-mono text-[11px] text-[var(--dg-text-primary)]">
-        <span className="truncate">{diff.path}</span>
-        <span className="shrink-0 text-[var(--dg-text-muted)]">{lines.length} line(s)</span>
-      </div>
-      <pre className="max-h-80 overflow-x-auto overflow-y-auto p-3 font-mono text-[11px] leading-5">
-        {lines.map((line, idx) => {
-          const lineClass = line.startsWith('@@')
-            ? 'text-[var(--dg-info)] bg-[var(--dg-bg-subtle)]/60'
-            : line.startsWith('+')
-              ? 'text-[var(--dg-success)] bg-[var(--dg-success-bg)]/35'
-              : line.startsWith('-')
-                ? 'text-[var(--dg-danger)] bg-[var(--dg-danger-bg)]/35'
-                : 'text-[var(--dg-text-secondary)]';
-          return (
-            <div key={idx} className={`whitespace-pre px-1 ${lineClass}`}>
-              {line || ' '}
-            </div>
-          );
-        })}
-      </pre>
-    </div>
-  );
 }
 
 function WarningsCallout({ warnings }: { warnings: string[] }) {
@@ -188,11 +143,7 @@ function ChangeSetReviewBody({ operation }: { operation: TaskOperationDetail }) 
             Shown directly from Backend (not logged or stored in browser)
           </span>
         </div>
-        <div className="space-y-3">
-          {operation.diffs.map((diff, idx) => (
-            <UnifiedDiffBlock key={`${diff.path}-${idx}`} diff={diff} />
-          ))}
-        </div>
+        <DiffViewer diffs={operation.diffs} files={operation.files} showActionBadges={false} />
       </div>
     </div>
   );
@@ -271,9 +222,7 @@ function DeletionReviewBody({ operation }: { operation: TaskOperationDetail }) {
           <h3 className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--dg-text-muted)]">
             Removed Content Preview ({operation.diffs.length})
           </h3>
-          {operation.diffs.map((diff, idx) => (
-            <UnifiedDiffBlock key={`${diff.path}-${idx}`} diff={diff} />
-          ))}
+          <DiffViewer diffs={operation.diffs} files={operation.files} showActionBadges={false} />
         </div>
       )}
     </div>

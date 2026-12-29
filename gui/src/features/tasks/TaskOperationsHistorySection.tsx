@@ -2,6 +2,7 @@ import { ChevronDown, ChevronRight, FileDiff, Layers, Terminal, Wrench } from 'l
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { EmptyState, ErrorState, LoadingState } from '@/components/feedback/StateViews';
+import { DiffViewer } from '@/components/shared/DiffViewer';
 import { Badge, type BadgeProps } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Panel } from '@/components/ui/Panel';
@@ -96,19 +97,7 @@ function OperationDetailDrawer({
           <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--dg-text-muted)]">
             Recorded Unified Diffs ({detail.diffs.length}) · plain text (not stored in browser)
           </p>
-          {detail.diffs.map((entry, idx) => (
-            <div
-              key={`${entry.path}-${idx}`}
-              className="overflow-hidden rounded-[var(--dg-radius-sm)] border border-[var(--dg-border-subtle)] bg-[var(--dg-bg-surface)]"
-            >
-              <div className="border-b border-[var(--dg-border-subtle)] px-2.5 py-1 font-mono text-[11px] text-[var(--dg-text-primary)]">
-                {entry.path}
-              </div>
-              <pre className="max-h-56 overflow-auto p-2.5 font-mono text-[11px] leading-5 text-[var(--dg-text-secondary)]">
-                {entry.diff || '(empty file — no textual diff lines)'}
-              </pre>
-            </div>
-          ))}
+          <DiffViewer diffs={detail.diffs} files={detail.files} />
         </div>
       )}
 

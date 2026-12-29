@@ -151,12 +151,67 @@ export function CreateTaskDialog({
             </div>
 
             <div>
-              <label
-                htmlFor="create-task-request"
-                className="mb-1 block text-[12px] font-medium text-[var(--dg-text-primary)]"
-              >
-                Task Request
-              </label>
+              <div className="mb-1 flex items-center justify-between gap-2">
+                <label
+                  htmlFor="create-task-request"
+                  className="block text-[12px] font-medium text-[var(--dg-text-primary)]"
+                >
+                  Task Request
+                </label>
+                <span className="font-mono text-[11px] tabular-nums text-[var(--dg-text-muted)]">
+                  {request.length} chars
+                </span>
+              </div>
+
+              <div className="mb-2 space-y-1">
+                <p className="text-[11px] text-[var(--dg-text-muted)]">
+                  Editable prompt suggestions (clicking fills the box for editing — never auto-submitted):
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    {
+                      label: 'Explain architecture',
+                      prompt:
+                        'Analyze the repository architecture, key modules, and entry points, and produce a concise technical summary with concrete file references.',
+                    },
+                    {
+                      label: 'Add unit tests',
+                      prompt:
+                        'Identify untested edge cases in the core business logic and propose targeted unit tests without changing public APIs.',
+                    },
+                    {
+                      label: 'Refactor module',
+                      prompt:
+                        'Propose a safe, incremental refactoring to improve readability and reduce coupling while preserving existing behavior and tests.',
+                    },
+                    {
+                      label: 'Fix failing test / bug',
+                      prompt:
+                        'Investigate the root cause of the reported failure, propose a minimal fix with regression tests, and list verification commands.',
+                    },
+                    {
+                      label: 'Review code & risks',
+                      prompt:
+                        'Review recent changes for correctness, security boundaries, error handling, and missing test coverage.',
+                    },
+                    {
+                      label: 'Update documentation',
+                      prompt:
+                        'Inspect the current implementation and update technical documentation so setup instructions and API contracts stay accurate.',
+                    },
+                  ].map((template) => (
+                    <button
+                      key={template.label}
+                      type="button"
+                      onClick={() => setRequest(template.prompt)}
+                      className="rounded-[var(--dg-radius-sm)] border border-[var(--dg-border-default)] bg-[var(--dg-bg-surface)] px-2 py-0.5 text-[11px] text-[var(--dg-text-secondary)] hover:border-[var(--dg-accent)] hover:text-[var(--dg-text-primary)]"
+                    >
+                      {template.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               <textarea
                 id="create-task-request"
                 rows={5}
