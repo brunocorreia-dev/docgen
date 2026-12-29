@@ -48,6 +48,9 @@ const MemoryPage = lazy(() =>
 const ModelsPage = lazy(() =>
   import('@/features/models/ModelsPage').then((m) => ({ default: m.ModelsPage })),
 );
+const DiagnosticsPage = lazy(() =>
+  import('@/features/diagnostics/DiagnosticsPage').then((m) => ({ default: m.DiagnosticsPage })),
+);
 const SettingsPage = lazy(() =>
   import('@/features/settings/SettingsPage').then((m) => ({ default: m.SettingsPage })),
 );
@@ -74,6 +77,7 @@ export function AppRoutes() {
           <Route path="/documentation/:documentId" element={<DocumentationPage />} />
           <Route path="/memory" element={<MemoryPage />} />
           <Route path="/models" element={<ModelsPage />} />
+          <Route path="/diagnostics" element={<DiagnosticsPage />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="*" element={<Navigate to="/overview" replace />} />
         </Routes>

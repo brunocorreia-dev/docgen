@@ -11,6 +11,7 @@ import {
   PlayCircle,
   Settings,
   ShieldCheck,
+  Stethoscope,
   type LucideIcon,
 } from 'lucide-react';
 import type { TranslationKey } from '@/i18n';
@@ -167,6 +168,16 @@ export const NAV_GROUPS: Array<{
         implementedInStage: 5,
         summary: 'Local AI provider management (Ollama via Backend), availability, installed models, and active model selection.',
         proposedEndpoints: ['GET /api/v1/models/providers', 'PATCH /api/v1/models/selection'],
+      },
+      {
+        path: '/diagnostics',
+        label: 'Diagnostics',
+        labelKey: 'nav.diagnostics',
+        group: 'System',
+        icon: Stethoscope,
+        implementedInStage: 12,
+        summary: 'Environment health verification, honest component statuses, and sanitized local diagnostic exports.',
+        proposedEndpoints: ['GET /api/v1/system/status', 'GET /api/v1/system/version', 'GET /api/v1/memory'],
       },
       {
         path: '/settings',

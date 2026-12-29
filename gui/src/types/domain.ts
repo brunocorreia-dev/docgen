@@ -1351,9 +1351,19 @@ export const ProviderStatusSchema = z.object({
 });
 export type ProviderStatus = z.infer<typeof ProviderStatusSchema>;
 
+export const SystemHealthComponentSchema = z.object({
+  name: z.string(),
+  state: z.string(),
+  detail: z.string().nullable().optional(),
+});
+export type SystemHealthComponent = z.infer<typeof SystemHealthComponentSchema>;
+
 export const SystemHealthSchema = z.object({
   status: z.enum(['UP', 'DEGRADED']),
   backendVersion: z.string(),
+  contractVersion: z.string().nullable().optional(),
+  checkedAt: z.string().nullable().optional(),
+  components: z.array(SystemHealthComponentSchema).optional(),
   provider: ProviderStatusSchema,
   memory: MemoryStatusSchema,
 });
