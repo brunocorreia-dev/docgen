@@ -15,6 +15,8 @@ import java.util.Set;
 /** The application data directory and the well-known locations inside it. */
 public final class DataDirectory {
 
+  private static final String DATABASE = "database";
+
   private static final Set<PosixFilePermission> OWNER_ONLY =
       PosixFilePermissions.fromString("rwx------");
 
@@ -50,6 +52,11 @@ public final class DataDirectory {
     return new DataDirectory(normalized);
   }
 
+  /** Whether DocGen already keeps its data in this folder. It only looks and creates nothing. */
+  public static boolean isSetUp(Path root) {
+    return Files.isDirectory(root.resolve(DATABASE));
+  }
+
   public Path root() {
     return root;
   }
@@ -68,7 +75,7 @@ public final class DataDirectory {
 
   /** H2 database files (ADR 0003). */
   public Path databaseDirectory() {
-    return root.resolve("database");
+    return root.resolve(DATABASE);
   }
 
   /** The database key, sealed for the current user (ADR 0008). */

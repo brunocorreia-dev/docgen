@@ -69,6 +69,20 @@ class DataDirectoryTest {
   }
 
   @Test
+  void isSetUpOnlyWithADatabaseAndLookingCreatesNothing() throws IOException {
+    Path missing = temp.resolve("missing");
+    Path empty = Files.createDirectory(temp.resolve("empty"));
+    Path used = temp.resolve("used");
+    Files.createDirectories(DataDirectory.ensureCreated(used).databaseDirectory());
+
+    assertThat(DataDirectory.isSetUp(missing)).isFalse();
+    assertThat(DataDirectory.isSetUp(empty)).isFalse();
+    assertThat(DataDirectory.isSetUp(used)).isTrue();
+    assertThat(missing).doesNotExist();
+    assertThat(empty).isEmptyDirectory();
+  }
+
+  @Test
   void rejectsRegularFile() throws IOException {
     Path file = Files.createFile(temp.resolve("not-a-dir"));
 
