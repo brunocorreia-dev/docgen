@@ -42,6 +42,17 @@ o Java e a engine tem o seu próprio registro em
 - Memória: `docgen memory` guarda preferências, convenções, decisões e contexto dos projetos no banco
   ou num vault do Obsidian, com busca por palavras. O DocGen só escreve na pasta `DocGen/` do vault,
   e o que um agente propuser espera aprovação ([guia](docs/cli/README.md#10-memória-docgen-memory)).
+- Primeiro uso e diagnóstico: `docgen init --guided` prepara o DocGen passo a passo e diz o que rodar em
+  seguida. `docgen doctor` mostra o que funciona, o que falta e o que fazer, sem mudar nada e sem baixar
+  modelos. `docgen doctor --export` grava esse diagnóstico num arquivo sem os seus nomes, caminhos e
+  endereços ([guia](docs/cli/README.md#15-primeiro-uso-e-diagnóstico-docgen-init---guided-docgen-doctor)).
+- Cópias de segurança: `docgen backup` copia o banco, confere uma cópia e a traz de volta numa pasta
+  nova. A cópia continua cifrada e só abre na mesma conta do mesmo computador
+  ([guia](docs/cli/README.md#16-cópia-de-segurança-docgen-backup)).
+- Uso diário: `docgen workspace` mostra o que espera por você, `project recent` os projetos pela última
+  mudança, e `project summary` um projeto numa tela só. `task report` junta uma tarefa inteira num
+  documento, e `architecture --export` grava o mapa num arquivo. As mensagens de erro dizem o próximo
+  passo ([guia](docs/cli/README.md)).
 - O instalador traz a CLI como um segundo lançador, `docgen-cli`. Um link `docgen` no `PATH` dá o
   comando curto no Linux e no macOS. No Windows, o comando `docgen` no `PATH` ainda não existe.
 
