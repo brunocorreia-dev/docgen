@@ -4,9 +4,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.brunocorreiadev.docgen.cli.CliRunner.Result;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import picocli.CommandLine;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -47,6 +50,36 @@ class RootCommandTest {
   void helpTellsANewUserWhereToStart() {
     assertThat(cli.run("--help").out().replaceAll("\\s+", " "))
         .contains("docgen init --guided", "docgen project add <path>", "docgen doctor");
+  }
+
+  /** A command with its own '--version' once lost '--help' with it. */
+  @Test
+  void everyCommandShowsItsOwnHelp() {
+    List<String> commands = new ArrayList<>();
+    cli.run("--version");
+    collect(Cli.commandLine(cli.lastContext()), "", commands);
+
+    assertThat(commands).contains("plan approve", "plan reject", "project command add");
+    assertThat(commands)
+        .allSatisfy(command -> {
+          List<String> arguments = new ArrayList<>(List.of(command.split(" ")));
+          arguments.add("--help");
+          Result result = cli.run(arguments.toArray(String[]::new));
+          assertThat(result.err()).isEmpty();
+          assertThat(result.exitCode()).isZero();
+          assertThat(result.out()).contains("Usage: docgen " + command, "-h, --help");
+        });
+  }
+
+  private static void collect(CommandLine parent, String path, List<String> commands) {
+    parent
+        .getSubcommands()
+        .forEach((name, command) -> {
+          if (!name.equals("help")) {
+            commands.add(path + name);
+            collect(command, path + name + " ", commands);
+          }
+        });
   }
 
   @Test
