@@ -6,7 +6,9 @@ import {
   RefreshCw,
   Server,
   ShieldCheck,
+  Stethoscope,
 } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { useWorkspace } from '@/app/providers/AppProviders';
 import {
   BackendUnavailableState,
@@ -16,11 +18,14 @@ import {
 } from '@/components/feedback/StateViews';
 import { PageHeader } from '@/components/shared/PageHeader';
 import { StatusDot, type StatusDotTone } from '@/components/shared/StatusDot';
+import { Alert } from '@/components/ui/Alert';
 import { Badge, type BadgeProps } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Panel } from '@/components/ui/Panel';
 import { useModelProviders, useSelectModel } from '@/hooks/useModels';
+import { useOverview } from '@/hooks/useOverview';
 import { formatBytes, formatShortTimestamp } from '@/lib/format';
+import { useUiPreferences } from '@/preferences/useUiPreferences';
 import { isApiError } from '@/services/api/errors';
 import type { ModelProviderDetail } from '@/types/domain';
 
@@ -50,10 +55,14 @@ function connectionDotTone(state: ModelProviderDetail['connectionState']): Statu
  * Local AI Models and Providers workspace (/models).
  * All provider discovery, health checks, and model selection are mediated exclusively
  * through the local DocGen Backend — the browser NEVER calls Ollama directly.
+ * On OpenAPI 0.7.0-draft servers where GET /api/v1/models/providers returns 404 (awaiting B8.3),
+ * falls back honestly to GET /api/v1/system/status provider health without fabricating models.
  */
 export function ModelsPage() {
   const { baseUrl } = useWorkspace();
+  const { t } = useUiPreferences();
   const providersQuery = useModelProviders();
+  const overviewQuery = useOverview();
   const selectModelMutation = useSelectModel();
 
   if (providersQuery.isPending) {
@@ -64,6 +73,108 @@ export function ModelsPage() {
           description="Local AI runtime providers and installed models managed through DocGen Backend."
         />
         <LoadingState label="Loading AI providers and installed models…" />
+      </div>
+    );
+  }
+
+  const isEndpointPendingB8 =
+    providersQuery.isError &&
+    isApiError(providersQuery.error) &&
+    providersQuery.error.kind === 'NOT_FOUND';
+
+  if (isEndpointPendingB8) {
+    const liveProvider = overviewQuery.data?.data.health.provider ?? null;
+    return (
+      <div className="space-y-5">
+        <PageHeader
+          title="Models"
+          description="Local AI runtime providers and installed models managed exclusively through DocGen Backend."
+          actions={
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => {
+                void providersQuery.refetch();
+                void overviewQuery.refetch();
+              }}
+              disabled={providersQuery.isFetching || overviewQuery.isFetching}
+            >
+              <RefreshCw
+                aria-hidden="true"
+                className={`h-3.5 w-3.5 ${overviewQuery.isFetching ? 'animate-spin' : ''}`}
+              />
+              {t('common.refresh')}
+            </Button>
+          }
+        />
+
+        <div className="flex items-center gap-2 rounded-[var(--dg-radius-lg)] border border-[var(--dg-border-subtle)] bg-[var(--dg-bg-surface)] px-4 py-2.5 text-[12px] text-[var(--dg-text-secondary)]">
+          <ShieldCheck aria-hidden="true" className="h-4 w-4 shrink-0 text-[var(--dg-accent)]" />
+          <span>
+            Local-first mediation: the Web GUI never connects directly to Ollama. Every model query
+            and inference request flows through the local DocGen Backend and Python Engine.
+          </span>
+        </div>
+
+        <Alert
+          tone="info"
+          title={t('models.b8NoticeTitle')}
+          action={
+            <Link
+              to="/diagnostics"
+              className="inline-flex h-7 items-center gap-1 rounded-[var(--dg-radius-md)] border border-[var(--dg-border-default)] bg-[var(--dg-bg-elevated)] px-2.5 text-[12px] font-medium text-[var(--dg-text-primary)] hover:bg-[var(--dg-bg-subtle)]"
+            >
+              <Stethoscope aria-hidden="true" className="h-3.5 w-3.5" />
+              {t('nav.diagnostics')}
+            </Link>
+          }
+        >
+          {t('models.b8NoticeBody')}
+        </Alert>
+
+        <Panel
+          title="Runtime Provider Status (GET /api/v1/system/status)"
+          subtitle="Live provider status reported by the connected Backend without calling Ollama directly"
+          action={<Cpu aria-hidden="true" className="h-4 w-4 text-[var(--dg-text-muted)]" />}
+        >
+          {liveProvider ? (
+            <dl className="grid grid-cols-1 gap-3 text-[12px] sm:grid-cols-3">
+              <div>
+                <dt className="text-[var(--dg-text-muted)]">Provider</dt>
+                <dd className="mt-0.5 font-mono font-semibold text-[var(--dg-text-primary)]">
+                  {liveProvider.provider}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[var(--dg-text-muted)]">Availability</dt>
+                <dd className="mt-0.5">
+                  <Badge tone={providerTone(liveProvider.status)} mono>
+                    {liveProvider.status}
+                  </Badge>
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[var(--dg-text-muted)]">Detail</dt>
+                <dd className="mt-0.5 text-[var(--dg-text-secondary)]">
+                  {liveProvider.message ?? 'No extra detail reported.'}
+                </dd>
+              </div>
+            </dl>
+          ) : (
+            <p className="text-[12px] text-[var(--dg-text-secondary)]">
+              Provider status is not reported in the current workspace overview snapshot.
+            </p>
+          )}
+          <div className="mt-4 rounded-[var(--dg-radius-md)] border border-[var(--dg-border-subtle)] bg-[var(--dg-bg-canvas)] p-3 text-[12px] text-[var(--dg-text-secondary)]">
+            <p className="font-medium text-[var(--dg-text-primary)]">
+              CLI workflow while B8.3 model management is pending:
+            </p>
+            <p className="mt-1 font-mono text-[11px]">
+              ollama serve · ollama pull qwen2.5-coder:7b · specify the model name when creating a
+              task if no default model is configured.
+            </p>
+          </div>
+        </Panel>
       </div>
     );
   }

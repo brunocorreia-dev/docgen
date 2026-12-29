@@ -315,7 +315,10 @@ export function PermissionDeniedState({ message }: { message?: string }) {
 }
 
 export function DemoModeBanner() {
-  const { t } = useI18n();
+  const { locale } = useI18n();
+  if (import.meta.env.PROD) {
+    return null;
+  }
   return (
     <div
       role="status"
@@ -325,9 +328,13 @@ export function DemoModeBanner() {
       <div className="flex items-center gap-2">
         <FlaskConical aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
         <span className="font-mono font-semibold uppercase tracking-wide">
-          {t('shell.demoBannerTitle')}
+          {locale === 'pt-BR' ? 'Modo Demo' : 'Demo Mode'}
         </span>
-        <span className="text-[var(--dg-text-primary)]">{t('shell.demoBannerBody')}</span>
+        <span className="text-[var(--dg-text-primary)]">
+          {locale === 'pt-BR'
+            ? 'Exibindo dados de demonstração de desenvolvimento. Atividade em tempo real de agentes não é simulada.'
+            : 'Showing development fixtures while docs/api/openapi.yaml endpoints are pending. Realtime agent activity is not simulated.'}
+        </span>
       </div>
     </div>
   );

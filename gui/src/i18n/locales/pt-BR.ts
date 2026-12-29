@@ -92,20 +92,15 @@ export const ptBR: Record<TranslationKey, string> = {
   'shell.backendPrefix': 'Backend:',
   'shell.backendSessionClosed': 'sessão encerrada',
   'shell.backendUnavailable': 'indisponível',
-  'shell.backendDemo': 'dados de demonstração',
   'shell.backendChecking': 'verificando',
   'shell.sseConnected': 'SSE: conectado',
   'shell.sseConnecting': 'SSE: conectando',
   'shell.sseReconnecting': 'SSE: reconectando (#{attempt})',
-  'shell.sseDemoStatic': 'SSE: demonstração estática',
   'shell.sseUnavailable': 'SSE: indisponível',
   'shell.sseDisconnected': 'SSE: desconectado',
   'shell.sseIdle': 'SSE: ocioso',
   'shell.offlineBanner':
     'Navegador sem conexão de rede. As solicitações locais serão retomadas quando a conectividade voltar.',
-  'shell.demoBannerTitle': 'Modo Demonstração',
-  'shell.demoBannerBody':
-    'Exibindo fixtures de desenvolvimento enquanto endpoints de docs/api/openapi.yaml estão pendentes. A atividade em tempo real dos agentes não é simulada.',
 
   // Preferências
   'theme.label': 'Tema',

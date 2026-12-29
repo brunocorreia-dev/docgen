@@ -211,7 +211,11 @@ export function AppShell({ children }: { children: ReactNode }) {
       case 'reconnecting':
         return t('shell.sseReconnecting', { attempt });
       case 'demo_static':
-        return t('shell.sseDemoStatic');
+        return !import.meta.env.PROD
+          ? locale === 'pt-BR'
+            ? 'SSE: demo estático'
+            : 'SSE: static demo'
+          : t('shell.sseIdle');
       case 'unavailable':
         return t('shell.sseUnavailable');
       case 'disconnected':
@@ -437,7 +441,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             className="fixed inset-0 z-40 flex lg:hidden"
             role="dialog"
             aria-modal="true"
-            aria-label={t('shell.mainNav')}
+            aria-label={locale === 'pt-BR' ? 'Navegação' : 'Navigation'}
           >
             <div
               className="fixed inset-0 bg-[var(--dg-backdrop)]"
@@ -638,7 +642,9 @@ export function AppShell({ children }: { children: ReactNode }) {
                 : overviewQuery.isError
                   ? t('shell.backendUnavailable')
                   : !import.meta.env.PROD && dataMode === 'demo'
-                    ? t('shell.backendDemo')
+                    ? locale === 'pt-BR'
+                      ? 'dados de demonstração'
+                      : 'demo fixtures'
                     : health
                       ? health.status.toLowerCase()
                       : t('shell.backendChecking')}

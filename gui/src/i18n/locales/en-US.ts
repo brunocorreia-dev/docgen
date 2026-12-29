@@ -90,20 +90,15 @@ export const enUS = {
   'shell.backendPrefix': 'Backend:',
   'shell.backendSessionClosed': 'session closed',
   'shell.backendUnavailable': 'unavailable',
-  'shell.backendDemo': 'demo fixtures',
   'shell.backendChecking': 'checking',
   'shell.sseConnected': 'SSE: connected',
   'shell.sseConnecting': 'SSE: connecting',
   'shell.sseReconnecting': 'SSE: reconnecting (#{attempt})',
-  'shell.sseDemoStatic': 'SSE: static demo',
   'shell.sseUnavailable': 'SSE: unavailable',
   'shell.sseDisconnected': 'SSE: disconnected',
   'shell.sseIdle': 'SSE: idle',
   'shell.offlineBanner':
     'Browser is offline. Local requests will resume once connectivity is restored.',
-  'shell.demoBannerTitle': 'Demo Mode',
-  'shell.demoBannerBody':
-    'Showing development fixtures while docs/api/openapi.yaml endpoints are pending. Realtime agent activity is not simulated.',
 
   // Preferences
   'theme.label': 'Theme',

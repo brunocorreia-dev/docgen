@@ -11,6 +11,7 @@ import {
   Server,
   ShieldCheck,
   Sliders,
+  Sparkles,
   type LucideIcon,
 } from 'lucide-react';
 import { useState } from 'react';
@@ -22,12 +23,20 @@ import {
   LoadingState,
 } from '@/components/feedback/StateViews';
 import { PageHeader } from '@/components/shared/PageHeader';
+import { Alert } from '@/components/ui/Alert';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Panel } from '@/components/ui/Panel';
+import { Switch } from '@/components/ui/Switch';
 import { useSettings, useUpdateSettings } from '@/hooks/useSettings';
 import { formatShortTimestamp } from '@/lib/format';
+import type {
+  DensityPreference,
+  LocalePreference,
+  ThemePreference,
+} from '@/preferences/uiPreferences';
+import { useUiPreferences } from '@/preferences/useUiPreferences';
 import { isApiError } from '@/services/api/errors';
 import { SETTING_CATEGORIES, type SettingCategory, type SettingItem } from '@/types/domain';
 
@@ -72,13 +81,161 @@ const CATEGORY_META: Record<
   },
 };
 
+function LocalInterfacePreferencesPanel() {
+  const {
+    locale,
+    preferences,
+    resetPreferences,
+    resolvedTheme,
+    setDensity,
+    setLocale,
+    setLogAutoScroll,
+    setLogLineWrap,
+    setOnboardingOpen,
+    setSidebarCollapsed,
+    setTheme,
+    t,
+  } = useUiPreferences();
+  const [resetFeedback, setResetFeedback] = useState(false);
+
+  function handleResetLocal() {
+    resetPreferences();
+    setResetFeedback(true);
+    window.setTimeout(() => setResetFeedback(false), 3000);
+  }
+
+  return (
+    <Panel
+      title={t('settings.localSectionTitle')}
+      subtitle={t('settings.localSectionSubtitle')}
+      action={
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" variant="ghost" onClick={() => setOnboardingOpen(true)}>
+            <Sparkles aria-hidden="true" className="h-3.5 w-3.5" />
+            {t('settings.reopenOnboarding')}
+          </Button>
+          <Button size="sm" variant="secondary" onClick={handleResetLocal}>
+            <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
+            {t('settings.resetLocal')}
+          </Button>
+        </div>
+      }
+    >
+      <div className="space-y-4">
+        {resetFeedback && (
+          <Alert tone="success">{t('settings.resetLocalDone')}</Alert>
+        )}
+
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          {/* Theme selector */}
+          <div className="rounded-[var(--dg-radius-md)] border border-[var(--dg-border-subtle)] bg-[var(--dg-bg-canvas)] p-3">
+            <p className="text-[12px] font-semibold text-[var(--dg-text-primary)]">
+              {t('theme.label')}
+            </p>
+            <p className="mt-0.5 font-mono text-[11px] text-[var(--dg-text-muted)]">
+              Active: {resolvedTheme}
+            </p>
+            <div className="mt-2.5 flex flex-wrap gap-1.5" role="group" aria-label={t('theme.label')}>
+              {(['dark', 'light', 'system'] as ThemePreference[]).map((opt) => (
+                <Button
+                  key={opt}
+                  size="sm"
+                  variant={preferences.theme === opt ? 'primary' : 'secondary'}
+                  aria-pressed={preferences.theme === opt}
+                  onClick={() => setTheme(opt)}
+                >
+                  {t(`theme.${opt}`)}
+                </Button>
+              ))}
+            </div>
+          </div>
+
+          {/* Language selector */}
+          <div className="rounded-[var(--dg-radius-md)] border border-[var(--dg-border-subtle)] bg-[var(--dg-bg-canvas)] p-3">
+            <p className="text-[12px] font-semibold text-[var(--dg-text-primary)]">
+              {t('locale.label')}
+            </p>
+            <p className="mt-0.5 font-mono text-[11px] text-[var(--dg-text-muted)]">
+              Active: {locale}
+            </p>
+            <div className="mt-2.5 flex flex-wrap gap-1.5" role="group" aria-label={t('locale.label')}>
+              {(['pt-BR', 'en-US'] as LocalePreference[]).map((opt) => (
+                <Button
+                  key={opt}
+                  size="sm"
+                  variant={locale === opt ? 'primary' : 'secondary'}
+                  aria-pressed={locale === opt}
+                  onClick={() => setLocale(opt)}
+                >
+                  {t(`locale.${opt}`)}
+                </Button>
+              ))}
+            </div>
+          </div>
+
+          {/* Visual density */}
+          <div className="rounded-[var(--dg-radius-md)] border border-[var(--dg-border-subtle)] bg-[var(--dg-bg-canvas)] p-3">
+            <p className="text-[12px] font-semibold text-[var(--dg-text-primary)]">
+              {t('density.label')}
+            </p>
+            <p className="mt-0.5 font-mono text-[11px] text-[var(--dg-text-muted)]">
+              Active: {preferences.density}
+            </p>
+            <div className="mt-2.5 flex flex-wrap gap-1.5" role="group" aria-label={t('density.label')}>
+              {(['comfortable', 'compact'] as DensityPreference[]).map((opt) => (
+                <Button
+                  key={opt}
+                  size="sm"
+                  variant={preferences.density === opt ? 'primary' : 'secondary'}
+                  aria-pressed={preferences.density === opt}
+                  onClick={() => setDensity(opt)}
+                >
+                  {t(`density.${opt}`)}
+                </Button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+          <div className="rounded-[var(--dg-radius-md)] border border-[var(--dg-border-subtle)] bg-[var(--dg-bg-canvas)] p-3">
+            <Switch
+              id="pref-sidebar-collapsed"
+              label={t('settings.sidebarCollapsed')}
+              checked={preferences.sidebarCollapsed}
+              onChange={setSidebarCollapsed}
+            />
+          </div>
+          <div className="rounded-[var(--dg-radius-md)] border border-[var(--dg-border-subtle)] bg-[var(--dg-bg-canvas)] p-3">
+            <Switch
+              id="pref-log-autoscroll"
+              label={t('settings.logAutoScroll')}
+              checked={preferences.logAutoScroll}
+              onChange={setLogAutoScroll}
+            />
+          </div>
+          <div className="rounded-[var(--dg-radius-md)] border border-[var(--dg-border-subtle)] bg-[var(--dg-bg-canvas)] p-3">
+            <Switch
+              id="pref-log-linewrap"
+              label={t('settings.logLineWrap')}
+              checked={preferences.logLineWrap}
+              onChange={setLogLineWrap}
+            />
+          </div>
+        </div>
+      </div>
+    </Panel>
+  );
+}
+
 /**
- * Categorized Settings workspace (/settings) across all 7 required domains:
- * General, Projects, Memory, Models, Agents, Interface, and System.
- * Never persists sensitive settings or credentials in browser storage.
+ * Categorized Settings workspace (/settings).
+ * Clearly separates browser-local visual UI preferences (always working, strictly allowlisted,
+ * zero secrets/paths) from Backend Product Settings (managed via GET/PATCH /api/v1/settings in B8.3).
  */
 export function SettingsPage() {
   const { baseUrl } = useWorkspace();
+  const { t } = useUiPreferences();
   const settingsQuery = useSettings();
   const updateMutation = useUpdateSettings();
 
@@ -86,25 +243,52 @@ export function SettingsPage() {
   const [draftValues, setDraftValues] = useState<Record<string, boolean | string | number>>({});
   const [savedNotice, setSavedNotice] = useState(false);
 
+  const isBackendSettingsPendingB8 =
+    settingsQuery.isError &&
+    isApiError(settingsQuery.error) &&
+    settingsQuery.error.kind === 'NOT_FOUND';
+
   if (settingsQuery.isPending) {
     return (
-      <div>
+      <div className="space-y-5">
         <PageHeader
           title="Settings"
-          description="Local DocGen configuration organized by domain."
+          description="Local interface preferences and Backend product configuration."
         />
+        <LocalInterfacePreferencesPanel />
         <LoadingState label="Loading settings…" />
+      </div>
+    );
+  }
+
+  if (isBackendSettingsPendingB8) {
+    return (
+      <div className="space-y-5">
+        <PageHeader
+          title="Settings"
+          description="Local interface preferences take effect immediately; Backend product configuration awaits phase B8.3."
+        />
+        <LocalInterfacePreferencesPanel />
+        <Panel
+          title={t('settings.backendSectionTitle')}
+          subtitle={t('settings.backendSectionSubtitle')}
+        >
+          <Alert tone="info" title={t('settings.backendPendingTitle')}>
+            {t('settings.backendPendingBody')}
+          </Alert>
+        </Panel>
       </div>
     );
   }
 
   if (settingsQuery.isError) {
     return (
-      <div>
+      <div className="space-y-5">
         <PageHeader
           title="Settings"
           description="Local DocGen configuration organized by domain."
         />
+        <LocalInterfacePreferencesPanel />
         {isApiError(settingsQuery.error) &&
         settingsQuery.error.kind === 'BACKEND_UNAVAILABLE' ? (
           <BackendUnavailableState
@@ -194,6 +378,9 @@ export function SettingsPage() {
           </>
         }
       />
+
+      {/* Real Local Interface Preferences (strictly allowlisted visual preferences only) */}
+      <LocalInterfacePreferencesPanel />
 
       {/* Explicit security boundary notice */}
       <div className="flex items-center gap-2 rounded-[var(--dg-radius-lg)] border border-[var(--dg-border-subtle)] bg-[var(--dg-bg-surface)] px-4 py-2.5 text-[12px] text-[var(--dg-text-secondary)]">
