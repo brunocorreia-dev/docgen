@@ -120,9 +120,10 @@ fi
 run "docgen --help (on the PATH)" env PATH="$commands:$PATH" docgen --help
 [[ "$status" -eq 0 ]] || fail "exit status $status"
 grep -q "Usage: docgen" "$work/out" || fail "no usage"
-# What a shell or a wrapper script would read again; the message repeats what arrived. The
-# database opens here for the first time.
-typed='R&D "50%" %PATH% ^ é'
+# What a shell or a wrapper script would read again; the message repeats what arrived. Only ASCII,
+# because the message comes in the encoding of the system. The database opens here for the first
+# time.
+typed='R&D "50%" %PATH% ^ <a|b>'
 run "docgen project summary (special characters)" \
   env PATH="$commands:$PATH" docgen project summary "$typed"
 [[ "$status" -eq 3 ]] || fail "exit status $status, expected 3"
