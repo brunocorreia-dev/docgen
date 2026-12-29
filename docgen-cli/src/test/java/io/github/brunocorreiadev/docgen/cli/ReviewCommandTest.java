@@ -227,6 +227,40 @@ class ReviewCommandTest {
   }
 
   @Test
+  void theReportTellsTheTaskFromTheRequestToTheReview() throws Exception {
+    reviewed(finding(FindingSource.MODEL, FindingSeverity.LOW, "A | in the text"));
+    complete();
+    Path file = workspace.resolve("task.md");
+
+    Result text = cli().run("task", "report", id, "--export", file.toString());
+    JsonNode found = JSON.readTree(cli().run("task", "report", id, "-o", "json").out());
+
+    assertThat(text.exitCode()).as(text.err()).isZero();
+    assertThat(text.out())
+        .contains("# Task " + id, "| State | COMPLETED |", "> Say two")
+        .contains("## Plan, version 1", "| 1 | Change the target. Say two | Makefile |")
+        .contains("## Execution 1, of the plan version 1: ")
+        .contains("| 1 | 1 | DONE | modify Makefile (+1 -1) |")
+        .contains("## Review 1, by test-model: APPROVED", "A \\| in the text")
+        .contains("## History", "| COMPLETED |")
+        // The names of the files, and nothing of what is in them.
+        .doesNotContain("echo", "\u001b");
+    assertThat(file).content().isEqualToNormalizingNewlines(text.out());
+    assertThat(text.err()).contains("Written to " + file);
+    assertThat(found.at("/task/id").asString()).isEqualTo(task.toString());
+    assertThat(found.at("/plan/version").asInt()).isEqualTo(1);
+    assertThat(found.at("/operations/0/files/0/path").asString()).isEqualTo("Makefile");
+    assertThat(found.at("/reviews/0/verdict").asString()).isEqualTo("APPROVED");
+    assertThat(found.at("/history").size()).isGreaterThan(5);
+
+    Result again = cli().run("task", "report", id, "--export", file.toString());
+
+    assertThat(again.exitCode()).isEqualTo(ExitCodes.CONFLICT);
+    assertThat(again.out()).isEmpty();
+    assertThat(again.err()).contains("already exists");
+  }
+
+  @Test
   void aReviewThatFailsIsNotTakenForAnApproval() {
     complete();
     CompletableFuture<Void> work = answer(false);

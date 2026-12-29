@@ -1,14 +1,17 @@
 package io.github.brunocorreiadev.docgen.cli.output;
 
+import io.github.brunocorreiadev.docgen.backend.files.SecretRedactor;
 import java.util.List;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * Builds a Markdown document in which texts stay texts.
  *
  * <p>Names of files and projects, and what a model wrote, go into the files that commands export.
  * They are escaped, so that none of them becomes a link, a tag, a heading or one more column of a
- * table in whatever shows the file.
+ * table in whatever shows the file. What looks like a password or a key is left out of them: a file
+ * ends up with other people.
  */
 public final class Markdown {
 
@@ -23,7 +26,7 @@ public final class Markdown {
 
   /** The text as one line that shows as it is. */
   public static String escape(String text) {
-    String line = Output.safe(text).strip();
+    String line = Output.safe(SecretRedactor.redact(text == null ? "" : text).text()).strip();
     return INLINE.matcher(line).replaceAll(found -> "\\\\" + quoted(found.group()));
   }
 
@@ -44,6 +47,18 @@ public final class Markdown {
 
   public Markdown paragraph(String text) {
     return block(escapeLine(text));
+  }
+
+  /** A text of more than one line, such as a request, marked as the words of someone else. */
+  public Markdown quote(String text) {
+    // Before the lines are taken apart: a key is recognised by its first and its last line.
+    return block(
+        SecretRedactor.redact(text)
+            .text()
+            .strip()
+            .lines()
+            .map(line -> ("> " + escapeLine(line)).stripTrailing())
+            .collect(Collectors.joining("\n")));
   }
 
   public Markdown bullets(List<String> items) {

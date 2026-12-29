@@ -17,10 +17,15 @@ import java.util.function.Supplier;
 /**
  * A file that the user asked a command to write, in the format of its extension.
  *
- * <p>It never replaces a file. Where it goes is checked before the command does its work, so that a
- * mistake in the name does not cost a long wait.
+ * <p>What looks like a password or a key is left out of it. It never replaces a file. Where it goes
+ * is checked before the command does its work, so that a mistake in the name does not cost a long
+ * wait.
  */
 final class ExportFile {
+
+  /** Of the option {@code --export}, the same in every command that has it. */
+  static final String DESCRIPTION =
+      "Also write it to this new file: Markdown (.md) or JSON (.json).";
 
   private static final String JSON = ".json";
   private static final String MARKDOWN = ".md";

@@ -65,6 +65,27 @@ class MarkdownTest {
   }
 
   @Test
+  void aQuotedTextKeepsItsLinesAndNoneOfThemIsAHeading() {
+    assertThat(new Markdown().quote("# One\n\n- two <b>\n"))
+        .hasToString("> \\# One\n>\n> \\- two \\<b\\>\n");
+  }
+
+  @Test
+  void whatLooksLikeASecretIsLeftOut() {
+    String key = "-----BEGIN " + "PRIVATE KEY-----\nzebracorn\n-----END " + "PRIVATE KEY-----";
+
+    Markdown document =
+        new Markdown()
+            .paragraph("use password=zebracorn here")
+            .quote("the key is\n" + key + "\nas always")
+            .table(List.of("Value"), List.of(List.of("token: zebracorn")));
+
+    assertThat(document.toString())
+        .doesNotContain("zebracorn")
+        .contains("use password=\\[REDACTED\\] here", "> as always");
+  }
+
+  @Test
   void anEmptyListLeavesNothingBehind() {
     assertThat(new Markdown().bullets(List.of()).paragraph("")).hasToString("");
   }

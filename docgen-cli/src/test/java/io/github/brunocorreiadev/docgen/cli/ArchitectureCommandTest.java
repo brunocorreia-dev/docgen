@@ -90,6 +90,34 @@ class ArchitectureCommandTest {
   }
 
   @Test
+  void theMapIsWrittenToAFileInTheFormatOfItsName() throws IOException {
+    Path markdown = workspace.resolve("map.md");
+    Path json = workspace.resolve("map.json");
+
+    Result text = cli().run("architecture", "--export", markdown.toString());
+    cli().run("architecture", "--export", json.toString());
+
+    assertThat(text.exitCode()).as(text.err()).isZero();
+    assertThat(text.out()).contains("MODULE");
+    assertThat(text.err()).contains("Written to " + markdown);
+    assertThat(markdown)
+        .content()
+        .contains("# Architecture of shop", "## Modules", "## Languages")
+        .contains("| @shop/web | packages/web/package.json |", "@shop/core |")
+        .contains("| README | README.md | The shop |")
+        .doesNotContain("zebracorn", "## Analysis");
+    assertThat(JSON.readTree(json).at("/modules/0/name").asString()).isEqualTo("shop");
+  }
+
+  @Test
+  void theListOfDependenciesIsNotWhatIsExported() {
+    Result refused = cli().run("architecture", "--dependencies", "--export", "map.md");
+
+    assertThat(refused.exitCode()).isEqualTo(ExitCodes.USAGE);
+    assertThat(workspace.resolve("map.md")).doesNotExist();
+  }
+
+  @Test
   void listsTheDependencies() {
     Result text = cli().run("architecture", "--dependencies");
     assertThat(text.exitCode()).isZero();

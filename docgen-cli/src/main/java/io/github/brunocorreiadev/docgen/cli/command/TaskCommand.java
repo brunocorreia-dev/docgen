@@ -11,6 +11,7 @@ import io.github.brunocorreiadev.docgen.cli.ExitCodes;
 import io.github.brunocorreiadev.docgen.cli.core.Gateway;
 import io.github.brunocorreiadev.docgen.cli.output.Output;
 import io.github.brunocorreiadev.docgen.cli.output.Output.Style;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -38,6 +39,7 @@ import picocli.CommandLine.Spec;
       TaskCommand.ListTasks.class,
       TaskCommand.Show.class,
       TaskCommand.History.class,
+      TaskCommand.Report.class,
       TaskCommand.Cancel.class,
       TaskCommand.Resume.class
     })
@@ -250,6 +252,48 @@ public final class TaskCommand implements Callable<Integer> {
                       t.actor(),
                       t.reason() == null ? "" : TaskFormats.firstLine(t.reason(), 80)))
               .toList());
+      return ExitCodes.OK;
+    }
+  }
+
+  /** {@code docgen task report <task>}: all of its records in one document. */
+  @Command(
+      name = "report",
+      description = {
+        "Show a task from its request to its reviews, as a Markdown document: plan, executions,"
+            + " operations, reviews and history.",
+        "It names the files and shows none of their content. What looks like a password or a key"
+            + " is left out."
+      })
+  static final class Report implements Callable<Integer> {
+
+    @Parameters(paramLabel = "<task>", description = TASK_DESCRIPTION)
+    String reference;
+
+    @Option(names = "--export", paramLabel = "<file>", description = ExportFile.DESCRIPTION)
+    Path export;
+
+    private final CliContext context;
+
+    Report(CliContext context) {
+      this.context = context;
+    }
+
+    @Override
+    public Integer call() {
+      ExportFile file = export == null ? null : ExportFile.of(context, export);
+      Gateway gateway = context.gateway();
+      TaskView task = new TaskResolver(gateway).resolve(reference);
+      TaskReport report = TaskReport.of(context, task, projectName(gateway, task.projectId()));
+      Output output = context.output();
+      if (output.json()) {
+        output.json(Output.masked(report));
+      } else {
+        output.block(report.toMarkdown().toString());
+      }
+      if (file != null) {
+        output.notice("Written to " + file.write(report, report::toMarkdown) + ".");
+      }
       return ExitCodes.OK;
     }
   }

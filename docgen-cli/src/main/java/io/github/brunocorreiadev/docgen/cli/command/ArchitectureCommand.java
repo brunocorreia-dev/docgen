@@ -11,6 +11,7 @@ import io.github.brunocorreiadev.docgen.cli.ExitCodes;
 import io.github.brunocorreiadev.docgen.cli.core.Gateway;
 import io.github.brunocorreiadev.docgen.cli.output.Output;
 import io.github.brunocorreiadev.docgen.cli.output.Output.Style;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -69,6 +70,9 @@ public final class ArchitectureCommand implements Callable<Integer> {
       description = "Model for --summary (default: the model chosen in the settings).")
   String model;
 
+  @Option(names = "--export", paramLabel = "<file>", description = ExportFile.DESCRIPTION)
+  Path export;
+
   private final CliContext context;
 
   ArchitectureCommand(CliContext context) {
@@ -83,6 +87,12 @@ public final class ArchitectureCommand implements Callable<Integer> {
     if (summary && dependencies) {
       throw CliException.usage("--summary and --dependencies cannot be used together.", null);
     }
+    if (export != null && dependencies) {
+      throw CliException.usage(
+          "--export writes the map, not the list of --dependencies.",
+          "Leave --dependencies out, or keep the list with '-o json'.");
+    }
+    ExportFile file = export == null ? null : ExportFile.of(context, export);
     Gateway gateway = context.gateway();
     ProjectView project =
         summary
@@ -105,6 +115,11 @@ public final class ArchitectureCommand implements Callable<Integer> {
       output.json(architecture);
     } else {
       print(output, project, architecture);
+    }
+    if (file != null) {
+      ArchitectureView map = architecture;
+      Path written = file.write(map, () -> ArchitectureMarkdown.of(project, map));
+      output.notice("Written to " + written + ".");
     }
     return ExitCodes.OK;
   }

@@ -30,11 +30,12 @@ para a API sem mudar o mapeamento.
 | `docgen project command add <nome> [--verify] [--preapproved] [--timeout=<s>] [--project=<projeto>] -- <programa> [<argumento>...]` | Declara um comando, ou troca o de mesmo nome | Sim | Não |
 | `docgen project command remove <nome> [--project=<projeto>]` | Remove um comando declarado | Sim | Não |
 | `docgen project command enable`, `docgen project command disable` | Liga ou desliga todos os comandos do projeto (desligados por padrão) | Sim | Não |
-| `docgen architecture [<projeto>] [--dependencies] [--refresh] [--summary [--model=<nome>]]` | Módulos do projeto e como dependem uns dos outros, linguagens, tecnologias, pontos de entrada e documentação (seção 11) | Sim | Só com `--summary` |
+| `docgen architecture [<projeto>] [--dependencies] [--refresh] [--summary [--model=<nome>]] [--export=<arquivo>]` | Módulos do projeto e como dependem uns dos outros, linguagens, tecnologias, pontos de entrada e documentação (seção 11) | Sim | Só com `--summary` |
 | `docgen analyze [<projeto>] [--model=<nome>]` | Analisa o projeto com o modelo: resumo, arquitetura, componentes e observações. O relatório fica no histórico do projeto | Sim | Sim |
 | `docgen task list [--project=<projeto>] [--state=<estados>] [--sort=created\|updated] [--order=asc\|desc] [--limit=<n>] [--cursor=<c>]` | Lista as tarefas, uma página por vez (padrão: 25, as mais novas primeiro) | Sim | Não |
 | `docgen task show <tarefa>` | Estado, progresso, falha e pedido de uma tarefa, com o próximo passo possível | Sim | Não |
 | `docgen task history <tarefa>` | Todas as mudanças de estado da tarefa, da mais antiga para a mais nova | Sim | Não |
+| `docgen task report <tarefa> [--export=<arquivo>]` | A tarefa inteira num documento Markdown: pedido, plano, execuções, operações, revisões e histórico. Cita os arquivos, sem o conteúdo deles | Sim | Não |
 | `docgen task cancel <tarefa>` | Cancela a tarefa. Pede confirmação, porque não tem volta | Sim | Não |
 | `docgen task resume <tarefa> [--replan]` | Retoma uma tarefa interrompida, ou que falhou por uma causa já resolvida. Com `--replan`, pede um plano novo sobre os arquivos como estão (seções 12 e 13) | Sim | Se os agentes ainda têm trabalho |
 | `docgen plan "<pedido>" [--project=<projeto>] [--model=<nome>]` | Cria uma tarefa, espera os agentes planejarem e mostra o plano (seção 12) | Sim | Sim |
@@ -156,6 +157,15 @@ quando é `DOWN`, o que só acontece se o banco ou o cofre de chaves não funcio
 desligado, o estado é `DEGRADED`, e `docgen status && …` continua. `docgen doctor` segue a mesma
 regra: 0 quando o DocGen funciona, mesmo sem uma parte, e 5 quando não funciona (`ERROR`).
 
+### Exportar para um arquivo (`--export`)
+
+`doctor`, `architecture` e `task report` aceitam `--export=<arquivo>`, que grava o que o comando mostra
+num arquivo novo: Markdown se o nome terminar em `.md`, para ler, ou JSON se terminar em `.json`, para um
+programa. O comando nunca escreve por cima de um arquivo que já existe (`FILE_EXISTS`, código 4). O que
+parece senha, token ou chave sai como `[REDACTED]`. Mesmo assim, leia o arquivo antes de mandar para
+alguém: ele traz nomes de arquivos do projeto e textos seus e do modelo. Só o do `doctor` é feito para
+não ter nada disso (seção 15.1).
+
 ### Formatos JSON
 
 `project add` devolve um projeto. `project list` devolve uma página com `items` e `nextCursor`:
@@ -260,6 +270,10 @@ history` devolve uma lista de transições (schema `TaskTransition`), da mais an
   { "from": "CREATED", "to": "ANALYZING", "reason": null, "actor": "SYSTEM", "at": "2026-12-19T13:01:59.012744Z" }
 ]
 ```
+
+`task report` junta os documentos da tarefa: `project` (o nome), `task`, `plan` (`null` antes do
+primeiro), `executions`, `operations` (sem os diffs), `reviews` e `history`. Aqui também o que parece
+segredo sai como `[REDACTED]`.
 
 `plan show` devolve o plano (schema `Plan`): `taskId`, `version`, `summary`, `steps` (cada uma com
 `index`, `title`, `description` e `files`), `risks`, `acceptanceCriteria` e `createdAt`. `plan

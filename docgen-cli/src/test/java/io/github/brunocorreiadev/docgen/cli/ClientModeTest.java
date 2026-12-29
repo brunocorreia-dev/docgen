@@ -137,6 +137,8 @@ class ClientModeTest {
             List.of("task", "list", "--state", "WAITING_APPROVAL"),
             List.of("task", "show", plannedId),
             List.of("task", "history", plannedId),
+            List.of("task", "report", plannedId),
+            List.of("task", "report", unplannedId, "-o", "json"),
             List.of("plan", "show", plannedId),
             List.of("plan", "show", unplannedId),
             List.of("plan", "approve", plannedId, "--version", "7"),
