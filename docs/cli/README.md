@@ -17,6 +17,7 @@ para a API sem mudar o mapeamento.
 | `docgen --version`, `docgen --help` | Versão e ajuda | Não | Não |
 | `docgen init [--guided]` | Prepara a pasta de dados, o banco criptografado e a chave dele; depois verifica a engine e o Ollama. Com `--guided`, examina tudo e pergunta o que falta (seção 15). Pode rodar de novo | Sim | Sim, para verificar |
 | `docgen status` | Estado do banco, do cofre de chaves, da engine, do provedor de modelos e da memória | Sim | Sim, para verificar |
+| `docgen workspace` | O que espera por você, o que parou e pode continuar, os projetos, as últimas tarefas, a memória, a engine e o Ollama | Sim | Sim, para verificar |
 | `docgen doctor [--verbose] [--export=<arquivo>]` | Examina a instalação, os dados, a engine, o Ollama e a máquina, e diz o que fazer (seção 15). Funciona antes do `init` e quando o Core não abre | Se já houver dados | Sim, para verificar |
 | `docgen project add [<caminho>] [--name=<nome>]` | Registra um repositório local como projeto (padrão: a pasta atual) | Sim | Não |
 | `docgen project list` | Lista os projetos registrados | Sim | Não |
@@ -218,6 +219,11 @@ quando um projeto é aberto, então nenhuma dessas datas é de uso.
 `project summary` junta cinco documentos do contrato: `project`, `inspection`, `architecture` (`null` se
 o repositório não está lá e o DocGen nunca fez um mapa dele), `commands` e `lastTasks` (até 5 tarefas, a
 mudança mais nova primeiro).
+
+`workspace` junta `status` (schema `SystemStatus`), `projects` (os 5 primeiros de `project recent`),
+`waiting` (tarefas que esperam uma decisão, ou com um plano aprovado para executar), `resumable`
+(tarefas que `task resume` pode retomar), `lastTasks` (até 5) e `memory` (schema `MemoryStatus`). Os
+códigos de saída são os de `status`: 0, ou 5 se o DocGen não puder trabalhar.
 
 `analyze` devolve o relatório: `narrative` (resumo, arquitetura, componentes, observações), `facts`
 (linguagens, manifestos, tecnologias), `analyzedFiles` e `context`. `context.included` traz `path`,

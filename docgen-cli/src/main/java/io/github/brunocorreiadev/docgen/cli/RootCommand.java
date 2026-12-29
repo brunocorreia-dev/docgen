@@ -16,6 +16,7 @@ import io.github.brunocorreiadev.docgen.cli.command.ReviewCommand;
 import io.github.brunocorreiadev.docgen.cli.command.ServeCommand;
 import io.github.brunocorreiadev.docgen.cli.command.StatusCommand;
 import io.github.brunocorreiadev.docgen.cli.command.TaskCommand;
+import io.github.brunocorreiadev.docgen.cli.command.WorkspaceCommand;
 import java.util.concurrent.Callable;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.HelpCommand;
@@ -54,6 +55,7 @@ import picocli.CommandLine.Spec;
       AgentCommand.class,
       MemoryCommand.class,
       BackupCommand.class,
+      WorkspaceCommand.class,
       StatusCommand.class,
       DoctorCommand.class,
       ServeCommand.class,

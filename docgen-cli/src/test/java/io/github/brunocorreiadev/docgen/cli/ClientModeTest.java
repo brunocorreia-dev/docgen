@@ -129,6 +129,9 @@ class ClientModeTest {
     List<List<String>> commands =
         List.of(
             List.of("project", "list"),
+            List.of("project", "recent"),
+            List.of("project", "summary", "billing"),
+            List.of("workspace"),
             List.of("project", "inspect", "billing"),
             List.of("task", "list"),
             List.of("task", "list", "--state", "WAITING_APPROVAL"),
