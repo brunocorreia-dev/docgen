@@ -73,6 +73,27 @@ class InstallationTest {
     assertThat(damaged.changed()).containsExactly("docgen.jar");
   }
 
+  /** On macOS the programs and the libraries get a new signature after the list is written. */
+  @Test
+  void aFileListedWithoutAHashOnlyHasToExist() throws Exception {
+    Installation installation = packaged();
+    Path list = installation.application().resolve(Installation.FILES);
+    Files.writeString(
+        list,
+        Files.readString(list)
+            .replaceAll("(?m)^[0-9a-f]{64}(  engine/docgen-engine\\.exe)$", "-$1"));
+    Path program = installation.application().resolve("engine/docgen-engine.exe");
+
+    Files.writeString(program, "the same program with another signature");
+    assertThat(installation.verify().orElseThrow())
+        .satisfies(result -> assertThat(result.files()).isEqualTo(3))
+        .satisfies(result -> assertThat(result.intact()).isTrue());
+
+    Files.delete(program);
+    assertThat(installation.verify().orElseThrow().missing())
+        .containsExactly("engine/docgen-engine.exe");
+  }
+
   @Test
   void withoutAListThereIsNothingToCompare() throws Exception {
     Installation installation = packaged();

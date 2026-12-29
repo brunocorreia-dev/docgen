@@ -229,13 +229,22 @@ commit="${DOCGEN_BUILD_COMMIT:-$(git rev-parse HEAD 2>/dev/null || true)}"
 # Not the launchers: they are outside this folder, and on macOS the signature changes them.
 sha256=(sha256sum)
 command -v sha256sum >/dev/null 2>&1 || sha256=(shasum -a 256)
+# When jpackage makes the .dmg, it signs every program and every library again, so their hash
+# cannot be known here. A dash takes its place: doctor then asks only for the file, and macOS
+# checks its signature each time it loads it. The rule is the one of jpackage's signAppBundle.
+signed_later=(-false)
+[[ "$os" == mac ]] && signed_later=("(" -perm -100 -o -name "*.dylib" ")")
+listed() { # the files of the list that match a condition of find, with a zero byte after each
+  find . -maxdepth 1 -type f -name '*.jar' "$@" -print0
+  find ./engine ./legal -type f "$@" -print0
+}
 (
   cd "$app_dir"
   {
-    find . -maxdepth 1 -type f -name '*.jar' -print0
-    find ./engine ./legal -type f -print0
     # Text mode markers differ between tools; keep the common "<hash>  <name>" form.
-  } | xargs -0 "${sha256[@]}" | sed 's|^\([0-9a-f]*\) [ *]\./|\1  |' >docgen-files.sha256
+    listed ! "${signed_later[@]}" | xargs -0 "${sha256[@]}" | sed 's|^\([0-9a-f]*\) [ *]\./|\1  |'
+    listed "${signed_later[@]}" | tr '\0' '\n' | sed 's|^\./|-  |'
+  } >docgen-files.sha256
 )
 echo "$(grep -c . "$app_dir/docgen-files.sha256") files listed in docgen-files.sha256"
 

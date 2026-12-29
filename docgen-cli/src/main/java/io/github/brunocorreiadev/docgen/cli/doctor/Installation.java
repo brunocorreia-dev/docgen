@@ -32,13 +32,19 @@ public record Installation(Path launcher, Path root, Path application) {
   /** Set by the launchers that jpackage makes. */
   static final String LAUNCHER_PROPERTY = "jpackage.app-path";
 
-  /** SHA-256 of every jar and of every file of the engine and the legal notices. */
+  /**
+   * SHA-256 of every jar and of every file of the engine and the legal notices. On macOS a dash
+   * takes its place for the programs and the libraries: they get a new signature when the disk
+   * image is made, after the list, and the system checks it each time it loads one.
+   */
   static final String FILES = "docgen-files.sha256";
+
+  private static final String SIGNED_LATER = "-";
 
   /** The version, the commit and the time of the build. */
   static final String BUILD = "docgen-build.properties";
 
-  private static final Pattern FILE = Pattern.compile("(?<hash>[0-9a-f]{64}) [ *](?<path>.+)");
+  private static final Pattern FILE = Pattern.compile("(?<hash>[0-9a-f]{64}|-) [ *](?<path>.+)");
 
   /** Empty when DocGen runs from a build, as {@code java -jar} does. */
   public static Optional<Installation> find(
@@ -125,7 +131,8 @@ public record Installation(Path launcher, Path root, Path application) {
       }
       if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
         missing.add(name);
-      } else if (!file.group("hash").equals(sha256(path))) {
+      } else if (!file.group("hash").equals(SIGNED_LATER)
+          && !file.group("hash").equals(sha256(path))) {
         changed.add(name);
       }
     }
