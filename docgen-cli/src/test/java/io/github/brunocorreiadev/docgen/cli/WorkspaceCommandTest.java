@@ -52,8 +52,8 @@ class WorkspaceCommandTest {
     Result result = cli().run("workspace");
 
     assertThat(result.exitCode()).as(result.err()).isZero();
+    assertThat(result.out().lines()).containsSequence("Waiting for you", "Nothing.");
     assertThat(result.out())
-        .contains("Waiting for you\nNothing.\n")
         .contains("Projects (0)", "docgen project add <path>")
         .contains("no engine command or packaged engine found")
         .contains("0 notes, kept in DocGen's database")
