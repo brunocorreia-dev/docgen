@@ -2,6 +2,8 @@ package io.github.brunocorreiadev.docgen.cli;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.github.brunocorreiadev.docgen.backend.commands.CommandDraft;
+import io.github.brunocorreiadev.docgen.backend.commands.CommandService;
 import io.github.brunocorreiadev.docgen.backend.memory.MemoryCategory;
 import io.github.brunocorreiadev.docgen.backend.memory.MemoryService;
 import io.github.brunocorreiadev.docgen.backend.memory.NoteContent;
@@ -13,6 +15,7 @@ import io.github.brunocorreiadev.docgen.cli.CliRunner.Result;
 import io.github.brunocorreiadev.docgen.cli.core.InProcessCore;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -105,6 +108,82 @@ class ProjectOverviewTest {
 
     assertThat(one.out()).contains("second").doesNotContain("first");
     assertThat(cli().run("project", "recent", "--limit=0").exitCode()).isEqualTo(ExitCodes.USAGE);
+  }
+
+  /** A Maven module that depends on another, a file that is never read, and a README. */
+  private Path shop() throws Exception {
+    Path shop = Files.createDirectories(workspace.resolve("shop"));
+    Files.writeString(shop.resolve("README.md"), "# Shop\n");
+    Files.writeString(shop.resolve(".env"), "TOKEN=secret\n");
+    Files.writeString(
+        shop.resolve("pom.xml"),
+        """
+        <project>
+          <modelVersion>4.0.0</modelVersion>
+          <groupId>com.example</groupId>
+          <artifactId>shop</artifactId>
+          <version>1.0.0</version>
+        </project>
+        """);
+    Path sources = Files.createDirectories(shop.resolve("src/main/java"));
+    Files.writeString(sources.resolve("App.java"), "class App {}\n");
+    return shop;
+  }
+
+  @Test
+  void theSummarySaysWhatTheProjectIsAndWhatDocGenMayDoInIt() throws Exception {
+    Path shop = shop();
+    UUID id = projects.create(null, shop.toString()).id();
+    UUID task = tasks.create(id, "Add a health endpoint").id();
+    CommandService commands = core.service(CommandService.class);
+    commands.declare(id, new CommandDraft("test", List.of("mvn", "test"), 300, true, false));
+
+    Result text = new CliRunner(shop).sharedCore(core).run("project", "summary");
+    JsonNode found = JSON.readTree(cli().run("project", "summary", "shop", "-o", "json").out());
+
+    assertThat(text.exitCode()).isZero();
+    assertThat(text.out())
+        .contains("3 files DocGen may read", "1 path left out")
+        .contains("Java (1 file)")
+        .contains("Maven")
+        .contains("README.md")
+        .contains("not allowed: DocGen only reads this repository")
+        .contains("off: DocGen runs none of test")
+        .contains(task.toString().substring(0, 8), "Add a health endpoint");
+    assertThat(found.at("/project/id").asString()).isEqualTo(id.toString());
+    assertThat(found.at("/inspection/includedFiles").asInt()).isEqualTo(3);
+    assertThat(found.at("/architecture/modules/0/name").asString()).isEqualTo("com.example:shop");
+    assertThat(found.at("/commands/enabled").asBoolean()).isFalse();
+    assertThat(found.at("/lastTasks/0/id").asString()).isEqualTo(task.toString());
+
+    projects.setRepositoryWriteAllowed(id, true);
+    commands.setEnabled(id, true);
+
+    assertThat(cli().run("project", "summary", "shop").out())
+        .contains("allowed: every change is shown and asked before it is written")
+        .contains("on: test");
+  }
+
+  @Test
+  void aRepositoryThatIsGoneIsAStateAndNotAFailure() throws Exception {
+    Path shop = shop();
+    UUID id = projects.create(null, shop.toString()).id();
+    Path elsewhere = workspace.resolve("elsewhere");
+    Files.move(shop, elsewhere);
+
+    Result neverMapped = cli().run("project", "summary", id.toString());
+
+    assertThat(neverMapped.exitCode()).isZero();
+    assertThat(neverMapped.out()).contains("the repository is MISSING", "No task yet");
+    assertThat(neverMapped.err()).contains("docgen project add");
+
+    Files.move(elsewhere, shop);
+    cli().run("project", "summary", id.toString());
+    Files.move(shop, elsewhere);
+    Result mapped = cli().run("project", "summary", id.toString());
+
+    assertThat(mapped.exitCode()).isZero();
+    assertThat(mapped.out()).contains("the last one DocGen made", "Maven");
   }
 
   @Test

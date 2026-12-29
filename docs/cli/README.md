@@ -21,6 +21,7 @@ para a API sem mudar o mapeamento.
 | `docgen project add [<caminho>] [--name=<nome>]` | Registra um repositório local como projeto (padrão: a pasta atual) | Sim | Não |
 | `docgen project list` | Lista os projetos registrados | Sim | Não |
 | `docgen project recent [--limit=<n>]` | Lista os projetos pela última mudança de uma tarefa, de uma nota ou do próprio projeto, e diz qual foi (padrão: 10) | Sim | Não |
+| `docgen project summary [<projeto>]` | Um projeto numa tela: arquivos, linguagens, tecnologias, módulos, documentação, o que o DocGen pode fazer nele e as últimas tarefas. Não usa modelo | Sim | Não |
 | `docgen project inspect [<projeto>]` | Mostra o que o DocGen pode ler no projeto, o que fica de fora e por quê. Lê só nomes e tamanhos de arquivo | Sim | Não |
 | `docgen project search <palavras>... [--project=<projeto>] [--limit=<n>] [--max-tokens=<n>]` | Acha as partes dos arquivos que respondem à busca, a melhor primeiro, dentro de um limite de tokens (seção 11) | Sim | Não |
 | `docgen project allow-writes [<projeto>]`, `docgen project deny-writes [<projeto>]` | Deixa o DocGen escrever no repositório do projeto, o que `docgen execute` exige, ou volta a só ler (seção 13) | Sim | Não |
@@ -213,6 +214,10 @@ contrato.
 `Project`) e `latestChange`: `kind` (`TASK`, `NOTE`, `PROJECT_CHANGED` ou `PROJECT_REGISTERED`), `at`,
 `id` e `title`, os dois últimos `null` quando a mudança foi do próprio projeto. O DocGen não registra
 quando um projeto é aberto, então nenhuma dessas datas é de uso.
+
+`project summary` junta cinco documentos do contrato: `project`, `inspection`, `architecture` (`null` se
+o repositório não está lá e o DocGen nunca fez um mapa dele), `commands` e `lastTasks` (até 5 tarefas, a
+mudança mais nova primeiro).
 
 `analyze` devolve o relatório: `narrative` (resumo, arquitetura, componentes, observações), `facts`
 (linguagens, manifestos, tecnologias), `analyzedFiles` e `context`. `context.included` traz `path`,

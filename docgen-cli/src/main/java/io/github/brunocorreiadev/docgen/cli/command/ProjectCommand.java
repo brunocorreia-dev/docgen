@@ -34,6 +34,7 @@ import picocli.CommandLine.Spec;
       ProjectCommand.Add.class,
       ProjectCommand.ListProjects.class,
       ProjectRecentCommand.class,
+      ProjectSummaryCommand.class,
       ProjectCommand.Inspect.class,
       ProjectCommand.Search.class,
       ProjectCommand.AllowWrites.class,
@@ -164,7 +165,7 @@ public final class ProjectCommand implements Callable<Integer> {
     return ExitCodes.OK;
   }
 
-  private static String writes(ProjectView project) {
+  static String writes(ProjectView project) {
     return project.repositoryWriteAllowed()
         ? "allowed: every change is shown and asked before it is written"
         : "not allowed: DocGen only reads this repository";
