@@ -192,6 +192,10 @@ public final class CliContext implements AutoCloseable {
     return workingDirectory;
   }
 
+  public Path userHome() {
+    return userHome;
+  }
+
   /** Resolves a path typed by the user against the working directory. */
   public Path resolve(Path path) {
     return workingDirectory.resolve(path).normalize();
@@ -279,6 +283,15 @@ public final class CliContext implements AutoCloseable {
       }
     }
     return gateway;
+  }
+
+  /**
+   * What the user reads about a failure, for a command that reports it and goes on. A command that
+   * cannot go on lets the failure through, and it is reported in the same words.
+   */
+  public CliException explain(RuntimeException failure) {
+    ErrorReporter.Failure shown = new ErrorReporter(this).classify(failure);
+    return new CliException(shown.exitCode(), shown.code(), shown.message(), shown.hint());
   }
 
   /** Whether the Core was opened by this invocation (for status reporting and cleanup). */

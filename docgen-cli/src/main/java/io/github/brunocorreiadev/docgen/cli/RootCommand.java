@@ -4,6 +4,7 @@ import io.github.brunocorreiadev.docgen.cli.command.AgentCommand;
 import io.github.brunocorreiadev.docgen.cli.command.AnalyzeCommand;
 import io.github.brunocorreiadev.docgen.cli.command.ArchitectureCommand;
 import io.github.brunocorreiadev.docgen.cli.command.DebugCommand;
+import io.github.brunocorreiadev.docgen.cli.command.DoctorCommand;
 import io.github.brunocorreiadev.docgen.cli.command.ExecuteCommand;
 import io.github.brunocorreiadev.docgen.cli.command.InitCommand;
 import io.github.brunocorreiadev.docgen.cli.command.MemoryCommand;
@@ -52,6 +53,7 @@ import picocli.CommandLine.Spec;
       AgentCommand.class,
       MemoryCommand.class,
       StatusCommand.class,
+      DoctorCommand.class,
       ServeCommand.class,
       HelpCommand.class
     },
