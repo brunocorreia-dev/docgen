@@ -56,6 +56,14 @@ function Assert-Contains {
     }
 }
 
+# What a person would have read, folded in the log: the tests compare only a few words of it.
+function Show-Text {
+    param([Parameter(Mandatory)] [string] $Title, [Parameter(Mandatory)] [AllowEmptyString()] [string] $Text)
+    Write-Host "::group::$Title"
+    Write-Host $Text
+    Write-Host '::endgroup::'
+}
+
 # Runs a script of the kit in a PowerShell of its own, like the user, and gives back all it wrote.
 function Invoke-KitScript {
     param([Parameter(Mandatory)] [string] $Name, [string[]] $Arguments = @())
@@ -270,9 +278,11 @@ try {
 
         Test-Case 'the menu prepares DocGen, examines it and shows the projects' {
             $prepared = Invoke-KitScript 'Start-DocGen.ps1' @('-DataDir', $data, '-Option', '2')
+            Show-Text 'Option 2 of the menu: prepare DocGen' $prepared.Text
             Assert-Equal 0 $prepared.Status 'exit status of option 2'
             Assert-Equal $true (Test-Path -LiteralPath ([IO.Path]::Combine($data, 'database'))) 'the database'
             $examined = Invoke-KitScript 'Start-DocGen.ps1' @('-DataDir', $data, '-Option', '3')
+            Show-Text 'Option 3 of the menu: examine this machine' $examined.Text
             Assert-Equal 0 $examined.Status 'exit status of option 3'
             Assert-Contains $examined.Text '> docgen doctor'
             $projects = Invoke-KitScript 'Start-DocGen.ps1' @('-DataDir', $data, '-Option', '5')
@@ -307,6 +317,7 @@ try {
         Test-Case 'the demonstration ends without changing the example and leaves nothing behind' {
             # From the menu, with an Enter for each step.
             $result = Invoke-Menu -Arguments '-DataDir', $data -Typed (@('7') + @('') * 11 + @('8'))
+            Show-Text 'Option 7 of the menu: the demonstration' $result.Text
             Assert-Equal 0 $result.Status 'exit status'
             Assert-Contains $result.Text 'arquivos do projeto mudou.'
             $left = @(Get-ChildItem -LiteralPath ([IO.Path]::GetTempPath()) -Filter 'DocGen-demo-*')
