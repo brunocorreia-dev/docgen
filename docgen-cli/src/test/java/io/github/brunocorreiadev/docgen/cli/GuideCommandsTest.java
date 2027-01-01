@@ -54,8 +54,10 @@ class GuideCommandsTest {
     guides.add(REPOSITORY.resolve("README.pt-BR.md"));
     guides.add(REPOSITORY.resolve("docs/cli/README.md"));
     guides.add(REPOSITORY.resolve("infrastructure/packaging/kit/README-FIRST.md"));
-    try (Stream<Path> user = Files.list(REPOSITORY.resolve("docs/usuario"))) {
-      user.filter(file -> file.toString().endsWith(".md")).sorted().forEach(guides::add);
+    for (String folder : List.of("docs/usuario", "docs/releases")) {
+      try (Stream<Path> pages = Files.list(REPOSITORY.resolve(folder))) {
+        pages.filter(file -> file.toString().endsWith(".md")).sorted().forEach(guides::add);
+      }
     }
     return guides.stream().flatMap(GuideCommandsTest::shownIn);
   }

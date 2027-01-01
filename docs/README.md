@@ -18,6 +18,7 @@
 | [Backup e recuperação](usuario/backup-e-recuperacao.md) | Cópias de segurança, tarefas interrompidas e um banco que não abre. |
 | [Solução de problemas](usuario/solucao-de-problemas.md) | O diagnóstico com `docgen doctor` e o que fazer com cada mensagem. |
 | [Limitações conhecidas](usuario/limitacoes-conhecidas.md) | O que ainda não funciona, ou funciona com ressalvas. |
+| [Notas da versão 0.1.0](releases/0.1.0.pt-BR.md) ([em inglês](releases/0.1.0.md)) | O que ela faz, os requisitos, os limites e como dar retorno. |
 | [Changelog](../CHANGELOG.md) | O que muda em cada versão. |
 | [Rodar a partir do código](usuario/rodar-hoje.md) | Para quem quer rodar o código, e o que acontece com os dados na primeira execução. |
 | [Linha de comando](cli/README.md) | Comandos `docgen` disponíveis, saída JSON, códigos de saída, cancelamento, instalação no `PATH` e tempo de partida. |
