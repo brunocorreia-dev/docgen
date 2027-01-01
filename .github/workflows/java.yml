@@ -144,7 +144,7 @@ jobs:
             installer: dmg
             key: keychain
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       # The smoke tests check that the packaged app protects the database key with the system
       # vault (ADR 0009); they run with a throwaway keyring or keychain.
@@ -333,6 +333,14 @@ jobs:
         timeout-minutes: 15
         run: |
           infrastructure/packaging/kit/tests/Test-DocGenKit.ps1 -Kit docgen-desktop/target/package/kit
+      # The guide as it is written, from the installer to the removal, by a user of the machine who is
+      # not an administrator.
+      - name: First steps of the guide, in another account (Windows)
+        if: ${{ !cancelled() && steps.kit.outcome == 'success' }}
+        shell: powershell
+        timeout-minutes: 30
+        run: |
+          infrastructure/packaging/kit/tests/Test-DocGenFirstSteps.ps1 -Kit docgen-desktop/target/package/kit
       # Last, because it leaves DocGen uninstalled.
       - name: Update and uninstall (Windows msi)
         if: ${{ !cancelled() && env.DOCGEN_INSTALLED }}

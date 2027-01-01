@@ -94,7 +94,7 @@ class BuildKitTest(unittest.TestCase):
 
     def test_scripts_that_run_from_the_repository_need_no_mark(self) -> None:
         scripts = sorted((KIT / "tests").glob("*.ps1"))
-        self.assertEqual(len(scripts), 2)
+        self.assertEqual(len(scripts), 3)
         for script in scripts:
             self.assertTrue(script.read_bytes().isascii(), script.name)
 

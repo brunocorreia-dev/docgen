@@ -109,8 +109,10 @@ gh attestation verify <instalador> --repo brunocorreia-dev/docgen
 
 ## 3. Testar a candidata de ponta a ponta
 
-O CI instala e abre o aplicativo em máquinas limpas, mas sem Ollama. O critério da Fase 08 pede
-o caminho completo, com os instaladores da candidata, numa máquina limpa (ou VM) de cada sistema:
+O CI instala e abre o aplicativo em máquinas limpas, mas sem Ollama. No Windows, também segue os
+[primeiros passos](../usuario/primeiros-passos.md) numa conta que não é de administrador. O critério da
+Fase 08 pede o caminho completo, com os instaladores da candidata, numa máquina limpa (ou VM) de cada
+sistema:
 
 1. Instalar pelo [guia de instalação](../usuario/instalacao.md), inclusive a abertura do
    aplicativo não assinado.
