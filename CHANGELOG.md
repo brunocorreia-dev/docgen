@@ -56,6 +56,10 @@ o Java e a engine tem o seu próprio registro em
 - O instalador traz a CLI como um segundo lançador, `docgen-cli`. O comando curto, `docgen`, vem de um
   link no Linux e no macOS e da pasta `bin` no Windows
   ([guia](docs/cli/README.md#7-instalação-o-comando-docgen-no-path)).
+- Kit de uso pessoal para Windows: o instalador, um menu, um projeto de exemplo com um roteiro de 12 passos
+  e os guias, numa pasta só. Os scripts não pedem administrador e não mudam o `PATH` sem você pedir.
+- Guias de uso em [`docs/usuario/`](docs/README.md): primeiros passos, Ollama, fluxo de trabalho, memória,
+  permissões, cópias de segurança, solução de problemas e limitações conhecidas.
 
 ### Corrigido
 
