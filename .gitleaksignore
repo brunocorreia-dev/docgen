@@ -29,3 +29,11 @@ daa514d8fc9d2c9c4969ec5e3a069a8aa93c38e2:docgen-backend/src/test/java/io/github/
 # Fabricated .env line planted in the guardian test on purpose: the test proves that the file is
 # never read.
 5094e22c97900b1a88dc108002b2393105e98c49:docgen-backend/src/test/java/io/github/brunocorreiadev/docgen/backend/files/FileGuardianTest.java:generic-api-key:313
+
+# Fabricated PEM private key marker planted in the production bundle auditor test on purpose:
+# the test proves that auditBundle.mjs rejects private key material in dist/.
+e468161d4ec1d81bf579556c5c00e4c8a77a33c5:gui/scripts/auditBundle.test.ts:private-key:92
+
+# Fabricated API key placeholder planted in the CI summary sanitization test on purpose:
+# the test proves that writeCiSummary.mjs never echoes failure messages or secrets into summaries.
+5b6c6e11a61c942667d84fbaea5788d849455bf8:gui/scripts/writeCiSummary.test.ts:generic-api-key:212
