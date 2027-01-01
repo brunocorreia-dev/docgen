@@ -14,8 +14,14 @@ on:
       - "infrastructure/packaging/legal/**"
       - "infrastructure/packaging/kit/**"
       - "infrastructure/packaging/desktop/first_use_test.py"
-      # The kit takes the guides, and its tests check their links.
+      # The kit takes the guides and the notes of the version, and its tests check their links.
       - "docs/usuario/**"
+      - "docs/releases/**"
+      # A test of release.py compares the versions of this repository.
+      - "pom.xml"
+      - "*/pom.xml"
+      - "docgen-ai/src/docgen_ai/__init__.py"
+      - "CHANGELOG.md"
       # The engine's ruff and mypy: their settings and locked versions.
       - "docgen-ai/pyproject.toml"
       - "docgen-ai/uv.lock"
@@ -28,8 +34,14 @@ on:
       - "infrastructure/packaging/legal/**"
       - "infrastructure/packaging/kit/**"
       - "infrastructure/packaging/desktop/first_use_test.py"
-      # The kit takes the guides, and its tests check their links.
+      # The kit takes the guides and the notes of the version, and its tests check their links.
       - "docs/usuario/**"
+      - "docs/releases/**"
+      # A test of release.py compares the versions of this repository.
+      - "pom.xml"
+      - "*/pom.xml"
+      - "docgen-ai/src/docgen_ai/__init__.py"
+      - "CHANGELOG.md"
       - "docgen-ai/pyproject.toml"
       - "docgen-ai/uv.lock"
       - ".github/workflows/scripts.yml"

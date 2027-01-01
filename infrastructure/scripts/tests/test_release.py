@@ -23,6 +23,11 @@ PARENT_POM = """<?xml version="1.0" encoding="UTF-8"?>
   <groupId>io.github.brunocorreiadev</groupId>
   <artifactId>docgen</artifactId>
   <version>{version}</version>
+  <modules>
+    <module>docgen-backend</module>
+    <module>docgen-desktop</module>
+    <module>docgen-added-later</module>
+  </modules>
 </project>
 """
 
@@ -61,17 +66,36 @@ Text before the first entry.
 """
 
 
+LOCK = """version = 1
+
+[[package]]
+name = "annotated-types"
+version = "0.7.0"
+
+[[package]]
+name = "docgen-ai"
+version = "{version}"
+source = {{ editable = "." }}
+"""
+
+
 def repository(
     root: Path,
     version: str = "0.2.0",
     backend: str | None = None,
+    added_later: str | None = None,
     engine: str | None = None,
+    lock: str | None = None,
     changelog: str = CHANGELOG,
 ) -> Path:
     """A repository with the files release.py reads, every version set to `version` unless an
     argument names another one."""
     (root / "pom.xml").write_text(PARENT_POM.format(version=version), encoding="utf-8")
-    for module, value in (("docgen-backend", backend or version), ("docgen-desktop", version)):
+    for module, value in (
+        ("docgen-backend", backend or version),
+        ("docgen-desktop", version),
+        ("docgen-added-later", added_later or version),
+    ):
         (root / module).mkdir()
         (root / module / "pom.xml").write_text(
             MODULE_POM.format(version=value, module=module), encoding="utf-8"
@@ -80,11 +104,16 @@ def repository(
     (root / "docgen-ai/pyproject.toml").write_text(
         f'[project]\nname = "docgen-ai"\nversion = "{version}"\n', encoding="utf-8"
     )
+    (root / "docgen-ai/uv.lock").write_text(LOCK.format(version=lock or version), encoding="utf-8")
     (root / "docgen-ai/src/docgen_ai/__init__.py").write_text(
         f'"""Engine."""\n\nENGINE_VERSION = "{engine or version}"\nCONTRACT_VERSION = "1.4"\n',
         encoding="utf-8",
     )
     (root / "CHANGELOG.md").write_text(changelog, encoding="utf-8")
+    (root / "docs/releases").mkdir(parents=True)
+    for suffix in (".md", ".pt-BR.md"):
+        name = version.removesuffix("-SNAPSHOT") + suffix
+        (root / "docs/releases" / name).write_text("# Notes\n", encoding="utf-8")
     return root
 
 
@@ -115,14 +144,46 @@ class CheckTest(ReleaseTest):
         self.assertIn("docgen-backend/pom.xml (parent) is '0.2.0-SNAPSHOT'", problems[0])
         self.assertIn("ENGINE_VERSION is '0.1.9'", problems[1])
 
+    def test_checks_every_module_that_the_build_has(self) -> None:
+        repository(self.root, added_later="0.1.0")
+        self.assertEqual(
+            release.check(self.root, "v0.2.0"),
+            ["docgen-added-later/pom.xml (parent) is '0.1.0', the tag names '0.2.0'"],
+        )
+
+    def test_the_lock_file_names_the_version_of_the_engine(self) -> None:
+        repository(self.root, lock="0.1.0")
+        self.assertEqual(
+            release.check(self.root, "v0.2.0"),
+            ["docgen-ai/uv.lock is '0.1.0', the tag names '0.2.0'"],
+        )
+
     def test_a_snapshot_is_never_released(self) -> None:
         repository(self.root, version="0.2.0-SNAPSHOT")
-        self.assertEqual(len(release.check(self.root, "v0.2.0")), 5)
+        self.assertEqual(len(release.check(self.root, "v0.2.0")), 7)
 
     def test_needs_a_changelog_entry(self) -> None:
         repository(self.root, version="0.3.0")
         self.assertEqual(
             release.check(self.root, "v0.3.0"), ["CHANGELOG.md has no entry '## [0.3.0]'"]
+        )
+
+    def test_only_the_final_version_needs_a_date(self) -> None:
+        repository(
+            self.root,
+            changelog=CHANGELOG.replace("[0.2.0] - 2027-01-10", "[0.2.0] - em preparação"),
+        )
+        self.assertEqual(release.check(self.root, "v0.2.0-rc.1"), [])
+        self.assertEqual(
+            release.check(self.root, "v0.2.0"),
+            ["CHANGELOG.md: the entry '## [0.2.0]' has no date"],
+        )
+
+    def test_needs_the_notes_in_both_languages(self) -> None:
+        repository(self.root)
+        (self.root / "docs/releases/0.2.0.md").unlink()
+        self.assertEqual(
+            release.check(self.root, "v0.2.0-rc.1"), ["docs/releases/0.2.0.md does not exist"]
         )
 
     def test_rejects_tags_that_are_not_releases(self) -> None:
@@ -132,6 +193,13 @@ class CheckTest(ReleaseTest):
                 problems = release.check(self.root, tag)
                 self.assertEqual(len(problems), 1)
                 self.assertIn("is not v<MAJOR>.<MINOR>.<PATCH>", problems[0])
+
+
+class ThisRepositoryTest(unittest.TestCase):
+    def test_could_have_a_candidate_now(self) -> None:
+        root = Path(__file__).resolve().parents[3]
+        version = release.code_versions(root)["pom.xml"]
+        self.assertEqual(release.check(root, f"v{version}-rc.1"), [])
 
 
 class NotesTest(ReleaseTest):
