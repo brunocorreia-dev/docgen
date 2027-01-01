@@ -18,7 +18,7 @@ from typing import Self
 from docgen_eval.case import own
 from docgen_eval.cgroups import Limits
 from docgen_eval.environment import defects
-from docgen_eval.journal import private_folder, write_private
+from docgen_eval.journal import private_folder, remove_left, write_private
 from docgen_eval.provider import ENVIRONMENT, Provider, ProviderError
 from docgen_eval.zone import (
     HOME,
@@ -93,6 +93,7 @@ class Inference:
         )
 
     def __enter__(self) -> Self:
+        remove_left(self._folder / "area")
         self.ready()
         return self
 

@@ -5,16 +5,18 @@ published, so they go to the repository, next to the cases. Everything else is p
 models received and answered, and the files that they left.
 """
 
+import errno
 import os
 import re
 import socket
 import tarfile
+import tempfile
 from pathlib import Path
 
 from docgen_eval.case import CASES
 from docgen_eval.evaluation import Executions
 from docgen_eval.facts import Facts
-from docgen_eval.journal import PRIVATE_FILE, Journal, private_folder, write_private
+from docgen_eval.journal import Journal, private_folder, write_private
 from docgen_eval.zone import homes
 
 CHECKOUT = Path(__file__).resolve().parents[3]
@@ -54,11 +56,15 @@ def go_on(folder: Path, results: Path = RESULTS) -> bool:
     """Brings the published records to a new folder. A folder that has its own keeps them, unless
     it lacks a part of what is published: its results would be taken for the only ones."""
     published = {name: _read(results / name) for name in RECORDS}
-    if not any((folder / name).exists() for name in RECORDS):
+    # The executions come last: until they are there, a copy that was cut is made again.
+    if not (folder / EXECUTIONS).exists() and published[FACTS].startswith(_read(folder / FACTS)):
         private_folder(folder)
-        for name, text in published.items():
-            if text:
-                write_private(folder / name, text)
+        for name in (FACTS, EXECUTIONS):
+            if published[name]:
+                partial = folder / f"{name}.partial"
+                partial.unlink(missing_ok=True)
+                write_private(partial, published[name])
+                partial.replace(folder / name)
         return any(published.values())
     for name, text in published.items():
         if not _read(folder / name).startswith(text):
@@ -71,11 +77,36 @@ def pack(folder: Path, file: Path) -> None:
     corrected later needs the executions again."""
     if file.resolve().is_relative_to(CHECKOUT):
         raise PublishingError("what the models received and answered is not for the repository")
-    descriptor = os.open(file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, PRIVATE_FILE)
-    with os.fdopen(descriptor, "wb") as raw, tarfile.open(fileobj=raw, mode="w:gz") as archive:
-        for name in (*RECORDS, *PRIVATE):
-            if (folder / name).exists():
-                archive.add(folder / name, name, filter=_without_owner)
+    if file.exists():
+        raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), str(file))
+    # Only a whole package has the name that was asked for. What a cut leaves has another one, and
+    # is as private as the package.
+    descriptor, name = tempfile.mkstemp(".partial", f"{file.name}.", file.parent)
+    partial = Path(name)
+    try:
+        with os.fdopen(descriptor, "wb") as raw:
+            with tarfile.open(fileobj=raw, mode="w:gz") as archive:
+                for name in (*RECORDS, *PRIVATE):
+                    if (folder / name).exists():
+                        archive.add(folder / name, name, filter=_without_owner)
+            raw.flush()
+            os.fsync(raw.fileno())
+        _name(partial, file)
+    finally:
+        partial.unlink(missing_ok=True)
+
+
+def _name(partial: Path, file: Path) -> None:
+    """Gives the file its name, and never the one of a file that is there."""
+    try:
+        os.link(partial, file)
+    except FileExistsError:
+        raise
+    except OSError as error:
+        # The disk has no links, as the one of a pen drive.
+        if file.exists():
+            raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), str(file)) from error
+        partial.rename(file)
 
 
 def _without_owner(entry: tarfile.TarInfo) -> tarfile.TarInfo:

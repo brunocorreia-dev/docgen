@@ -6,6 +6,7 @@ the cases, the zones and the product are checked before the first execution, and
 
 import contextlib
 import dataclasses
+import itertools
 import shutil
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import asdict, dataclass, field
@@ -39,7 +40,7 @@ from docgen_eval.fake_ollama import VERSION
 from docgen_eval.frozen import FROZEN, LAST_PHASE, Frozen, FrozenError
 from docgen_eval.grading import grade_change
 from docgen_eval.inference import Inference, Room, Server
-from docgen_eval.journal import Journal, private_folder
+from docgen_eval.journal import Journal, private_folder, remove_left
 from docgen_eval.judge import Judge
 from docgen_eval.measures import machine
 from docgen_eval.phases import Candidates, Phases
@@ -111,6 +112,7 @@ class Session:
                 f"({self.facts.explained(shown)}): this list and these results do not go "
                 "together. Bring back the list that they had"
             )
+        remove_left(setting.folder / "session")
         self._place = private_folder(setting.folder / "session")
         stack.callback(shutil.rmtree, self._place, ignore_errors=True)
         inference = Inference(
@@ -365,7 +367,7 @@ class Session:
         if lost := [str(key) for key, tree in trees.items() if not tree.is_dir()]:
             raise SessionError(f"what these executions left is not here: {', '.join(lost)}")
         for key, attempt in found:
-            place = trees[key].parent / f"judgement-{case.sha256[:12]}"
+            place = _unused(trees[key].parent / f"judgement-{case.sha256[:12]}")
             judged = self.judge.judge(case, trees[key], attempt.end["tree"], place)
             judgement: Mapping[str, Any] = published_judgement(judged)
             if key.case in steps:
@@ -374,3 +376,10 @@ class Session:
                 again = verdict({**attempt.end, "judgement": judgement})
             executions.judge(key, attempt.number, reason, judgement=judgement, **again)
         return [key for key, _ in found]
+
+
+def _unused(folder: Path) -> Path:
+    """With a number, where there is one already: it is of a judgement that was cut, and what was
+    written once is never replaced."""
+    others = (folder.with_name(f"{folder.name}-{number}") for number in itertools.count(2))
+    return next(place for place in itertools.chain([folder], others) if not place.exists())

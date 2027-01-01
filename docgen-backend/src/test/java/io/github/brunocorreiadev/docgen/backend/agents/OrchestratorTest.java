@@ -98,6 +98,8 @@ class OrchestratorTest {
         .extracting(t -> t.to())
         .containsExactly(
             TaskState.CREATED, TaskState.ANALYZING, TaskState.PLANNING, TaskState.WAITING_APPROVAL);
+    // The task waits from the moment its plan is kept. The Planner leaves right after that.
+    waitFor(task.id(), any -> activity(task.id()).contains("planner FINISHED null"));
     assertThat(activity(task.id()))
         .containsExactly(
             "orchestrator STARTED null",

@@ -3,13 +3,14 @@
 import dataclasses
 import os
 import signal
+import socket
 import stat
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 from conftest import MIB, UID
-from docgen_eval.inference import Inference, Room, Server, installed
+from docgen_eval.inference import SOCKET, Inference, Room, Server, installed
 from docgen_eval.provider import ENVIRONMENT, ProviderError
 from docgen_eval.simulated import MODELS, server
 from docgen_eval.zone import HOME, PROGRAMS, Bind, Machine, ZoneError
@@ -67,6 +68,19 @@ def test_it_starts_again_if_it_ended(inference: Inference) -> None:
     inference.ready()
     assert inference.starts == 2
     assert inference.provider.version()
+
+
+def test_it_starts_where_the_one_of_a_killed_evaluator_was(
+    simulated: Server, machine: Machine, tmp_path: Path
+) -> None:
+    """Nobody removed its socket, nor the folder of its area (plan, 6.4)."""
+    folder = tmp_path / "inference"
+    for left in ("serve", "area"):
+        (folder / left).mkdir(parents=True)
+    with socket.socket(socket.AF_UNIX) as listener:
+        listener.bind(str(folder / "serve" / SOCKET))
+    with Inference(simulated, machine, folder, ROOM) as inference:
+        assert inference.provider.version()
 
 
 def test_what_the_system_ends_there_for_lack_of_memory_is_counted(
