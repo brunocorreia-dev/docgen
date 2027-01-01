@@ -32,17 +32,20 @@ function Get-DocGenIn {
     return [pscustomobject]@{ Folder = $Folder; Command = $command; Bin = $null }
 }
 
-# Where the installer says it put DocGen, for this user.
+# Where the installer says it put DocGen. Windows lists the programs of this user and, apart, the
+# ones of the machine, where a program is also listed when an administrator installs it.
 function Get-RegisteredFolder {
-    $root = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
-    if (-not (Test-Path -Path $root -ErrorAction SilentlyContinue)) {
-        return
-    }
-    foreach ($entry in Get-ChildItem -Path $root) {
-        if ($entry.GetValue('DisplayName') -eq 'DocGen') {
-            $folder = [string] $entry.GetValue('InstallLocation')
-            if ($folder) {
-                $folder.TrimEnd('\')
+    foreach ($hive in 'HKCU:', 'HKLM:') {
+        $root = "$hive\Software\Microsoft\Windows\CurrentVersion\Uninstall"
+        if (-not (Test-Path -Path $root -ErrorAction SilentlyContinue)) {
+            continue
+        }
+        foreach ($entry in Get-ChildItem -Path $root) {
+            if ($entry.GetValue('DisplayName') -eq 'DocGen') {
+                $folder = [string] $entry.GetValue('InstallLocation')
+                if ($folder) {
+                    $folder.TrimEnd('\')
+                }
             }
         }
     }
