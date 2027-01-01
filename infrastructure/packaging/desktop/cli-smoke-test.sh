@@ -129,7 +129,7 @@ run "docgen project summary (special characters)" env PATH="$commands:$PATH" \
   docgen project summary "$japanese "'R&D "50%" %PATH% ^ <a|b> C:\a b\' -o json
 [[ "$status" -eq 3 ]] || fail "exit status $status, expected 3"
 arrived=' R&D \"50%\" %PATH% ^ <a|b> C:\\a b\\'
-grep -qF -e "$japanese$arrived" -e "\\u65e5\\u672c$arrived" "$work/err" ||
+grep -qF -e "$japanese$arrived" -e "\\u65E5\\u672C$arrived" "$work/err" ||
   fail "the argument changed on the way"
 
 # A small Node project with a secret in .env, which the file guardian must keep back.
