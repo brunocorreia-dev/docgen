@@ -1,9 +1,11 @@
 """Files that only grow: one JSON object per line, and the private bodies next to them."""
 
+import contextlib
 import fcntl
 import hashlib
 import json
 import os
+import shutil
 from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any
@@ -22,6 +24,13 @@ def private_folder(path: Path) -> Path:
     path.mkdir(mode=PRIVATE_FOLDER, parents=True, exist_ok=True)
     path.chmod(PRIVATE_FOLDER)
     return path
+
+
+def remove_left(folder: Path) -> None:
+    """What an evaluator that was killed left where there will be a new folder. Only for who has
+    the lock of the evaluator: the work of another one looks the same."""
+    with contextlib.suppress(FileNotFoundError):
+        shutil.rmtree(folder)
 
 
 def write_private(path: Path, data: bytes) -> None:

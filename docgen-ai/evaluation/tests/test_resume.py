@@ -15,11 +15,12 @@ import evaluator_child
 import pytest
 from conftest import PRODUCT_UID, by_agent, product_prompts, two_models
 from docgen_eval.calls import read_call
+from docgen_eval.evaluation import CUT, Executions
 from docgen_eval.facts import Facts
 from docgen_eval.fake_ollama import FakeAnswer
 from docgen_eval.journal import Journal
 from docgen_eval.product import Product
-from docgen_eval.publishing import FACTS
+from docgen_eval.publishing import EXECUTIONS, FACTS
 from docgen_eval.zone import processes_of
 from evaluator_child import KEY
 
@@ -84,3 +85,28 @@ def test_a_killed_evaluator_starts_the_execution_again_from_nothing(
     assert second.exposure.source == KEY.case
     # And nothing of either is left but the private records.
     assert not list(place.folder.glob("attempts/*/2/place"))
+
+
+@pytest.mark.usefixtures("product")
+def test_the_same_command_goes_on_after_it_was_killed(tmp_path: Path) -> None:
+    """In the middle of a task, and nobody removes what it left there."""
+    folder = tmp_path / "evaluator"
+    options = ("--simulated", "--packaged", "--folder", str(folder))
+    command = [sys.executable, "-m", "docgen_eval", *options, "f0", "py-validation"]
+    evaluation = Path(__file__).parents[1]
+    with subprocess.Popen(command, cwd=evaluation) as evaluator:
+        try:
+            asked = "attempts/*/1/calls/bodies/*.request.json"
+            wait_for(lambda: any(folder.glob(asked)) or evaluator.poll() is not None, 100)
+            assert evaluator.poll() is None
+        finally:
+            evaluator.send_signal(signal.SIGKILL)
+
+    again = subprocess.run(command, cwd=evaluation, capture_output=True, text=True, check=False)
+    assert again.returncode == 0, again.stderr
+    assert again.stdout.endswith("1 of 1 cases as they should be\n")
+    attempts = [attempt for _, attempt in Executions(Journal(folder / EXECUTIONS)).all()]
+    cut, *whole = sorted(attempts, key=lambda attempt: attempt.state != "interrupted")
+    assert (cut.state, cut.causes) == ("interrupted", [CUT])
+    assert [attempt.state for attempt in whole] == ["concluded", "concluded"]
+    assert all(attempt.exposure for attempt in attempts)

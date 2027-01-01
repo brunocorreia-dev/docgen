@@ -253,6 +253,11 @@ def test_after_a_check_was_corrected_every_execution_is_judged_again(
     monkeypatch.setattr(another, "steps", load_steps(another.cases))
 
     concerned = {key for key in ran.outcomes if key.case in (TASK, "executor-py-validation")}
+    # An evaluator was killed while it did the same: in the middle of one, and after another.
+    middle, after, *_ = sorted(concerned, key=str)
+    for key, left in ((middle, "place/area"), (after, "judgement.json")):
+        name = f"judgement-{corrected.sha256[:12]}/{left}"
+        (another.workplace.place(key, 1) / name).mkdir(parents=True)
     lines = len(list(Journal(ran.setting.folder / EXECUTIONS)))
     assert set(another.judge_again(TASK, "a check was not right")) == concerned
     for key in concerned:

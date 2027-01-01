@@ -3,7 +3,9 @@
 import json
 import os
 import subprocess
-from collections.abc import Callable
+import sys
+import time
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, replace
 from pathlib import Path
 
@@ -21,6 +23,7 @@ from docgen_eval.product import (
     _check_origin,
     last_change,
 )
+from test_relay import wait_for
 
 
 def test_the_package_knows_where_it_came_from(product: Product) -> None:
@@ -145,6 +148,61 @@ def test_a_clean_package_is_built_only_once(
     another = repository(tmp_path / "another")("Another.java")
     Product.of(store, tmp_path / "another", "HEAD")
     assert built == [(store, tmp_path / "another", another)]
+
+
+def test_a_build_that_was_cut_does_not_stop_the_next_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The evaluator was killed there, and nobody removed the checkout that it was made from."""
+    store, checkout = tmp_path / "store", tmp_path / "checkout"
+    commit = repository(checkout)("Main.java")
+    left = store / f"source-{commit[:12]}"
+    git(checkout, "worktree", "add", "--detach", str(left), commit)
+    (left / "half-of-a.jar").touch()
+    # Git says this until the whole checkout is there.
+    (checkout / ".git" / "worktrees" / left.name / "locked").write_text("initializing")
+
+    run, built, tied_to_us = products._run, [], []
+
+    def only_git(command: Sequence[str], folder: Path, *, tied: bool = False) -> str:
+        if tied:
+            tied_to_us.append(Path(command[0]).name)
+        return run(command, folder) if command[0] == "git" else ""
+
+    def add(_: Path, source: Path, *, clean: bool) -> None:
+        built.append((clean, {path.name for path in source.iterdir()}))
+
+    monkeypatch.setattr(products, "_run", only_git)
+    monkeypatch.setattr(Product, "add", add)
+    Product.build(store, checkout, commit)
+    assert built == [(True, {".git", "Main.java"})]
+    assert tied_to_us == ["git", "uv", "package.sh"]
+    assert not left.exists()
+
+
+@pytest.mark.zones
+def test_a_build_ends_with_its_evaluator(tmp_path: Path) -> None:
+    """And so does what it started. The next one makes the same package in the same place."""
+    build = "(while sleep 0.01; do echo more >> written; done) & wait"
+    code = (
+        "import sys; from pathlib import Path; from docgen_eval.product import _run;"
+        "_run(['sh', '-c', sys.argv[1]], Path(sys.argv[2]), tied=True)"
+    )
+    command = [sys.executable, "-c", code, build, str(tmp_path)]
+    written = tmp_path / "written"
+    with subprocess.Popen(command, cwd=Path(__file__).parents[1]) as evaluator:
+        try:
+            wait_for(lambda: written.exists() or evaluator.poll() is not None)
+            assert evaluator.poll() is None
+        finally:
+            evaluator.kill()
+
+    def nobody_writes() -> bool:
+        size = written.stat().st_size
+        time.sleep(0.3)
+        return written.stat().st_size == size
+
+    wait_for(nobody_writes)
 
 
 def test_two_commits_that_begin_alike_are_not_the_same_product(

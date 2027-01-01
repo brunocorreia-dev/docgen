@@ -5,6 +5,7 @@ import socket
 import threading
 import time
 from collections.abc import Mapping
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -17,7 +18,8 @@ from docgen_eval.httpd import ClientGoneError, short_name
 from docgen_eval.journal import Journal
 from docgen_eval.relay import (
     CHAT,
-    MAX_REFUSALS,
+    ENGINE_CLIENT,
+    MAX_OTHERS,
     CallRecord,
     Control,
     Relay,
@@ -47,6 +49,18 @@ def send(
 
 def calls(relay: Relay) -> list[CallRecord]:
     return [record for record in relay.records if record.route == CHAT]
+
+
+def refused_bodies(folder: Path) -> list[int]:
+    """The numbers of the refused requests whose body was kept."""
+    return sorted(int(path.name[:4]) for path in (folder / "bodies").glob("*.refused.json"))
+
+
+@pytest.fixture
+def two_others(monkeypatch: pytest.MonkeyPatch) -> int:
+    """How many requests that did not go to the model are recorded, for a flood to be short."""
+    monkeypatch.setattr("docgen_eval.relay.MAX_OTHERS", 2)
+    return 2
 
 
 def wait_for(condition: Any, seconds: float = 10) -> None:
@@ -346,15 +360,88 @@ def test_a_flood_of_refused_requests_does_not_hide_the_calls_of_the_engine(
     tmp_path: Path, settings: RelaySettings
 ) -> None:
     with relayed(tmp_path, settings) as (engine, relay, _):
-        for _ in range(MAX_REFUSALS + 5):
+        for _ in range(MAX_OTHERS + 5):
             send(relay, "POST", "/api/chat", b"{}")
         engine.ask("planner")
 
-    assert sum(record.ended == "refused" for record in relay.records) == MAX_REFUSALS
-    last = relay.records[-1]
-    assert (last.agent, last.ended) == ("planner", "complete")
-    assert (tmp_path / "bodies" / f"{last.number:04d}.request.json").exists()
-    assert len(list((tmp_path / "bodies").glob("*.refused.json"))) == MAX_REFUSALS
+    refused = [record.number for record in relay.records if record.ended == "refused"]
+    assert len(refused) == MAX_OTHERS
+    assert refused_bodies(tmp_path) == sorted(refused)
+    [call] = [record for record in relay.records if record.ended != "refused"]
+    assert (call.agent, call.ended) == ("planner", "complete")
+    assert (tmp_path / "bodies" / f"{call.number:04d}.request.json").exists()
+
+
+def test_the_limit_is_the_same_for_requests_that_come_together(
+    tmp_path: Path, settings: RelaySettings, monkeypatch: pytest.MonkeyPatch, two_others: int
+) -> None:
+    write = Relay._write
+
+    def slowly(relay: Relay, record: CallRecord, name: str, data: bytes) -> None:
+        time.sleep(0.2)
+        write(relay, record, name, data)
+
+    monkeypatch.setattr(Relay, "_write", slowly)
+    with relayed(tmp_path, settings) as (_, relay, _), ThreadPoolExecutor(5) as together:
+        send(relay, "GET", "/")
+        list(together.map(lambda _: send(relay, "POST", "/api/chat", b"{}"), range(5)))
+
+    assert len(relay.records) == two_others
+    # No body without its record, which says why it was refused.
+    assert refused_bodies(tmp_path) == sorted(record.number for record in calls(relay))
+
+
+def test_what_is_let_through_without_going_to_the_model_has_a_limit_too(
+    tmp_path: Path, settings: RelaySettings, two_others: int
+) -> None:
+    """The record is read again for each line, so an endless one would hold the evaluator."""
+    with relayed(tmp_path, settings) as (engine, relay, _):
+        for _ in range(two_others + 3):
+            assert send(relay, "GET", "/api/version")[0] == 200
+        engine.ask("planner")
+
+    # The number of the call says how many there were before it.
+    recorded = {record.number: record.route for record in relay.records}
+    assert recorded == {1: "GET /api/version", 2: "GET /api/version", 6: CHAT}
+
+
+@pytest.mark.parametrize(
+    ("path", "headers"),
+    [
+        pytest.param("/", {}, id="refused too"),
+        pytest.param("/api/version", {"User-Agent": f"{ENGINE_CLIENT}1.0"}, id="under its name"),
+    ],
+)
+def test_a_flood_does_not_hide_that_the_engine_was_refused(
+    path: str,
+    headers: Mapping[str, str],
+    tmp_path: Path,
+    settings: RelaySettings,
+    two_others: int,
+) -> None:
+    with relayed(tmp_path, settings) as (engine, relay, _):
+        for _ in range(two_others + 1):
+            send(relay, "GET", path, headers=headers)
+        engine.ask("planner", model="other:8b")
+
+    [found] = problems(relay.records, controls=False)
+    assert "a request of the engine was refused" in found
+
+
+def test_who_says_it_is_the_engine_has_a_limit_too(
+    tmp_path: Path, settings: RelaySettings, two_others: int
+) -> None:
+    its_name = {"User-Agent": f"{ENGINE_CLIENT}1.0"}
+    with relayed(tmp_path, settings) as (engine, relay, _):
+        for _ in range(two_others + 1):
+            send(relay, "POST", "/api/chat", b"{}", its_name)
+        engine.ask("planner")
+
+    # What went to the model is always recorded, whatever was refused before it.
+    ended = {record.number: record.ended for record in relay.records}
+    assert ended == {1: "refused", 2: "refused", 4: "complete"}
+    assert refused_bodies(tmp_path) == [1, 2]
+    assert len(problems(relay.records, controls=False)) == two_others
 
 
 # ---------- when something goes wrong ----------

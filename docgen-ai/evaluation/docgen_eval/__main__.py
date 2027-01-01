@@ -131,7 +131,8 @@ class Commands:
         """What DocGen asks of the agents in the cases of a step (section 4)."""
         steps = load_steps(load_all(), recorded=False)
         wanted = [steps[name] for name in _known(self.options.steps, steps)]
-        product = self._product()
+        with lock(self.folder):
+            product = self._product()
         with self._scratch() as place:
             engine = Engine.of(CHECKOUT, place / "engine")
             record_steps(wanted, product, engine, place / "tasks", watch=self.say)
@@ -164,10 +165,14 @@ class Commands:
         return installed(self.options.ollama.resolve(), self.options.models.resolve())
 
     def _session(self) -> Session:
-        provider = self._server()
-        if not self.options.simulated and go_on(self.folder):
-            self.say("goes on from the published records")
-        session = Session(Setting(self.folder, self._product(), provider))
+        # The session has the lock only later. Until then, what is half made here looks to another
+        # evaluator like what a killed one left.
+        with lock(self.folder):
+            provider = self._server()
+            if not self.options.simulated and go_on(self.folder):
+                self.say("goes on from the published records")
+            product = self._product()
+        session = Session(Setting(self.folder, product, provider))
         self.say("checks the zones")
         return session
 
