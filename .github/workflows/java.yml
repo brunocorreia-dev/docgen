@@ -14,6 +14,7 @@ on:
       - "docgen-cli/**"
       - "docgen-desktop/**"
       - "infrastructure/packaging/desktop/**"
+      - "infrastructure/packaging/kit/**"
       - "infrastructure/packaging/legal/**"
       - "infrastructure/scripts/with-test-vault.sh"
       - "LICENSE"
@@ -25,6 +26,11 @@ on:
       - "contracts/**"
       # The conformance tests of docgen-api read the public API contract (D-33).
       - "docs/api/**"
+      # GuideCommandsTest gives the command line every command that these pages show.
+      - "docs/cli/**"
+      - "docs/usuario/**"
+      - "README.md"
+      - "README.pt-BR.md"
   push:
     branches: [main]
     paths:
@@ -37,6 +43,7 @@ on:
       - "docgen-cli/**"
       - "docgen-desktop/**"
       - "infrastructure/packaging/desktop/**"
+      - "infrastructure/packaging/kit/**"
       - "infrastructure/packaging/legal/**"
       - "infrastructure/scripts/with-test-vault.sh"
       - "LICENSE"
@@ -48,6 +55,11 @@ on:
       - "contracts/**"
       # The conformance tests of docgen-api read the public API contract (D-33).
       - "docs/api/**"
+      # GuideCommandsTest gives the command line every command that these pages show.
+      - "docs/cli/**"
+      - "docs/usuario/**"
+      - "README.md"
+      - "README.pt-BR.md"
   workflow_dispatch:
   # release.yml builds the installers of a version tag with these same jobs.
   workflow_call:
@@ -130,7 +142,7 @@ jobs:
             installer: dmg
             key: keychain
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       # The smoke tests check that the packaged app protects the database key with the system
       # vault (ADR 0009); they run with a throwaway keyring or keychain.
@@ -230,6 +242,9 @@ jobs:
           # "if" rather than "! compgen": bash -e does not stop on a negated command.)
           infrastructure/scripts/with-test-vault.sh \
             infrastructure/packaging/desktop/cli-smoke-test.sh /opt/docgen/bin/docgen-cli
+          # Then everything a person does in the first use, without a model (first_use_test.py).
+          infrastructure/scripts/with-test-vault.sh uv run --no-project --python 3.13 \
+            infrastructure/packaging/desktop/first_use_test.py /opt/docgen/bin/docgen-cli
           if compgen -G "/opt/docgen/lib/*docgen-cli*.desktop"; then
             echo "the CLI launcher has a menu entry" >&2
             exit 1
@@ -261,15 +276,53 @@ jobs:
           case "${dir%\\}" in
             *\\DocGen) echo "installed into the data directory: $dir" >&2; exit 1 ;;
           esac
+          echo "DOCGEN_INSTALLED=${dir%\\}" >>"$GITHUB_ENV"
           launcher="$(cygpath -u "$dir")/DocGen.exe"
           test -s "$(cygpath -u "$dir")/app/legal/THIRD-PARTY-NOTICES.md"
           infrastructure/scripts/with-test-vault.sh infrastructure/packaging/desktop/smoke-test.sh "$launcher"
           infrastructure/scripts/with-test-vault.sh infrastructure/packaging/desktop/cli-smoke-test.sh \
             "$(cygpath -u "$dir")/docgen-cli.exe"
+      # What a person does in the first use, without a model (first_use_test.py).
+      - name: First use of the installed app (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        timeout-minutes: 15
+        run: |
+          uv run --no-project --python 3.13 infrastructure/packaging/desktop/first_use_test.py `
+            "$env:DOCGEN_INSTALLED\bin\docgen.exe"
+      - name: Kit for personal use (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $msi = Get-ChildItem docgen-desktop/target/package/installer/*.msi | Select-Object -First 1
+          uv run --no-project --python 3.13 infrastructure/packaging/kit/build_kit.py `
+            --app-image docgen-desktop/target/package/app-image/DocGen --installer $msi.FullName `
+            --output docgen-desktop/target/package/kit
+      # The PowerShell that comes with Windows, and then the one that people install.
+      - name: Scripts of the kit (Windows PowerShell 5.1)
+        if: runner.os == 'Windows'
+        shell: powershell
+        timeout-minutes: 15
+        run: |
+          infrastructure/packaging/kit/tests/Test-DocGenKit.ps1 -Kit docgen-desktop/target/package/kit
+      - name: Scripts of the kit (PowerShell 7)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        timeout-minutes: 15
+        run: |
+          infrastructure/packaging/kit/tests/Test-DocGenKit.ps1 -Kit docgen-desktop/target/package/kit
+      # Last, because it leaves DocGen uninstalled.
+      - name: Update and uninstall (Windows msi)
+        if: runner.os == 'Windows'
+        shell: powershell
+        timeout-minutes: 15
+        run: |
+          $msi = Get-ChildItem docgen-desktop/target/package/installer/*.msi | Select-Object -First 1
+          infrastructure/packaging/kit/tests/Test-DocGenInstaller.ps1 -Installer $msi.FullName
       - name: Install and smoke test (macOS dmg)
         if: runner.os == 'macOS'
         shell: bash
-        timeout-minutes: 10
+        timeout-minutes: 20
         run: |
           mount="$RUNNER_TEMP/docgen-dmg"
           version="$(cat docgen-desktop/target/package/app-version)"
@@ -291,10 +344,23 @@ jobs:
             "$app/Contents/MacOS/DocGen"
           infrastructure/scripts/with-test-vault.sh infrastructure/packaging/desktop/cli-smoke-test.sh \
             "$app/Contents/MacOS/docgen-cli"
+          # Then everything a person does in the first use, without a model (first_use_test.py).
+          infrastructure/scripts/with-test-vault.sh uv run --no-project --python 3.13 \
+            infrastructure/packaging/desktop/first_use_test.py "$app/Contents/MacOS/docgen-cli"
       - name: Upload installer
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: docgen-${{ runner.os }}-${{ matrix.installer }}
           path: docgen-desktop/target/package/installer/
+          retention-days: 7
+          if-no-files-found: error
+      - name: Upload kit (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docgen-Windows-kit
+          path: docgen-desktop/target/package/kit/
+          # The .gitignore of the example project, which the checksums of the kit list.
+          include-hidden-files: true
           retention-days: 7
           if-no-files-found: error

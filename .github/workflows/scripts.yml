@@ -1,7 +1,8 @@
 # Release and packaging scripts: lint, types and unit tests of infrastructure/scripts/release.py
-# (checks a release tag, writes the release notes) and infrastructure/packaging/legal (the
-# installers' third-party notices). java.yml runs the notices script for real on every package
-# build; this workflow checks its rules in seconds on any change to them. Actions are pinned to
+# (checks a release tag, writes the release notes), infrastructure/packaging/legal (the
+# installers' third-party notices) and infrastructure/packaging/kit (the kit for personal use), and
+# lint and types of the first-use test. java.yml runs these scripts for real on every package
+# build; this workflow checks their rules in seconds on any change to them. Actions are pinned to
 # commit SHAs; the tag is in the comment.
 name: scripts
 
@@ -11,6 +12,10 @@ on:
       - "infrastructure/scripts/release.py"
       - "infrastructure/scripts/tests/**"
       - "infrastructure/packaging/legal/**"
+      - "infrastructure/packaging/kit/**"
+      - "infrastructure/packaging/desktop/first_use_test.py"
+      # The kit takes the guides, and its tests check their links.
+      - "docs/usuario/**"
       # The engine's ruff and mypy: their settings and locked versions.
       - "docgen-ai/pyproject.toml"
       - "docgen-ai/uv.lock"
@@ -21,6 +26,10 @@ on:
       - "infrastructure/scripts/release.py"
       - "infrastructure/scripts/tests/**"
       - "infrastructure/packaging/legal/**"
+      - "infrastructure/packaging/kit/**"
+      - "infrastructure/packaging/desktop/first_use_test.py"
+      # The kit takes the guides, and its tests check their links.
+      - "docs/usuario/**"
       - "docgen-ai/pyproject.toml"
       - "docgen-ai/uv.lock"
       - ".github/workflows/scripts.yml"
@@ -65,13 +74,17 @@ jobs:
           files=(
             ../infrastructure/scripts/release.py ../infrastructure/scripts/tests
             ../infrastructure/packaging/legal/third_party.py ../infrastructure/packaging/legal/tests
+            ../infrastructure/packaging/kit/build_kit.py ../infrastructure/packaging/kit/tests
+            ../infrastructure/packaging/desktop/first_use_test.py
           )
           uv run --locked ruff check --extend-ignore PT009,PT027 "${files[@]}"
           uv run --locked ruff format --check "${files[@]}"
           uv run --locked mypy --strict "${files[@]}"
       - name: Tests
         # Each script with the Python that runs it: release.py with the runner's python3
-        # (release.yml), third_party.py with the engine's Python (package.sh).
+        # (release.yml), third_party.py and build_kit.py with the engine's Python (package.sh,
+        # java.yml).
         run: |
           python3 -m unittest discover -s ../infrastructure/scripts/tests
           uv run --locked python -m unittest discover -s ../infrastructure/packaging/legal/tests
+          uv run --locked python -m unittest discover -s ../infrastructure/packaging/kit/tests
