@@ -220,9 +220,9 @@ Os builds de teste têm todos o número 0.1.0. `docgen doctor` mostra de que com
 
 | Sistema | Como |
 |---|---|
-| Linux | `sudo apt remove docgen` |
+| Linux | `sudo apt remove docgen`. Se criou o comando `docgen`, apague-o com `sudo rm /usr/local/bin/docgen` |
 | Windows | Configurações → Aplicativos → Aplicativos instalados → DocGen → Desinstalar. Se usou o `Set-DocGenPath.ps1`, rode-o antes com `-Remove` |
-| macOS | Arraste `DocGen` de Aplicativos para o Lixo |
+| macOS | Arraste `DocGen` de Aplicativos para o Lixo. Se criou o comando `docgen`, apague-o como no Linux |
 
 A desinstalação **não apaga a pasta de dados** (seção 6), para que uma reinstalação encontre seus
 projetos e documentos. Para remover tudo, apague essa pasta depois de desinstalar e, no macOS e no

@@ -72,12 +72,13 @@ powershell -ExecutionPolicy Bypass -File .\windows\Set-DocGenPath.ps1
 **Linux:**
 
 ```bash
-mkdir -p ~/.local/bin && ln -sf /opt/docgen/bin/docgen-cli ~/.local/bin/docgen
+sudo ln -sf /opt/docgen/bin/docgen-cli /usr/local/bin/docgen
 ```
 
 **macOS:**
 
 ```bash
+sudo mkdir -p /usr/local/bin
 sudo ln -sf /Applications/DocGen.app/Contents/MacOS/docgen-cli /usr/local/bin/docgen
 ```
 
@@ -107,11 +108,12 @@ docgen doctor
 ```
 
 `status` mostra o estado de cada parte. `doctor` examina mais coisas e diz o que fazer. Sem o Ollama, o
-resultado é `WARNING`: o DocGen funciona, só a parte de IA não.
+primeiro diz `DEGRADED` e o segundo, `WARNING`: o DocGen funciona, só a parte de IA não.
 
 ## 8. Registre um projeto
 
-Comece com uma cópia ou com um projeto que esteja no Git. O kit traz um em `examples\sample-project`.
+Comece com uma cópia ou com um projeto que esteja no Git. Há um de exemplo no kit, em
+`examples\sample-project`, e [no repositório](../../infrastructure/packaging/kit/sample-project).
 
 ```bash
 docgen project add "caminho/do/projeto"

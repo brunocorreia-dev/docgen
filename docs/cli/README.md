@@ -369,12 +369,13 @@ No Linux e no macOS, crie um link com o nome `docgen` numa pasta do seu `PATH`.
 **Linux (deb):**
 
 ```bash
-mkdir -p ~/.local/bin && ln -sf /opt/docgen/bin/docgen-cli ~/.local/bin/docgen
+sudo ln -sf /opt/docgen/bin/docgen-cli /usr/local/bin/docgen
 ```
 
 **macOS:**
 
 ```bash
+sudo mkdir -p /usr/local/bin
 sudo ln -sf /Applications/DocGen.app/Contents/MacOS/docgen-cli /usr/local/bin/docgen
 ```
 
