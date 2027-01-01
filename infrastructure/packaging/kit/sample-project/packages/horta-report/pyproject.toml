@@ -1,0 +1,9 @@
+[project]
+name = "horta-report"
+version = "1.2.0"
+description = "Textos da lista do dia e da semana"
+requires-python = ">=3.11"
+dependencies = ["horta-core"]
+
+[tool.uv.sources]
+horta-core = { workspace = true }

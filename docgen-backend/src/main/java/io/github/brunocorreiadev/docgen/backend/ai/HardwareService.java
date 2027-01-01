@@ -4,6 +4,7 @@ import io.github.brunocorreiadev.docgen.backend.concurrency.ThreadGuard;
 import io.github.brunocorreiadev.docgen.backend.platform.DataDirectory;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.OptionalLong;
 import org.slf4j.Logger;
@@ -28,6 +29,16 @@ public class HardwareService {
 
   /** Asks the system again; some reads take a moment, so never on the UI thread. */
   public HardwareInfo read() {
+    return read(dataDirectory.root());
+  }
+
+  /**
+   * The same reading without a started Core, for a diagnosis that must also work when the Core does
+   * not start.
+   *
+   * @param folder an existing folder; the free space reported is that of its disk
+   */
+  public static HardwareInfo read(Path folder) {
     ThreadGuard.requireNotUiThread("read hardware");
     HardwareAbstractionLayer hardware = new SystemInfo().getHardware();
     CentralProcessor processor = hardware.getProcessor();
@@ -52,12 +63,12 @@ public class HardwareService {
         memory.getTotal(),
         memory.getAvailable(),
         gpus,
-        freeDisk());
+        freeDisk(folder));
   }
 
-  private OptionalLong freeDisk() {
+  private static OptionalLong freeDisk(Path folder) {
     try {
-      return OptionalLong.of(Files.getFileStore(dataDirectory.root()).getUsableSpace());
+      return OptionalLong.of(Files.getFileStore(folder).getUsableSpace());
     } catch (IOException | RuntimeException e) {
       return OptionalLong.empty();
     }

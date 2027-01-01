@@ -3,8 +3,8 @@
 | Campo | Valor |
 |---|---|
 | Documento | Guia da CLI `docgen` |
-| Status | Fase B7.1: os comandos desta página funcionam; os demais ainda não existem |
-| Relacionados | [ADR 0011](../adr/0011-plataforma-cli-first-com-gui-web.md), [Decisões D-28 a D-47](../architecture/architecture-decisions.md), [Roadmap do backend](../implementation/backend-roadmap.md), [Contrato da API](../api/openapi.yaml) |
+| Status | Fase B7.3: os comandos desta página funcionam; os demais ainda não existem |
+| Relacionados | [ADR 0011](../adr/0011-plataforma-cli-first-com-gui-web.md), [Decisões D-28 a D-50](../architecture/architecture-decisions.md), [Roadmap do backend](../implementation/backend-roadmap.md), [Contrato da API](../api/openapi.yaml) |
 
 A CLI usa os mesmos serviços do Core que a API local e a interface gráfica. Os nomes de campo do JSON
 seguem o contrato em `docs/api/openapi.yaml`. Um script que hoje lê a saída da CLI poderá passar
@@ -15,10 +15,14 @@ para a API sem mudar o mapeamento.
 | Comando | O que faz | Inicia o Core | Usa a engine |
 |---|---|---|---|
 | `docgen --version`, `docgen --help` | Versão e ajuda | Não | Não |
-| `docgen init` | Prepara a pasta de dados, o banco criptografado e a chave dele; depois verifica a engine e o Ollama. Pode rodar de novo | Sim | Sim, para verificar |
+| `docgen init [--guided]` | Prepara a pasta de dados, o banco criptografado e a chave dele; depois verifica a engine e o Ollama. Com `--guided`, examina tudo e pergunta o que falta (seção 15). Pode rodar de novo | Sim | Sim, para verificar |
 | `docgen status` | Estado do banco, do cofre de chaves, da engine, do provedor de modelos e da memória | Sim | Sim, para verificar |
+| `docgen workspace` | O que espera por você, o que parou e pode continuar, os projetos, as últimas tarefas, a memória, a engine e o Ollama | Sim | Sim, para verificar |
+| `docgen doctor [--verbose] [--export=<arquivo>]` | Examina a instalação, os dados, a engine, o Ollama e a máquina, e diz o que fazer (seção 15). Funciona antes do `init` e quando o Core não abre | Se já houver dados | Sim, para verificar |
 | `docgen project add [<caminho>] [--name=<nome>]` | Registra um repositório local como projeto (padrão: a pasta atual) | Sim | Não |
 | `docgen project list` | Lista os projetos registrados | Sim | Não |
+| `docgen project recent [--limit=<n>]` | Lista os projetos pela última mudança de uma tarefa, de uma nota ou do próprio projeto, e diz qual foi (padrão: 10) | Sim | Não |
+| `docgen project summary [<projeto>]` | Um projeto numa tela: arquivos, linguagens, tecnologias, módulos, documentação, o que o DocGen pode fazer nele e as últimas tarefas. Não usa modelo | Sim | Não |
 | `docgen project inspect [<projeto>]` | Mostra o que o DocGen pode ler no projeto, o que fica de fora e por quê. Lê só nomes e tamanhos de arquivo | Sim | Não |
 | `docgen project search <palavras>... [--project=<projeto>] [--limit=<n>] [--max-tokens=<n>]` | Acha as partes dos arquivos que respondem à busca, a melhor primeiro, dentro de um limite de tokens (seção 11) | Sim | Não |
 | `docgen project allow-writes [<projeto>]`, `docgen project deny-writes [<projeto>]` | Deixa o DocGen escrever no repositório do projeto, o que `docgen execute` exige, ou volta a só ler (seção 13) | Sim | Não |
@@ -26,11 +30,12 @@ para a API sem mudar o mapeamento.
 | `docgen project command add <nome> [--verify] [--preapproved] [--timeout=<s>] [--project=<projeto>] -- <programa> [<argumento>...]` | Declara um comando, ou troca o de mesmo nome | Sim | Não |
 | `docgen project command remove <nome> [--project=<projeto>]` | Remove um comando declarado | Sim | Não |
 | `docgen project command enable`, `docgen project command disable` | Liga ou desliga todos os comandos do projeto (desligados por padrão) | Sim | Não |
-| `docgen architecture [<projeto>] [--dependencies] [--refresh] [--summary [--model=<nome>]]` | Módulos do projeto e como dependem uns dos outros, linguagens, tecnologias, pontos de entrada e documentação (seção 11) | Sim | Só com `--summary` |
+| `docgen architecture [<projeto>] [--dependencies] [--refresh] [--summary [--model=<nome>]] [--export=<arquivo>]` | Módulos do projeto e como dependem uns dos outros, linguagens, tecnologias, pontos de entrada e documentação (seção 11) | Sim | Só com `--summary` |
 | `docgen analyze [<projeto>] [--model=<nome>]` | Analisa o projeto com o modelo: resumo, arquitetura, componentes e observações. O relatório fica no histórico do projeto | Sim | Sim |
 | `docgen task list [--project=<projeto>] [--state=<estados>] [--sort=created\|updated] [--order=asc\|desc] [--limit=<n>] [--cursor=<c>]` | Lista as tarefas, uma página por vez (padrão: 25, as mais novas primeiro) | Sim | Não |
 | `docgen task show <tarefa>` | Estado, progresso, falha e pedido de uma tarefa, com o próximo passo possível | Sim | Não |
 | `docgen task history <tarefa>` | Todas as mudanças de estado da tarefa, da mais antiga para a mais nova | Sim | Não |
+| `docgen task report <tarefa> [--export=<arquivo>]` | A tarefa inteira num documento Markdown: pedido, plano, execuções, operações, revisões e histórico. Cita os arquivos, sem o conteúdo deles | Sim | Não |
 | `docgen task cancel <tarefa>` | Cancela a tarefa. Pede confirmação, porque não tem volta | Sim | Não |
 | `docgen task resume <tarefa> [--replan]` | Retoma uma tarefa interrompida, ou que falhou por uma causa já resolvida. Com `--replan`, pede um plano novo sobre os arquivos como estão (seções 12 e 13) | Sim | Se os agentes ainda têm trabalho |
 | `docgen plan "<pedido>" [--project=<projeto>] [--model=<nome>]` | Cria uma tarefa, espera os agentes planejarem e mostra o plano (seção 12) | Sim | Sim |
@@ -57,7 +62,12 @@ para a API sem mudar o mapeamento.
 | `docgen memory edit <nota> [--title=<título>] [--body=<texto> \| --body-file=<arquivo>] [--base-hash=<hash>]` | Muda o título ou o texto de uma nota que o DocGen escreveu, sem passar por cima de outra mudança | Sim | Não |
 | `docgen memory approve <nota>` | Aprova uma nota, ou uma mudança de nota, proposta por um agente | Sim | Não |
 | `docgen memory reject <nota>` | Recusa uma proposta, que é apagada. Pede confirmação | Sim | Não |
+| `docgen backup create [--to=<pasta>]` | Copia tudo o que o DocGen guarda, abre a cópia e a lê inteira antes de dizer que está pronta (seção 16) | Sim | Não |
+| `docgen backup list [--from=<pasta>]` | Lista as cópias, a mais nova primeiro, sem abrir nenhuma | Não | Não |
+| `docgen backup verify [<cópia>]` | Confere se uma cópia está como foi escrita, abre com a chave daqui e é lida inteira (padrão: a mais nova) | Não | Não |
+| `docgen backup restore <cópia> --into=<pasta nova>` | Traz a cópia de volta numa pasta de dados nova, sem tocar na que está em uso | Não | Não |
 | `docgen serve [--port=<porta>]` | Roda o servidor local: a API REST em `127.0.0.1`, para a interface gráfica. Fica rodando até `Ctrl+C` (seção 9) | Sim | Não |
+| `docgen serve --stop` | Pede, de outro terminal, que o servidor desta pasta de dados pare (seção 9.2) | Não | Não |
 
 `<projeto>` aceita o id, o começo do id, o nome ou a pasta do projeto. Sem ele, vale o projeto da
 pasta atual.
@@ -124,9 +134,11 @@ Valem para todos os comandos:
   `INVALID_STATE`, `APPROVAL_OUTDATED`, `RESUME_CONFLICT`, `REPOSITORY_UNAVAILABLE`,
   `MODEL_NOT_CHOSEN`, `WRITE_NOT_ALLOWED`,
   `NOTE_EXISTS`, `NOTE_CONFLICT`, `NOTE_READ_ONLY`, `VAULT_NOT_CONNECTED`, `VAULT_UNAVAILABLE`,
-  `DEPENDENCY_UNAVAILABLE`, `INTERNAL_ERROR`). Cinco códigos são só da CLI: `INSTANCE_BUSY`,
-  `SERVER_RUNNING`, `PORT_IN_USE`, `APPROVAL_REQUIRED` e `CANCELLED`. Quando uma tarefa falha, `code` é
-  o motivo da falha da tarefa (seção 12).
+  `DEPENDENCY_UNAVAILABLE`, `INTERNAL_ERROR`). Outros são só da CLI: `INSTANCE_BUSY`,
+  `SERVER_RUNNING`, `PORT_IN_USE`, `APPROVAL_REQUIRED`, `CANCELLED`, `FILE_EXISTS`,
+  `FILE_NOT_WRITABLE`, `FILE_NOT_READABLE`, `DISK_FULL`, `BACKUP_INVALID`, `BACKUP_DAMAGED`,
+  `BACKUP_KEY_MISSING` e `BACKUP_KEY_MISMATCH`. Quando uma tarefa falha, `code` é o motivo da falha da
+  tarefa (seção 12).
 - Texto vindo de nomes de arquivo ou do modelo passa por um filtro: caracteres de controle não chegam
   ao terminal (ameaça T-06 do [modelo de ameaças](../arquitetura/modelo-de-ameacas.md)).
 
@@ -143,7 +155,17 @@ Valem para todos os comandos:
 
 `docgen status` e `docgen init` saem com 0 quando o estado geral é `UP` ou `DEGRADED`, e com 5
 quando é `DOWN`, o que só acontece se o banco ou o cofre de chaves não funcionar. Com o Ollama
-desligado, o estado é `DEGRADED`, e `docgen status && …` continua.
+desligado, o estado é `DEGRADED`, e `docgen status && …` continua. `docgen doctor` segue a mesma
+regra: 0 quando o DocGen funciona, mesmo sem uma parte, e 5 quando não funciona (`ERROR`).
+
+### Exportar para um arquivo (`--export`)
+
+`doctor`, `architecture` e `task report` aceitam `--export=<arquivo>`, que grava o que o comando mostra
+num arquivo novo: Markdown se o nome terminar em `.md`, para ler, ou JSON se terminar em `.json`, para um
+programa. O comando nunca escreve por cima de um arquivo que já existe (`FILE_EXISTS`, código 4). O que
+parece senha, token ou chave sai como `[REDACTED]`. Mesmo assim, leia o arquivo antes de mandar para
+alguém: ele traz nomes de arquivos do projeto e textos seus e do modelo. Só o do `doctor` é feito para
+não ter nada disso (seção 15.1).
 
 ### Formatos JSON
 
@@ -200,6 +222,20 @@ desligado, o estado é `DEGRADED`, e `docgen status && …` continua.
 Esses três seguem os schemas `Project`, `ProjectPage`, `SystemStatus` e `ProjectInspection` do
 contrato.
 
+`project recent` devolve uma lista, a mudança mais nova primeiro. Cada item tem `project` (schema
+`Project`) e `latestChange`: `kind` (`TASK`, `NOTE`, `PROJECT_CHANGED` ou `PROJECT_REGISTERED`), `at`,
+`id` e `title`, os dois últimos `null` quando a mudança foi do próprio projeto. O DocGen não registra
+quando um projeto é aberto, então nenhuma dessas datas é de uso.
+
+`project summary` junta cinco documentos do contrato: `project`, `inspection`, `architecture` (`null` se
+o repositório não está lá e o DocGen nunca fez um mapa dele), `commands` e `lastTasks` (até 5 tarefas, a
+mudança mais nova primeiro).
+
+`workspace` junta `status` (schema `SystemStatus`), `projects` (os 5 primeiros de `project recent`),
+`waiting` (tarefas que esperam uma decisão, ou com um plano aprovado para executar), `resumable`
+(tarefas que `task resume` pode retomar), `lastTasks` (até 5) e `memory` (schema `MemoryStatus`). Os
+códigos de saída são os de `status`: 0, ou 5 se o DocGen não puder trabalhar.
+
 `analyze` devolve o relatório: `narrative` (resumo, arquitetura, componentes, observações), `facts`
 (linguagens, manifestos, tecnologias), `analyzedFiles` e `context`. `context.included` traz `path`,
 `bytes` e `redactions` de cada arquivo enviado ao modelo, e `context.excluded` traz `path` e
@@ -236,6 +272,10 @@ history` devolve uma lista de transições (schema `TaskTransition`), da mais an
 ]
 ```
 
+`task report` junta os documentos da tarefa: `project` (o nome), `task`, `plan` (`null` antes do
+primeiro), `executions`, `operations` (sem os diffs), `reviews` e `history`. Aqui também o que parece
+segredo sai como `[REDACTED]`.
+
 `plan show` devolve o plano (schema `Plan`): `taskId`, `version`, `summary`, `steps` (cada uma com
 `index`, `title`, `description` e `files`), `risks`, `acceptanceCriteria` e `createdAt`. `plan
 approve` devolve a tarefa depois da decisão. `plan "<pedido>"`, `plan reject` e `task resume`
@@ -262,8 +302,8 @@ Os comandos `memory` devolvem os schemas da tag Memory do contrato:
 
 ## 4. Engine e modelo
 
-`status`, `init`, `analyze` e `architecture --summary` iniciam a engine Python (`docgen-ai`) e a
-encerram quando o comando termina. Nenhum processo fica rodando depois. Com um `docgen serve` ligado,
+`status`, `doctor`, `init`, `analyze` e `architecture --summary` iniciam a engine Python
+(`docgen-ai`) e a encerram quando o comando termina. Nenhum processo fica rodando depois. Com um `docgen serve` ligado,
 quem inicia e encerra a engine é o servidor.
 
 - **Instalado:** a engine vem no pacote e é encontrada sozinha.
@@ -282,7 +322,7 @@ Um `application.yml` ou `application.properties` na pasta em que você está é 
 DocGen não o lê. A engine também não roda nessa pasta: ela roda na pasta de dados do DocGen.
 
 `analyze` precisa do Ollama em `127.0.0.1:11434` com o modelo escolhido. Sem `--model`, vale o
-modelo configurado nas preferências.
+modelo configurado nas preferências, que se escolhe em `docgen init --guided` ou no aplicativo.
 
 ## 5. Cancelamento com `Ctrl+C`
 
@@ -299,7 +339,8 @@ Detalhes que valem para scripts:
   reject`, `Ctrl+C` não perde o pedido (seção 12).
 - Numa pergunta, `Ctrl+C` encerra na hora e não conta como resposta: nada é aprovado nem recusado.
 - Em `docgen serve`, `Ctrl+C` é o jeito normal de parar: o aviso é "Stopping the server...", as
-  requisições em andamento terminam, os streams de eventos fecham e o comando sai com 130.
+  requisições em andamento terminam, os streams de eventos fecham e o comando sai com 130. De outro
+  terminal, `docgen serve --stop` pede o mesmo (seção 9.2).
 - Um comando iniciado em segundo plano (`&`) num shell não interativo ignora o `SIGINT`, como
   qualquer programa. Para cancelar, use `kill -TERM <pid>`, que segue o mesmo caminho e sai com
   143 (128 + 15, como `SIGTERM`). É assim que o teste de fumaça do pacote para o `docgen serve`.
@@ -309,8 +350,8 @@ Detalhes que valem para scripts:
 - Só um processo abre o banco por vez. Se o aplicativo desktop ou outro comando `docgen` estiver
   usando a mesma pasta de dados, o comando sai com 4 (`INSTANCE_BUSY`). Se quem está usando é um
   `docgen serve`, os outros comandos enviam o trabalho para ele (seção 9.1). Os que precisam abrir o
-  banco no próprio processo (`init` e outro `serve`) saem com 4 (`SERVER_RUNNING`), e a mensagem diz o
-  endereço e o PID do servidor.
+  banco no próprio processo (`init`, `backup create` e outro `serve`) saem com 4 (`SERVER_RUNNING`), e
+  a mensagem diz o endereço e o PID do servidor.
 - A pasta de dados é a mesma do aplicativo desktop (veja a
   [seção 6 da instalação](../usuario/instalacao.md)). `--data-dir` ou `DOCGEN_DATA_DIR` escolhem outra.
 - O log fica em `<pasta de dados>/logs/docgen.log`. Segredos são mascarados antes de chegar ao log (ameaça T-09).
@@ -320,27 +361,43 @@ Detalhes que valem para scripts:
 
 O instalador do DocGen traz dois lançadores: `DocGen`, o aplicativo, e `docgen-cli`, a linha de
 comando (D-43). O segundo não se chama `docgen` porque macOS e Windows não diferenciam maiúsculas
-de minúsculas no nome de arquivo: um `docgen` sobrescreveria o `DocGen`. Crie um link com o nome
-`docgen` numa pasta do seu `PATH`:
+de minúsculas no nome de arquivo: na mesma pasta, um `docgen` sobrescreveria o `DocGen`. O
+instalador não muda o seu `PATH`.
+
+No Linux e no macOS, crie um link com o nome `docgen` numa pasta do seu `PATH`.
 
 **Linux (deb):**
 
 ```bash
-mkdir -p ~/.local/bin && ln -sf /opt/docgen/bin/docgen-cli ~/.local/bin/docgen
+sudo ln -sf /opt/docgen/bin/docgen-cli /usr/local/bin/docgen
 ```
 
 **macOS:**
 
 ```bash
+sudo mkdir -p /usr/local/bin
 sudo ln -sf /Applications/DocGen.app/Contents/MacOS/docgen-cli /usr/local/bin/docgen
 ```
 
 Se o app estiver em `~/Applications`, troque o caminho de origem.
 
-**Windows:** use `docgen-cli.exe`, na pasta de instalação (por padrão
-`%LOCALAPPDATA%\DocGen-App`). Colocar essa pasta no `PATH` **não** dá o comando `docgen`: o Windows
-não diferencia maiúsculas de minúsculas e acharia `DocGen.exe`, o aplicativo. O instalador ainda não
-registra a CLI no `PATH` (pendência da B2-T11).
+**Windows:** a pasta `bin`, dentro da pasta de instalação (por padrão
+`%LOCALAPPDATA%\DocGen-App\bin`), tem o mesmo lançador com o nome `docgen.exe`. Coloque essa pasta no
+`PATH`, e não a de cima: lá o Windows acharia `DocGen.exe`, o aplicativo. Para esta janela do
+PowerShell:
+
+```powershell
+$env:Path = "$env:LOCALAPPDATA\DocGen-App\bin;$env:Path"
+docgen --version
+```
+
+Para todas as janelas, use o `Set-DocGenPath.ps1` do kit de uso pessoal, que também desfaz
+([guia](../usuario/instalacao.md#windows-msi)).
+
+O Windows PowerShell 5.1 tira as aspas duplas de dentro de um argumento antes de chamar qualquer
+programa. Dentro de um pedido, use aspas simples: `docgen plan "Mude o título para 'Minha horta'"`.
+Ele também junta a barra do fim de um caminho com a aspa que a segue: escreva `"C:\Meus Projetos"`, sem
+a última barra.
 
 **A partir do código** (depois de `./mvnw install`):
 
@@ -385,7 +442,7 @@ Data:          /home/ana/.local/share/docgen
 Log:           /home/ana/.local/share/docgen/logs/docgen.log
 
 Other docgen commands on this data directory now send their work to this server.
-Press Ctrl+C to stop it.
+Press Ctrl+C to stop it, or run 'docgen serve --stop' in another terminal.
 ```
 
 - **Endereço:** só `127.0.0.1`, nunca a rede (D-31). A porta padrão é 7311; `--port` escolhe outra,
@@ -412,9 +469,10 @@ Press Ctrl+C to stop it.
 
 ### 9.1. Os outros comandos com o servidor ligado (modo cliente)
 
-Com um `docgen serve` rodando na mesma pasta de dados, os comandos `project`, `architecture`, `task`,
-`plan`, `execute`, `operation`, `agent`, `memory` e `status` mandam o trabalho para ele pela API, em vez de abrir o banco (D-30, ADR
-0013). Não há opção para isso: a escolha é automática, a cada comando.
+Com um `docgen serve` rodando na mesma pasta de dados, os comandos `project`, `architecture`, `analyze`,
+`task`, `plan`, `execute`, `operation`, `review`, `debug`, `agent`, `memory`, `workspace` e `status` mandam o
+trabalho para ele pela API, em vez de abrir o banco (D-30, ADR 0013). Não há opção para isso: a escolha é
+automática, a cada comando.
 
 - **Mesma saída.** Texto, JSON, mensagens de erro e códigos de saída são os mesmos nos dois modos.
   Um teste roda os mesmos comandos contra o servidor e no próprio processo e compara as saídas
@@ -442,6 +500,27 @@ Com um `docgen serve` rodando na mesma pasta de dados, os comandos `project`, `a
   (`SERVER_RUNNING`).
 - **Uma análise por projeto de cada vez.** Se o servidor já está analisando o projeto, `analyze` sai com
   4 (`INVALID_STATE`).
+
+### 9.2. Parar o servidor de outro terminal (`docgen serve --stop`)
+
+```text
+$ docgen serve --stop
+Stopped the server at http://127.0.0.1:7311 (PID 48213).
+```
+
+- **Nenhum processo é encerrado de fora.** O comando deixa um pedido na pasta `runtime`, que só o seu
+  usuário lê, e o servidor para sozinho, como faz com `Ctrl+C`. Ele termina com 0, e não com 130: foi
+  o próprio usuário que pediu.
+- **Só o servidor certo.** Antes do pedido, o endereço do arquivo de descoberta precisa responder com
+  o token daquele servidor. Se ninguém responde, o comando sai com 5 e não para nada: o PID que um
+  servidor encerrado à força deixou pode já ser o de outro programa. O pedido vale só para aquela
+  execução do servidor.
+- **Tarefa em andamento.** Com um agente trabalhando no servidor, o comando pergunta antes. A tarefa
+  para e pode continuar depois com `docgen task resume`. `--yes` confirma de antemão.
+- O comando só termina quando a pasta de dados está livre, no máximo 30 segundos depois.
+- Sem servidor ligado, ele diz isso e sai com 0.
+- Com `-o json`: `{"stopped": true, "url": "http://127.0.0.1:7311", "pid": 48213}`; sem servidor,
+  `stopped` é `false`, e os outros campos são nulos.
 
 ## 10. Memória (`docgen memory`)
 
@@ -500,6 +579,10 @@ UTF-8:
 A solução é começar o DocGen com um locale UTF-8, por exemplo `LC_ALL=C.UTF-8`. Para o
 `docgen serve`, vale o locale de quem o iniciou. Windows e macOS não têm esse problema com nomes de
 arquivo.
+
+**Acentos no Windows.** O texto sai na página de código do console, também quando passa por `|` ou vai
+para um arquivo com `>`: é nela que o PowerShell lê a saída de um programa. O que ela não representa
+vira `?`. `-o json` sai com escapes `\uXXXX` e não perde nada.
 
 **Busca.** `memory search` é lexical: acha as notas pelas palavras, com o ranking BM25, sem modelo e
 sem embeddings. Cada resultado mostra o id curto, a categoria, o título, a pontuação e um trecho. Uma
@@ -761,3 +844,108 @@ docgen project command enable
 > **O DocGen não é um sandbox.** Um comando roda com as suas permissões. Rodar os testes executa o
 > código do projeto, inclusive o que o agente escreveu e você aprovou no diff. Com um comando
 > pré-aprovado, aprovar o diff é também aprovar que esse código rode.
+
+## 15. Primeiro uso e diagnóstico (`docgen init --guided`, `docgen doctor`)
+
+**`docgen init --guided`** é o primeiro comando de quem acabou de instalar. Ele prepara o DocGen como o
+`init`, mostra o mesmo exame do `doctor` e pergunta só o que falta:
+
+1. **O modelo padrão**, entre os que o Ollama já tem, quando nenhum foi escolhido ou o escolhido não
+   está mais lá. O DocGen não baixa modelos.
+2. **A pasta do primeiro projeto**, quando nenhum foi registrado.
+
+`Enter` deixa a pergunta para depois. O comando não troca uma escolha sem perguntar, não deixa o
+DocGen escrever em nenhum projeto e não roda nada do projeto. Rodar de novo num DocGen já configurado
+não pergunta nada. Sem terminal, com `--non-interactive` ou com `-o json`, ele só mostra o exame e os
+próximos comandos.
+
+**`docgen doctor`** responde "o que está errado aqui?". O `status` para quando o Core não abre; o
+`doctor` relata essa falha e segue com o que ainda dá para examinar:
+
+| Grupo | O que examina |
+|---|---|
+| Aplicação | Versão, arquivos do pacote (comparados com a lista de SHA-256 gravada na montagem), o que o nome `docgen` abre no terminal, plataforma, pasta de dados, espaço em disco |
+| Core | Se abre, se outro processo está com a pasta de dados, servidor local, banco e migrações, cofre de chaves, memória |
+| IA | Engine, Ollama, modelos instalados e modelo padrão |
+| Máquina | Processador, memória e placas de vídeo, só como o sistema informa |
+
+Cada item sai como `OK`, `WARNING` (o DocGen funciona, uma parte não), `ERROR` (o DocGen não funciona
+até resolver) ou `UNKNOWN` (não deu para saber, e o DocGen não adivinha). Depois vêm o que dá para fazer
+agora, com e sem IA, e a próxima ação. `--verbose` mostra também as versões, os modelos e todas as
+ações.
+
+O que ele **não** faz: não cria a pasta de dados, não conserta nada, não baixa nem roda modelo, não
+liga nem desliga o Ollama. Ele só pergunta ao Ollama a versão e a lista de modelos. Como em qualquer
+comando, abrir o banco de uma versão anterior o atualiza, depois de uma cópia.
+
+Com um `docgen serve` ligado, quem responde pelo Core é o servidor. O modelo padrão e a lista de
+modelos ficam `UNKNOWN`, porque a API ainda não os oferece. Com o aplicativo desktop aberto, os itens
+do Core ficam `UNKNOWN`: feche-o para examinar tudo.
+
+Com `-o json`, o documento tem `generatedAt`, `overall`, `versions`, `machine`, `checks` (`id`, `group`,
+`label`, `state`, `detail`, `action`), `capabilities` (`id`, `label`, `state`, `reason`), `models`,
+`projects` e `nextAction`. O que não se soube vem como `null`. O `init --guided` devolve
+`dataDirectory`, `created`, `keyProtection`, esse documento em `environment` e `nextSteps` (`command`,
+`purpose`), o recomendado primeiro.
+
+```bash
+docgen doctor -o json | jq -r '.checks[] | select(.state == "ERROR") | .action'
+```
+
+### 15.1. Relatório para pedir ajuda (`docgen doctor --export=<arquivo>`)
+
+Grava o mesmo exame num arquivo novo: Markdown se o nome terminar em `.md`, JSON se terminar em
+`.json`. O DocGen não troca um arquivo que já existe, não cria a pasta e não envia o arquivo a ninguém.
+
+O arquivo é escrito para poder sair da máquina. Ele leva versões, sistema, estado de cada item, códigos
+de erro, o que fazer, os modelos do Ollama e **quantos** projetos existem. Não leva caminhos, nomes de
+projetos, conteúdo de arquivos, prompts, respostas de modelos, memórias, chaves nem variáveis de
+ambiente. Cada item tem um texto para a tela e outro para o arquivo; por garantia, um texto que ainda
+cite uma pasta da máquina é trocado por um aviso, e o nome da sua conta, por `<user>`. Leia o arquivo
+antes de enviar.
+
+## 16. Cópia de segurança (`docgen backup`)
+
+Tudo o que o DocGen guarda está num banco só, cifrado: projetos, tarefas e o histórico delas, planos,
+aprovações, execuções, relatórios, documentos, configurações, auditoria e memórias.
+
+**`docgen backup create`** copia esse banco. O DocGen não copia os arquivos de um banco aberto, porque
+a cópia poderia ficar com meia alteração: quem escreve a cópia é o próprio H2. Depois o DocGen abre a
+cópia com a chave, lê todas as linhas e só então dá ao arquivo o nome final, como
+`backup-docgen-20261229-141607692-v14.zip`. O arquivo fica em `backups/`, na pasta de dados, ou na
+pasta de `--to`.
+
+O `.zip` tem o banco, **ainda cifrado**, e `docgen-backup.json`, com data, versões, contagens, tamanho e
+SHA-256. A chave não vai na cópia. O DocGen nunca apaga uma cópia que você pediu. Ele também copia o
+banco antes de atualizá-lo e guarda as cinco últimas dessas cópias; o `list` mostra os dois tipos.
+
+| Situação | A cópia resolve? |
+|---|---|
+| O banco estragou ou foi apagado, na mesma conta do mesmo computador, e a pasta `keys` está lá | Sim, com `docgen backup restore` |
+| Voltar ao que o DocGen guardava num dia anterior | Sim, numa pasta nova. Os repositórios não voltam: para isso há o Git |
+| Levar os dados para outro computador ou outra conta | **Não.** A chave só abre na conta em que nasceu (ADR 0009) |
+| A pasta `keys` ou o item do cofre do sistema se perdeu | **Não.** Ninguém abre a cópia, nem o DocGen |
+| Ter os dados num formato aberto | **Não.** Para ler as notas fora do DocGen há `docgen memory connect --export-notes`; o resto sai com `-o json`, comando por comando |
+
+No Linux e no macOS, se a chave estava num arquivo e passou para o cofre do sistema, as cópias
+anteriores não abrem mais: peça outra.
+
+**`docgen backup verify [<cópia>]`** confere se o arquivo é o que foi escrito, se abre com a chave desta
+pasta de dados e se todas as linhas são lidas. Não muda nada. `<cópia>` é um nome do `list` ou o caminho
+de um arquivo.
+
+**`docgen backup restore <cópia> --into=<pasta nova>`** cria uma pasta de dados com o banco da cópia e a
+mesma chave. Funciona também quando o banco em uso não abre mais. Ele não escreve por cima de nada e
+não muda a pasta em uso, nem passa a usar a nova sozinho:
+
+1. Veja o que voltou: `docgen --data-dir "<pasta nova>" project list`.
+2. Para continuar com ela, feche o aplicativo e o `docgen serve`, renomeie a pasta de dados atual e dê o
+   nome dela à nova. Guarde a antiga até ter certeza. As outras cópias também abrem com a pasta nova.
+
+As permissões de escrita e os comandos declarados voltam como eram no dia da cópia. O `restore` avisa
+quando há projeto em que o DocGen pode escrever: confira antes de rodar uma tarefa.
+
+Com `-o json`, `create` devolve a cópia (`file`, `kind`, `createdAt`, `bytes`, `schemaVersion`,
+`application`, `projects`, `tasks`, `notes`) e `list`, uma lista delas; o que uma cópia de antes de uma
+atualização não diz vem como `null`. `verify` e `restore` devolvem o que leram (`file`, `schemaVersion`,
+`newer`, `projects`, `writableProjects`, `tasks`, `notes`, `rows`, `restoredTo`).

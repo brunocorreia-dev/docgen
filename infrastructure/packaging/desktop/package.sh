@@ -8,7 +8,10 @@
 #      second launcher, docgen-cli, for the command line (D-43);
 #   4. the legal/ folder of the app: DocGen's license and the third-party notices of every jar
 #      and Python distribution in the package (infrastructure/packaging/legal);
-#   5. optionally a native installer (deb/rpm, msi/exe, dmg/pkg).
+#   5. on Windows, bin/docgen.exe: the command line under its short name, for the PATH;
+#   6. what `docgen doctor` compares the installation with: the SHA-256 of its files, and the
+#      version, the commit and the time of the build;
+#   7. optionally a native installer (deb/rpm, msi/exe, dmg/pkg).
 #
 # The engine goes into the application directory as engine/; the launcher passes its location
 # with -Ddocgen.engine.directory=$APPDIR/engine, so the installed app starts it (EP03-T11).
@@ -26,7 +29,8 @@
 #
 # The CLI launcher is docgen-cli, not docgen: macOS and Windows file systems ignore case, so a
 # docgen launcher (and its docgen.cfg) would overwrite DocGen. Users reach it as `docgen` through
-# a link on their PATH (docs/cli/README.md).
+# a link on their PATH on Linux and macOS, and through the bin folder on Windows
+# (docs/cli/README.md).
 # Requires: JDK 21 with jlink and jpackage on PATH or in JAVA_HOME, and uv for the engine build.
 # Runs under bash 3.2+ on Linux, macOS and Windows (Git Bash).
 set -euo pipefail
@@ -194,6 +198,62 @@ UV_PROJECT_ENVIRONMENT="$repo_root/docgen-ai/target/engine-venv" \
   --runtime "$out/runtime" --engine-build docgen-ai/target/engine/build/docgen-engine
 [[ -f "$app_dir/legal/THIRD-PARTY-NOTICES.md" ]] || { echo "no third-party notices" >&2; exit 1; }
 
+if [[ "$os" == windows ]]; then
+  # The command as users type it. In the folder of DocGen.exe it could not exist, and that folder
+  # on the PATH would make `docgen` open the desktop. A .cmd that calls docgen-cli.exe would do for
+  # simple arguments only: cmd reads &, % and quotes of the request again, and Ctrl+C asks
+  # "Terminate batch job?". So this is the same launcher, whose settings point at the runtime and
+  # the jars of the folder above. $ROOTDIR is the launcher's folder.
+  mkdir -p "$image/bin/app"
+  cp "$image/docgen-cli.exe" "$image/bin/docgen.exe"
+  {
+    printf '[Application]\r\napp.runtime=$ROOTDIR\\..\\runtime\r\n'
+    sed -e '/^\[Application\]/d' -e 's|\$APPDIR|$ROOTDIR\\..\\app|g' "$app_dir/docgen-cli.cfg"
+  } >"$image/bin/app/docgen.cfg"
+  if grep -qF '$APPDIR' "$image/bin/app/docgen.cfg"; then
+    echo "bin/app/docgen.cfg still points at its own folder" >&2
+    exit 1
+  fi
+  # A clean Windows has no Visual C++ runtime, and a machine that builds programs always has one.
+  # The launchers need none. Java and the engine do, and must bring their own.
+  for library in runtime/bin/{vcruntime140,vcruntime140_1,msvcp140}.dll \
+    app/engine/_internal/vcruntime140.dll; do
+    [[ -f "$image/$library" ]] || { echo "not in the package: $library" >&2; exit 1; }
+  done
+fi
+
+# Which build this is. For a pull request the CI names the commit: what it checks out is a merge
+# that nobody can check out later.
+commit="${DOCGEN_BUILD_COMMIT:-$(git rev-parse HEAD 2>/dev/null || true)}"
+{
+  echo "version=$app_version"
+  if [[ -n "$commit" ]]; then echo "commit=$commit"; fi
+  echo "built-at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+} >"$app_dir/docgen-build.properties"
+
+# The jars, the engine and the notices: what an antivirus or an interrupted copy can take away.
+# Not the launchers: they are outside this folder, and on macOS the signature changes them.
+sha256=(sha256sum)
+command -v sha256sum >/dev/null 2>&1 || sha256=(shasum -a 256)
+# When jpackage makes the .dmg, it signs every program and every library again, so their hash
+# cannot be known here. A dash takes its place: doctor then asks only for the file, and macOS
+# checks its signature each time it loads it. The rule is the one of jpackage's signAppBundle.
+signed_later=(-false)
+[[ "$os" == mac ]] && signed_later=("(" -perm -100 -o -name "*.dylib" ")")
+listed() { # the files of the list that match a condition of find, with a zero byte after each
+  find . -maxdepth 1 -type f -name '*.jar' "$@" -print0
+  find ./engine ./legal -type f "$@" -print0
+}
+(
+  cd "$app_dir"
+  {
+    # Text mode markers differ between tools; keep the common "<hash>  <name>" form.
+    listed ! "${signed_later[@]}" | xargs -0 "${sha256[@]}" | sed 's|^\([0-9a-f]*\) [ *]\./|\1  |'
+    listed "${signed_later[@]}" | tr '\0' '\n' | sed 's|^\./|-  |'
+  } >docgen-files.sha256
+)
+echo "$(grep -c . "$app_dir/docgen-files.sha256") files listed in docgen-files.sha256"
+
 if [[ "$os" == mac ]]; then
   # The real version for Finder and "About", then a new ad hoc signature over the whole bundle:
   # the engine, the legal folder and the edited Info.plist came in after jpackage signed it, and
@@ -236,12 +296,7 @@ if [[ -n "$installer_type" ]]; then
   # Installers are not signed yet (D-22): a SHA-256 list lets users check what they downloaded.
   (
     cd "$out/installer"
-    if command -v sha256sum >/dev/null 2>&1; then
-      sha256sum -- * >SHA256SUMS.tmp
-    else
-      shasum -a 256 -- * >SHA256SUMS.tmp
-    fi
-    # Text mode markers differ between tools; keep the common "<hash>  <name>" form.
+    "${sha256[@]}" -- * >SHA256SUMS.tmp
     sed 's/ \*/  /' SHA256SUMS.tmp >SHA256SUMS
     rm SHA256SUMS.tmp
     cat SHA256SUMS

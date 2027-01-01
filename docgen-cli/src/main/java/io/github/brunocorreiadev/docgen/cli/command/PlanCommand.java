@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import picocli.CommandLine.Command;
+import picocli.CommandLine.Mixin;
 import picocli.CommandLine.Model.CommandSpec;
 import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
@@ -114,6 +115,19 @@ public final class PlanCommand implements Callable<Integer> {
     }
   }
 
+  /**
+   * The {@code --help} of a command with its own {@code --version}. Picocli gives the standard
+   * options to a command all together, and none of them when one of their names is taken.
+   */
+  static final class OwnHelp {
+
+    @Option(
+        names = {"-h", "--help"},
+        usageHelp = true,
+        description = "Show this help message and exit.")
+    private boolean requested;
+  }
+
   /** {@code docgen plan show <task>}: the latest version of the plan. */
   @Command(name = "show", description = "Show the latest plan of a task.")
   static final class Show implements Callable<Integer> {
@@ -161,6 +175,8 @@ public final class PlanCommand implements Callable<Integer> {
             "Version of the plan you read, from 'docgen plan show'. If the plan changed since,"
                 + " nothing is approved.")
     Integer version;
+
+    @Mixin private final OwnHelp help = new OwnHelp();
 
     private final CliContext context;
 
@@ -247,6 +263,8 @@ public final class PlanCommand implements Callable<Integer> {
         paramLabel = "<n>",
         description = "Version of the plan you read (default: the one waiting for approval).")
     Integer version;
+
+    @Mixin private final OwnHelp help = new OwnHelp();
 
     private final CliContext context;
 

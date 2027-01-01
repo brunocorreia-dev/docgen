@@ -1,5 +1,6 @@
 package io.github.brunocorreiadev.docgen.cli.output;
 
+import io.github.brunocorreiadev.docgen.backend.files.SecretRedactor;
 import java.io.PrintWriter;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -13,8 +14,12 @@ import tools.jackson.core.io.CharacterEscapes;
 import tools.jackson.core.io.SerializedString;
 import tools.jackson.core.json.JsonFactory;
 import tools.jackson.core.json.JsonWriteFeature;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.SerializationFeature;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.node.StringNode;
 
 /**
  * Writes what a command produces: results on standard output, messages on standard error.
@@ -84,6 +89,39 @@ public final class Output {
   /** Whether the user asked for {@code --output json}. */
   public boolean json() {
     return json;
+  }
+
+  /**
+   * The value as one JSON document, for a file in UTF-8. Same escaping as {@link #json(Object)}: a
+   * file ends up in a terminal too. A file also ends up with other people, so its texts are {@link
+   * #masked}.
+   */
+  public static String document(Object value) {
+    return JSON.writeValueAsString(masked(value));
+  }
+
+  /** The value with everything in its texts that looks like a password or a key left out. */
+  public static JsonNode masked(Object value) {
+    return masked(JSON.<JsonNode>valueToTree(value));
+  }
+
+  private static JsonNode masked(JsonNode node) {
+    switch (node) {
+      case ObjectNode object ->
+          object.propertyNames().forEach(name -> object.set(name, masked(object.get(name))));
+      case ArrayNode array -> {
+        for (int i = 0; i < array.size(); i++) {
+          array.set(i, masked(array.get(i)));
+        }
+      }
+      case StringNode text -> {
+        return StringNode.valueOf(SecretRedactor.redact(text.stringValue()).text());
+      }
+      default -> {
+        // A number or a boolean holds no secret.
+      }
+    }
+    return node;
   }
 
   /** Writes the value as one JSON document on standard output. */

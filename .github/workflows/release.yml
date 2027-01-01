@@ -1,9 +1,10 @@
-# Release of a version tag (Phase 08): the tag must name the version in the code (pom.xml,
-# pyproject.toml, ENGINE_VERSION and a CHANGELOG.md entry); the java workflow then builds, tests
-# and installs the packages on the three systems, and this workflow gathers the installers,
-# writes one SHA-256 list and opens a draft GitHub release, with the CHANGELOG entry as its text,
-# for the author to review and publish. A tag with a suffix (v0.1.0-rc.1) is a candidate of that
-# version and becomes a pre-release. Installers are not signed
+# Release of a version tag (Phase 08): the tag must name the version in the code (every pom.xml,
+# pyproject.toml, uv.lock and ENGINE_VERSION), and the version must have a CHANGELOG.md entry and
+# its notes (docs/releases); the java workflow then builds, tests and installs the packages on the
+# three systems, and this workflow gathers the installers and the Windows kit, writes one SHA-256
+# list and opens a draft GitHub release, with the CHANGELOG entry as its text, for the author to
+# review and publish. A tag with a suffix (v0.1.0-rc.1) is a candidate of that version and becomes
+# a pre-release. Installers are not signed
 # (D-22): the release text says how to check the checksums and open an unsigned application.
 # In a public repository each installer also gets a build provenance attestation, signed by
 # GitHub with the identity of this workflow: a SHA256SUMS edited together with the release no
@@ -62,19 +63,27 @@ jobs:
           persist-credentials: false
           path: source
       - name: Download the installers of this run
-        run: gh run download "${{ github.run_id }}" --pattern 'docgen-*' --dir dist
-      - name: One checksum list for every installer
         run: |
-          mkdir release
-          find dist -type f ! -name SHA256SUMS -exec cp {} release/ \;
-          ls -l release
-          test "$(find release -type f | wc -l)" -ge 3
-          (cd release && sha256sum -- * > SHA256SUMS && cat SHA256SUMS)
+          gh run download "${{ github.run_id }}" --dir dist --name docgen-Linux-deb \
+            --name docgen-macOS-dmg --name docgen-Windows-msi --name docgen-Windows-kit
       - name: Check each installer against the list written where it was built
         run: |
           for list in dist/*/SHA256SUMS; do
             (cd "$(dirname "$list")" && sha256sum --check SHA256SUMS)
           done
+          (cd dist/docgen-Windows-kit && sha256sum --check --quiet checksums/SHA256SUMS)
+          cmp dist/docgen-Windows-kit/installer/*.msi dist/docgen-Windows-msi/*.msi
+      - name: One checksum list for every installer
+        # The kit is a folder, with scripts and guides around the same installer: it goes as one file.
+        run: |
+          kit="DocGen-${TAG#v}-windows-kit"
+          mkdir release
+          mv dist/docgen-Windows-kit "$kit"
+          zip -q -r "release/$kit.zip" "$kit"
+          find dist -type f ! -name SHA256SUMS -exec cp {} release/ \;
+          ls -l release
+          test "$(find release -type f | wc -l)" -eq 4
+          (cd release && sha256sum -- * > SHA256SUMS && cat SHA256SUMS)
       - name: Attest where the installers were built
         # Artifact attestations need a public repository (or GitHub Enterprise Cloud).
         if: ${{ !github.event.repository.private }}
@@ -92,7 +101,7 @@ jobs:
 
           - Linux: `sha256sum --check SHA256SUMS --ignore-missing`
           - macOS: `shasum -a 256 --check SHA256SUMS --ignore-missing`
-          - Windows (PowerShell): `Get-FileHash .\<instalador>.msi -Algorithm SHA256`, e compare com a linha do `SHA256SUMS`
+          - Windows (PowerShell): `Get-FileHash .\<arquivo> -Algorithm SHA256`, e compare com a linha do `SHA256SUMS`
           NOTES
           if [ "$REPOSITORY_PRIVATE" != "true" ]; then
             printf -- '- Onde cada instalador foi gerado (precisa do GitHub CLI): `gh attestation verify <instalador> --repo %s`\n' \
@@ -100,6 +109,8 @@ jobs:
           fi
           printf '\nComo instalar, abrir um aplicativo não assinado e desinstalar: [guia de instalação](https://github.com/%s/blob/%s/docs/usuario/instalacao.md).\n' \
             "$GH_REPO" "$TAG" >> notes.md
+          printf '\nNo Windows, o `.zip` do kit traz o mesmo instalador com um menu, um projeto de exemplo e os guias.\n' \
+            >> notes.md
           cat notes.md
           prerelease=()
           if [[ "$TAG" == *-* ]]; then prerelease=(--prerelease); fi

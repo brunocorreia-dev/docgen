@@ -1,19 +1,9 @@
-# Rodar o DocGen hoje
+# Rodar o DocGen a partir do código
 
-Dois caminhos. O primeiro é o mais simples; o segundo serve para quem quer a versão mais nova do
-código.
+Para usar o DocGen, instale um pacote pronto: [Primeiros passos](primeiros-passos.md) mostra como. Esta
+página serve para quem quer rodar o código, e explica o que acontece com os dados na primeira execução.
 
-## Caminho A — instalador gerado pelo CI (recomendado)
-
-1. No GitHub, abra **Actions → java**, escolha a execução mais recente da `main` com sucesso e
-   baixe o artefato do seu sistema (`docgen-Windows-msi`, `docgen-macOS-dmg` ou `docgen-Linux-deb`).
-2. Confira o hash com o `SHA256SUMS` que vem no artefato
-   (ver [instalação, seção 2](instalacao.md#2-conferir-o-download-instaladores-não-assinados)).
-3. Instale seguindo a [seção 3 da instalação](instalacao.md#3-instalar).
-4. Instale e inicie o [Ollama](instalacao.md#4-instalar-o-ollama).
-5. Abra o DocGen, vá em **Modelos de IA** e baixe um modelo pela própria tela.
-
-## Caminho B — a partir do código
+## Rodar o código
 
 Pré-requisitos: JDK 21 (por exemplo, Temurin), [uv](https://docs.astral.sh/uv/) e Git. O Python é
 instalado pelo próprio `uv`.

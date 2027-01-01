@@ -74,6 +74,21 @@ class TaskCommandTest {
   }
 
   @Test
+  void theReportOfATaskWithoutAPlanSaysSoAndLeavesSecretsOut() throws Exception {
+    String request = "Call the API with password=zebracorn\nand log it";
+    String task = tasks.create(project, request).id().toString();
+
+    Result text = cli().run("task", "report", task);
+    Result json = cli().run("task", "report", task, "-o", "json");
+
+    assertThat(text.out())
+        .contains("There is no plan yet", "| Project | " + projectName + " |", "> and log it")
+        .doesNotContain("zebracorn", "## Operations", "## Review");
+    assertThat(json.out()).contains("password=[REDACTED]").doesNotContain("zebracorn");
+    assertThat(JSON.readTree(json.out()).get("plan").isNull()).isTrue();
+  }
+
+  @Test
   void listShowsTheNewestTasksFirstOnePageAtATime() throws Exception {
     tasks.create(project, "first");
     tasks.create(project, "second");

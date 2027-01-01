@@ -26,6 +26,7 @@ public final class DocGenCli {
     silenceLoggingUntilTheCoreStarts();
     PrintWriter out = writer(System.out);
     PrintWriter err = writer(System.err);
+    // JSON goes out in ASCII unless everything here is UTF-8: a script reads it, and not a console.
     boolean unicode = isUtf8(System.out) && isUtf8(System.err);
     CliContext context = CliContext.system(out, err, !unicode);
     // Ctrl+C (SIGINT, or CTRL_C_EVENT on Windows) runs the shutdown hooks and then exits with 130;
@@ -34,7 +35,7 @@ public final class DocGenCli {
     // Spring's own hook is off in CLI mode, so this one decides the order: cancel, report, close.
     Runtime.getRuntime()
         .addShutdownHook(new Thread(() -> context.interrupt(INTERRUPT_GRACE), "docgen-interrupt"));
-    int exitCode = Cli.run(context, args);
+    int exitCode = Cli.run(context, TypedArguments.of(args));
     System.exit(exitCode);
   }
 
@@ -60,11 +61,12 @@ public final class DocGenCli {
   }
 
   private static boolean isUtf8(PrintStream stream) {
-    return StandardCharsets.UTF_8.equals(stream.charset());
+    return StandardCharsets.UTF_8.equals(stream.charset())
+        && StandardCharsets.UTF_8.equals(OutputCharset.of(stream));
   }
 
   /** Writes in the console's own charset (Windows consoles are not always UTF-8). */
   private static PrintWriter writer(PrintStream stream) {
-    return new PrintWriter(new OutputStreamWriter(stream, stream.charset()), true);
+    return new PrintWriter(new OutputStreamWriter(stream, OutputCharset.of(stream)), true);
   }
 }

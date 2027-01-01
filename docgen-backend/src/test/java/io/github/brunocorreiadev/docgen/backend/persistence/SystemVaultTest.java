@@ -43,6 +43,9 @@ class SystemVaultTest {
 
   @AfterEach
   void removeTheItems() {
+    if (vault == null) {
+      return;
+    }
     for (String account : accounts) {
       vault.delete(account);
     }
@@ -92,6 +95,32 @@ class SystemVaultTest {
                     data.keysDirectory(), OperatingSystem.current(), Optional.of(vault))
                 .loadOrCreate())
         .isEqualTo(key);
+  }
+
+  /**
+   * A command that reads the key twice uses two objects, and nothing refers to the first one any
+   * more. JNA would then unload the library, and the next call would never return.
+   */
+  @Test
+  void canBeUsedAgainWhenNothingRefersToTheFirstOne() throws Exception {
+    String account = account();
+    byte[] secret = {7, 42};
+    vault.add(account, secret);
+
+    vault = null;
+    for (int i = 0; i < 20; i++) {
+      System.gc();
+      Thread.sleep(50);
+    }
+    if (OperatingSystem.current() == OperatingSystem.LINUX) {
+      // Asked first because a call to a library that came back does not fail: it waits for ever.
+      boolean loaded = Files.readString(Path.of("/proc/self/maps")).contains("libsecret-1.so");
+      assertThat(loaded).as("libsecret stays loaded").isTrue();
+    }
+
+    vault = SecretVault.forSystem(OperatingSystem.current()).orElseThrow();
+    assertThat(vault.find(account))
+        .hasValueSatisfying(found -> assertThat(found).isEqualTo(secret));
   }
 
   private String account() {

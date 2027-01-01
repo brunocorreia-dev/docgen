@@ -2,6 +2,7 @@ package io.github.brunocorreiadev.docgen.cli.command;
 
 import io.github.brunocorreiadev.docgen.api.model.ProjectView;
 import io.github.brunocorreiadev.docgen.cli.CliException;
+import io.github.brunocorreiadev.docgen.cli.TypedPath;
 import io.github.brunocorreiadev.docgen.cli.core.Gateway;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -82,7 +83,7 @@ final class ProjectResolver {
     }
     throw CliException.notFound(
         "No project matches '" + text + "'.",
-        "See the registered projects with 'docgen project list'.");
+        TypedPath.hint(text).orElse("See the registered projects with 'docgen project list'."));
   }
 
   /**

@@ -29,18 +29,19 @@ projetos, sem enviar código, documentos ou conversas a serviços externos.
 | Tarefas | `docgen task` | Guarda cada pedido com o seu histórico. Uma tarefa interrompida pode ser retomada. |
 | Memória | `docgen memory` | Guarda preferências, decisões e contexto dos projetos no banco local ou num vault do Obsidian. Os agentes só podem propor notas. |
 | Servidor local | `docgen serve` | Serve a API REST e os eventos em tempo real em `127.0.0.1`. |
+| Dia a dia | `docgen workspace`, `docgen doctor` | Mostra o que espera por você, examina a instalação e a máquina e diz o que fazer. |
+| Cópia de segurança | `docgen backup` | Copia o banco local e restaura numa pasta nova. |
 
 ```bash
 docgen project add .
-docgen plan "Adicionar um endpoint de saúde que devolve a versão" --model qwen3:8b
+docgen plan "Adicionar um endpoint de saúde que devolve a versão" --model <modelo>
 docgen plan approve <tarefa> --version 1
 docgen project allow-writes
 docgen execute <tarefa>
 ```
 
 O planejamento, a execução, a revisão e a análise precisam do [Ollama](https://ollama.com) ligado, com o modelo já baixado.
-Para instalar o DocGen ou rodar a partir do código, veja o
-[guia da linha de comando](docs/cli/README.md#7-instalação-o-comando-docgen-no-path).
+Para instalar o DocGen e começar, veja os [primeiros passos](docs/usuario/primeiros-passos.md).
 
 Há duas interfaces gráficas:
 
@@ -74,8 +75,9 @@ o que a IA vê · revisão humana de toda saída da IA.
 A documentação do projeto é escrita em português do Brasil:
 
 - [Índice da documentação](docs/README.md)
+- [Primeiros passos](docs/usuario/primeiros-passos.md) e [solução de problemas](docs/usuario/solucao-de-problemas.md)
 - [Guia da linha de comando](docs/cli/README.md)
-- [Instalação, primeiros passos e desinstalação](docs/usuario/instalacao.md)
+- [Instalação, atualização e desinstalação](docs/usuario/instalacao.md)
 - [Changelog](CHANGELOG.md)
 - [Visão e escopo](docs/produto/visao-e-escopo.md)
 - [Arquitetura](docs/architecture/target-architecture.md)

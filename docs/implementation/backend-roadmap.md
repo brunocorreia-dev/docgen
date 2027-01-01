@@ -121,7 +121,7 @@ SOs no CI. **Aceite:** comandos da B2 funcionando no Linux, Windows e macOS; des
 | B2-T1 | **Parcial.** `docgen-cli` no reactor, enforcer sem JavaFX, `tasks` → `concurrency`. O `docgen-api` foi para a B4, junto com o primeiro endpoint: criá-lo agora só traria Spring Web e Tomcat sem nada para servir |
 | B2-T2 | **Parcial.** Modos `CLI` e `DESKTOP`. O modo `SERVER` entra na B4, pelo mesmo motivo |
 | B2-T3 a B2-T10 | **Feito.** Comandos e opções no [guia da CLI](../cli/README.md) |
-| B2-T11 | **Parcial.** O lançador `docgen-cli` está nos três pacotes, com teste de fumaça no app-image e no app instalado. No Linux e no macOS, o usuário cria o link `docgen`. No Windows, ainda não há comando `docgen` no `PATH`: a pasta do app no `PATH` acharia `DocGen.exe`, porque o Windows não diferencia maiúsculas de minúsculas. A saída é um `docgen.cmd` numa pasta própria, registrada no `PATH` pelo MSI (recursos WiX do `jpackage`); isso fica para a B10, com o resto do empacotamento da CLI. Os comandos que abrem o Core levam 4–5 s, acima da meta de ~2 s ([D-44](../architecture/architecture-decisions.md#d-44), aceita: a B4 mede de novo com o servidor ativo) |
+| B2-T11 | **Parcial.** O lançador `docgen-cli` está nos três pacotes, com teste de fumaça no app-image e no app instalado. No Linux e no macOS, o usuário cria o link `docgen`. No Windows, o pacote traz `bin\docgen.exe`, numa pasta própria porque a do app no `PATH` acharia `DocGen.exe` ([D-43](../architecture/architecture-decisions.md#d-43)). Nenhum instalador muda o `PATH`; se o MSI deve registrar a pasta (recursos WiX do `jpackage`), isso fica para a B10, com o resto do empacotamento da CLI. Os comandos que abrem o Core levam 4–5 s, acima da meta de ~2 s ([D-44](../architecture/architecture-decisions.md#d-44), aceita: a B4 mede de novo com o servidor ativo) |
 
 Testes: 105 na CLI, com Picocli e o Core real num banco temporário, e um processo real para
 `Ctrl+C`. Os testes de fumaça do pacote cobrem os comandos nos três sistemas. O JSON tem asserções
@@ -403,7 +403,8 @@ ainda não começaram.
 ### B9 — Integrações e B10 — Estabilização
 
 - B9: `docgen ui` (servir a GUI empacotada, abrir o navegador com código de lançamento), testes
-  ponta a ponta CLI ↔ servidor ↔ engine, vault real, Ollama real (marcados, manuais).
+  ponta a ponta CLI ↔ servidor ↔ engine, vault real, Ollama real (marcados, manuais). A
+  [análise da GUI Web](b9-web-gui-analysis.md) diz o que falta e o que o autor precisa decidir.
 - B10: auditoria de segurança das novas fronteiras, empacotamento da CLI nos 3 SOs, remoção do
   desktop (D-28), documentação de usuário, `CHANGELOG`, versão 0.2.0.
 

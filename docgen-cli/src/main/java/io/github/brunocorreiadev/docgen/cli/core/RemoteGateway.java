@@ -733,7 +733,8 @@ public final class RemoteGateway implements Gateway {
   private static String serverHint(String code, Problem problem) {
     return switch (code) {
       case "RATE_LIMITED" -> "Wait a few seconds and run the command again.";
-      case "DEPENDENCY_UNAVAILABLE" -> "Run 'docgen status' to see why.";
+      case "DEPENDENCY_UNAVAILABLE" -> AgentHints.DOCTOR;
+      case "VALIDATION_FAILED" -> AgentHints.INVALID_INPUT;
       case "UNAUTHENTICATED" ->
           "The server's discovery file is out of date: restart 'docgen serve'.";
       case "INTERNAL_ERROR" ->
@@ -757,7 +758,9 @@ public final class RemoteGateway implements Gateway {
               ? MemoryHints.NOTE_NOT_FOUND
               : "Run 'docgen project list' to see the registered projects.";
       case "VALIDATION_FAILED" ->
-          path.equals(API + "/memory/vault") ? MemoryHints.INVALID_VAULT_PATH : null;
+          path.equals(API + "/memory/vault")
+              ? MemoryHints.INVALID_VAULT_PATH
+              : AgentHints.INVALID_INPUT;
       case "NOTE_EXISTS" -> MemoryHints.NOTE_EXISTS;
       case "NOTE_CONFLICT" -> MemoryHints.NOTE_CONFLICT;
       case "NOTE_READ_ONLY" -> MemoryHints.NOTE_READ_ONLY;

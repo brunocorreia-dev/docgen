@@ -25,6 +25,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
 class ModelsViewModelTest extends ViewModelTestSupport {
@@ -143,9 +144,27 @@ class ModelsViewModelTest extends ViewModelTestSupport {
     assertThat(backend.deleted).isEmpty();
     vm.delete(huge, true).get(5, TimeUnit.SECONDS);
     assertThat(backend.deleted).containsExactly("huge:latest");
+    // The list loads again in the background, and it is empty for a moment while it changes.
+    eventually(() -> vm.models().size() == 1);
 
     vm.useAsDefault(vm.models().getFirst()).get(5, TimeUnit.SECONDS);
     assertThat(backend.defaultModel).isEqualTo("small:latest");
+    assertThat(vm.defaultModelProperty().get()).isEqualTo("small:latest");
+  }
+
+  @Test
+  void theDefaultChosenWhileTheListLoadsIsTheOneShown() throws Exception {
+    vm.refresh().get(5, TimeUnit.SECONDS);
+    ModelsViewModel.ModelRow small = vm.models().getFirst();
+    CompletableFuture<Void> release = new CompletableFuture<>();
+    backend.gate = release;
+    vm.refresh();
+    eventually(() -> backend.held);
+
+    vm.useAsDefault(small).get(5, TimeUnit.SECONDS);
+    release.complete(null);
+
+    eventually(() -> !vm.busyProperty().get());
     assertThat(vm.defaultModelProperty().get()).isEqualTo("small:latest");
   }
 
@@ -174,6 +193,9 @@ class ModelsViewModelTest extends ViewModelTestSupport {
     final CompletableFuture<InferenceTestResult> testResult = new CompletableFuture<>();
     volatile Consumer<StreamEvent> pullEvents;
     volatile Consumer<StreamEvent> testEvents;
+    // When set, a load waits for it with the default it has already read, and says so in held.
+    volatile CompletableFuture<Void> gate;
+    volatile boolean held;
 
     @Override
     public OllamaStatus status() {
@@ -183,9 +205,11 @@ class ModelsViewModelTest extends ViewModelTestSupport {
     @Override
     public List<ModelInfo> installed() {
       installedCalls++;
-      return List.of(
-          new ModelInfo("small:latest", 2 * GB, null, "sha256:a", "llama", "3B", "Q4_K_M"),
-          new ModelInfo("huge:latest", 40 * GB, null, "sha256:b", "llama", "70B", "Q4_K_M"));
+      return Stream.of(
+              new ModelInfo("small:latest", 2 * GB, null, "sha256:a", "llama", "3B", "Q4_K_M"),
+              new ModelInfo("huge:latest", 40 * GB, null, "sha256:b", "llama", "70B", "Q4_K_M"))
+          .filter(model -> !deleted.contains(model.name()))
+          .toList();
     }
 
     @Override
@@ -238,7 +262,12 @@ class ModelsViewModelTest extends ViewModelTestSupport {
 
     @Override
     public String defaultModel() {
-      return defaultModel;
+      String read = defaultModel;
+      if (gate != null) {
+        held = true;
+        gate.join();
+      }
+      return read;
     }
 
     @Override

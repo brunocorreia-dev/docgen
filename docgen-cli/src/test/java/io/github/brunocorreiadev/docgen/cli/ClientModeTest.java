@@ -67,6 +67,7 @@ class ClientModeTest {
 
   @AfterEach
   void closeResources() throws Exception {
+    TestEngine.forget();
     for (AutoCloseable resource : resources.reversed()) {
       resource.close();
     }
@@ -105,6 +106,25 @@ class ClientModeTest {
   }
 
   @Test
+  void theEngineThatTheServerHasNotStartedYetIsNotShownAsAFailure() {
+    System.setProperty(TestEngine.COMMAND, String.join(",", SilentEngine.command()));
+    resources.add(ServerCore.start(data(), 0));
+
+    for (String command : List.of("status", "workspace")) {
+      Result result = client().run(command);
+
+      assertThat(result.exitCode()).as(result.err()).isZero();
+      assertThat(result.out())
+          .as(command)
+          .containsSubsequence(
+              "engine",
+              "DOWN",
+              "Not running.",
+              "The local server starts the engine when a command needs it.");
+    }
+  }
+
+  @Test
   void commandsGiveTheSameAnswersThroughTheServerAsInProcess() throws Exception {
     Path repository = repository("billing");
     ServerCore server = ServerCore.start(data(), 0);
@@ -129,11 +149,16 @@ class ClientModeTest {
     List<List<String>> commands =
         List.of(
             List.of("project", "list"),
+            List.of("project", "recent"),
+            List.of("project", "summary", "billing"),
+            List.of("workspace"),
             List.of("project", "inspect", "billing"),
             List.of("task", "list"),
             List.of("task", "list", "--state", "WAITING_APPROVAL"),
             List.of("task", "show", plannedId),
             List.of("task", "history", plannedId),
+            List.of("task", "report", plannedId),
+            List.of("task", "report", unplannedId, "-o", "json"),
             List.of("plan", "show", plannedId),
             List.of("plan", "show", unplannedId),
             List.of("plan", "approve", plannedId, "--version", "7"),
@@ -277,6 +302,15 @@ class ClientModeTest {
             List.of("memory", "disconnect", "--yes"),
             List.of("memory", "connect", temp.resolve("missing").toString()),
             List.of("memory", "connect", vault.toString(), "--include-folder", "../outside"),
+            List.of(
+                "memory",
+                "add",
+                "--category",
+                "PREFERENCE",
+                "--title",
+                "A \u0007 title",
+                "--body",
+                "text"),
             List.of("memory", "list", "--limit", "0"));
     Map<List<String>, Result> remote = runAll(client(), commands);
     server.close();

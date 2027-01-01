@@ -1,16 +1,16 @@
 # Instalação, primeiros passos e desinstalação
 
-> Situação: **a primeira versão (0.1.0) está em preparação.** Os instaladores ficam na página
-> [Releases](https://github.com/brunocorreia-dev/docgen/releases) do repositório, com as novidades
-> e as limitações conhecidas de cada versão (também no [`CHANGELOG.md`](../../CHANGELOG.md)). Os
-> instaladores **não são assinados** (decisão D-22 em aberto); a seção 2 explica como conferir o
-> download e abrir o aplicativo assim mesmo.
+> Situação: **a primeira versão (0.1.0) está em preparação.** Quando sair, os instaladores ficarão na
+> página [Releases](https://github.com/brunocorreia-dev/docgen/releases) do repositório. Até lá, use os
+> builds de teste do CI: [Primeiros passos](primeiros-passos.md#1-baixe) diz onde baixar. As novidades e
+> as limitações estão no [`CHANGELOG.md`](../../CHANGELOG.md). Os instaladores **não são assinados**
+> (decisão D-22 em aberto); a seção 2 explica como conferir o download e abrir o aplicativo assim mesmo.
 
 ## 1. O que é instalado
 
 | Sistema | Arquivo | Para quem |
 |---|---|---|
-| Linux | `.deb` (`docgen_…_amd64.deb`) | Debian, Ubuntu e derivados, 64 bits (x86-64) |
+| Linux | `.deb` (`docgen_…_amd64.deb`) | Ubuntu 24.04, Debian 13 ou mais novos, e derivados; 64 bits (x86-64) |
 | Windows | `.msi` (`DocGen-….msi`) | Windows 10 e 11, 64 bits; instalação só para o usuário atual, sem administrador |
 | macOS | `.dmg` (`DocGen-….dmg`) | macOS em Apple Silicon (arm64) |
 
@@ -29,8 +29,8 @@ do aplicativo (`THIRD-PARTY-NOTICES.md` lista cada componente):
 
 ## 2. Conferir o download (instaladores não assinados)
 
-Cada release traz um arquivo `SHA256SUMS` com o hash de cada instalador. Confira antes de instalar,
-na pasta onde baixou os arquivos:
+Cada release e cada build do CI traz um arquivo `SHA256SUMS` com o hash do instalador (no kit do
+Windows, em `checksums`). Confira antes de instalar, na pasta onde baixou os arquivos:
 
 ```bash
 sha256sum --check SHA256SUMS --ignore-missing
@@ -51,8 +51,8 @@ Get-FileHash .\DocGen-*.msi -Algorithm SHA256
 Se o hash não bater, **não instale**: baixe de novo pela página de releases do repositório.
 
 O `SHA256SUMS` está na mesma página dos instaladores: quem conseguisse trocar um instalador ali
-poderia trocar a lista junto. Com o [GitHub CLI](https://cli.github.com/) instalado, confira também
-que o instalador foi gerado pelo workflow de release deste repositório:
+poderia trocar a lista junto. Numa release, com o [GitHub CLI](https://cli.github.com/) instalado,
+confira também que o instalador foi gerado pelo workflow de release deste repositório:
 
 ```bash
 gh attestation verify <instalador baixado> --repo brunocorreia-dev/docgen
@@ -82,11 +82,39 @@ pode falhar com "No writable system menu directory found". Criar as pastas
 
 1. Abra o `.msi`. Como o instalador não é assinado, o SmartScreen pode mostrar "O Windows protegeu
    o computador": clique em **Mais informações** e depois em **Executar assim mesmo**, somente se o
-   hash conferiu na seção 2.
+   hash conferiu na seção 2. Se não houver **Executar assim mesmo**, veja
+   [abaixo](#o-windows-11-bloqueia-e-não-deixa-continuar).
 2. Escolha a pasta de instalação ou aceite a sugerida, `%LOCALAPPDATA%\DocGen-App`. A
    instalação é só para o seu usuário e não pede administrador. Não instale dentro da pasta de dados
    (`%LOCALAPPDATA%\DocGen`, seção 6).
 3. O DocGen aparece no menu Iniciar e na área de trabalho.
+4. A linha de comando fica na pasta `bin`, dentro da pasta de instalação. O instalador não muda o seu
+   `PATH`. Para usar `docgen` em qualquer terminal, rode o script do kit, que muda só o `PATH` do seu
+   usuário:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\windows\Set-DocGenPath.ps1
+   ```
+
+   `-Remove` desfaz, e `-WhatIf` mostra o que ele faria. Sem o kit, veja a
+   [seção 7 do guia da CLI](../cli/README.md#7-instalação-o-comando-docgen-no-path).
+
+**Sem instalar.** O artefato `docgen-Windows-portable` do CI é a pasta que o instalador criaria, com Java e
+Python dentro. Extraia numa pasta sua e abra `DocGen.exe`, ou use `bin\docgen.exe` num terminal. Os scripts do
+kit aceitam essa pasta em `-InstallDir`. Ela não aparece no menu Iniciar: para remover, apague a pasta. Os dados
+ficam no mesmo lugar dos da versão instalada (seção 6).
+
+#### O Windows 11 bloqueia e não deixa continuar
+
+É o **Controle Inteligente de Aplicativos**, que pode estar ligado numa instalação nova do Windows 11. Ele barra
+programas sem assinatura que a Microsoft não conhece, e ela
+[não oferece como liberar um só](https://support.microsoft.com/pt-br/windows/security/threat-malware-protection/smart-app-control-frequently-asked-questions).
+Para ver se está ligado: **Segurança do Windows → Controle de aplicativos e do navegador**. Com ele ligado, há
+três caminhos:
+
+- esperar um instalador assinado, o que depende de uma [decisão em aberto](../arquitetura/decisoes-pendentes.md#d-22);
+- usar outro computador, ou o pacote do Linux dentro do WSL. Este deve funcionar, mas ainda não foi testado;
+- desligar a proteção. Ela vale para o computador inteiro, e não só para o DocGen: pese isso antes.
 
 ### macOS (`.dmg`)
 
@@ -117,9 +145,12 @@ Baixe o Ollama pelo site oficial (`ollama.com`) e abra-o. O DocGen procura o Oll
 endereço local (`127.0.0.1:11434`); um endereço remoto é recusado para que nenhum conteúdo dos seus
 projetos saia do computador (D-23).
 
-O DocGen não instala o Ollama nem baixa modelos por conta própria.
+O DocGen não instala o Ollama nem baixa modelos por conta própria. [IA com o Ollama](configuracao-ollama.md)
+explica como escolher um modelo e o que funciona sem nenhum.
 
-## 5. Primeiros passos
+## 5. Primeiros passos no aplicativo
+
+Para a linha de comando, veja [Primeiros passos](primeiros-passos.md).
 
 1. **Modelos de IA:** confira se o Ollama aparece como disponível (use **Atualizar** depois de
    abri-lo). A tela mostra a memória e a placa de vídeo detectadas e uma estimativa de quais modelos
@@ -171,13 +202,27 @@ Por isso, **a pasta de dados não abre em outra conta nem em outro computador**,
 cofre (reinstalar o sistema, apagar o chaveiro) torna os dados ilegíveis. O DocGen avisa e não
 apaga nada. Os documentos aplicados no repositório continuam lá como arquivos normais.
 
-## 7. Desinstalar
+## 7. Atualizar
+
+Os dados ficam fora da pasta de instalação e continuam lá. Antes, feche o aplicativo e o servidor local e
+faça uma [cópia de segurança](backup-e-recuperacao.md). Não volte depois a um DocGen mais antigo: ele não
+conhece o banco de um mais novo.
+
+| Sistema | Versão mais nova | Outro build com o mesmo número de versão |
+|---|---|---|
+| Windows | Abra o `.msi` novo, que troca o anterior | Desinstale o anterior e instale o novo. Sem isso, o Windows recusa: "Outra versão deste produto já está instalada" |
+| Linux | `sudo apt install ./docgen_*_amd64.deb` | `sudo apt install --reinstall ./docgen_*_amd64.deb`. Sem `--reinstall`, o `apt` não faz nada e diz que já é a versão mais nova |
+| macOS | Arraste o app novo e escolha **Substituir** | Igual |
+
+Os builds de teste têm todos o número 0.1.0. `docgen doctor` mostra de que commit é o build instalado.
+
+## 8. Desinstalar
 
 | Sistema | Como |
 |---|---|
-| Linux | `sudo apt remove docgen` |
-| Windows | Configurações → Aplicativos → Aplicativos instalados → DocGen → Desinstalar |
-| macOS | Arraste `DocGen` de Aplicativos para o Lixo |
+| Linux | `sudo apt remove docgen`. Se criou o comando `docgen`, apague-o com `sudo rm /usr/local/bin/docgen` |
+| Windows | Configurações → Aplicativos → Aplicativos instalados → DocGen → Desinstalar. Se usou o `Set-DocGenPath.ps1`, rode-o antes com `-Remove` |
+| macOS | Arraste `DocGen` de Aplicativos para o Lixo. Se criou o comando `docgen`, apague-o como no Linux |
 
 A desinstalação **não apaga a pasta de dados** (seção 6), para que uma reinstalação encontre seus
 projetos e documentos. Para remover tudo, apague essa pasta depois de desinstalar e, no macOS e no

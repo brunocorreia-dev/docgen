@@ -3,6 +3,11 @@ package io.github.brunocorreiadev.docgen.cli.core;
 /** Hints given both in process and through the server, so the two sides print the same advice. */
 public final class AgentHints {
 
+  public static final String DOCTOR =
+      "Run 'docgen doctor': it says what is wrong and what to do, and changes nothing.";
+
+  public static final String INVALID_INPUT = "Add --help to the command to see what it accepts.";
+
   public static final String MODEL_NOT_CHOSEN =
       "Pass one with --model <name>; 'ollama list' shows the models you have.";
 

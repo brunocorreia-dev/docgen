@@ -10,6 +10,7 @@ import io.github.brunocorreiadev.docgen.cli.core.RemoteGateway;
 import io.github.brunocorreiadev.docgen.cli.core.ServerLocator;
 import io.github.brunocorreiadev.docgen.cli.output.Output;
 import java.io.PrintWriter;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
@@ -60,6 +61,7 @@ public final class CliContext implements AutoCloseable {
   private final GlobalOptions options = new GlobalOptions();
   private final Object outputLock = new Object();
   private CoreAccess core;
+  private boolean coreFailed;
   private Gateway gateway;
   private boolean closed;
   private Output output;
@@ -192,9 +194,26 @@ public final class CliContext implements AutoCloseable {
     return workingDirectory;
   }
 
+  public Path userHome() {
+    return userHome;
+  }
+
   /** Resolves a path typed by the user against the working directory. */
   public Path resolve(Path path) {
     return workingDirectory.resolve(path).normalize();
+  }
+
+  /**
+   * The same for a text that may not be a path at all.
+   *
+   * @throws CliException VALIDATION_FAILED when the system has no such path
+   */
+  public Path resolve(String typed) {
+    try {
+      return resolve(Path.of(typed));
+    } catch (InvalidPathException e) {
+      throw CliException.usage("Not a valid path: " + typed, TypedPath.hint(typed).orElse(null));
+    }
   }
 
   /**
@@ -207,7 +226,13 @@ public final class CliContext implements AutoCloseable {
     }
     String fromEnvironment = environment.get(DATA_DIR_ENV);
     if (fromEnvironment != null && !fromEnvironment.isBlank()) {
-      return resolve(Path.of(fromEnvironment));
+      try {
+        return resolve(Path.of(fromEnvironment));
+      } catch (InvalidPathException e) {
+        throw CliException.usage(
+            DATA_DIR_ENV + " is not a valid path: " + fromEnvironment,
+            "Set it to the path of a folder, without quotes, or remove it.");
+      }
     }
     return new DataDirectoryResolver(
             OperatingSystem.current(),
@@ -241,7 +266,9 @@ public final class CliContext implements AutoCloseable {
       throw new IllegalStateException("This invocation is over; its Core is closed");
     }
     if (core == null) {
+      coreFailed = true;
       core = opener.apply(dataDirectory());
+      coreFailed = false;
       if (interrupted) {
         // Ctrl+C arrived while Spring was starting, which cannot be cut short.
         close();
@@ -279,6 +306,20 @@ public final class CliContext implements AutoCloseable {
       }
     }
     return gateway;
+  }
+
+  /**
+   * What the user reads about a failure, for a command that reports it and goes on. A command that
+   * cannot go on lets the failure through, and it is reported in the same words.
+   */
+  public CliException explain(RuntimeException failure) {
+    ErrorReporter.Failure shown = new ErrorReporter(this).classify(failure);
+    return new CliException(shown.exitCode(), shown.code(), shown.message(), shown.hint());
+  }
+
+  /** Whether this invocation tried to open the Core and it did not start. */
+  synchronized boolean coreFailed() {
+    return coreFailed;
   }
 
   /** Whether the Core was opened by this invocation (for status reporting and cleanup). */

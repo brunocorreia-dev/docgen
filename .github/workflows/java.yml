@@ -14,6 +14,7 @@ on:
       - "docgen-cli/**"
       - "docgen-desktop/**"
       - "infrastructure/packaging/desktop/**"
+      - "infrastructure/packaging/kit/**"
       - "infrastructure/packaging/legal/**"
       - "infrastructure/scripts/with-test-vault.sh"
       - "LICENSE"
@@ -25,6 +26,12 @@ on:
       - "contracts/**"
       # The conformance tests of docgen-api read the public API contract (D-33).
       - "docs/api/**"
+      # GuideCommandsTest gives the command line every command that these pages show.
+      - "docs/cli/**"
+      - "docs/usuario/**"
+      - "docs/releases/**"
+      - "README.md"
+      - "README.pt-BR.md"
   push:
     branches: [main]
     paths:
@@ -37,6 +44,7 @@ on:
       - "docgen-cli/**"
       - "docgen-desktop/**"
       - "infrastructure/packaging/desktop/**"
+      - "infrastructure/packaging/kit/**"
       - "infrastructure/packaging/legal/**"
       - "infrastructure/scripts/with-test-vault.sh"
       - "LICENSE"
@@ -48,6 +56,12 @@ on:
       - "contracts/**"
       # The conformance tests of docgen-api read the public API contract (D-33).
       - "docs/api/**"
+      # GuideCommandsTest gives the command line every command that these pages show.
+      - "docs/cli/**"
+      - "docs/usuario/**"
+      - "docs/releases/**"
+      - "README.md"
+      - "README.pt-BR.md"
   workflow_dispatch:
   # release.yml builds the installers of a version tag with these same jobs.
   workflow_call:
@@ -130,30 +144,43 @@ jobs:
             installer: dmg
             key: keychain
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 60
     env:
       # The smoke tests check that the packaged app protects the database key with the system
       # vault (ADR 0009); they run with a throwaway keyring or keychain.
       DOCGEN_SMOKE_KEY_PROTECTION: ${{ matrix.key }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2 # The commit and its parents: see "Commit of the package"
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "21"
           cache: maven
           # What the build downloads depends on the POMs and on the Maven version (its default
-          # plugins). security.yml resolves far less, so it must not share this key: a cache is
-          # never rewritten, and the first job to finish decides what every later one restores.
+          # plugins), and here also on package.sh, which calls plugins that the verify job does not
+          # need. With the key of that job they would be downloaded on every run.
           cache-dependency-path: |
             **/pom.xml
             .mvn/wrapper/maven-wrapper.properties
+            infrastructure/packaging/desktop/package.sh
       # The package includes the engine, built with PyInstaller through uv (D-08, D-09).
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.11.32"
           enable-cache: true
           cache-dependency-glob: docgen-ai/uv.lock
+      # The package says which commit it is. A pull request checks out a merge that GitHub makes and
+      # nobody can check out later; with the same files as the branch, its second parent, the
+      # branch's commit is it.
+      - name: Commit of the package
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          if [[ "$(git rev-parse "HEAD^{tree}")" == "$(git rev-parse "HEAD^2^{tree}")" ]]; then
+            echo "DOCGEN_BUILD_COMMIT=$(git rev-parse "HEAD^2")" >>"$GITHUB_ENV"
+          fi
       - name: Build app-image and installer
         shell: bash
         run: infrastructure/packaging/desktop/package.sh --installer ${{ matrix.installer }}
@@ -217,11 +244,31 @@ jobs:
           # "if" rather than "! compgen": bash -e does not stop on a negated command.)
           infrastructure/scripts/with-test-vault.sh \
             infrastructure/packaging/desktop/cli-smoke-test.sh /opt/docgen/bin/docgen-cli
+          # Then everything a person does in the first use, without a model (first_use_test.py).
+          infrastructure/scripts/with-test-vault.sh uv run --no-project --python 3.13 \
+            infrastructure/packaging/desktop/first_use_test.py /opt/docgen/bin/docgen-cli
           if compgen -G "/opt/docgen/lib/*docgen-cli*.desktop"; then
             echo "the CLI launcher has a menu entry" >&2
             exit 1
           fi
           sudo apt-get remove -y docgen
+      # The package is built on the newest Ubuntu. What it took from there could ask for more than
+      # the oldest systems of the installation guide have, so it is installed and used on those
+      # too. The containers only read the repository, and come without the UTF-8 of a desktop.
+      - name: Install on the oldest systems (Linux deb)
+        if: runner.os == 'Linux'
+        shell: bash
+        timeout-minutes: 10
+        run: |
+          for system in ubuntu:24.04 debian:13; do
+            echo "== $system"
+            docker run --rm --volume "$PWD:/repository:ro" --env LC_ALL=C.UTF-8 \
+              --env DEBIAN_FRONTEND=noninteractive "$system" bash -euo pipefail -c '
+                apt-get update -qq
+                mkdir -p /etc/xdg/menus /usr/share/desktop-directories
+                apt-get install -qq /repository/docgen-desktop/target/package/installer/*.deb >/dev/null
+                /repository/infrastructure/packaging/desktop/cli-smoke-test.sh /opt/docgen/bin/docgen-cli'
+          done
       - name: Install (Windows msi)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -248,15 +295,64 @@ jobs:
           case "${dir%\\}" in
             *\\DocGen) echo "installed into the data directory: $dir" >&2; exit 1 ;;
           esac
+          echo "DOCGEN_INSTALLED=${dir%\\}" >>"$GITHUB_ENV"
           launcher="$(cygpath -u "$dir")/DocGen.exe"
           test -s "$(cygpath -u "$dir")/app/legal/THIRD-PARTY-NOTICES.md"
           infrastructure/scripts/with-test-vault.sh infrastructure/packaging/desktop/smoke-test.sh "$launcher"
           infrastructure/scripts/with-test-vault.sh infrastructure/packaging/desktop/cli-smoke-test.sh \
             "$(cygpath -u "$dir")/docgen-cli.exe"
+      # What a person does in the first use, without a model (first_use_test.py).
+      - name: First use of the installed app (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        timeout-minutes: 15
+        run: |
+          uv run --no-project --python 3.13 infrastructure/packaging/desktop/first_use_test.py `
+            "$env:DOCGEN_INSTALLED\bin\docgen.exe"
+      # From here to the end of the Windows tests, a step that fails does not hide the next ones: the
+      # job fails all the same, and shows everything there is to correct.
+      - name: Kit for personal use (Windows)
+        id: kit
+        if: ${{ !cancelled() && env.DOCGEN_INSTALLED }}
+        shell: pwsh
+        run: |
+          $msi = Get-ChildItem docgen-desktop/target/package/installer/*.msi | Select-Object -First 1
+          uv run --no-project --python 3.13 infrastructure/packaging/kit/build_kit.py `
+            --app-image docgen-desktop/target/package/app-image/DocGen --installer $msi.FullName `
+            --output docgen-desktop/target/package/kit
+      # The PowerShell that comes with Windows, and then the one that people install.
+      - name: Scripts of the kit (Windows PowerShell 5.1)
+        if: ${{ !cancelled() && steps.kit.outcome == 'success' }}
+        shell: powershell
+        timeout-minutes: 15
+        run: |
+          infrastructure/packaging/kit/tests/Test-DocGenKit.ps1 -Kit docgen-desktop/target/package/kit
+      - name: Scripts of the kit (PowerShell 7)
+        if: ${{ !cancelled() && steps.kit.outcome == 'success' }}
+        shell: pwsh
+        timeout-minutes: 15
+        run: |
+          infrastructure/packaging/kit/tests/Test-DocGenKit.ps1 -Kit docgen-desktop/target/package/kit
+      # The guide as it is written, from the installer to the removal, by a user of the machine who is
+      # not an administrator.
+      - name: First steps of the guide, in another account (Windows)
+        if: ${{ !cancelled() && steps.kit.outcome == 'success' }}
+        shell: powershell
+        timeout-minutes: 30
+        run: |
+          infrastructure/packaging/kit/tests/Test-DocGenFirstSteps.ps1 -Kit docgen-desktop/target/package/kit
+      # Last, because it leaves DocGen uninstalled.
+      - name: Update and uninstall (Windows msi)
+        if: ${{ !cancelled() && env.DOCGEN_INSTALLED }}
+        shell: powershell
+        timeout-minutes: 15
+        run: |
+          $msi = Get-ChildItem docgen-desktop/target/package/installer/*.msi | Select-Object -First 1
+          infrastructure/packaging/kit/tests/Test-DocGenInstaller.ps1 -Installer $msi.FullName
       - name: Install and smoke test (macOS dmg)
         if: runner.os == 'macOS'
         shell: bash
-        timeout-minutes: 10
+        timeout-minutes: 20
         run: |
           mount="$RUNNER_TEMP/docgen-dmg"
           version="$(cat docgen-desktop/target/package/app-version)"
@@ -278,10 +374,34 @@ jobs:
             "$app/Contents/MacOS/DocGen"
           infrastructure/scripts/with-test-vault.sh infrastructure/packaging/desktop/cli-smoke-test.sh \
             "$app/Contents/MacOS/docgen-cli"
+          # Then everything a person does in the first use, without a model (first_use_test.py).
+          infrastructure/scripts/with-test-vault.sh uv run --no-project --python 3.13 \
+            infrastructure/packaging/desktop/first_use_test.py "$app/Contents/MacOS/docgen-cli"
       - name: Upload installer
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: docgen-${{ runner.os }}-${{ matrix.installer }}
           path: docgen-desktop/target/package/installer/
+          retention-days: 7
+          if-no-files-found: error
+      - name: Upload kit (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docgen-Windows-kit
+          path: docgen-desktop/target/package/kit/
+          # The .gitignore of the example project, which the checksums of the kit list.
+          include-hidden-files: true
+          retention-days: 7
+          if-no-files-found: error
+      # The folder that the installer would create, to try DocGen without installing it. The tests of
+      # the kit run a copy of it in another folder.
+      - name: Upload portable folder (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docgen-Windows-portable
+          path: docgen-desktop/target/package/app-image/DocGen/
+          include-hidden-files: true
           retention-days: 7
           if-no-files-found: error

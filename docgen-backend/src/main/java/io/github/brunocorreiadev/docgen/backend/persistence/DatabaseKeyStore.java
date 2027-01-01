@@ -119,6 +119,37 @@ public final class DatabaseKeyStore {
     return Files.exists(keyFile(), LinkOption.NOFOLLOW_LINKS);
   }
 
+  /** The key, if there is one. Unlike {@link #loadOrCreate}, it never creates one. */
+  public synchronized Optional<StoredKey> load() {
+    Path file = keyFile();
+    try {
+      return Files.exists(file, LinkOption.NOFOLLOW_LINKS)
+          ? Optional.of(read(file))
+          : Optional.empty();
+    } catch (IOException e) {
+      throw new UncheckedIOException("Could not read the database key", e);
+    }
+  }
+
+  /**
+   * Gives a new data directory of the same user this key, sealed as it is here, so that both open
+   * the same copies of the database.
+   *
+   * @throws DatabaseKeyException when the new one does not open the key, or has one already
+   */
+  synchronized void giveTo(DatabaseKeyStore other) throws IOException {
+    if (other.exists()) {
+      throw new DatabaseKeyException("There is already a database key in " + other.keysDirectory);
+    }
+    StoredKey key = read(keyFile());
+    createPrivateDirectory(other.keysDirectory);
+    createPrivateFile(other.keyFile());
+    Files.write(other.keyFile(), Files.readAllBytes(keyFile()));
+    if (!other.read(other.keyFile()).hex().equals(key.hex())) {
+      throw new DatabaseKeyException("The database key could not be stored and read back");
+    }
+  }
+
   /** The key; created and stored if there is none yet. */
   public synchronized StoredKey loadOrCreate() {
     Path file = keyFile();
@@ -475,7 +506,7 @@ public final class DatabaseKeyStore {
     }
   }
 
-  private static void createPrivateFile(Path file) throws IOException {
+  static void createPrivateFile(Path file) throws IOException {
     if (posix(file.getParent())) {
       FileAttribute<Set<PosixFilePermission>> ownerOnly =
           PosixFilePermissions.asFileAttribute(OWNER_FILE);

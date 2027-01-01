@@ -29,7 +29,6 @@ import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
@@ -165,12 +164,7 @@ public final class MemoryCommand implements Callable<Integer> {
 
     @Override
     public Integer call() {
-      Path vault;
-      try {
-        vault = context.resolve(Path.of(path));
-      } catch (InvalidPathException e) {
-        throw CliException.usage("Not a valid path: " + path, MemoryHints.INVALID_VAULT_PATH);
-      }
+      Path vault = context.resolve(path);
       // The Core checks the folder (exists, readable, not a system or DocGen folder) and the
       // included folders (inside the vault, outside DocGen/); the CLI only makes the path absolute.
       VaultConnectedView connected =
@@ -725,12 +719,7 @@ public final class MemoryCommand implements Callable<Integer> {
      * characters. Only the first {@link #MAX_BODY_FILE_BYTES} bytes are ever read.
      */
     private String readFile(CliContext context) {
-      Path path;
-      try {
-        path = context.resolve(Path.of(file));
-      } catch (InvalidPathException e) {
-        throw CliException.usage("Not a valid path: " + file, null);
-      }
+      Path path = context.resolve(file);
       byte[] bytes;
       try (InputStream in = Files.newInputStream(path)) {
         bytes = in.readNBytes(MAX_BODY_FILE_BYTES + 1);

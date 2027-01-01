@@ -9,9 +9,18 @@
 
 | Documento | Conteúdo |
 |---|---|
-| [Instalação](usuario/instalacao.md) | Instaladores, conferência do download, Ollama, primeiros passos, pasta de dados e desinstalação. |
-| [Changelog](../CHANGELOG.md) | Novidades e limitações conhecidas de cada versão. |
-| [Rodar hoje](usuario/rodar-hoje.md) | Os dois caminhos para usar o DocGen agora e o que acontece com os seus dados (banco cifrado). |
+| [Primeiros passos](usuario/primeiros-passos.md) | **Comece por aqui.** Do download ao primeiro projeto, com os comandos de cada sistema. |
+| [Instalação](usuario/instalacao.md) | Instaladores, conferência do download, pasta de dados, atualização e desinstalação. |
+| [IA com o Ollama](usuario/configuracao-ollama.md) | O que precisa de um modelo, como escolher um e a primeira análise. |
+| [Fluxo de trabalho](usuario/fluxo-de-trabalho.md) | O dia a dia: pedir um plano, aprovar, executar, revisar e retomar. |
+| [Memória e Obsidian](usuario/memoria-e-obsidian.md) | Escrever e achar notas, o que os agentes propõem e como ligar um vault. |
+| [Permissões e segurança](usuario/permissoes-e-seguranca.md) | O que o DocGen pode fazer, o que depende de você e como começar sem risco. |
+| [Backup e recuperação](usuario/backup-e-recuperacao.md) | Cópias de segurança, tarefas interrompidas e um banco que não abre. |
+| [Solução de problemas](usuario/solucao-de-problemas.md) | O diagnóstico com `docgen doctor` e o que fazer com cada mensagem. |
+| [Limitações conhecidas](usuario/limitacoes-conhecidas.md) | O que ainda não funciona, ou funciona com ressalvas. |
+| [Notas da versão 0.1.0](releases/0.1.0.pt-BR.md) ([em inglês](releases/0.1.0.md)) | O que ela faz, os requisitos, os limites e como dar retorno. |
+| [Changelog](../CHANGELOG.md) | O que muda em cada versão. |
+| [Rodar a partir do código](usuario/rodar-hoje.md) | Para quem quer rodar o código, e o que acontece com os dados na primeira execução. |
 | [Linha de comando](cli/README.md) | Comandos `docgen` disponíveis, saída JSON, códigos de saída, cancelamento, instalação no `PATH` e tempo de partida. |
 
 ## Produto
@@ -44,6 +53,7 @@ prontas; o estado de cada uma está no roadmap do backend.
 | [Roadmap do backend](implementation/backend-roadmap.md) | Fases B0 a B10, tarefas, critérios de aceitação e mapa dos comandos. |
 | [Plano da avaliação com modelos reais](implementation/b8-evaluation-plan.md) | Fase B8: o que medir, com que casos, regras e isolamento, e quando parar. |
 | [Resultados da B8.1](implementation/b8-results.md) | O que já foi medido, como foi conferido e o que ainda falta. |
+| [Análise da GUI Web para a B9](implementation/b9-web-gui-analysis.md) | O que falta no backend para o futuro `docgen ui`, com o que foi medido. Análise, sem decisão. |
 | [Plano de migração](implementation/migration-plan.md) | Inventário do que se reaproveita, incompatibilidades, estratégia, dependências e riscos. |
 | [Contrato da API local](api/openapi.yaml) | OpenAPI 3.1 da API `/api/v1` (rascunho), fonte da verdade entre backend e GUI Web. |
 | [Convenções da API](api/api-conventions.md) | Versões, nomes, códigos HTTP, erros, paginação, limites e segurança. |

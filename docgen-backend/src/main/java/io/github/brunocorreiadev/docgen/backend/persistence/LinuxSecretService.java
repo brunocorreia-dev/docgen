@@ -112,7 +112,12 @@ final class LinuxSecretService implements SecretVault {
     }
   }
 
-  private Loaded loaded;
+  /**
+   * One for the whole process, never let go. JNA unloads a library that nothing refers to any more,
+   * and libsecret does not survive that: GLib is never unloaded and keeps the types of the first
+   * copy, so the next call, with a second copy, would wait for its own types for ever.
+   */
+  private static Loaded loaded;
 
   @Override
   public String id() {
@@ -198,7 +203,7 @@ final class LinuxSecretService implements SecretVault {
     throw new VaultException("Could not " + action + " the Secret Service: " + message);
   }
 
-  private synchronized Loaded library() {
+  private static synchronized Loaded library() {
     if (loaded == null) {
       requireSessionBus();
       try {

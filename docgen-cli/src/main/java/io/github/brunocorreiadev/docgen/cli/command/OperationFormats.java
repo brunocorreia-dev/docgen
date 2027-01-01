@@ -178,7 +178,8 @@ final class OperationFormats {
     };
   }
 
-  private static String what(OperationView operation) {
+  /** The files, the command or the correction of the operation, in a line. */
+  static String what(OperationView operation) {
     if (operation.command() != null) {
       OperationView.CommandView command = operation.command();
       return "run "

@@ -1,0 +1,6 @@
+[
+  { "nome": "Alface", "dias_entre_regas": 1, "litros": 6, "ultima_rega": "2026-03-09" },
+  { "nome": "Tomate", "dias_entre_regas": 2, "litros": 9, "ultima_rega": "2026-03-09" },
+  { "nome": "Alecrim", "dias_entre_regas": 5, "litros": 3, "ultima_rega": "2026-03-05" },
+  { "nome": "Couve", "dias_entre_regas": 2, "litros": 8, "ultima_rega": "2026-03-07" }
+]

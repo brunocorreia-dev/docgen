@@ -3,7 +3,9 @@ package io.github.brunocorreiadev.docgen.cli;
 import io.github.brunocorreiadev.docgen.cli.command.AgentCommand;
 import io.github.brunocorreiadev.docgen.cli.command.AnalyzeCommand;
 import io.github.brunocorreiadev.docgen.cli.command.ArchitectureCommand;
+import io.github.brunocorreiadev.docgen.cli.command.BackupCommand;
 import io.github.brunocorreiadev.docgen.cli.command.DebugCommand;
+import io.github.brunocorreiadev.docgen.cli.command.DoctorCommand;
 import io.github.brunocorreiadev.docgen.cli.command.ExecuteCommand;
 import io.github.brunocorreiadev.docgen.cli.command.InitCommand;
 import io.github.brunocorreiadev.docgen.cli.command.MemoryCommand;
@@ -14,6 +16,7 @@ import io.github.brunocorreiadev.docgen.cli.command.ReviewCommand;
 import io.github.brunocorreiadev.docgen.cli.command.ServeCommand;
 import io.github.brunocorreiadev.docgen.cli.command.StatusCommand;
 import io.github.brunocorreiadev.docgen.cli.command.TaskCommand;
+import io.github.brunocorreiadev.docgen.cli.command.WorkspaceCommand;
 import java.util.concurrent.Callable;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.HelpCommand;
@@ -35,7 +38,11 @@ import picocli.CommandLine.Spec;
     name = "docgen",
     mixinStandardHelpOptions = true,
     versionProvider = VersionProvider.class,
-    description = "Local-first software engineering assistant.",
+    description = {
+      "Local-first software engineering assistant.",
+      "New here? Run 'docgen init --guided', then 'docgen project add <path>'. 'docgen workspace'"
+          + " shows what waits for you, and 'docgen doctor' what is wrong."
+    },
     synopsisSubcommandLabel = "COMMAND",
     scope = ScopeType.INHERIT,
     subcommands = {
@@ -51,7 +58,10 @@ import picocli.CommandLine.Spec;
       DebugCommand.class,
       AgentCommand.class,
       MemoryCommand.class,
+      BackupCommand.class,
+      WorkspaceCommand.class,
       StatusCommand.class,
+      DoctorCommand.class,
       ServeCommand.class,
       HelpCommand.class
     },

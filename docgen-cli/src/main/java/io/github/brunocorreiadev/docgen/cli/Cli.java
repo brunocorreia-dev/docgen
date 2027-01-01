@@ -1,5 +1,6 @@
 package io.github.brunocorreiadev.docgen.cli;
 
+import java.nio.file.Path;
 import java.util.Arrays;
 import picocli.CommandLine;
 import picocli.CommandLine.Help;
@@ -42,6 +43,7 @@ public final class Cli {
         .setExecutionStrategy(Cli::runReadable)
         .setExecutionExceptionHandler(reporter)
         .setParameterExceptionHandler(reporter)
+        .registerConverter(Path.class, new TypedPath())
         // "-o json" and "-o JSON" both work; abbreviations stay off so scripts keep working when
         // a later option shares a prefix.
         .setCaseInsensitiveEnumValuesAllowed(true)
