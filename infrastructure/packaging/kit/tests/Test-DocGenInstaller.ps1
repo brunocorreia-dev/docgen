@@ -29,29 +29,59 @@ $work = [IO.Path]::Combine([IO.Path]::GetTempPath(), "docgen-installer-$run")
 [void] [IO.Directory]::CreateDirectory($work)
 # ERROR_PRODUCT_VERSION
 $anotherVersionInstalled = 1638
+$script:failures = 0
 
+# A check that fails does not stop the test: what comes after it says more about what happened.
 function Assert-Equal {
     param($Expected, $Actual, [Parameter(Mandatory)] [string] $What)
-    if ($Expected -cne $Actual) {
-        throw "$What is <$Actual>, not <$Expected>"
+    if ($Expected -ceq $Actual) {
+        Write-Host "ok      $What`: $Actual"
+    } else {
+        $script:failures++
+        Write-Host "FAILED  $What is <$Actual>, not <$Expected>"
     }
-    Write-Host "ok      $What`: $Actual"
 }
 
-function Invoke-Installer {
-    param([Parameter(Mandatory)] [string] $Action, [Parameter(Mandatory)] [string] $Product)
+# Nor does a part that cannot go on stop the ones after it.
+function Invoke-Part {
+    param([Parameter(Mandatory)] [string] $Name, [Parameter(Mandatory)] [scriptblock] $Body)
+    Write-Host "--- $Name"
+    try {
+        & $Body
+    } catch {
+        $script:failures++
+        Write-Host "FAILED  $($_.Exception.Message)"
+        Write-Host "        $($_.InvocationInfo.PositionMessage)"
+    }
+}
+
+function Assert-Installer {
+    param(
+        [Parameter(Mandatory)] [int] $Expected,
+        [Parameter(Mandatory)] [string] $Action,
+        [Parameter(Mandatory)] [string] $Product,
+        [Parameter(Mandatory)] [string] $What
+    )
     $log = [IO.Path]::Combine($work, 'msi.log')
     $line = "$Action `"$Product`" /qn /norestart /l*v `"$log`""
     $process = Start-Process -FilePath 'msiexec.exe' -ArgumentList $line -Wait -PassThru
-    return $process.ExitCode
+    Assert-Equal $Expected $process.ExitCode $What
+    if ($Expected -ne $process.ExitCode -and (Test-Path -LiteralPath $log)) {
+        Get-Content -LiteralPath $log -Tail 60
+    }
 }
 
-# What Windows has registered as DocGen for this user.
-function Get-Registered {
-    $root = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
-    foreach ($entry in Get-ChildItem -Path $root) {
-        if ($entry.GetValue('DisplayName') -eq 'DocGen') {
-            [pscustomobject]@{ Product = $entry.PSChildName; Version = $entry.GetValue('DisplayVersion') }
+# What Windows Installer has as DocGen, for this user or for the machine (7: every way to install).
+function Get-Installed {
+    $windowsInstaller = New-Object -ComObject WindowsInstaller.Installer
+    foreach ($product in $windowsInstaller.ProductsEx('', '', 7)) {
+        # A product of somebody else may be there without a name.
+        $name = try { $product.InstallProperty('ProductName') } catch { $null }
+        if ($name -eq 'DocGen') {
+            [pscustomobject]@{
+                Product = [string] $product.ProductCode()
+                Version = [string] $product.InstallProperty('VersionString')
+            }
         }
     }
 }
@@ -131,54 +161,66 @@ function Assert-DataKept {
 }
 
 try {
-    $first = @(Get-Registered)
-    Assert-Equal 1 $first.Count 'how many DocGen Windows has at the start'
-    $version = [version] $first[0].Version
-    $docgen = Find-DocGen
-    $project = [IO.Path]::Combine($work, 'horta')
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\sample-project') -Destination $project -Recurse
-    [void] (Get-DocGenAnswer -DocGen $docgen -Arguments 'project', 'add', $project)
-    $note = 'memory', 'add', '--category=PREFERENCE', '--title=Chuva', '--body=Sem rega.'
-    [void] (Get-DocGenAnswer -DocGen $docgen -Arguments $note)
-    Assert-DataKept 'at the start'
+    Invoke-Part 'DocGen as the step before this test installed it' {
+        $installed = @(Get-Installed)
+        Assert-Equal 1 $installed.Count 'how many DocGen Windows has at the start'
+        foreach ($hive in 'HKCU:', 'HKLM:') {
+            $key = "$hive\Software\Microsoft\Windows\CurrentVersion\Uninstall\$($installed[0].Product)"
+            if (Test-Path -LiteralPath $key) {
+                Write-Host "        listed in $hive as $((Get-Item -LiteralPath $key).GetValue('InstallLocation'))"
+            }
+        }
+        $docgen = Find-DocGen
+        $project = [IO.Path]::Combine($work, 'horta')
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\sample-project') -Destination $project -Recurse
+        [void] (Get-DocGenAnswer -DocGen $docgen -Arguments 'project', 'add', $project)
+        $note = 'memory', 'add', '--category=PREFERENCE', '--title=Chuva', '--body=Sem rega.'
+        [void] (Get-DocGenAnswer -DocGen $docgen -Arguments $note)
+        Assert-DataKept 'at the start'
+    }
 
     # instalacao.md, section 7: Windows refuses another build with the same version number.
-    $same = New-Build -Name 'same.msi'
-    $answer = Invoke-Installer '/i' $same
-    Assert-Equal $anotherVersionInstalled $answer 'the answer to another build of the same version'
-    Assert-Equal $first[0].Product @(Get-Registered)[0].Product 'the product after that'
+    Invoke-Part 'Another build of the same version' {
+        $before = @(Get-Installed)[0]
+        $same = New-Build -Name 'same.msi'
+        Assert-Installer $anotherVersionInstalled '/i' $same 'the answer to another build of the same version'
+        Assert-Equal $before.Product @(Get-Installed)[0].Product 'the product after that'
+    }
 
     # Section 7: opening the .msi of a newer version replaces the one before it.
-    $newerVersion = "$($version.Major).$($version.Minor).$($version.Build + 1)"
-    $newer = New-Build -Name 'newer.msi' -Version $newerVersion
-    Assert-Equal 0 (Invoke-Installer '/i' $newer) 'the answer to a newer version'
-    $second = @(Get-Registered)
-    Assert-Equal 1 $second.Count 'how many DocGen Windows has after the update'
-    Assert-Equal $newerVersion $second[0].Version 'the version after the update'
-    Assert-DataKept 'after the update'
+    Invoke-Part 'A newer version' {
+        $version = [version] @(Get-Installed)[0].Version
+        $newerVersion = "$($version.Major).$($version.Minor).$($version.Build + 1)"
+        $newer = New-Build -Name 'newer.msi' -Version $newerVersion
+        Assert-Installer 0 '/i' $newer 'the answer to a newer version'
+        $installed = @(Get-Installed)
+        Assert-Equal 1 $installed.Count 'how many DocGen Windows has after the update'
+        Assert-Equal $newerVersion $installed[0].Version 'the version after the update'
+        Assert-DataKept 'after the update'
+    }
 
     # Section 8: to uninstall leaves the data where it is.
-    $folder = (Find-DocGen).Folder
-    Assert-Equal 0 (Invoke-Installer '/x' $second[0].Product) 'the answer to the removal'
-    Assert-Equal 0 @(Get-Registered).Count 'how many DocGen Windows has after the removal'
-    Assert-Equal $false (Test-Path -LiteralPath $folder) 'whether the program is still there'
-    $database = [IO.Path]::Combine($data, 'database', 'docgen.mv.db')
-    Assert-Equal $true (Test-Path -LiteralPath $database) 'whether the data is still there'
-
-    Assert-Equal 0 (Invoke-Installer '/i' $Installer) 'the answer to installing again'
-    Assert-DataKept 'after installing again'
-    Assert-Equal 0 (Invoke-Installer '/x' @(Get-Registered)[0].Product) 'the answer to the last removal'
-} catch {
-    Write-Host "FAILED  $($_.Exception.Message)"
-    Write-Host "        $($_.InvocationInfo.PositionMessage)"
-    $log = [IO.Path]::Combine($work, 'msi.log')
-    if (Test-Path -LiteralPath $log) {
-        Get-Content -LiteralPath $log -Tail 60
+    Invoke-Part 'The removal' {
+        $folder = (Find-DocGen).Folder
+        Assert-Installer 0 '/x' @(Get-Installed)[0].Product 'the answer to the removal'
+        Assert-Equal 0 @(Get-Installed).Count 'how many DocGen Windows has after the removal'
+        Assert-Equal $false (Test-Path -LiteralPath $folder) 'whether the program is still there'
+        $database = [IO.Path]::Combine($data, 'database', 'docgen.mv.db')
+        Assert-Equal $true (Test-Path -LiteralPath $database) 'whether the data is still there'
     }
-    exit 1
+
+    Invoke-Part 'Installed again' {
+        Assert-Installer 0 '/i' $Installer 'the answer to installing again'
+        Assert-DataKept 'after installing again'
+        Assert-Installer 0 '/x' @(Get-Installed)[0].Product 'the answer to the last removal'
+    }
 } finally {
     Remove-Item -LiteralPath $data -Recurse -Force -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+}
+if ($script:failures) {
+    Write-Host "$script:failures failed"
+    exit 1
 }
 Write-Host 'The installer behaves as the guide says.'
 exit 0
