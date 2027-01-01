@@ -113,9 +113,10 @@ def build(app_image: Path, installer: Path, output: Path) -> Path:
     write(output / "README-FIRST.md", first)
 
     write(output / "DocGen.cmd", (HERE / "DocGen.cmd").read_text("ascii"))
-    # Windows PowerShell 5.1 reads a script without this mark in the encoding of the system.
+    # Windows PowerShell 5.1 reads a script without this mark in the encoding of the system. Only
+    # the kit has it: no source of the repository holds a character that nobody sees.
     for script in sorted((HERE / "windows").glob("*.ps1")):
-        write(output / "windows" / script.name, script.read_text("utf-8-sig"), BOM)
+        write(output / "windows" / script.name, script.read_text("utf-8"), BOM)
 
     shutil.copytree(
         HERE / "sample-project",

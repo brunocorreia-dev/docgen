@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
 Para o servidor local do DocGen.
 

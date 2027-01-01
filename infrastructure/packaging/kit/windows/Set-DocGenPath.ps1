@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
 Põe o comando docgen no PATH do seu usuário, para ele funcionar em qualquer terminal, ou o tira de lá.
 

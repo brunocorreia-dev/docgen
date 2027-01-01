@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
 Mostra o DocGen num projeto de exemplo, passo a passo, sem usar nada seu.
 

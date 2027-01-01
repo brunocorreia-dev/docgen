@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
 Inicia o servidor local do DocGen nesta janela, só para este computador (127.0.0.1).
 

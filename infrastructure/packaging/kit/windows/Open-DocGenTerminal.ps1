@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
 Abre uma janela do PowerShell em que o comando docgen funciona.
 

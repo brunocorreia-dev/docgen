@@ -1,4 +1,4 @@
-﻿<#
+<#
 Tests of the scripts of the kit, on Windows, with DocGen installed by its .msi:
 
     powershell -NoProfile -ExecutionPolicy Bypass -File Test-DocGenKit.ps1 -Kit <the folder of the kit>
@@ -17,9 +17,12 @@ $Kit = (Resolve-Path -LiteralPath $Kit).ProviderPath
 $scripts = Join-Path $Kit 'windows'
 . (Join-Path $scripts 'DocGen.Common.ps1')
 
+# This file is ASCII only: Windows PowerShell 5.1 reads the others in the encoding of the system.
+$accent = [string] [char] 0xE9
+$japanese = -join [char[]] (0x65E5, 0x672C)
 $shell = (Get-Process -Id $PID).Path
 $run = [guid]::NewGuid().ToString('N').Substring(0, 8)
-$work = [IO.Path]::Combine([IO.Path]::GetTempPath(), "DocGen kit é $run")
+$work = [IO.Path]::Combine([IO.Path]::GetTempPath(), "DocGen kit $accent $run")
 $registry = 'HKCU:\Software\DocGenKitTest'
 $script:passed = 0
 $script:failed = @()
@@ -125,7 +128,7 @@ try {
 
     Test-Case 'an entry goes into a PATH once, and taking it out gives the first text back' {
         $entry = 'C:\Users\Ana Luiza\AppData\Local\DocGen-App\bin'
-        $values = '', 'C:\a', 'C:\a;C:\b;', ';C:\a;;C:\b', '%USERPROFILE%\bin;C:\B\', 'C:\é 日本;D:\x'
+        $values = '', 'C:\a', 'C:\a;C:\b;', ';C:\a;;C:\b', '%USERPROFILE%\bin;C:\B\', "C:\$accent $japanese;D:\x"
         foreach ($value in $values) {
             $changed = Add-PathEntry -Value $value -Entry $entry
             Assert-Equal $true (Test-PathEntry -Value $changed -Entry $entry) "the entry in <$changed>"
@@ -148,7 +151,7 @@ try {
         $received = [IO.Path]::Combine($work, 'echo', 'received.txt')
         [IO.File]::WriteAllText($echo, '[IO.File]::WriteAllLines($args[0], [string[]] $args)')
         $arguments = $received, 'plain', 'with space', 'a "quote"', 'C:\ends with\', 'C:\no-space\',
-            'a\"b', '\\', 'é 日本', 'R&D 50% ^ <a|b>'
+            'a\"b', '\\', "$accent $japanese", 'R&D 50% ^ <a|b>'
         $line = (@('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $echo) + $arguments |
             ForEach-Object { ConvertTo-NativeArgument $_ }) -join ' '
         Start-Process -FilePath $shell -ArgumentList $line -Wait -WindowStyle Hidden
@@ -188,7 +191,7 @@ try {
 
     # --- The PATH of the user, in a key that only the tests use.
 
-    $standIn = New-StandIn 'Meu DocGen é 日本'
+    $standIn = New-StandIn "Meu DocGen $accent $japanese"
     $bin = [IO.Path]::Combine($standIn, 'bin')
     $key = "$registry\Environment"
 
@@ -242,7 +245,7 @@ try {
     if (-not $WithoutProduct) {
         $installed = Find-DocGen
         Write-Host "DocGen in $($installed.Folder)"
-        $data = [IO.Path]::Combine($work, 'dados é')
+        $data = [IO.Path]::Combine($work, "dados $accent")
 
         Test-Case 'the installation is found and is in order' {
             Assert-Equal $true ($null -ne $installed.Bin) 'the bin folder'
@@ -253,8 +256,8 @@ try {
         }
 
         Test-Case 'in another folder, with a space and an accent, it runs, and a missing file is noticed' {
-            $copy = [IO.Path]::Combine($work, 'Meus Programas é', 'DocGen')
-            [void] (New-Folder 'Meus Programas é')
+            $copy = [IO.Path]::Combine($work, "Meus Programas $accent", 'DocGen')
+            [void] (New-Folder "Meus Programas $accent")
             Copy-Item -LiteralPath $installed.Folder -Destination $copy -Recurse
             $whole = Invoke-KitScript 'Check-DocGen.ps1' @('-InstallDir', $copy, '-DataDir', $data)
             Assert-Equal 0 $whole.Status 'exit status of the whole copy'
@@ -311,7 +314,7 @@ try {
         }
 
         Test-Case 'the terminal has the docgen command, in the folder of a project' {
-            $project = New-Folder 'Minha API é'
+            $project = New-Folder "Minha API $accent"
             $answer = [IO.Path]::Combine($work, 'terminal.txt')
             $command = "docgen --version > '$answer'; (Get-Location).ProviderPath >> '$answer'; exit"
             $result = Invoke-KitScript 'Open-DocGenTerminal.ps1' @(

@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
 O menu do kit: verificar, preparar, diagnosticar, servir e conhecer o DocGen.
 

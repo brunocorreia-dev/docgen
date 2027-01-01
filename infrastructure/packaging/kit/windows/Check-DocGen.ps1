@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
 Confere a instalação do DocGen: onde está, a versão e se algum arquivo falta ou mudou.
 

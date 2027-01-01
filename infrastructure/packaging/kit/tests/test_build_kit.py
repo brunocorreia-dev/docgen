@@ -86,9 +86,15 @@ class BuildKitTest(unittest.TestCase):
         self.assertTrue(command.isascii())
         self.assertEqual(command.count(b"\n"), command.count(b"\r\n"))
 
-    def test_scripts_work_from_the_repository_too(self) -> None:
-        for script in (KIT / "windows").glob("*.ps1"):
-            self.assertTrue(script.read_bytes().startswith(build_kit.BOM), script.name)
+    def test_no_source_holds_the_mark_that_the_kit_needs(self) -> None:
+        for script in KIT.rglob("*.ps1"):
+            self.assertNotIn(build_kit.BOM, script.read_bytes(), script.name)
+
+    def test_scripts_that_run_from_the_repository_need_no_mark(self) -> None:
+        scripts = sorted((KIT / "tests").glob("*.ps1"))
+        self.assertEqual(len(scripts), 2)
+        for script in scripts:
+            self.assertTrue(script.read_bytes().isascii(), script.name)
 
     def test_the_example_is_the_one_of_the_repository(self) -> None:
         cache = KIT / "sample-project" / "packages" / "__pycache__"

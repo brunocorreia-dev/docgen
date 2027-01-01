@@ -1,4 +1,4 @@
-﻿<#
+<#
 Tests of the .msi on a machine of the CI: what docs/usuario/instalacao.md says about updating and
 uninstalling DocGen, and that the data stays through all of it.
 

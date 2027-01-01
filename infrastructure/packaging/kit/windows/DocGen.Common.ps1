@@ -1,4 +1,4 @@
-﻿# What the scripts of the kit share: finding the installed DocGen, running it, and changing the
+# What the scripts of the kit share: finding the installed DocGen, running it, and changing the
 # text of a PATH. Each script dot-sources this file; it does nothing by itself.
 #
 # Everything here has to work in Windows PowerShell 5.1, which every Windows has, and in PowerShell 7.
