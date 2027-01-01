@@ -53,6 +53,7 @@ prontas; o estado de cada uma está no roadmap do backend.
 | [Roadmap do backend](implementation/backend-roadmap.md) | Fases B0 a B10, tarefas, critérios de aceitação e mapa dos comandos. |
 | [Plano da avaliação com modelos reais](implementation/b8-evaluation-plan.md) | Fase B8: o que medir, com que casos, regras e isolamento, e quando parar. |
 | [Resultados da B8.1](implementation/b8-results.md) | O que já foi medido, como foi conferido e o que ainda falta. |
+| [Análise da GUI Web para a B9](implementation/b9-web-gui-analysis.md) | O que falta no backend para o futuro `docgen ui`, com o que foi medido. Análise, sem decisão. |
 | [Plano de migração](implementation/migration-plan.md) | Inventário do que se reaproveita, incompatibilidades, estratégia, dependências e riscos. |
 | [Contrato da API local](api/openapi.yaml) | OpenAPI 3.1 da API `/api/v1` (rascunho), fonte da verdade entre backend e GUI Web. |
 | [Convenções da API](api/api-conventions.md) | Versões, nomes, códigos HTTP, erros, paginação, limites e segurança. |

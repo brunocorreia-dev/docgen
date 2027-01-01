@@ -403,7 +403,8 @@ ainda não começaram.
 ### B9 — Integrações e B10 — Estabilização
 
 - B9: `docgen ui` (servir a GUI empacotada, abrir o navegador com código de lançamento), testes
-  ponta a ponta CLI ↔ servidor ↔ engine, vault real, Ollama real (marcados, manuais).
+  ponta a ponta CLI ↔ servidor ↔ engine, vault real, Ollama real (marcados, manuais). A
+  [análise da GUI Web](b9-web-gui-analysis.md) diz o que falta e o que o autor precisa decidir.
 - B10: auditoria de segurança das novas fronteiras, empacotamento da CLI nos 3 SOs, remoção do
   desktop (D-28), documentação de usuário, `CHANGELOG`, versão 0.2.0.
 
