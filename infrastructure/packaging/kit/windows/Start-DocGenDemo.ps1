@@ -145,7 +145,7 @@ precisa de um modelo de IA.
     Show-Step 'O que falta para usar IA' @"
 1. Instale o Ollama (https://ollama.com) e baixe um modelo por ele ou pelo aplicativo do DocGen.
    O DocGen não baixa modelos sozinho.
-2. Rode docgen doctor: ele diz se o Ollama responde, os modelos que você tem e quais cabem na máquina.
+2. Rode docgen doctor: ele diz se o Ollama responde, os modelos que você tem e a memória da máquina.
 3. Peça um plano. Ele só lê o projeto, e nada é escrito sem a sua aprovação.
 A qualidade das respostas com modelos reais ainda não foi medida.
 "@
