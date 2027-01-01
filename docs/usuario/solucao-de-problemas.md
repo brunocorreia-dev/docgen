@@ -45,6 +45,7 @@ caminhos: não o publique inteiro.
 | O que acontece | O que fazer |
 |---|---|
 | O Windows ou o macOS bloqueia o instalador | Ele não é assinado. Confira o hash e siga o [guia de instalação](instalacao.md#3-instalar) |
+| O Windows 11 bloqueia e não mostra "Executar assim mesmo" | É o Controle Inteligente de Aplicativos, que não deixa liberar um programa só ([o que fazer](instalacao.md#o-windows-11-bloqueia-e-não-deixa-continuar)) |
 | Instalei o build novo e continua o antigo, ou "Outra versão deste produto já está instalada" | Os dois têm o mesmo número de versão. Veja [como atualizar](instalacao.md#7-atualizar); os seus dados ficam |
 | `Installation` em `ERROR`, com arquivos que faltam ou mudaram | Instale de novo. Se um arquivo sumir outra vez, veja a quarentena do antivírus |
 | "A newer DocGen wrote it" | O banco foi usado por um DocGen mais novo. Volte à versão mais nova antes de continuar |

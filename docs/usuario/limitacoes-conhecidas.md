@@ -25,6 +25,8 @@ O que o DocGen ainda não faz, ou faz com ressalvas. O
 
 - **Builds internos.** Não há versão publicada, e os pacotes do CI expiram em 7 dias.
 - **Instaladores sem assinatura.** O Windows e o macOS avisam, e o macOS pergunta de novo a cada atualização.
+  Um Windows 11 com o Controle Inteligente de Aplicativos ligado
+  [não deixa instalar](instalacao.md#o-windows-11-bloqueia-e-não-deixa-continuar).
 - **Sem atualização automática.** Trocar um build de teste por outro com o mesmo número de versão pede um
   passo a mais no Windows e no Linux ([qual](instalacao.md#7-atualizar)).
 - **Sistemas:** Windows 10 e 11 de 64 bits, Debian e Ubuntu de 64 bits, macOS em Apple Silicon.

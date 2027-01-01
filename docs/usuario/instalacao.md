@@ -82,7 +82,8 @@ pode falhar com "No writable system menu directory found". Criar as pastas
 
 1. Abra o `.msi`. Como o instalador não é assinado, o SmartScreen pode mostrar "O Windows protegeu
    o computador": clique em **Mais informações** e depois em **Executar assim mesmo**, somente se o
-   hash conferiu na seção 2.
+   hash conferiu na seção 2. Se não houver **Executar assim mesmo**, veja
+   [abaixo](#o-windows-11-bloqueia-e-não-deixa-continuar).
 2. Escolha a pasta de instalação ou aceite a sugerida, `%LOCALAPPDATA%\DocGen-App`. A
    instalação é só para o seu usuário e não pede administrador. Não instale dentro da pasta de dados
    (`%LOCALAPPDATA%\DocGen`, seção 6).
@@ -102,6 +103,18 @@ pode falhar com "No writable system menu directory found". Criar as pastas
 Python dentro. Extraia numa pasta sua e abra `DocGen.exe`, ou use `bin\docgen.exe` num terminal. Os scripts do
 kit aceitam essa pasta em `-InstallDir`. Ela não aparece no menu Iniciar: para remover, apague a pasta. Os dados
 ficam no mesmo lugar dos da versão instalada (seção 6).
+
+#### O Windows 11 bloqueia e não deixa continuar
+
+É o **Controle Inteligente de Aplicativos**, que pode estar ligado numa instalação nova do Windows 11. Ele barra
+programas sem assinatura que a Microsoft não conhece, e ela
+[não oferece como liberar um só](https://support.microsoft.com/pt-br/windows/security/threat-malware-protection/smart-app-control-frequently-asked-questions).
+Para ver se está ligado: **Segurança do Windows → Controle de aplicativos e do navegador**. Com ele ligado, há
+três caminhos:
+
+- esperar um instalador assinado, o que depende de uma [decisão em aberto](../arquitetura/decisoes-pendentes.md#d-22);
+- usar outro computador, ou o pacote do Linux dentro do WSL. Este deve funcionar, mas ainda não foi testado;
+- desligar a proteção. Ela vale para o computador inteiro, e não só para o DocGen: pese isso antes.
 
 ### macOS (`.dmg`)
 

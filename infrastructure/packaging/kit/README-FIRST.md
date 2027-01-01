@@ -23,15 +23,17 @@ Se os dois forem diferentes, não instale: baixe o kit de novo.
 ## 2. Instale
 
 Abra `installer\@INSTALLER@`. O Windows pode mostrar "O Windows protegeu o computador", porque o
-instalador não é assinado: **Mais informações → Executar assim mesmo**. Ele instala só para o seu
-usuário e não pede administrador. Java e Python já vêm dentro.
+instalador não é assinado: **Mais informações → Executar assim mesmo**
+([e se essa opção não aparecer](documentation/instalacao.md#o-windows-11-bloqueia-e-não-deixa-continuar)).
+Ele instala só para o seu usuário e não pede administrador. Java e Python já vêm dentro.
 
 Já tem um build de teste do DocGen? Desinstale-o antes ([como](#desinstalar)): o Windows não troca um
 build por outro com o mesmo número de versão. Os seus dados ficam.
 
 ## 3. Abra o menu
 
-Dê dois cliques em `DocGen.cmd`. Na primeira vez, siga esta ordem:
+Dê dois cliques em `DocGen.cmd`. O Windows pode pedir uma confirmação, porque o arquivo veio da Internet.
+Na primeira vez, siga esta ordem:
 
 | Opção | O que faz |
 |---|---|

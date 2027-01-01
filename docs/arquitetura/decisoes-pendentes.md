@@ -345,7 +345,9 @@ Legenda de **Status**: *Aberta* (aguarda decisão) ou *Decidida* (data e resulta
 **Assinatura de instaladores**
 
 - **Contexto:** sem assinatura, o Windows (SmartScreen) e o macOS (Gatekeeper) exibem alertas ou
-  bloqueiam a execução. Certificados têm custo para o autor.
+  bloqueiam a execução. Certificados têm custo para o autor. No Windows 11 com o Controle Inteligente de
+  Aplicativos ligado, um programa sem assinatura e desconhecido não roda, e não há como liberar um só
+  ([o que o guia diz](../usuario/instalacao.md#o-windows-11-bloqueia-e-não-deixa-continuar)).
 - **Recomendação:** decidir na Fase 08; até lá, documentar o processo de abrir aplicativos não
   assinados e publicar checksums SHA-256.
 - **Implementação provisória (PR #21, 2026-12-11), aguardando decisão do autor:** instaladores
