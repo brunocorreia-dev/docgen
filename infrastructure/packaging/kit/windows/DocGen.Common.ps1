@@ -16,11 +16,11 @@ function Stop-WithMessage {
 }
 
 # What a folder with DocGen in it has: the command to run, and the folder that goes on the PATH.
-# $null when the command is not there.
+# $null when the command is not there, or when it belongs to another user and this one cannot see it.
 function Get-DocGenIn {
     param([Parameter(Mandatory)] [string] $Folder)
     $command = [IO.Path]::Combine($Folder, 'docgen-cli.exe')
-    if (-not (Test-Path -LiteralPath $command -PathType Leaf)) {
+    if (-not (Test-Path -LiteralPath $command -PathType Leaf -ErrorAction SilentlyContinue)) {
         return $null
     }
     $bin = [IO.Path]::Combine($Folder, 'bin')
