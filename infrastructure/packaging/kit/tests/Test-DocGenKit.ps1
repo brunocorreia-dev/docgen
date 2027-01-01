@@ -327,13 +327,13 @@ try {
         Test-Case 'the terminal has the docgen command, in the folder of a project' {
             $project = New-Folder "Minha API $accent"
             $answer = [IO.Path]::Combine($work, 'terminal.txt')
-            $command = "docgen --version > '$answer'; (Get-Location).ProviderPath >> '$answer'; exit"
+            # It gets its name when it is whole: --version alone has more than one line.
+            $command = "docgen --version > '$answer.part'; (Get-Location).ProviderPath >> '$answer.part'; " +
+                "Move-Item -LiteralPath '$answer.part' -Destination '$answer'; exit"
             $result = Invoke-KitScript 'Open-DocGenTerminal.ps1' @(
                 '-DataDir', $data, '-Folder', $project, '-Command', $command)
             Assert-Equal 0 $result.Status 'exit status'
-            Wait-Until 'the answer of the terminal' {
-                (Test-Path -LiteralPath $answer) -and @(Get-Content -LiteralPath $answer).Count -ge 2
-            }
+            Wait-Until 'the answer of the terminal' { Test-Path -LiteralPath $answer }
             $lines = @(Get-Content -LiteralPath $answer)
             Assert-Equal $true $lines[0].StartsWith('docgen ') "the version <$($lines[0])>"
             Assert-Equal $project $lines[-1] 'the folder'
