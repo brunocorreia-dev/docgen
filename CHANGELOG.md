@@ -113,6 +113,8 @@ Notas para quem vai usar: [português](docs/releases/0.1.0.pt-BR.md) e
 - No Windows, o texto que passa por `|` ou `>` no PowerShell mantém os acentos.
 - Um caminho que o sistema não aceita, como um com aspas ou `*` no Windows, é recusado pelo nome, também
   em `DOCGEN_DATA_DIR`. Antes, alguns comandos terminavam com um erro inesperado.
+- No aplicativo desktop, o modelo padrão escolhido enquanto a lista de modelos carregava podia voltar a
+  aparecer como o anterior, embora a escolha estivesse salva.
 
 ### Instaladores
 

@@ -75,6 +75,8 @@ public final class ModelsViewModel extends AsyncViewModel {
 
   private final Backend backend;
   private final Latest loads = new Latest();
+  // A choice counts as well: a load that began before it may have read the default of before.
+  private final Latest defaults = new Latest();
 
   private final ObjectProperty<OllamaStatus> ollama = new SimpleObjectProperty<>(this, "ollama");
   private final StringProperty ollamaText = new SimpleStringProperty(this, "ollamaText", "");
@@ -104,6 +106,7 @@ public final class ModelsViewModel extends AsyncViewModel {
   /** Reads the Ollama status, the machine, the installed models and the default model. */
   public CompletableFuture<Void> refresh() {
     long load = loads.start();
+    long defaultRead = defaults.start();
     return call(
         () -> {
           OllamaStatus status = backend.status();
@@ -114,6 +117,9 @@ public final class ModelsViewModel extends AsyncViewModel {
         snapshot -> {
           if (loads.isLatest(load)) {
             show(snapshot);
+            if (defaults.isLatest(defaultRead)) {
+              defaultModel.set(snapshot.defaultModel());
+            }
           }
         });
   }
@@ -131,7 +137,6 @@ public final class ModelsViewModel extends AsyncViewModel {
       rows.add(new ModelRow(model, ModelFit.of(model.sizeBytes(), snapshot.hardware())));
     }
     models.setAll(rows);
-    defaultModel.set(snapshot.defaultModel());
   }
 
   private String describe(OllamaStatus status) {
@@ -370,6 +375,7 @@ public final class ModelsViewModel extends AsyncViewModel {
           return name;
         },
         chosen -> {
+          defaults.start();
           defaultModel.set(chosen);
           showInfo(messages.format("ai.model.default.set", chosen));
         });

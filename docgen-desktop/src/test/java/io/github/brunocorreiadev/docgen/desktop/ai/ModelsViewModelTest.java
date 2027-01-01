@@ -153,6 +153,22 @@ class ModelsViewModelTest extends ViewModelTestSupport {
   }
 
   @Test
+  void theDefaultChosenWhileTheListLoadsIsTheOneShown() throws Exception {
+    vm.refresh().get(5, TimeUnit.SECONDS);
+    ModelsViewModel.ModelRow small = vm.models().getFirst();
+    CompletableFuture<Void> release = new CompletableFuture<>();
+    backend.gate = release;
+    vm.refresh();
+    eventually(() -> backend.held);
+
+    vm.useAsDefault(small).get(5, TimeUnit.SECONDS);
+    release.complete(null);
+
+    eventually(() -> !vm.busyProperty().get());
+    assertThat(vm.defaultModelProperty().get()).isEqualTo("small:latest");
+  }
+
+  @Test
   void detailsShowTheLicenseOrSayThereIsNone() throws Exception {
     vm.refresh().get(5, TimeUnit.SECONDS);
 
@@ -177,6 +193,9 @@ class ModelsViewModelTest extends ViewModelTestSupport {
     final CompletableFuture<InferenceTestResult> testResult = new CompletableFuture<>();
     volatile Consumer<StreamEvent> pullEvents;
     volatile Consumer<StreamEvent> testEvents;
+    // When set, a load waits for it with the default it has already read, and says so in held.
+    volatile CompletableFuture<Void> gate;
+    volatile boolean held;
 
     @Override
     public OllamaStatus status() {
@@ -243,7 +262,12 @@ class ModelsViewModelTest extends ViewModelTestSupport {
 
     @Override
     public String defaultModel() {
-      return defaultModel;
+      String read = defaultModel;
+      if (gate != null) {
+        held = true;
+        gate.join();
+      }
+      return read;
     }
 
     @Override
