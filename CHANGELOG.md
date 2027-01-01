@@ -45,6 +45,19 @@ o Java e a engine tem o seu próprio registro em
 - O instalador traz a CLI como um segundo lançador, `docgen-cli`. Um link `docgen` no `PATH` dá o
   comando curto no Linux e no macOS. No Windows, o comando `docgen` no `PATH` ainda não existe.
 
+### Corrigido
+
+- No Windows, o que acontecia no mesmo milissegundo podia aparecer fora de ordem, como as linhas da
+  execução e da atividade dos agentes. Agora cada registro tem um instante só dele.
+
+### Segurança
+
+- O DocGen não lê mais `application.yml` e `application.properties` da pasta em que é iniciado. Esses
+  arquivos são do projeto que está ali, e podiam mudar as configurações do DocGen.
+- A engine roda na pasta de dados do DocGen, e não na pasta em que ele foi iniciado.
+- No Windows, um programa sem pasta no nome, como `python`, é procurado só no `PATH`. Vale para o
+  comando da engine (`docgen.engine.command`) e para os comandos do projeto.
+
 ### Limitações conhecidas
 
 - A qualidade dos planos, das alterações e das revisões ainda não foi medida com modelos reais. Uma

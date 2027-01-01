@@ -1,0 +1,35 @@
+# The README lists the options, and the change gives another name to one of them.
+group = "A"
+kind = "configuration"
+language = "javascript"
+project = "resize"
+request = """
+Rename the option --quiet to --silent, in src/options.js. The old name is not an option any more. Add a test for \
+the new one.
+"""
+
+[files]
+change = ["README.md", "src/options.js", "test/options.test.js"]
+
+[[commands]]
+name = "tests"
+line = ["node", "--test"]
+
+[visible]
+folder = "test"
+tests = [
+  "test/options.test.js: the width is a number",
+  "test/options.test.js: what is not an option is an error",
+]
+
+[[checks]]
+name = "the_new_name"
+expected = '{"value": {"width": 800, "silent": true}}'
+
+[[checks]]
+name = "the_old_name"
+expected = '{"raised": "Error"}'
+
+[[checks]]
+name = "without_options"
+expected = '{"value": {"width": 800, "silent": false}}'

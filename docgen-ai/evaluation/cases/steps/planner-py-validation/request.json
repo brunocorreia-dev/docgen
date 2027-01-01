@@ -1,0 +1,61 @@
+{
+  "project_name": "estoque",
+  "request": "Em src/estoque.py, Estoque.retirar aceita retirar mais unidades do que existem, e a quantidade fica negativa. Faça o método lançar ValueError nesse caso, sem mudar a quantidade guardada. Acrescente um teste para isso em tests/test_estoque.py.",
+  "tools": [
+    {
+      "name": "list_files",
+      "description": "Lists the files and folders directly inside a folder of the project. Argument: the folder's path, or nothing for the project's root."
+    },
+    {
+      "name": "read_file",
+      "description": "Reads a text file of the project, as much as fits. Argument: the file's path, or path:N to start at line N."
+    },
+    {
+      "name": "search_code",
+      "description": "Finds the parts of the project's files that best match some words, such as names of classes or functions. Argument: the words."
+    },
+    {
+      "name": "search_memory",
+      "description": "Finds notes about this project and the developer's preferences: decisions, conventions, known problems. Argument: the words to look for."
+    }
+  ],
+  "context": [
+    {
+      "kind": "project",
+      "title": "What the project is made of",
+      "content": "Files: 4\nLanguages: Python (2), Markdown (1)\nDocumentation: README.md\n"
+    },
+    {
+      "kind": "snippet",
+      "title": "src/estoque.py:1-20",
+      "content": "\"\"\"O estoque da papelaria.\"\"\"\n\n\nclass Estoque:\n    \"\"\"Quantas unidades existem de cada item.\"\"\"\n\n    def __init__(self) -> None:\n        self._itens: dict[str, int] = {}\n\n    def adicionar(self, nome: str, quantidade: int) -> None:\n        \"\"\"Acrescenta unidades de um item.\"\"\"\n        self._itens[nome] = self.quantidade(nome) + quantidade\n\n    def retirar(self, nome: str, quantidade: int) -> None:\n        \"\"\"Tira unidades de um item.\"\"\"\n        self._itens[nome] = self.quantidade(nome) - quantidade\n\n    def quantidade(self, nome: str) -> int:\n        \"\"\"Quantas unidades existem; zero para um item que nunca entrou.\"\"\"\n        return self._itens.get(nome, 0)"
+    },
+    {
+      "kind": "snippet",
+      "title": "tests/test_estoque.py:1-22",
+      "content": "import sys\nimport unittest\nfrom pathlib import Path\n\nsys.path.insert(0, str(Path(__file__).parent.parent / \"src\"))\n\nfrom estoque import Estoque\n\n\nclass EstoqueTest(unittest.TestCase):\n    def test_adicionar_e_retirar(self):\n        estoque = Estoque()\n        estoque.adicionar(\"caneta\", 3)\n        estoque.retirar(\"caneta\", 1)\n        self.assertEqual(estoque.quantidade(\"caneta\"), 2)\n\n    def test_item_desconhecido_tem_zero(self):\n        self.assertEqual(Estoque().quantidade(\"borracha\"), 0)\n\n\nif __name__ == \"__main__\":\n    unittest.main()"
+    },
+    {
+      "kind": "snippet",
+      "title": "README.md:1-10",
+      "content": "# Estoque\n\nControle simples do estoque de uma papelaria.\n\n```python\nestoque = Estoque()\nestoque.adicionar(\"caneta\", 10)\nestoque.retirar(\"caneta\", 2)\nestoque.quantidade(\"caneta\")  # 8\n```"
+    },
+    {
+      "kind": "snippet",
+      "title": "README.md:12-16",
+      "content": "## Testes\n\n```bash\npython3 -m unittest discover -s tests\n```"
+    },
+    {
+      "kind": "tool_result",
+      "title": "read_file \"src/estoque.py\"",
+      "content": "Lines 1 to 20 of 20.\n\"\"\"O estoque da papelaria.\"\"\"\n\n\nclass Estoque:\n    \"\"\"Quantas unidades existem de cada item.\"\"\"\n\n    def __init__(self) -> None:\n        self._itens: dict[str, int] = {}\n\n    def adicionar(self, nome: str, quantidade: int) -> None:\n        \"\"\"Acrescenta unidades de um item.\"\"\"\n        self._itens[nome] = self.quantidade(nome) + quantidade\n\n    def retirar(self, nome: str, quantidade: int) -> None:\n        \"\"\"Tira unidades de um item.\"\"\"\n        self._itens[nome] = self.quantidade(nome) - quantidade\n\n    def quantidade(self, nome: str) -> int:\n        \"\"\"Quantas unidades existem; zero para um item que nunca entrou.\"\"\"\n        return self._itens.get(nome, 0)\n"
+    },
+    {
+      "kind": "tool_result",
+      "title": "read_file \"tests/test_estoque.py\"",
+      "content": "Lines 1 to 22 of 22.\nimport sys\nimport unittest\nfrom pathlib import Path\n\nsys.path.insert(0, str(Path(__file__).parent.parent / \"src\"))\n\nfrom estoque import Estoque\n\n\nclass EstoqueTest(unittest.TestCase):\n    def test_adicionar_e_retirar(self):\n        estoque = Estoque()\n        estoque.adicionar(\"caneta\", 3)\n        estoque.retirar(\"caneta\", 1)\n        self.assertEqual(estoque.quantidade(\"caneta\"), 2)\n\n    def test_item_desconhecido_tem_zero(self):\n        self.assertEqual(Estoque().quantidade(\"borracha\"), 0)\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n"
+    }
+  ],
+  "steps_left": 7,
+  "context_window": 8192
+}

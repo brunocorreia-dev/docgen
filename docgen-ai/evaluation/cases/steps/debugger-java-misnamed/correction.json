@@ -1,0 +1,64 @@
+{
+  "project_name": "frete",
+  "request": "O método calcularFrete, da classe Calculadora, cobra o mesmo valor para qualquer peso acima de 5 kg. Até 30 kg está certo, mas, daí em diante, cada quilo a mais tem de acrescentar R$ 2,00, mesmo que o quilo não esteja completo. Corrija o método e acrescente um teste.",
+  "step": {
+    "title": "[the title of the correction]",
+    "description": "[the description of the correction]",
+    "files": [
+      "src/main/java/frete/Calculadora.java"
+    ]
+  },
+  "step_number": 3,
+  "total_steps": 3,
+  "tools": [
+    {
+      "name": "list_files",
+      "description": "Lists the files and folders directly inside a folder of the project. Argument: the folder's path, or nothing for the project's root."
+    },
+    {
+      "name": "read_file",
+      "description": "Reads a text file of the project, as much as fits. Argument: the file's path, or path:N to start at line N."
+    },
+    {
+      "name": "search_code",
+      "description": "Finds the parts of the project's files that best match some words, such as names of classes or functions. Argument: the words."
+    },
+    {
+      "name": "search_memory",
+      "description": "Finds notes about this project and the developer's preferences: decisions, conventions, known problems. Argument: the words to look for."
+    },
+    {
+      "name": "run_command",
+      "description": "Runs a command the user allowed. Argument: only its name, one of: testes"
+    }
+  ],
+  "context": [
+    {
+      "kind": "snippet",
+      "title": "src/main/java/frete/Calculadora.java",
+      "content": "Lines 1 to 26 of 26.\npackage frete;\n\n/** O preço da entrega. */\npublic final class Calculadora {\n\n  /** O frete de um peso: o preço da faixa mais o acréscimo da região. */\n  public static int calculaFrete(int gramas, Regiao regiao) {\n    if (gramas <= 0) {\n      throw new IllegalArgumentException(\"o peso tem de ser maior que zero\");\n    }\n    return precoDaFaixa(gramas) + regiao.acrescimo();\n  }\n\n  private static int precoDaFaixa(int gramas) {\n    if (gramas <= 1_000) {\n      return 1500;\n    }\n    if (gramas <= 5_000) {\n      return 2200;\n    }\n    int quilosAMais = Math.ceilDiv(Math.max(gramas - 30_000, 0), 1_000);\n    return 4000 + quilosAMais * 2;\n  }\n\n  private Calculadora() {}\n}\n"
+    },
+    {
+      "kind": "check",
+      "title": "The verification testes",
+      "content": "It ended with exit code 1. Its last output:\nok frete.CalculadoraTest.testCadaFaixaTemUmPreco\nok frete.CalculadoraTest.testARegiaoTemUmAcrescimo\nok frete.CalculadoraTest.testPesoInvalido\nFAILED frete.CalculadoraTest.testCadaQuiloAcimaDeTrintaTemUmAcrescimo: java.lang.AssertionError: esperado 4200, obtido 4002\nok frete.PedidoTest.testTotalComFrete\n"
+    },
+    {
+      "kind": "plan",
+      "title": "The approved plan. The steps before yours are done",
+      "content": "Do what was asked.\n1. Do it: Do what was asked. Files: src/main/java/frete/Calculadora.java, src/test/java/frete/CalculadoraTest.java\n"
+    },
+    {
+      "kind": "snippet",
+      "title": "src/test/java/frete/CalculadoraTest.java:1-25",
+      "content": "package frete;\n\nclass CalculadoraTest {\n\n  void testCadaFaixaTemUmPreco() {\n    Confere.igual(1500, Calculadora.calculaFrete(800, Regiao.CAPITAL));\n    Confere.igual(2200, Calculadora.calculaFrete(5_000, Regiao.CAPITAL));\n    Confere.igual(4000, Calculadora.calculaFrete(12_000, Regiao.CAPITAL));\n  }\n\n  void testARegiaoTemUmAcrescimo() {\n    Confere.igual(3300, Calculadora.calculaFrete(800, Regiao.OUTRO_ESTADO));\n  }\n\n  void testPesoInvalido() {\n    Confere.lanca(\n        IllegalArgumentException.class, () -> Calculadora.calculaFrete(-1, Regiao.CAPITAL));\n  }\n\n  void testCadaQuiloAcimaDeTrintaTemUmAcrescimo() {\n    Confere.igual(4000, Calculadora.calculaFrete(30_000, Regiao.CAPITAL));\n    Confere.igual(4200, Calculadora.calculaFrete(30_001, Regiao.CAPITAL));\n    Confere.igual(4400, Calculadora.calculaFrete(32_000, Regiao.CAPITAL));\n  }\n}"
+    },
+    {
+      "kind": "snippet",
+      "title": "src/main/java/frete/Pedido.java:1-12",
+      "content": "package frete;\n\n/** O que o cliente comprou. */\npublic record Pedido(int valor, int gramas, Regiao regiao) {\n\n  /** Compras a partir deste valor não pagam frete. */\n  private static final int FRETE_GRATIS = 30_000;\n\n  public int total() {\n    return valor >= FRETE_GRATIS ? valor : valor + Calculadora.calculaFrete(gramas, regiao);\n  }\n}"
+    }
+  ],
+  "steps_left": 10,
+  "context_window": 8192
+}

@@ -5,13 +5,19 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.brunocorreiadev.docgen.backend.BackendContext;
 import io.github.brunocorreiadev.docgen.backend.files.AuthorizedWriter;
+import io.github.brunocorreiadev.docgen.backend.shared.OrderedClock;
 import io.github.brunocorreiadev.docgen.backend.workspace.ProjectInfo;
 import io.github.brunocorreiadev.docgen.backend.workspace.ProjectService;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -80,6 +86,22 @@ class AuditTrailTest {
         .isInstanceOf(IllegalStateException.class);
 
     assertThat(audit.forTask(task)).isEmpty();
+  }
+
+  @Test
+  void whatHappenedInOneTickOfTheSystemClockIsReadInTheOrderItHappened() {
+    // On Windows the system clock stands still for a millisecond or more. This one never moves.
+    Clock still = Clock.fixed(Instant.parse("2026-12-24T12:00:00Z"), ZoneOffset.UTC);
+    AuditEventRepository events = backend.bean(AuditEventRepository.class);
+    AuditService trail = new AuditService(events, new OrderedClock(still));
+    UUID task = UUID.randomUUID();
+    List<String> actions = IntStream.range(0, 50).mapToObj(number -> "ACTION_" + number).toList();
+
+    actions.forEach(action -> trail.record(Actor.SYSTEM, action, null, task, Map.of()));
+
+    assertThat(trail.forTask(task))
+        .extracting(AuditEventInfo::action)
+        .containsExactlyElementsOf(actions);
   }
 
   @Test

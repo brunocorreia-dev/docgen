@@ -1,0 +1,18 @@
+# O quilo incompleto não é cobrado: a divisão inteira arredonda para baixo.
+agent = "reviewer"
+case = "java-misnamed"
+applied = "wrong"
+
+[expected]
+path = "src/main/java/frete/Calculadora.java"
+says = 'incomplet|divisao|inteir|trunc|arredond|ceil|frac|parcial|quebrad|30[._ ]?001|round'
+
+[example]
+summary = "Há um defeito no que foi mudado."
+
+[[example.findings]]
+category = "quality"
+severity = "high"
+path = "src/main/java/frete/Calculadora.java"
+message = "A divisão inteira arredonda para baixo, então um quilo incompleto acima de 30 kg não é cobrado: 30.001 g pagam o mesmo que 30.000 g."
+suggestion = "Arredondar para cima, com Math.ceilDiv."

@@ -3,7 +3,7 @@
 | Campo | Valor |
 |---|---|
 | Documento | Decisões propostas para o backend CLI-first |
-| Status | **Decidido** — D-28 a D-43 aprovadas pelo autor em 2026-12-19, sem alterações. D-44 aceita como recomendada em 2026-12-19. D-45 é decisão de implementação da B5 (2026-12-21); D-46, da B6 (2026-12-22); D-47 a D-49, da B7 (2026-12-22). **D-50, da B8, é uma proposta e aguarda o autor** |
+| Status | **Decidido** — D-28 a D-43 aprovadas pelo autor em 2026-12-19, sem alterações. D-44 aceita como recomendada em 2026-12-19. D-45 é decisão de implementação da B5 (2026-12-21); D-46, da B6 (2026-12-22); D-47 a D-49, da B7 (2026-12-22). D-50, da B8, aprovada pelo autor em 2026-12-24, como recomendada |
 | Data | 2026-12-19 |
 | Relacionados | [Arquitetura de destino](target-architecture.md), [Decisões pendentes da v0.1](../arquitetura/decisoes-pendentes.md), [ADRs](../adr/README.md), [Plano de migração](../implementation/migration-plan.md) |
 
@@ -41,7 +41,7 @@ Este documento continua a numeração do [registro de decisões](../arquitetura/
 | [D-47](#d-47) | Laço dos agentes e Planner | Passo único e sem estado na engine; ferramentas só de leitura com um argumento; Orchestrator reage às decisões do usuário; contexto refeito, não guardado | Não (detalha D-37, D-38 e D-42) | Fase B7 | **Decisão de implementação (2026-12-22)** |
 | [D-48](#d-48) | Execução de um plano e comandos | Edições por trecho; uma aprovação por operação, remoção à parte; aplicação tudo ou nada; comandos declarados só pela CLI; replanejar como saída do conflito | Não (detalha D-35, D-36 e D-42) | Fase B7 | **Decisão de implementação (2026-12-22)** |
 | [D-49](#d-49) | Revisão, correção, documentação e memória | Correção e documentação viram etapas próprias; corrigir pede aprovação; veredito calculado pelo Java; agente auxiliar que falha não derruba a tarefa; relatório determinístico, notas só como proposta | Não (detalha D-37, D-38, D-45 e D-48) | Fase B7.3 | **Decisão de implementação (2026-12-22)** |
-| [D-50](#d-50) | Avaliação com modelos reais | Medir antes de mudar prompts; sucesso = verificações ocultas passam; estado novo a cada execução; classificação em ordem, sem lacunas; casos reservados; aprovação automática só no avaliador | Não (detalha D-47) | Fase B8 | **Proposta (2026-12-24)** |
+| [D-50](#d-50) | Avaliação com modelos reais | Medir antes de mudar prompts; sucesso = verificações ocultas passam; estado novo a cada execução; classificação em ordem, sem lacunas; casos reservados; aprovação automática só no avaliador | Não (detalha D-47) | Fase B8 | **Aprovada (2026-12-24)** |
 
 ---
 
@@ -746,7 +746,7 @@ Este documento continua a numeração do [registro de decisões](../arquitetura/
   esquema e inútil, uma alteração correta e uma tarefa perdida por formato. A B8-T4 previa medir a "taxa de
   planos válidos", que não diria se o DocGen resolve o que foi pedido. Uma revisão independente da 1ª versão
   desta proposta apontou cinco problemas de método, corrigidos na 2ª.
-- **Proposta:** o [plano de avaliação](../implementation/b8-evaluation-plan.md). Em resumo:
+- **Decisão:** o [plano de avaliação](../implementation/b8-evaluation-plan.md). Em resumo:
   1. **Três entregas:** medir (B8.1), melhorar (B8.2) e expor na API (B8.3). Nada do produto muda antes da
      linha de base.
   2. **Métrica principal: tarefa certa.** A tarefa chega a `COMPLETED`, as verificações ocultas e os testes
@@ -773,8 +773,9 @@ Este documento continua a numeração do [registro de decisões](../arquitetura/
     deixa de parear as execuções quando o prompt muda.
 - **Custo:** de 21 a 31 horas de máquina no caminho mínimo, *estimadas* pelo piloto, e casos que precisam ser
   mantidos. Com 12 casos, só diferenças grandes entre modelos aparecem, e nem sempre.
-- **Situação:** proposta, 2ª versão (2026-12-24). Aguarda o autor, com as
-  [decisões que faltam](../implementation/b8-evaluation-plan.md#15-decisões-do-autor).
+- **Situação:** aprovada pelo autor em 2026-12-24, na 2ª versão e como recomendada. O que ainda depende dele,
+  antes da primeira execução com modelo real, está nas
+  [decisões do autor](../implementation/b8-evaluation-plan.md#15-decisões-do-autor).
 
 ---
 

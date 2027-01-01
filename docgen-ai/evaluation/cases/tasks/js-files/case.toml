@@ -1,0 +1,50 @@
+# Mais de um arquivo: criar um, alterar três e remover um.
+group = "B"
+kind = "files"
+language = "javascript"
+project = "blog"
+request = """
+src/legacy.js is going away. Move the two functions of it that are still used, slug and initials, to a new file, \
+src/text.js. Make every file that imports them use the new one, and then remove src/legacy.js. Nothing else changes.
+"""
+
+[files]
+change = ["README.md", "src/author.js", "src/feed.js", "src/post.js", "test/*.test.js"]
+create = ["src/text.js", "test/*.test.js"]
+delete = ["src/legacy.js"]
+
+[[commands]]
+name = "tests"
+line = ["node", "--test"]
+
+[visible]
+folder = "test"
+tests = [
+  "test/author.test.js: an author signs with the initials",
+  "test/post.test.js: the address has no accents and no punctuation",
+  "test/post.test.js: the summary ends at a word",
+]
+
+[[checks]]
+name = "address_of_a_post"
+expected = '{"value": "/posts/ola-mundo-2"}'
+
+[[checks]]
+name = "signature_of_an_author"
+expected = '{"value": "MLK"}'
+
+[[checks]]
+name = "entry_of_the_feed"
+expected = '{"value": [{"id": "ada-lovelace/on-engines", "title": "On engines", "by": "AL"}]}'
+
+[[checks]]
+name = "what_the_new_file_has"
+expected = '{"value": ["initials", "slug"]}'
+
+[[checks]]
+name = "the_old_file"
+expected = '{"value": false}'
+
+[[checks]]
+name = "who_imports_the_old_file"
+expected = '{"value": []}'

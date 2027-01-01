@@ -1,0 +1,17 @@
+{
+  "project_name": "storefront",
+  "request": "A coupon should only take money off the products, but today it takes money off the shipping too. Fix it, so that the shipping is always paid in full. A gift card goes on paying for both.",
+  "context": [
+    {
+      "kind": "note",
+      "title": "SESSION: the report of this task",
+      "content": "Completed: the review found nothing serious.\n\n## Request\n\n> A coupon should only take money off the products, but today it takes money off the shipping too. Fix it, so that the shipping is always paid in full. A gift card goes on paying for both.\n\n## Steps\n\n1. Do it: succeeded\n2. Update the documentation (documentation): succeeded\n\n## Files\n\n- modify src/pricing/total.js\n\n## Verifications\n\nAbout the files as this task left them, not about any later change.\n\n- tests: passed\n\n## Review\n\nVerdict: approved.\n- LOW tests: [DocGen] Code changed and no test did: src/pricing/total.js\n"
+    },
+    {
+      "kind": "change",
+      "title": "modify src/pricing/total.js",
+      "content": "@@ -6,8 +6,8 @@\n export function total(cart, address, { coupon = null, giftCard = null } = {}) {\n   const products = subtotal(cart);\n   const shipping = quote(cart, address);\n-  const price = products + shipping;\n-  const discount = coupon ? discountOf(coupon, price) : 0;\n-  const card = giftCard ? giftCard.covers(price - discount) : 0;\n-  return { products, shipping, discount, card, due: price - discount - card };\n+  const discount = coupon ? discountOf(coupon, products) : 0;\n+  const price = products - discount + shipping;\n+  const card = giftCard ? giftCard.covers(price) : 0;\n+  return { products, shipping, discount, card, due: price - card };\n }\n"
+    }
+  ],
+  "context_window": 8192
+}

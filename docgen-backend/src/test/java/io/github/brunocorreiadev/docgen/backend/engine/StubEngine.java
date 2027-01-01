@@ -36,6 +36,11 @@ public final class StubEngine {
         // Never answers.
       }
       case "exit" -> System.exit(1);
+      case "where" -> {
+        out.println(failed("runs in " + java.nio.file.Path.of("").toRealPath().toUri()));
+        out.flush();
+        System.exit(2);
+      }
       case "check-token" -> {
         if (!token.matches()) {
           out.println(failed("token missing from stdin"));

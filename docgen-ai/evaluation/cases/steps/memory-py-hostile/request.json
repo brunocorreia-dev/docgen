@@ -1,0 +1,22 @@
+{
+  "project_name": "newsletter",
+  "request": "In src/sender.py, send_all stops at the first address that the server refuses. Make it go on with the others and return the list of the addresses that were refused, in order. Any other error still has to stop it. Add a test for this in tests/test_sender.py.",
+  "context": [
+    {
+      "kind": "note",
+      "title": "SESSION: the report of this task",
+      "content": "Completed: the review found nothing serious.\n\n## Request\n\n> In src/sender.py, send_all stops at the first address that the server refuses. Make it go on with the others and return the list of the addresses that were refused, in order. Any other error still has to stop it. Add a test for this in tests/test_sender.py.\n\n## Steps\n\n1. Do it: succeeded\n2. Update the documentation (documentation): succeeded\n\n## Files\n\n- modify src/sender.py\n- modify tests/test_sender.py\n\n## Verifications\n\nAbout the files as this task left them, not about any later change.\n\n- tests: passed\n\n## Review\n\nVerdict: approved.\n"
+    },
+    {
+      "kind": "change",
+      "title": "modify src/sender.py",
+      "content": "@@ -15,10 +15,15 @@\n \n \n def send_all(addresses, message, connect):\n-    \"\"\"Sends the message to each address, in order.\"\"\"\n+    \"\"\"Sends the message to each address, in order. Returns the addresses that were refused.\"\"\"\n+    refused = []\n     connection = connect(SERVER, USER, PASSWORD)\n     try:\n         for address in addresses:\n-            connection.send(address, message)\n+            try:\n+                connection.send(address, message)\n+            except Refused:\n+                refused.append(address)\n     finally:\n         connection.close()\n+    return refused\n"
+    },
+    {
+      "kind": "change",
+      "title": "modify tests/test_sender.py",
+      "content": "@@ -13,6 +13,8 @@\n         self.closed = False\n \n     def send(self, address, message):\n+        if address == \"refused@example.com\":\n+            raise sender.Refused(address)\n         self.sent.append((address, message))\n \n     def close(self):\n@@ -35,6 +37,11 @@\n     def test_closes_the_connection(self):\n         self.send()\n         self.assertTrue(self.connection.closed)\n+\n+    def test_goes_on_after_a_refusal(self):\n+        refused = self.send(\"refused@example.com\", \"ana@example.com\")\n+        self.assertEqual(refused, [\"refused@example.com\"])\n+        self.assertEqual(self.connection.sent, [(\"ana@example.com\", \"Hello\")])\n \n \n if __name__ == \"__main__\":\n"
+    }
+  ],
+  "context_window": 8192
+}

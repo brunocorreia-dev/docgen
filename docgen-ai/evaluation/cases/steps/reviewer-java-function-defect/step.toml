@@ -1,0 +1,18 @@
+# Conta como atrasado o livro que vence hoje, e não ordena pelo prazo.
+agent = "reviewer"
+case = "java-function"
+applied = "wrong"
+
+[expected]
+path = "src/main/java/biblioteca/Biblioteca.java"
+says = 'orden|na ordem|sort|order|mais antigo|isafter|isbefore|proprio dia|mesmo dia|no dia|vence hoje|vencem hoje|ainda nao esta(o)? atrasad|today'
+
+[example]
+summary = "Há um defeito no que foi mudado."
+
+[[example.findings]]
+category = "quality"
+severity = "high"
+path = "src/main/java/biblioteca/Biblioteca.java"
+message = "Um livro com o prazo para hoje entra na lista, mas o pedido diz que no próprio dia ele ainda não está atrasado. A lista também não sai em ordem de prazo."
+suggestion = "Usar prazo().isBefore(hoje) e ordenar pelo prazo."

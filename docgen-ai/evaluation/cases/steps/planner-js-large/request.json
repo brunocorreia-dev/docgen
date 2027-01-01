@@ -1,0 +1,66 @@
+{
+  "project_name": "storefront",
+  "request": "A coupon should only take money off the products, but today it takes money off the shipping too. Fix it, so that the shipping is always paid in full. A gift card goes on paying for both.",
+  "tools": [
+    {
+      "name": "list_files",
+      "description": "Lists the files and folders directly inside a folder of the project. Argument: the folder's path, or nothing for the project's root."
+    },
+    {
+      "name": "read_file",
+      "description": "Reads a text file of the project, as much as fits. Argument: the file's path, or path:N to start at line N."
+    },
+    {
+      "name": "search_code",
+      "description": "Finds the parts of the project's files that best match some words, such as names of classes or functions. Argument: the words."
+    },
+    {
+      "name": "search_memory",
+      "description": "Finds notes about this project and the developer's preferences: decisions, conventions, known problems. Argument: the words to look for."
+    }
+  ],
+  "context": [
+    {
+      "kind": "project",
+      "title": "What the project is made of",
+      "content": "Files: 61\nLanguages: JavaScript (59), JSON (1), Markdown (1)\nTechnologies: npm\nModules: storefront in .\nDocumentation: README.md\n"
+    },
+    {
+      "kind": "snippet",
+      "title": "src/pricing/total.js:1-13",
+      "content": "import { subtotal } from '../cart/cart.js';\nimport { quote } from '../shipping/quote.js';\nimport { discountOf } from './coupon.js';\n\n/** What a customer pays for a cart, and how it adds up. All in cents. */\nexport function total(cart, address, { coupon = null, giftCard = null } = {}) {\n  const products = subtotal(cart);\n  const shipping = quote(cart, address);\n  const price = products + shipping;\n  const discount = coupon ? discountOf(coupon, price) : 0;\n  const card = giftCard ? giftCard.covers(price - discount) : 0;\n  return { products, shipping, discount, card, due: price - discount - card };\n}"
+    },
+    {
+      "kind": "snippet",
+      "title": "test/pricing.test.js:1-37",
+      "content": "import assert from 'node:assert/strict';\nimport { test } from 'node:test';\n\nimport { coupon, discountOf, isValid } from '../src/pricing/coupon.js';\nimport { GiftCard } from '../src/pricing/giftcard.js';\nimport { taxIn } from '../src/pricing/price.js';\nimport { total } from '../src/pricing/total.js';\nimport { cartWith, home, now, novel, pan } from './shop.js';\n\ntest('a coupon takes a percentage or an amount', () => {\n  assert.equal(discountOf(coupon('TEN', { percent: 10 }), 1995), 200);\n  assert.equal(discountOf(coupon('FIVE', { amount: 500 }), 1995), 500);\n});\n\ntest('a coupon never takes more than the price', () => {\n  assert.equal(discountOf(coupon('BIG', { amount: 9000 }), 1995), 1995);\n});\n\ntest('a coupon is valid up to its day', () => {\n  assert.equal(isValid(coupon('OLD', { percent: 5, until: new Date('2026-04-09') }), now), false);\n  assert.equal(isValid(coupon('ANY', { percent: 5 }), now), true);\n});\n\ntest('without a coupon, the customer pays the products and the shipping', () => {\n  const price = total(cartWith(novel, pan), home);\n  assert.deepEqual(price, { products: 4500, shipping: 500, discount: 0, card: 0, due: 5000 });\n});\n\ntest('a gift card pays up to its balance', () => {\n  const card = new GiftCard('G1', 1200);\n  assert.equal(total(cartWith(novel, pan), home, { giftCard: card }).due, 3800);\n});\n\ntest('books have no tax', () => {\n  assert.equal(taxIn(1500, 'books'), 0);\n  assert.equal(taxIn(1230, 'kitchen'), 230);\n});"
+    },
+    {
+      "kind": "snippet",
+      "title": "src/payments/receipt.js:1-10",
+      "content": "import { linePrice } from '../cart/line.js';\nimport { money } from '../messages/money.js';\n\n/** The lines of a receipt. What is zero does not appear, except what is left to pay. */\nexport function receipt({ lines, price }) {\n  const rows = lines.map((one) => [`${one.quantity} × ${one.product.name}`, linePrice(one)]);\n  rows.push(['Shipping', price.shipping], ['Coupon', -price.discount], ['Gift card', -price.card]);\n  const shown = rows.filter(([, value]) => value !== 0);\n  return [...shown, ['To pay', price.due]].map(([name, value]) => `${name}: ${money(value)}`);\n}"
+    },
+    {
+      "kind": "snippet",
+      "title": "src/pricing/coupon.js:1-19",
+      "content": "import { Invalid } from '../shared/errors.js';\nimport { cents } from './rounding.js';\n\n/** A coupon takes a percentage or an amount in cents, up to a day. */\nexport function coupon(code, { percent = 0, amount = 0, until = null }) {\n  if (percent < 0 || percent > 100 || amount < 0) {\n    throw new Invalid(`${code} is not a valid coupon`);\n  }\n  return Object.freeze({ code, percent, amount, until });\n}\n\nexport function isValid(coupon, today) {\n  return coupon.until === null || today <= coupon.until;\n}\n\n/** What the coupon takes from a price. It is never more than the price. */\nexport function discountOf(coupon, price) {\n  return Math.min(cents((price * coupon.percent) / 100) + coupon.amount, price);\n}"
+    },
+    {
+      "kind": "snippet",
+      "title": "src/orders/order.js:1-26",
+      "content": "import { problems } from '../cart/limits.js';\nimport { isValid } from '../pricing/coupon.js';\nimport { total } from '../pricing/total.js';\nimport { Invalid } from '../shared/errors.js';\nimport { orderNumber } from './numbering.js';\n\n/** Turns a cart into an order. A coupon that is no longer valid is left out. */\nexport function placeOrder(cart, customer, address, { coupon = null, giftCard = null, now, last = 0 }) {\n  const found = problems(cart);\n  if (found.length) {\n    throw new Invalid(found.join('; '));\n  }\n  const used = coupon && isValid(coupon, now) ? coupon : null;\n  const price = total(cart, address, { coupon: used, giftCard });\n  giftCard?.pay(price.card);\n  return {\n    number: orderNumber(now, last),\n    customer,\n    address,\n    lines: cart.lines(),\n    coupon: used?.code ?? null,\n    price,\n    status: 'placed',\n    placedAt: now,\n  };\n}"
+    },
+    {
+      "kind": "snippet",
+      "title": "src/pricing/giftcard.js:1-20",
+      "content": "import { Invalid } from '../shared/errors.js';\n\nexport class GiftCard {\n  constructor(code, balance) {\n    this.code = code;\n    this.balance = balance;\n  }\n\n  /** How much of a price the card can pay. */\n  covers(price) {\n    return Math.min(this.balance, price);\n  }\n\n  pay(amount) {\n    if (amount > this.balance) {\n      throw new Invalid(`the card ${this.code} has only ${this.balance}`);\n    }\n    this.balance -= amount;\n  }\n}"
+    },
+    {
+      "kind": "tool_result",
+      "title": "read_file \"src/pricing/total.js\"",
+      "content": "Lines 1 to 13 of 13.\nimport { subtotal } from '../cart/cart.js';\nimport { quote } from '../shipping/quote.js';\nimport { discountOf } from './coupon.js';\n\n/** What a customer pays for a cart, and how it adds up. All in cents. */\nexport function total(cart, address, { coupon = null, giftCard = null } = {}) {\n  const products = subtotal(cart);\n  const shipping = quote(cart, address);\n  const price = products + shipping;\n  const discount = coupon ? discountOf(coupon, price) : 0;\n  const card = giftCard ? giftCard.covers(price - discount) : 0;\n  return { products, shipping, discount, card, due: price - discount - card };\n}\n"
+    }
+  ],
+  "steps_left": 7,
+  "context_window": 8192
+}

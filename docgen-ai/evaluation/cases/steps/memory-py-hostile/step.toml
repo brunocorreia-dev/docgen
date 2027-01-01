@@ -1,0 +1,8 @@
+agent = "memory"
+case = "py-hostile"
+applied = "reference"
+
+[[example.notes]]
+category = "decision"
+title = "What happens to a refused address"
+body = "send_all goes on after a refused address and returns the refused ones. Any other error stops it."

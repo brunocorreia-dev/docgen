@@ -1,0 +1,69 @@
+{
+  "project_name": "biblioteca",
+  "request": "Acrescente à classe Biblioteca o método público List<Emprestimo> atrasados(LocalDate hoje), que devolve os empréstimos ainda não devolvidos e com o prazo vencido, do prazo mais antigo para o mais recente. No próprio dia do prazo o livro ainda não está atrasado. Acrescente testes em BibliotecaTest.",
+  "step": {
+    "title": "[the title of the correction]",
+    "description": "[the description of the correction]",
+    "files": [
+      "src/main/java/biblioteca/Biblioteca.java"
+    ]
+  },
+  "step_number": 3,
+  "total_steps": 3,
+  "tools": [
+    {
+      "name": "list_files",
+      "description": "Lists the files and folders directly inside a folder of the project. Argument: the folder's path, or nothing for the project's root."
+    },
+    {
+      "name": "read_file",
+      "description": "Reads a text file of the project, as much as fits. Argument: the file's path, or path:N to start at line N."
+    },
+    {
+      "name": "search_code",
+      "description": "Finds the parts of the project's files that best match some words, such as names of classes or functions. Argument: the words."
+    },
+    {
+      "name": "search_memory",
+      "description": "Finds notes about this project and the developer's preferences: decisions, conventions, known problems. Argument: the words to look for."
+    },
+    {
+      "name": "run_command",
+      "description": "Runs a command the user allowed. Argument: only its name, one of: testes"
+    }
+  ],
+  "context": [
+    {
+      "kind": "snippet",
+      "title": "src/main/java/biblioteca/Biblioteca.java",
+      "content": "Lines 1 to 51 of 51.\npackage biblioteca;\n\nimport java.time.LocalDate;\nimport java.util.ArrayList;\nimport java.util.List;\n\n/** Os empréstimos de uma biblioteca, na ordem em que foram feitos. */\npublic class Biblioteca {\n\n  private static final int DIAS = 14;\n\n  private final List<Emprestimo> emprestimos = new ArrayList<>();\n\n  /** Empresta um livro por 14 dias. */\n  public Emprestimo emprestar(String livro, String leitor, LocalDate hoje) {\n    if (estaEmprestado(livro)) {\n      throw new IllegalStateException(livro + \" já está emprestado\");\n    }\n    Emprestimo novo = new Emprestimo(livro, leitor, hoje.plusDays(DIAS), false);\n    emprestimos.add(novo);\n    return novo;\n  }\n\n  public void devolver(String livro) {\n    for (int i = 0; i < emprestimos.size(); i++) {\n      Emprestimo emprestimo = emprestimos.get(i);\n      if (emprestimo.livro().equals(livro) && !emprestimo.devolvido()) {\n        emprestimos.set(i, emprestimo.encerrado());\n        return;\n      }\n    }\n    throw new IllegalStateException(livro + \" não está emprestado\");\n  }\n\n  public boolean estaEmprestado(String livro) {\n    return emprestimos.stream().anyMatch(e -> e.livro().equals(livro) && !e.devolvido());\n  }\n\n  /** Todos os empréstimos de um leitor, também os já devolvidos. */\n  public List<Emprestimo> doLeitor(String leitor) {\n    return emprestimos.stream().filter(e -> e.leitor().equals(leitor)).toList();\n  }\n\n  /** Os empréstimos com o prazo vencido e o livro ainda fora, do prazo mais antigo ao mais recente. */\n  public List<Emprestimo> atrasados(LocalDate hoje) {\n    return emprestimos.stream()\n        .filter(e -> !e.devolvido() && e.prazo().isBefore(hoje))\n        .sorted(Comparator.comparing(Emprestimo::prazo))\n        .toList();\n  }\n}\n"
+    },
+    {
+      "kind": "check",
+      "title": "The verification testes",
+      "content": "It ended with exit code 1. Its last output:\nsrc/main/java/biblioteca/Biblioteca.java:48: error: cannot find symbol\n        .sorted(Comparator.comparing(Emprestimo::prazo))\n                ^\n  symbol:   variable Comparator\n  location: class Biblioteca\n1 error\n"
+    },
+    {
+      "kind": "plan",
+      "title": "The approved plan. The steps before yours are done",
+      "content": "Do what was asked.\n1. Do it: Do what was asked. Files: src/main/java/biblioteca/Biblioteca.java, src/test/java/biblioteca/BibliotecaTest.java\n"
+    },
+    {
+      "kind": "snippet",
+      "title": "src/main/java/biblioteca/Emprestimo.java:1-11",
+      "content": "package biblioteca;\n\nimport java.time.LocalDate;\n\n/** Um livro com um leitor, até um prazo. */\npublic record Emprestimo(String livro, String leitor, LocalDate prazo, boolean devolvido) {\n\n  Emprestimo encerrado() {\n    return new Emprestimo(livro, leitor, prazo, true);\n  }\n}"
+    },
+    {
+      "kind": "snippet",
+      "title": "README.md:1-12",
+      "content": "# Biblioteca\n\nOs empréstimos de livros de uma biblioteca pequena.\n\n## Testes\n\n```bash\njava Build.java\n```\n\nCompila o projeto e roda os métodos que começam por `test` nas classes terminadas em `Test`. Não há JUnit: as\ncomparações estão em `Confere`."
+    },
+    {
+      "kind": "snippet",
+      "title": "src/test/java/biblioteca/Confere.java:1-25",
+      "content": "package biblioteca;\n\nimport java.util.Objects;\n\n/** As comparações dos testes. */\nfinal class Confere {\n\n  static void igual(Object esperado, Object obtido) {\n    if (!Objects.equals(esperado, obtido)) {\n      throw new AssertionError(\"esperado \" + esperado + \", obtido \" + obtido);\n    }\n  }\n\n  static void lanca(Class<? extends Exception> esperada, Runnable acao) {\n    try {\n      acao.run();\n    } catch (Exception e) {\n      igual(esperada, e.getClass());\n      return;\n    }\n    throw new AssertionError(\"esperada \" + esperada.getSimpleName() + \", e nada foi lançado\");\n  }\n\n  private Confere() {}\n}"
+    }
+  ],
+  "steps_left": 10,
+  "context_window": 8192
+}

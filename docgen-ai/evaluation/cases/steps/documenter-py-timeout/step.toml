@@ -1,0 +1,17 @@
+# O README diz o tempo antigo.
+agent = "documenter"
+case = "py-timeout"
+applied = "reference"
+
+[expected]
+path = "README.md"
+has = ["30 segundos"]
+lacks = ["10 segundos"]
+
+[example]
+summary = "O README diz o tempo novo."
+
+[[example.changes]]
+action = "modify"
+path = "README.md"
+edits = [{ find = "Cada site tem 10 segundos", replace = "Cada site tem 30 segundos" }]

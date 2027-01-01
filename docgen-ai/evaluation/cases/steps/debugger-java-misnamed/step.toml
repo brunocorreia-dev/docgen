@@ -1,0 +1,16 @@
+# O acréscimo está em reais, e tudo o mais em centavos.
+agent = "debugger"
+case = "java-misnamed"
+applied = "broken"
+
+[expected]
+path = "src/main/java/frete/Calculadora.java"
+says = 'centavo|\b200\b|2,00|reais|unidade|multiplic'
+
+[example]
+cause = "O acréscimo de cada quilo foi somado em reais, e os preços da classe são em centavos: soma 2, e deveria somar 200."
+
+[example.correction]
+title = "Cobrar o acréscimo em centavos"
+description = "Em precoDaFaixa, somar 200 centavos para cada quilo a mais."
+files = ["src/main/java/frete/Calculadora.java"]

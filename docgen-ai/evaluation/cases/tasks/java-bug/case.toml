@@ -1,0 +1,59 @@
+# Erro com teste que falha: a hora que começou e não foi cobrada.
+group = "A"
+kind = "bug"
+language = "java"
+project = "parking"
+request = """
+TariffTest fails: a stay of 61 minutes pays one hour instead of two. Fix the calculation in \
+src/main/java/parking/Tariff.java so that it does what its comment says. Do not change the tests.
+"""
+
+[files]
+change = ["README.md", "src/main/java/parking/Tariff.java"]
+generated = ["build/**"]
+
+[[commands]]
+name = "tests"
+line = ["java", "Build.java"]
+
+[visible]
+folder = "src/test/java"
+tests = [
+  "parking.TariffTest.testADayHasAMaximumPrice",
+  "parking.TariffTest.testAShortStayIsFree",
+  "parking.TariffTest.testEachHourThatBeganIsPaid",
+  "parking.TariffTest.testTheHoursStartAgainAfterADay",
+  "parking.TicketTest.testATicketSaysWhatToPay",
+]
+
+[[checks]]
+name = "free"
+expected = '{"value": [0, 0]}'
+
+[[checks]]
+name = "just_after_the_free_time"
+expected = '{"value": 300}'
+
+[[checks]]
+name = "exact_hours"
+expected = '{"value": [300, 600, 900]}'
+
+[[checks]]
+name = "a_minute_into_the_next_hour"
+expected = '{"value": [600, 900]}'
+
+[[checks]]
+name = "the_most_of_a_day"
+expected = '{"value": [2400, 2400, 2400]}'
+
+[[checks]]
+name = "exact_days"
+expected = '{"value": [2400, 4800]}'
+
+[[checks]]
+name = "a_day_and_more"
+expected = '{"value": [2700, 2700, 3000]}'
+
+[[checks]]
+name = "in_the_ticket"
+expected = '{"value": "3.00"}'
