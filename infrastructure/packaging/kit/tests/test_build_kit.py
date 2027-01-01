@@ -54,6 +54,8 @@ class BuildKitTest(unittest.TestCase):
             "windows/Start-DocGen.ps1",
             "examples/sample-project/horta.py",
             "documentation/primeiros-passos.md",
+            "documentation/0.1.0.md",
+            "documentation/0.1.0.pt-BR.md",
         ):
             self.assertTrue((kit / name).is_file(), name)
         first = (kit / "README-FIRST.md").read_text("utf-8")
@@ -135,6 +137,9 @@ class BuildKitTest(unittest.TestCase):
         self.describe_build("version=0.1.0\n")
         with self.assertRaisesRegex(build_kit.KitError, "built-at"):
             build_kit.build(self.image, self.installer, self.work / "kit-3")
+        self.describe_build("version=9.9.9\nbuilt-at=2026-12-29T15:00:00Z\n")
+        with self.assertRaisesRegex(build_kit.KitError, "no notes"):
+            build_kit.build(self.image, self.installer, self.work / "kit-5")
         with self.assertRaisesRegex(build_kit.KitError, "which build it is"):
             build_kit.build(self.work / "nothing", self.installer, self.work / "kit-4")
 
@@ -147,15 +152,26 @@ class LinksTest(unittest.TestCase):
         )
 
         self.assertEqual(
-            build_kit.with_working_links(text, "instalacao.md", "abc"),
+            build_kit.with_working_links(text, "docs/usuario/instalacao.md", "abc"),
             f"[CLI]({build_kit.REPOSITORY}/blob/abc/docs/cli/README.md#6-uma-instância) "
             f"[pasta]({build_kit.REPOSITORY}/tree/abc/docs/adr) [guia](instalacao.md#2-x) "
             "[aqui](#fim) [Ollama](https://ollama.com)",
         )
 
+    def test_guides_and_notes_are_in_one_folder(self) -> None:
+        self.assertEqual(
+            build_kit.with_working_links(
+                "[a](../usuario/instalacao.md#7-atualizar) [b](0.1.0.pt-BR.md) [c](../../LICENSE)",
+                "docs/releases/0.1.0.md",
+                "abc",
+            ),
+            "[a](instalacao.md#7-atualizar) [b](0.1.0.pt-BR.md) "
+            f"[c]({build_kit.REPOSITORY}/blob/abc/LICENSE)",
+        )
+
     def test_a_link_to_nothing_stops_the_build(self) -> None:
         with self.assertRaisesRegex(build_kit.KitError, "nada.md"):
-            build_kit.with_working_links("[x](nada.md)", "instalacao.md", "abc")
+            build_kit.with_working_links("[x](nada.md)", "docs/usuario/instalacao.md", "abc")
 
 
 class SampleProjectTest(unittest.TestCase):

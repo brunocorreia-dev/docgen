@@ -51,6 +51,7 @@ opção 3 diz o que falta.
 | [Fluxo de trabalho](documentation/fluxo-de-trabalho.md) | O dia a dia: consultar, planejar, aprovar, revisar |
 | [Solução de problemas](documentation/solucao-de-problemas.md) | O que fazer quando algo falha |
 | [Backup e recuperação](documentation/backup-e-recuperacao.md) | Guardar e trazer de volta os seus dados |
+| [Notas da versão](documentation/@VERSION@.pt-BR.md) ([em inglês](documentation/@VERSION@.md)) | O que esta versão faz, os limites e como dar retorno |
 
 ## O comando `docgen` em qualquer terminal
 

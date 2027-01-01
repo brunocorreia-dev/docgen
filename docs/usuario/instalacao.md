@@ -98,6 +98,11 @@ pode falhar com "No writable system menu directory found". Criar as pastas
    `-Remove` desfaz, e `-WhatIf` mostra o que ele faria. Sem o kit, veja a
    [seção 7 do guia da CLI](../cli/README.md#7-instalação-o-comando-docgen-no-path).
 
+**Sem instalar.** O artefato `docgen-Windows-portable` do CI é a pasta que o instalador criaria, com Java e
+Python dentro. Extraia numa pasta sua e abra `DocGen.exe`, ou use `bin\docgen.exe` num terminal. Os scripts do
+kit aceitam essa pasta em `-InstallDir`. Ela não aparece no menu Iniciar: para remover, apague a pasta. Os dados
+ficam no mesmo lugar dos da versão instalada (seção 6).
+
 ### macOS (`.dmg`)
 
 1. Abra o `.dmg` e arraste o **DocGen** para a pasta **Aplicativos**.

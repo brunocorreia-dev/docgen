@@ -29,6 +29,7 @@ on:
       # GuideCommandsTest gives the command line every command that these pages show.
       - "docs/cli/**"
       - "docs/usuario/**"
+      - "docs/releases/**"
       - "README.md"
       - "README.pt-BR.md"
   push:
@@ -58,6 +59,7 @@ on:
       # GuideCommandsTest gives the command line every command that these pages show.
       - "docs/cli/**"
       - "docs/usuario/**"
+      - "docs/releases/**"
       - "README.md"
       - "README.pt-BR.md"
   workflow_dispatch:
@@ -361,6 +363,17 @@ jobs:
           name: docgen-Windows-kit
           path: docgen-desktop/target/package/kit/
           # The .gitignore of the example project, which the checksums of the kit list.
+          include-hidden-files: true
+          retention-days: 7
+          if-no-files-found: error
+      # The folder that the installer would create, to try DocGen without installing it. The tests of
+      # the kit run a copy of it in another folder.
+      - name: Upload portable folder (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docgen-Windows-portable
+          path: docgen-desktop/target/package/app-image/DocGen/
           include-hidden-files: true
           retention-days: 7
           if-no-files-found: error

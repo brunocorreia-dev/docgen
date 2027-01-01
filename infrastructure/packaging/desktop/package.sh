@@ -214,6 +214,12 @@ if [[ "$os" == windows ]]; then
     echo "bin/app/docgen.cfg still points at its own folder" >&2
     exit 1
   fi
+  # A clean Windows has no Visual C++ runtime, and a machine that builds programs always has one.
+  # The launchers need none. Java and the engine do, and must bring their own.
+  for library in runtime/bin/{vcruntime140,vcruntime140_1,msvcp140}.dll \
+    app/engine/_internal/vcruntime140.dll; do
+    [[ -f "$image/$library" ]] || { echo "not in the package: $library" >&2; exit 1; }
+  done
 fi
 
 # Which build this is. For a pull request the CI names the commit: what it checks out is a merge

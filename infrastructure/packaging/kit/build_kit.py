@@ -4,8 +4,9 @@
         --installer docgen-desktop/target/package/installer/DocGen-0.1.0.msi \
         --output docgen-desktop/target/package/kit
 
-Nothing here is written twice: the guides are the ones of docs/usuario, and a link of theirs to
-another page of the repository becomes a link to that page on GitHub, at the commit of the package.
+Nothing here is written twice: the guides are the ones of docs/usuario, the notes of the version
+the ones of docs/releases, and a link of theirs to another page of the repository becomes a link to
+that page on GitHub, at the commit of the package.
 The version and the commit are the ones the package itself carries. Standard library only.
 """
 
@@ -21,7 +22,8 @@ from posixpath import normpath
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
-GUIDES = ROOT / "docs" / "usuario"
+GUIDES = "docs/usuario"
+NOTES = "docs/releases"
 REPOSITORY = "https://github.com/brunocorreia-dev/docgen"
 LINK = re.compile(r"(?<!!)\[([^\]]*)\]\(([^)\s]+)\)")
 BOM = b"\xef\xbb\xbf"
@@ -50,21 +52,23 @@ def for_windows(text: str) -> str:
 
 
 def with_working_links(text: str, page: str, commit: str) -> str:
-    """The page of docs/usuario with its links to the rest of the repository pointing at GitHub."""
+    """The page with links that work in the kit: guides and notes are in one folder there, and the
+    rest of the repository is on GitHub."""
+    folder = page.rpartition("/")[0]
 
     def replace(match: re.Match[str]) -> str:
         label, target = match.groups()
-        path, _, anchor = target.partition("#")
+        path, mark, anchor = target.partition("#")
         if not path or "://" in path or path.startswith("mailto:"):
             return match.group(0)
-        resolved = normpath(f"docs/usuario/{path}")
+        resolved = normpath(f"{folder}/{path}")
         if not (ROOT / resolved).exists():
-            raise KitError(f"docs/usuario/{page} links to {target}, which does not exist")
-        if (ROOT / resolved).parent == GUIDES and resolved.endswith(".md"):
-            return match.group(0)
+            raise KitError(f"{page} links to {target}, which does not exist")
+        parent, _, name = resolved.rpartition("/")
+        if parent in (GUIDES, NOTES) and name.endswith(".md"):
+            return f"[{label}]({name}{mark}{anchor})"
         kind = "tree" if (ROOT / resolved).is_dir() else "blob"
-        suffix = f"#{anchor}" if anchor else ""
-        return f"[{label}]({REPOSITORY}/{kind}/{commit}/{resolved}{suffix})"
+        return f"[{label}]({REPOSITORY}/{kind}/{commit}/{resolved}{mark}{anchor})"
 
     return LINK.sub(replace, text)
 
@@ -123,9 +127,13 @@ def build(app_image: Path, installer: Path, output: Path) -> Path:
         output / "examples" / "sample-project",
         ignore=shutil.ignore_patterns("__pycache__", "*.pyc", ".venv", ".env", "build", "*.log"),
     )
-    for guide in sorted(GUIDES.glob("*.md")):
-        text = with_working_links(guide.read_text("utf-8"), guide.name, commit or "main")
-        write(output / "documentation" / guide.name, text)
+    guides = sorted(f"{GUIDES}/{file.name}" for file in (ROOT / GUIDES).glob("*.md"))
+    notes = [f"{NOTES}/{build_info['version']}{language}.md" for language in ("", ".pt-BR")]
+    for page in guides + notes:
+        if not (ROOT / page).is_file():
+            raise KitError(f"this version has no notes: {page} does not exist")
+        text = with_working_links((ROOT / page).read_text("utf-8"), page, commit or "main")
+        write(output / "documentation" / Path(page).name, text)
     for legal in ("LICENSE", "NOTICE"):
         shutil.copy2(ROOT / legal, output)
 
