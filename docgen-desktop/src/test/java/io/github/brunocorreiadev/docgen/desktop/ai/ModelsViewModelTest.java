@@ -25,6 +25,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
 class ModelsViewModelTest extends ViewModelTestSupport {
@@ -143,6 +144,8 @@ class ModelsViewModelTest extends ViewModelTestSupport {
     assertThat(backend.deleted).isEmpty();
     vm.delete(huge, true).get(5, TimeUnit.SECONDS);
     assertThat(backend.deleted).containsExactly("huge:latest");
+    // The list loads again in the background, and it is empty for a moment while it changes.
+    eventually(() -> vm.models().size() == 1);
 
     vm.useAsDefault(vm.models().getFirst()).get(5, TimeUnit.SECONDS);
     assertThat(backend.defaultModel).isEqualTo("small:latest");
@@ -183,9 +186,11 @@ class ModelsViewModelTest extends ViewModelTestSupport {
     @Override
     public List<ModelInfo> installed() {
       installedCalls++;
-      return List.of(
-          new ModelInfo("small:latest", 2 * GB, null, "sha256:a", "llama", "3B", "Q4_K_M"),
-          new ModelInfo("huge:latest", 40 * GB, null, "sha256:b", "llama", "70B", "Q4_K_M"));
+      return Stream.of(
+              new ModelInfo("small:latest", 2 * GB, null, "sha256:a", "llama", "3B", "Q4_K_M"),
+              new ModelInfo("huge:latest", 40 * GB, null, "sha256:b", "llama", "70B", "Q4_K_M"))
+          .filter(model -> !deleted.contains(model.name()))
+          .toList();
     }
 
     @Override
