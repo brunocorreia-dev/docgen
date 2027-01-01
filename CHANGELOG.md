@@ -110,6 +110,7 @@ Notas para quem vai usar: [português](docs/releases/0.1.0.pt-BR.md) e
 - No Windows, a linha de comando instalada recebe exatamente o que você digitou. Antes, aspas dentro de
   um pedido sumiam, uma barra no fim de um caminho com espaços juntava dois argumentos, e caracteres
   fora da página de código do sistema viravam `?`.
+- No Windows, o texto que passa por `|` ou `>` no PowerShell mantém os acentos.
 
 ### Instaladores
 

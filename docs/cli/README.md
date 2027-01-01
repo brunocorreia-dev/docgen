@@ -578,6 +578,10 @@ A solução é começar o DocGen com um locale UTF-8, por exemplo `LC_ALL=C.UTF-
 `docgen serve`, vale o locale de quem o iniciou. Windows e macOS não têm esse problema com nomes de
 arquivo.
 
+**Acentos no Windows.** O texto sai na página de código do console, também quando passa por `|` ou vai
+para um arquivo com `>`: é nela que o PowerShell lê a saída de um programa. O que ela não representa
+vira `?`. `-o json` sai com escapes `\uXXXX` e não perde nada.
+
 **Busca.** `memory search` é lexical: acha as notas pelas palavras, com o ranking BM25, sem modelo e
 sem embeddings. Cada resultado mostra o id curto, a categoria, o título, a pontuação e um trecho. Uma
 nota lida de um arquivo sem o cabeçalho do DocGen não tem categoria e aparece com `-`.

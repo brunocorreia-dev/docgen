@@ -211,6 +211,8 @@ function Invoke-FirstSession {
     $times = [regex]::Matches($shown[2], "\b$hash\b", 'IgnoreCase').Count
     Add-Result ($hash.Length -eq 64 -and $times -eq 2) 'section 2: the hash of the installer is the one of the list'
     Add-Result ($shown[5] -match '^docgen \d') 'section 5: it shows the version'
+    # The name of this account has an accent, and here it went through a pipe.
+    Add-Result ($shown[8].IndexOf($project) -ge 0) 'section 8: the folder of the project is shown as it is'
     Add-Result ($shown[9] -match 'RF-03') 'section 9: the search finds the rule'
     Add-Result ($shown[10] -match 'Datas em UTC') 'section 10: the note is found'
     Add-Result ($server.WaitForExit(60000)) 'section 11: the server ended when it was asked to'
