@@ -35,6 +35,9 @@ class GuideCommandsTest {
   /** A part of a command: a quoted text belongs to it. */
   private static final Pattern PART = Pattern.compile("(?:[^\\s\"]|\"[^\"]*\")+");
 
+  /** What PowerShell replaces before the command line sees it: {@code $env:LOCALAPPDATA}. */
+  private static final Pattern VARIABLE = Pattern.compile("\\$env:\\w+");
+
   /** What a synopsis has and a command does not: an optional part, a choice, a cut. */
   private static final Pattern SYNOPSIS =
       Pattern.compile("[\\[\\]{}…]|\\.\\.\\.|\\s\\|\\s|\\w\\|\\w");
@@ -93,7 +96,8 @@ class GuideCommandsTest {
     CliRunner cli = new CliRunner(temp);
     cli.run("--version");
     List<String> parts = new ArrayList<>();
-    Matcher part = PART.matcher(PLACEHOLDER.matcher(shown.command()).replaceAll("1"));
+    String command = VARIABLE.matcher(shown.command()).replaceAll("folder");
+    Matcher part = PART.matcher(PLACEHOLDER.matcher(command).replaceAll("1"));
     while (part.find() && !part.group().equals("#")) {
       parts.add(part.group().replace("\"", ""));
     }
