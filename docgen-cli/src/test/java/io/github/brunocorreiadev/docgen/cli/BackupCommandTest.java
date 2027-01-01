@@ -173,6 +173,9 @@ class BackupCommandTest {
         other.toString());
     assertRefused(
         run("backup", "verify", "nothing.zip", "--output", "json"), 3, "NOT_FOUND", "nothing.zip");
+    // What no file can be called: on Windows, every name with '*' or ':'; a NUL everywhere.
+    assertRefused(
+        run("backup", "verify", "no\0thing", "--output", "json"), 3, "NOT_FOUND", "backup list");
     assertRefused(
         run("backup", "verify", "../loja/README.md", "--output", "json"),
         4,

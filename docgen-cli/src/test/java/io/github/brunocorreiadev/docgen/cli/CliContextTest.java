@@ -43,6 +43,20 @@ class CliContextTest {
   }
 
   @Test
+  void aValueOfTheEnvironmentThatIsNoPathIsNamed() {
+    // On Windows a quote is enough, and 'set NAME="value"' of cmd keeps the quotes.
+    CliRunner runner = new CliRunner(workingDirectory).env(CliContext.DATA_DIR_ENV, "da\0ta");
+
+    for (String command : new String[] {"doctor", "status", "init"}) {
+      CliRunner.Result refused = runner.run(command);
+
+      assertThat(refused.exitCode()).as(refused.err()).isEqualTo(ExitCodes.USAGE);
+      assertThat(refused.err()).contains(CliContext.DATA_DIR_ENV, "without quotes");
+      assertThat(refused.out()).isEmpty();
+    }
+  }
+
+  @Test
   void withoutEitherTheDataDirectoryIsThePlatformDefaultUnderTheUserHome() {
     CliContext context = context(new CliRunner(workingDirectory));
 

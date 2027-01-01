@@ -10,6 +10,7 @@ import io.github.brunocorreiadev.docgen.cli.core.RemoteGateway;
 import io.github.brunocorreiadev.docgen.cli.core.ServerLocator;
 import io.github.brunocorreiadev.docgen.cli.output.Output;
 import java.io.PrintWriter;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
@@ -203,6 +204,19 @@ public final class CliContext implements AutoCloseable {
   }
 
   /**
+   * The same for a text that may not be a path at all.
+   *
+   * @throws CliException VALIDATION_FAILED when the system has no such path
+   */
+  public Path resolve(String typed) {
+    try {
+      return resolve(Path.of(typed));
+    } catch (InvalidPathException e) {
+      throw CliException.usage("Not a valid path: " + typed, TypedPath.hint(typed).orElse(null));
+    }
+  }
+
+  /**
    * The data directory: {@code --data-dir}, then {@value #DATA_DIR_ENV}, then the platform default
    * (the same place the desktop application uses).
    */
@@ -212,7 +226,13 @@ public final class CliContext implements AutoCloseable {
     }
     String fromEnvironment = environment.get(DATA_DIR_ENV);
     if (fromEnvironment != null && !fromEnvironment.isBlank()) {
-      return resolve(Path.of(fromEnvironment));
+      try {
+        return resolve(Path.of(fromEnvironment));
+      } catch (InvalidPathException e) {
+        throw CliException.usage(
+            DATA_DIR_ENV + " is not a valid path: " + fromEnvironment,
+            "Set it to the path of a folder, without quotes, or remove it.");
+      }
     }
     return new DataDirectoryResolver(
             OperatingSystem.current(),

@@ -339,6 +339,23 @@ try {
             Assert-Equal $project $lines[-1] 'the folder'
         }
 
+        Test-Case 'a backslash at the end of a folder with spaces is read, or the answer says to leave it out' {
+            $folder = New-Folder "Meus Projetos $accent"
+            # Windows PowerShell 5.1 joins that backslash to the quote it puts after it; 7 does not.
+            $ErrorActionPreference = 'Continue'
+            $output = & $installed.Command 'project' 'add' "--data-dir=$data" "$folder\" 2>&1
+            $status = $LASTEXITCODE
+            $text = ($output | ForEach-Object { [string] $_ }) -join "`n"
+            Show-Text 'docgen project add, with a backslash at the end of the folder' $text
+            if ($PSVersionTable.PSVersion.Major -ge 7) {
+                Assert-Equal 0 $status 'exit status'
+                Assert-Contains $text 'Registered project'
+            } else {
+                Assert-Equal 2 $status 'exit status'
+                Assert-Contains $text 'Leave out the backslash at the end'
+            }
+        }
+
         Test-Case 'stopping the server of a data folder leaves the server of another one running' {
             $servers = @{}
             foreach ($name in 'um', 'dois') {

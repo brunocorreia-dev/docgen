@@ -12,7 +12,6 @@ import io.github.brunocorreiadev.docgen.cli.ExitCodes;
 import io.github.brunocorreiadev.docgen.cli.core.Gateway;
 import io.github.brunocorreiadev.docgen.cli.output.Output;
 import io.github.brunocorreiadev.docgen.cli.output.Output.Style;
-import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.UUID;
@@ -81,12 +80,7 @@ public final class ProjectCommand implements Callable<Integer> {
 
     @Override
     public Integer call() {
-      Path directory;
-      try {
-        directory = context.resolve(Path.of(path));
-      } catch (InvalidPathException e) {
-        throw CliException.usage("Not a valid path: " + path, null);
-      }
+      Path directory = context.resolve(path);
       // The Core validates the path (exists, readable, not a system or DocGen directory), stores
       // its real path and, without --name, names the project after it; the CLI only turns "." into
       // an absolute path first.

@@ -107,10 +107,12 @@ Notas para quem vai usar: [português](docs/releases/0.1.0.pt-BR.md) e
 
 - No Windows, o que acontecia no mesmo milissegundo podia aparecer fora de ordem, como as linhas da
   execução e da atividade dos agentes. Agora cada registro tem um instante só dele.
-- No Windows, a linha de comando instalada recebe exatamente o que você digitou. Antes, aspas dentro de
-  um pedido sumiam, uma barra no fim de um caminho com espaços juntava dois argumentos, e caracteres
+- No Windows, a linha de comando instalada recebe exatamente o que o terminal passa. Antes, aspas dentro
+  de um pedido sumiam, uma barra no fim de um caminho com espaços juntava dois argumentos, e caracteres
   fora da página de código do sistema viravam `?`.
 - No Windows, o texto que passa por `|` ou `>` no PowerShell mantém os acentos.
+- Um caminho que o sistema não aceita, como um com aspas ou `*` no Windows, é recusado pelo nome, também
+  em `DOCGEN_DATA_DIR`. Antes, alguns comandos terminavam com um erro inesperado.
 
 ### Instaladores
 

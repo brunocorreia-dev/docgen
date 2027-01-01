@@ -19,6 +19,7 @@ import io.github.brunocorreiadev.docgen.cli.core.AgentHints;
 import io.github.brunocorreiadev.docgen.cli.core.MemoryHints;
 import io.github.brunocorreiadev.docgen.cli.output.Output;
 import java.io.PrintWriter;
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
@@ -66,6 +67,10 @@ final class ErrorReporter implements IExecutionExceptionHandler, IParameterExcep
     if (ex instanceof UnmatchedArgumentException unmatched
         && !unmatched.getSuggestions().isEmpty()) {
       hint = "Did you mean: " + String.join(", ", unmatched.getSuggestions()) + "?";
+    } else if (ex.getArgSpec() != null
+        && ex.getArgSpec().type() == Path.class
+        && ex.getValue() != null) {
+      hint = TypedPath.hint(ex.getValue()).orElse(hint);
     }
     output.error("VALIDATION_FAILED", ex.getMessage(), hint, ExitCodes.USAGE);
     return ExitCodes.USAGE;

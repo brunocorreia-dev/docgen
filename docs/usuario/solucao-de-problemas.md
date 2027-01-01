@@ -75,6 +75,7 @@ caminhos: não o publique inteiro.
 | O que acontece | O que fazer |
 |---|---|
 | "path must be an existing directory" | O caminho não existe ou não é uma pasta. Com espaços, use aspas |
+| "Not a valid path", com uma aspa no caminho | Tire a barra do fim: `"C:\Meus Projetos"`, e não `"C:\Meus Projetos\"`. O Windows PowerShell 5.1 junta a barra com a aspa |
 | "No project matches" | `docgen project list` mostra os nomes. Sem um nome, vale o projeto da pasta atual |
 | `REPOSITORY_UNAVAILABLE` | A pasta mudou de lugar ou o disco não está ligado. Volte a pasta ao lugar |
 | `project inspect` mostra "0 files" | A pasta está vazia, ou o `.gitignore` ignora tudo. Os motivos aparecem no mesmo comando |

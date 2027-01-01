@@ -396,6 +396,8 @@ Para todas as janelas, use o `Set-DocGenPath.ps1` do kit de uso pessoal, que tam
 
 O Windows PowerShell 5.1 tira as aspas duplas de dentro de um argumento antes de chamar qualquer
 programa. Dentro de um pedido, use aspas simples: `docgen plan "Mude o título para 'Minha horta'"`.
+Ele também junta a barra do fim de um caminho com a aspa que a segue: escreva `"C:\Meus Projetos"`, sem
+a última barra.
 
 **A partir do código** (depois de `./mvnw install`):
 

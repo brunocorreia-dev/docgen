@@ -14,6 +14,7 @@ import io.github.brunocorreiadev.docgen.cli.VersionProvider;
 import io.github.brunocorreiadev.docgen.cli.output.Output;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.Callable;
@@ -412,13 +413,17 @@ public final class BackupCommand implements Callable<Integer> {
 
   /** The file the user means: a path, or a name in the folder of the data directory. */
   private static Path file(CliContext context, String given) {
-    Path file = context.resolve(Path.of(given));
-    if (Files.isRegularFile(file)) {
-      return file;
-    }
-    Path named = backups(context).resolve(given).normalize();
-    if (named.startsWith(backups(context)) && Files.isRegularFile(named)) {
-      return named;
+    try {
+      Path file = context.resolve(Path.of(given));
+      if (Files.isRegularFile(file)) {
+        return file;
+      }
+      Path named = backups(context).resolve(given).normalize();
+      if (named.startsWith(backups(context)) && Files.isRegularFile(named)) {
+        return named;
+      }
+    } catch (InvalidPathException e) {
+      // No file can have this name, so there is no such copy either.
     }
     throw CliException.notFound(
         "There is no copy '" + given + "'.", "Run 'docgen backup list' to see the names.");
