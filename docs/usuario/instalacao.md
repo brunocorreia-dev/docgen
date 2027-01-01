@@ -10,7 +10,7 @@
 
 | Sistema | Arquivo | Para quem |
 |---|---|---|
-| Linux | `.deb` (`docgen_…_amd64.deb`) | Debian, Ubuntu e derivados, 64 bits (x86-64) |
+| Linux | `.deb` (`docgen_…_amd64.deb`) | Ubuntu 24.04, Debian 13 ou mais novos, e derivados; 64 bits (x86-64) |
 | Windows | `.msi` (`DocGen-….msi`) | Windows 10 e 11, 64 bits; instalação só para o usuário atual, sem administrador |
 | macOS | `.dmg` (`DocGen-….dmg`) | macOS em Apple Silicon (arm64) |
 

@@ -252,6 +252,23 @@ jobs:
             exit 1
           fi
           sudo apt-get remove -y docgen
+      # The package is built on the newest Ubuntu. What it took from there could ask for more than
+      # the oldest systems of the installation guide have, so it is installed and used on those
+      # too. The containers only read the repository, and come without the UTF-8 of a desktop.
+      - name: Install on the oldest systems (Linux deb)
+        if: runner.os == 'Linux'
+        shell: bash
+        timeout-minutes: 10
+        run: |
+          for system in ubuntu:24.04 debian:13; do
+            echo "== $system"
+            docker run --rm --volume "$PWD:/repository:ro" --env LC_ALL=C.UTF-8 \
+              --env DEBIAN_FRONTEND=noninteractive "$system" bash -euo pipefail -c '
+                apt-get update -qq
+                mkdir -p /etc/xdg/menus /usr/share/desktop-directories
+                apt-get install -qq /repository/docgen-desktop/target/package/installer/*.deb >/dev/null
+                /repository/infrastructure/packaging/desktop/cli-smoke-test.sh /opt/docgen/bin/docgen-cli'
+          done
       - name: Install (Windows msi)
         if: runner.os == 'Windows'
         shell: pwsh

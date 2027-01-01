@@ -29,7 +29,8 @@ O que o DocGen ainda não faz, ou faz com ressalvas. O
   [não deixa instalar](instalacao.md#o-windows-11-bloqueia-e-não-deixa-continuar).
 - **Sem atualização automática.** Trocar um build de teste por outro com o mesmo número de versão pede um
   passo a mais no Windows e no Linux ([qual](instalacao.md#7-atualizar)).
-- **Sistemas:** Windows 10 e 11 de 64 bits, Debian e Ubuntu de 64 bits, macOS em Apple Silicon.
+- **Sistemas:** Windows 10 e 11, Ubuntu 24.04 e Debian 13 ou mais novos, todos de 64 bits, e macOS em Apple
+  Silicon.
 
 ## Linha de comando
 
