@@ -67,6 +67,8 @@ Arquivos:
 | `generic-api-key` em `docgen-backend/src/test/.../files/AdversarialRepositoryTest.java:43` | Token do GitHub inventado (escrito em duas partes), plantado de propósito no repositório adversarial da Fase 07: o teste prova que ele não chega ao pacote de contexto como foi escrito. Não é credencial real. | 2026-12-11 |
 | `private-key` em `docgen-backend/src/test/.../files/SecretRedactorTest.java:87` e `:89` (commit `daa514d`) | Blocos PEM inventados (`AAAA`, `BBBB`), plantados de propósito: o teste prova que cada bloco é substituído e que um cabeçalho sem rodapé fica como está. Nenhum é chave real. | 2026-12-17 |
 | `generic-api-key` em `docgen-backend/src/test/.../files/FileGuardianTest.java:313` (commit `5094e22`) | Linha de `.env` inventada, plantada de propósito: o teste prova que o guardião de arquivos se recusa a ler o arquivo. Não é credencial real. | 2026-12-22 |
+| `private-key` em `gui/scripts/auditBundle.test.ts:92` (commit `e468161`, Alerta `#24`) | Marcador PEM sintético de chave privada plantado de propósito em fixture de teste da auditoria de bundle (B07/B08): o teste prova que `auditBundle.mjs` rejeita material privado em `dist/`. Não é chave real. | 2026-12-26 |
+| `generic-api-key` em `gui/scripts/writeCiSummary.test.ts:212` (commit `5b6c6e1`, Alerta `#23`) | Token sintético com prefixo de provedor plantado de propósito em fixture de teste de sanitização do resumo de CI (S13): o teste prova que `writeCiSummary.mjs` nunca ecoa segredos ou mensagens de falha em `$GITHUB_STEP_SUMMARY`. Não é credencial real. | 2026-12-26 |
 - **Exposição:** nenhum canal público nomeia um achado (veja "Onde ficam os resultados").
   Vulnerabilidades relatadas por terceiros seguem o [`SECURITY.md`](../../SECURITY.md).
 
