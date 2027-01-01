@@ -1,6 +1,6 @@
 import { lstatSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { posix, win32 } from 'node:path';
 
 /**
  * Node-only reader for `<data-dir>/runtime/server.json` written by `docgen serve`
@@ -17,6 +17,10 @@ const MAX_DISCOVERY_BYTES = 4096;
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{32,128}$/;
 const IPV4_LOOPBACK_PATTERN =
   /^127\.(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){2}$/;
+
+function joinForPlatform(platform: NodeJS.Platform, ...segments: string[]): string {
+  return platform === 'win32' ? win32.join(...segments) : posix.join(...segments);
+}
 
 export interface DiscoveredDocGenServer {
   host: string;
@@ -36,14 +40,15 @@ export function resolveDefaultDataDir(
   if (explicit) return explicit;
 
   if (platform === 'darwin') {
-    return join(home, 'Library', 'Application Support', 'DocGen');
+    return joinForPlatform(platform, home, 'Library', 'Application Support', 'DocGen');
   }
   if (platform === 'win32') {
-    const localAppData = env.LOCALAPPDATA?.trim() || join(home, 'AppData', 'Local');
-    return join(localAppData, 'DocGen');
+    const localAppData =
+      env.LOCALAPPDATA?.trim() || joinForPlatform(platform, home, 'AppData', 'Local');
+    return joinForPlatform(platform, localAppData, 'DocGen');
   }
-  const xdgDataHome = env.XDG_DATA_HOME?.trim() || join(home, '.local', 'share');
-  return join(xdgDataHome, 'docgen');
+  const xdgDataHome = env.XDG_DATA_HOME?.trim() || joinForPlatform(platform, home, '.local', 'share');
+  return joinForPlatform(platform, xdgDataHome, 'docgen');
 }
 
 export function resolveDiscoveryFilePath(
@@ -53,7 +58,7 @@ export function resolveDiscoveryFilePath(
 ): string {
   const explicitFile = env.DOCGEN_SERVER_DISCOVERY_FILE?.trim();
   if (explicitFile) return explicitFile;
-  return join(resolveDefaultDataDir(env, platform, home), 'runtime', 'server.json');
+  return joinForPlatform(platform, resolveDefaultDataDir(env, platform, home), 'runtime', 'server.json');
 }
 
 function isLoopbackHost(host: string): boolean {

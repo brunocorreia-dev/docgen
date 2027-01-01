@@ -1239,14 +1239,14 @@ export const CreateMemoryNoteInputSchema = z
     const hasProject = Boolean(data.projectId && data.projectId.trim().length > 0);
     if (GLOBAL_ONLY_MEMORY_CATEGORIES.has(data.category) && hasProject) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         path: ['projectId'],
         message: `${data.category} notes are global and must not be linked to a project.`,
       });
     }
     if (PROJECT_REQUIRED_MEMORY_CATEGORIES.has(data.category) && !hasProject) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         path: ['projectId'],
         message: `${data.category} notes require selecting a registered project.`,
       });
@@ -1407,6 +1407,6 @@ export const RealtimeEventSchema = z.object({
   projectId: z.string().nullable().optional(),
   taskId: z.string().nullable().optional(),
   executionId: z.string().nullable().optional(),
-  payload: z.record(z.unknown()).default({}),
+  payload: z.record(z.string(), z.unknown()).default({}),
 });
 export type RealtimeEvent = z.infer<typeof RealtimeEventSchema>;

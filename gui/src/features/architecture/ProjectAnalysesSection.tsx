@@ -90,7 +90,7 @@ export function ProjectAnalysesSection({ projectId }: { projectId: string }) {
   const activeProjectRef = useRef(projectId);
   activeProjectRef.current = projectId;
 
-  const rawAnalyses = analysesQuery.data?.data ?? [];
+  const rawAnalyses = useMemo(() => analysesQuery.data?.data ?? [], [analysesQuery.data?.data]);
   const listActiveRun = rawAnalyses.find((a) => isActiveAnalysisState(a.state)) ?? null;
 
   useEffect(() => {
