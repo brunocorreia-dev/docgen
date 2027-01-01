@@ -309,8 +309,11 @@ jobs:
         run: |
           uv run --no-project --python 3.13 infrastructure/packaging/desktop/first_use_test.py `
             "$env:DOCGEN_INSTALLED\bin\docgen.exe"
+      # From here to the end of the Windows tests, a step that fails does not hide the next ones: the
+      # job fails all the same, and shows everything there is to correct.
       - name: Kit for personal use (Windows)
-        if: runner.os == 'Windows'
+        id: kit
+        if: ${{ !cancelled() && env.DOCGEN_INSTALLED }}
         shell: pwsh
         run: |
           $msi = Get-ChildItem docgen-desktop/target/package/installer/*.msi | Select-Object -First 1
@@ -319,20 +322,20 @@ jobs:
             --output docgen-desktop/target/package/kit
       # The PowerShell that comes with Windows, and then the one that people install.
       - name: Scripts of the kit (Windows PowerShell 5.1)
-        if: runner.os == 'Windows'
+        if: ${{ !cancelled() && steps.kit.outcome == 'success' }}
         shell: powershell
         timeout-minutes: 15
         run: |
           infrastructure/packaging/kit/tests/Test-DocGenKit.ps1 -Kit docgen-desktop/target/package/kit
       - name: Scripts of the kit (PowerShell 7)
-        if: runner.os == 'Windows'
+        if: ${{ !cancelled() && steps.kit.outcome == 'success' }}
         shell: pwsh
         timeout-minutes: 15
         run: |
           infrastructure/packaging/kit/tests/Test-DocGenKit.ps1 -Kit docgen-desktop/target/package/kit
       # Last, because it leaves DocGen uninstalled.
       - name: Update and uninstall (Windows msi)
-        if: runner.os == 'Windows'
+        if: ${{ !cancelled() && env.DOCGEN_INSTALLED }}
         shell: powershell
         timeout-minutes: 15
         run: |
