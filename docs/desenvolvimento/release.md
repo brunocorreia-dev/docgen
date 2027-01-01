@@ -86,7 +86,8 @@ git push origin vX.Y.Z-rc.1
 
 A tag precisa ser enviada por uma pessoa: uma tag criada pelo próprio GitHub Actions não dispara
 outro workflow. Acompanhe a execução em **Actions → release**. No último PR, o `java.yml` levou
-cerca de 7 minutos; numa tag pode demorar mais, porque o cache pode não estar disponível.
+cerca de 40 minutos, a maior parte nos testes do pacote instalado no Windows; numa tag pode demorar
+mais, porque o cache pode não estar disponível.
 
 Confira o rascunho em **Releases**:
 
