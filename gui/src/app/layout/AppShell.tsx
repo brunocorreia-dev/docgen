@@ -235,7 +235,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         Skip to main content
       </a>
 
-      {dataMode === 'demo' && <DemoModeBanner />}
+      {!import.meta.env.PROD && dataMode === 'demo' && <DemoModeBanner />}
       {!isOnline && <OfflineBanner />}
 
       <div className="flex min-h-0 flex-1">
@@ -323,7 +323,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   scope: all projects
                 </Badge>
               )}
-              {dataMode === 'demo' && (
+              {!import.meta.env.PROD && dataMode === 'demo' && (
                 <Badge tone="warning" mono>
                   DEMO
                 </Badge>
@@ -355,7 +355,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   ? 'warning'
                   : overviewQuery.isError
                     ? 'danger'
-                    : dataMode === 'demo'
+                    : !import.meta.env.PROD && dataMode === 'demo'
                       ? 'warning'
                       : health
                         ? 'success'
@@ -368,7 +368,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 ? 'session closed'
                 : overviewQuery.isError
                   ? 'unavailable'
-                  : dataMode === 'demo'
+                  : !import.meta.env.PROD && dataMode === 'demo'
                     ? 'demo fixtures'
                     : health
                       ? health.status.toLowerCase()

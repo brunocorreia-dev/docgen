@@ -25,9 +25,9 @@ export function resolveRuntimeConfig(
 
   const baseUrl = (rawBaseUrl || DEFAULT_BASE_URL).replace(/\/+$/, '');
 
-  const isProd = env.PROD === true || env.PROD === 'true';
+  const isProd = import.meta.env.PROD || env.PROD === true || env.PROD === 'true';
   const rawMode =
-    typeof env.VITE_DOCGEN_DATA_MODE === 'string'
+    !import.meta.env.PROD && typeof env.VITE_DOCGEN_DATA_MODE === 'string'
       ? env.VITE_DOCGEN_DATA_MODE.trim().toLowerCase()
       : '';
 
