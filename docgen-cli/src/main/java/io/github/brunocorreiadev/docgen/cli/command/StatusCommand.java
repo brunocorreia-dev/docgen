@@ -45,6 +45,9 @@ public final class StatusCommand implements Callable<Integer> {
       SystemCheck.printOverall(output, "DocGen", status);
       output.line();
       SystemCheck.printComponents(output, status);
+      if (server.isPresent()) {
+        SystemCheck.explainServerEngine(output, status);
+      }
       output.line();
       output.field("Projects", Long.toString(status.projects()));
       output.field("Active tasks", Long.toString(status.activeTasks()));

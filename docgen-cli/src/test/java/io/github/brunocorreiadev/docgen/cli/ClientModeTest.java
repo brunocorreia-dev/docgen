@@ -67,6 +67,7 @@ class ClientModeTest {
 
   @AfterEach
   void closeResources() throws Exception {
+    TestEngine.forget();
     for (AutoCloseable resource : resources.reversed()) {
       resource.close();
     }
@@ -102,6 +103,25 @@ class ClientModeTest {
             List.of("Clients may cache the answer"),
             List.of("GET /health answers 200")));
     return task;
+  }
+
+  @Test
+  void theEngineThatTheServerHasNotStartedYetIsNotShownAsAFailure() {
+    System.setProperty(TestEngine.COMMAND, String.join(",", SilentEngine.command()));
+    resources.add(ServerCore.start(data(), 0));
+
+    for (String command : List.of("status", "workspace")) {
+      Result result = client().run(command);
+
+      assertThat(result.exitCode()).as(result.err()).isZero();
+      assertThat(result.out())
+          .as(command)
+          .containsSubsequence(
+              "engine",
+              "DOWN",
+              "Not running.",
+              "The local server starts the engine when a command needs it.");
+    }
   }
 
   @Test

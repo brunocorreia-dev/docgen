@@ -97,6 +97,18 @@ final class SystemCheck {
     output.table(List.of("COMPONENT", "STATE", "DETAIL"), rows);
   }
 
+  /**
+   * What {@link #printComponents} leaves out of a server's report: its engine rests until a command
+   * needs it, and Ollama is asked through the engine. Without this line the report of a server that
+   * has just started reads as a failure.
+   */
+  static void explainServerEngine(Output output, StatusView status) {
+    if (status.components().stream()
+        .anyMatch(c -> c.name().equals("engine") && c.state().equals("DOWN"))) {
+      output.line("The local server starts the engine when a command needs it.");
+    }
+  }
+
   /** One line with the overall state, colored as a whole (text is made safe before styling). */
   static void printOverall(Output output, String label, StatusView status) {
     Style style =

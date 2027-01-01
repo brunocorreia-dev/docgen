@@ -148,6 +148,9 @@ public final class WorkspaceCommand implements Callable<Integer> {
 
     section(output, "What DocGen depends on");
     SystemCheck.printComponents(output, workspace.status());
+    if (gateway.server().isPresent()) {
+      SystemCheck.explainServerEngine(output, workspace.status());
+    }
     output.line();
     output.field("Memory", memory(workspace.memory()));
   }
