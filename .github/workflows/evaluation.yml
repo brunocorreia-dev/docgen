@@ -72,10 +72,11 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: maven
-          # The same key as java.yml, which resolves the same things.
+          # The same key as the package job of java.yml, which resolves the same things.
           cache-dependency-path: |
             **/pom.xml
             .mvn/wrapper/maven-wrapper.properties
+            infrastructure/packaging/desktop/package.sh
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: ${{ env.UV_VERSION }}
