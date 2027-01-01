@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -33,11 +34,14 @@ describe('serverDiscovery (provisional Vite dev proxy auth — frontend-integrat
     expect(resolveDefaultDataDir({}, 'darwin', '/Users/ana')).toBe(
       '/Users/ana/Library/Application Support/DocGen',
     );
-    expect(resolveDefaultDataDir({ LOCALAPPDATA: 'C:\\Users\\ana\\AppData\\Local' }, 'win32', 'C:\\Users\\ana')).toContain(
-      'DocGen',
+    expect(resolveDefaultDataDir({ LOCALAPPDATA: 'C:\\Users\\ana\\AppData\\Local' }, 'win32', 'C:\\Users\\ana')).toBe(
+      'C:\\Users\\ana\\AppData\\Local\\DocGen',
     );
-    expect(resolveDiscoveryFilePath({ DOCGEN_DATA_DIR: '/tmp/custom-docgen' })).toBe(
+    expect(resolveDiscoveryFilePath({ DOCGEN_DATA_DIR: '/tmp/custom-docgen' }, 'linux')).toBe(
       '/tmp/custom-docgen/runtime/server.json',
+    );
+    expect(resolveDiscoveryFilePath({ DOCGEN_DATA_DIR: 'C:\\Temp\\docgen' }, 'win32')).toBe(
+      'C:\\Temp\\docgen\\runtime\\server.json',
     );
   });
 
@@ -76,8 +80,19 @@ describe('serverDiscovery (provisional Vite dev proxy auth — frontend-integrat
       JSON.stringify({ format: 1, pid: 1, host: '127.0.0.1', port: 7311, token: VALID_TOKEN }),
     );
     const linkFile = join(dir, 'link.json');
-    symlinkSync(realFile, linkFile);
-    expect(readServerDiscovery(linkFile)).toBeNull();
+    let symlinkCreated = false;
+    try {
+      symlinkSync(realFile, linkFile);
+      symlinkCreated = true;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (process.platform !== 'win32' || code !== 'EPERM') {
+        throw error;
+      }
+    }
+    if (symlinkCreated) {
+      expect(readServerDiscovery(linkFile)).toBeNull();
+    }
 
     const nonLoopback = join(dir, 'remote.json');
     writeFileSync(
