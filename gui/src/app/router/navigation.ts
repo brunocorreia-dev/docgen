@@ -10,13 +10,17 @@ import {
   LayoutDashboard,
   PlayCircle,
   Settings,
+  ShieldAlert,
   ShieldCheck,
+  Stethoscope,
   type LucideIcon,
 } from 'lucide-react';
+import type { TranslationKey } from '@/i18n';
 
 export interface NavItemConfig {
   path: string;
   label: string;
+  labelKey: TranslationKey;
   group: 'Workspace' | 'Engineering' | 'Knowledge' | 'System';
   icon: LucideIcon;
   implementedInStage: number;
@@ -26,14 +30,17 @@ export interface NavItemConfig {
 
 export const NAV_GROUPS: Array<{
   title: NavItemConfig['group'];
+  titleKey: TranslationKey;
   items: NavItemConfig[];
 }> = [
   {
     title: 'Workspace',
+    titleKey: 'nav.group.Workspace',
     items: [
       {
         path: '/overview',
         label: 'Overview',
+        labelKey: 'nav.overview',
         group: 'Workspace',
         icon: LayoutDashboard,
         implementedInStage: 1,
@@ -43,6 +50,7 @@ export const NAV_GROUPS: Array<{
       {
         path: '/projects',
         label: 'Projects',
+        labelKey: 'nav.projects',
         group: 'Workspace',
         icon: FolderKanban,
         implementedInStage: 2,
@@ -53,10 +61,12 @@ export const NAV_GROUPS: Array<{
   },
   {
     title: 'Engineering',
+    titleKey: 'nav.group.Engineering',
     items: [
       {
         path: '/tasks',
         label: 'Tasks',
+        labelKey: 'nav.tasks',
         group: 'Engineering',
         icon: CheckSquare,
         implementedInStage: 2,
@@ -70,8 +80,19 @@ export const NAV_GROUPS: Array<{
         ],
       },
       {
+        path: '/approvals',
+        label: 'Approvals',
+        labelKey: 'nav.approvals',
+        group: 'Engineering',
+        icon: ShieldAlert,
+        implementedInStage: 12,
+        summary: 'Centralized queue of tasks waiting for explicit human approval and proposed memory notes.',
+        proposedEndpoints: ['GET /api/v1/tasks?status=WAITING_APPROVAL', 'GET /api/v1/memory/notes?state=PROPOSED'],
+      },
+      {
         path: '/executions',
         label: 'Executions',
+        labelKey: 'nav.executions',
         group: 'Engineering',
         icon: PlayCircle,
         implementedInStage: 3,
@@ -81,6 +102,7 @@ export const NAV_GROUPS: Array<{
       {
         path: '/agents',
         label: 'Agents',
+        labelKey: 'nav.agents',
         group: 'Engineering',
         icon: Bot,
         implementedInStage: 3,
@@ -90,6 +112,7 @@ export const NAV_GROUPS: Array<{
       {
         path: '/reviews',
         label: 'Reviews',
+        labelKey: 'nav.reviews',
         group: 'Engineering',
         icon: ShieldCheck,
         implementedInStage: 4,
@@ -104,10 +127,12 @@ export const NAV_GROUPS: Array<{
   },
   {
     title: 'Knowledge',
+    titleKey: 'nav.group.Knowledge',
     items: [
       {
         path: '/architecture',
         label: 'Architecture',
+        labelKey: 'nav.architecture',
         group: 'Knowledge',
         icon: Boxes,
         implementedInStage: 4,
@@ -117,6 +142,7 @@ export const NAV_GROUPS: Array<{
       {
         path: '/documentation',
         label: 'Documentation',
+        labelKey: 'nav.documentation',
         group: 'Knowledge',
         icon: FileText,
         implementedInStage: 4,
@@ -126,6 +152,7 @@ export const NAV_GROUPS: Array<{
       {
         path: '/memory',
         label: 'Memory',
+        labelKey: 'nav.memory',
         group: 'Knowledge',
         icon: Database,
         implementedInStage: 5,
@@ -141,10 +168,12 @@ export const NAV_GROUPS: Array<{
   },
   {
     title: 'System',
+    titleKey: 'nav.group.System',
     items: [
       {
         path: '/models',
         label: 'Models',
+        labelKey: 'nav.models',
         group: 'System',
         icon: Cpu,
         implementedInStage: 5,
@@ -152,8 +181,19 @@ export const NAV_GROUPS: Array<{
         proposedEndpoints: ['GET /api/v1/models/providers', 'PATCH /api/v1/models/selection'],
       },
       {
+        path: '/diagnostics',
+        label: 'Diagnostics',
+        labelKey: 'nav.diagnostics',
+        group: 'System',
+        icon: Stethoscope,
+        implementedInStage: 12,
+        summary: 'Environment health verification, honest component statuses, and sanitized local diagnostic exports.',
+        proposedEndpoints: ['GET /api/v1/system/status', 'GET /api/v1/system/version', 'GET /api/v1/memory'],
+      },
+      {
         path: '/settings',
         label: 'Settings',
+        labelKey: 'nav.settings',
         group: 'System',
         icon: Settings,
         implementedInStage: 5,

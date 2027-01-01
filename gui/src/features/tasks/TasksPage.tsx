@@ -226,6 +226,26 @@ export function TasksPage() {
         )}
       </div>
 
+      {/* Quick operational filter chips */}
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Button
+          size="sm"
+          variant={statusFilter === 'WAITING_APPROVAL' ? 'primary' : 'secondary'}
+          onClick={() =>
+            updateParam('status', statusFilter === 'WAITING_APPROVAL' ? 'ALL' : 'WAITING_APPROVAL')
+          }
+        >
+          Needs approval
+        </Button>
+        <Button
+          size="sm"
+          variant={statusFilter === 'FAILED' ? 'primary' : 'secondary'}
+          onClick={() => updateParam('status', statusFilter === 'FAILED' ? 'ALL' : 'FAILED')}
+        >
+          Failed / Interrupted
+        </Button>
+      </div>
+
       {/* Results table */}
       {tasks.length === 0 ? (
         <EmptyState

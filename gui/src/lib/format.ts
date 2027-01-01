@@ -1,3 +1,6 @@
+import { formatLocalizedBytes, formatLocalizedDateTime } from '@/i18n';
+import type { LocalePreference } from '@/preferences/uiPreferences';
+
 export function formatDurationMs(durationMs: number | null | undefined): string {
   if (durationMs == null || Number.isNaN(durationMs) || durationMs < 0) {
     return '—';
@@ -19,9 +22,15 @@ export function formatDurationMs(durationMs: number | null | undefined): string 
   return `${hours}h ${remMinutes.toString().padStart(2, '0')}m`;
 }
 
-export function formatShortTimestamp(isoDate: string | null | undefined): string {
+export function formatShortTimestamp(
+  isoDate: string | null | undefined,
+  locale?: LocalePreference,
+): string {
   if (!isoDate) {
     return '—';
+  }
+  if (locale) {
+    return formatLocalizedDateTime(isoDate, locale);
   }
   const parsed = new Date(isoDate);
   if (Number.isNaN(parsed.getTime())) {
@@ -35,9 +44,15 @@ export function formatShortTimestamp(isoDate: string | null | undefined): string
   return `${yyyy}-${mm}-${dd} ${hh}:${min}`;
 }
 
-export function formatBytes(bytes: number | null | undefined): string {
+export function formatBytes(
+  bytes: number | null | undefined,
+  locale?: LocalePreference,
+): string {
   if (bytes == null || Number.isNaN(bytes) || bytes < 0) {
     return '—';
+  }
+  if (locale) {
+    return formatLocalizedBytes(bytes, locale);
   }
   if (bytes < 1024) {
     return `${bytes} B`;

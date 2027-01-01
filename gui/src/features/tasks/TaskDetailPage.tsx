@@ -56,6 +56,7 @@ import {
 } from '@/types/domain';
 import { TaskReviewsSection } from '@/features/reviews/TaskReviewsSection';
 import { TaskOperationsHistorySection } from './TaskOperationsHistorySection';
+import { TaskTimelinePanel } from './TaskTimelinePanel';
 import {
   evaluateApprovalReadiness,
   getApprovalCopy,
@@ -1975,6 +1976,9 @@ export function TaskDetailPage() {
           </ol>
         )}
       </Panel>
+
+      {/* Chronological Timeline (official recorded timestamps only) */}
+      <TaskTimelinePanel task={task} />
 
       {/* B7.2 / B7.3 Task Operations History (GET /api/v1/tasks/{taskId}/operations) */}
       <TaskOperationsHistorySection taskId={task.id} />

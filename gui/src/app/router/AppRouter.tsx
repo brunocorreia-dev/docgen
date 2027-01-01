@@ -17,6 +17,11 @@ const TasksPage = lazy(() =>
 const TaskDetailPage = lazy(() =>
   import('@/features/tasks/TaskDetailPage').then((m) => ({ default: m.TaskDetailPage })),
 );
+const ApprovalsCenterPage = lazy(() =>
+  import('@/features/approvals/ApprovalsCenterPage').then((m) => ({
+    default: m.ApprovalsCenterPage,
+  })),
+);
 const ExecutionsPage = lazy(() =>
   import('@/features/executions/ExecutionsPage').then((m) => ({ default: m.ExecutionsPage })),
 );
@@ -48,6 +53,9 @@ const MemoryPage = lazy(() =>
 const ModelsPage = lazy(() =>
   import('@/features/models/ModelsPage').then((m) => ({ default: m.ModelsPage })),
 );
+const DiagnosticsPage = lazy(() =>
+  import('@/features/diagnostics/DiagnosticsPage').then((m) => ({ default: m.DiagnosticsPage })),
+);
 const SettingsPage = lazy(() =>
   import('@/features/settings/SettingsPage').then((m) => ({ default: m.SettingsPage })),
 );
@@ -64,6 +72,7 @@ export function AppRoutes() {
           <Route path="/tasks" element={<TasksPage />} />
           <Route path="/tasks/:taskId" element={<TaskDetailPage />} />
           <Route path="/tasks/:taskId/reviews/:reviewNumber" element={<ReviewDetailPage />} />
+          <Route path="/approvals" element={<ApprovalsCenterPage />} />
           <Route path="/executions" element={<ExecutionsPage />} />
           <Route path="/executions/:executionId" element={<ExecutionDetailPage />} />
           <Route path="/agents" element={<AgentsPage />} />
@@ -74,6 +83,7 @@ export function AppRoutes() {
           <Route path="/documentation/:documentId" element={<DocumentationPage />} />
           <Route path="/memory" element={<MemoryPage />} />
           <Route path="/models" element={<ModelsPage />} />
+          <Route path="/diagnostics" element={<DiagnosticsPage />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="*" element={<Navigate to="/overview" replace />} />
         </Routes>

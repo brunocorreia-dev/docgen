@@ -36,6 +36,7 @@ import {
 import { useProjects } from '@/hooks/useProjects';
 import { formatBytes, formatShortTimestamp } from '@/lib/format';
 import { isApiError } from '@/services/api/errors';
+import { ModuleDependencyGraph } from './ModuleDependencyGraph';
 import { ProjectAnalysesSection } from './ProjectAnalysesSection';
 
 /**
@@ -416,6 +417,16 @@ export function ArchitecturePage() {
                 </Panel>
               )}
             </div>
+          )}
+
+          {/* Interactive Module Dependency Graph (verified Backend edges only) */}
+          {arch.components.length > 0 && (
+            <ModuleDependencyGraph
+              components={arch.components}
+              relationships={arch.relationships}
+              selectedComponentId={selectedComponentId}
+              onSelectComponent={setSelectedComponentId}
+            />
           )}
 
           {/* Components / Modules Graph & Relationships */}

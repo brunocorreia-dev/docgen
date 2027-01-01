@@ -564,6 +564,13 @@ export function normalizeOpenApiSystemStatus(
   return {
     status: overallStatus,
     backendVersion: version?.application ?? '0.5.0-draft',
+    contractVersion: version?.apiContract ?? null,
+    checkedAt: status.checkedAt ?? null,
+    components: status.components.map((component) => ({
+      name: component.name,
+      state: component.state,
+      detail: component.detail ?? null,
+    })),
     provider: {
       provider: 'ollama',
       status: providerState,
