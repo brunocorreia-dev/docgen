@@ -130,6 +130,8 @@ Notas para quem vai usar: [português](docs/releases/0.1.0.pt-BR.md) e
   Windows mostra o aviso do SmartScreen, e o macOS pede liberação em Ajustes do Sistema. O guia
   de instalação explica como conferir o download e abrir o aplicativo.
 - No macOS, só Macs com Apple Silicon (M1 ou mais novo).
+- Os testes automáticos rodam no Windows Server 2025, no Ubuntu 26.04 e no macOS 26. O Windows 10, o
+  Windows 11 e versões anteriores do macOS ainda não foram testados.
 - O Ollama é instalado à parte, e os modelos não vêm no instalador.
 - No Linux sem Secret Service (sem chaveiro), a chave do banco fica num arquivo que só o seu
   usuário lê. A tela de Configurações avisa.

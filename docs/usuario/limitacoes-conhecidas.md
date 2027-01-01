@@ -31,6 +31,9 @@ O que o DocGen ainda não faz, ou faz com ressalvas. O
   passo a mais no Windows e no Linux ([qual](instalacao.md#7-atualizar)).
 - **Sistemas:** Windows 10 e 11, Ubuntu 24.04 e Debian 13 ou mais novos, todos de 64 bits, e macOS em Apple
   Silicon.
+- **Onde foi testado.** Cada pacote é instalado e usado por testes automáticos no Windows Server 2025, no
+  Ubuntu 26.04 e no macOS 26. A instalação também é testada no Ubuntu 24.04 e no Debian 13. O Windows 10, o
+  Windows 11 e versões anteriores do macOS ainda não foram testados.
 
 ## Linha de comando
 
