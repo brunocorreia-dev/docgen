@@ -35,7 +35,8 @@ O que o DocGen ainda não faz, ou faz com ressalvas. O
 ## Linha de comando
 
 - As mensagens dos comandos são em inglês. O aplicativo tem português e inglês.
-- Cada comando que abre o banco leva alguns segundos. Com `docgen serve` ligado, cerca de um.
+- Cada comando que abre o banco levou de 5 a 20 segundos nas máquinas de teste; o Windows foi o mais lento.
+  Com `docgen serve` ligado, de 1 a 2.
 - A CLI e o aplicativo não usam a mesma pasta de dados ao mesmo tempo.
 - Remover um projeto registrado só dá para fazer no aplicativo.
 - A busca é por palavras: não entende sinônimos e não traduz.

@@ -155,8 +155,8 @@ em [Memória e Obsidian](memoria-e-obsidian.md).
 
 ## 11. Ligue e desligue o servidor local
 
-É opcional. Sem ele, cada comando abre o banco e leva alguns segundos; com ele, a resposta vem em cerca de
-um.
+É opcional. Sem ele, cada comando abre o banco: nas máquinas de teste, de 5 a 20 segundos, e o Windows foi
+o mais lento. Com ele, de 1 a 2.
 
 ```bash
 docgen serve

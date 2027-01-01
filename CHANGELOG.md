@@ -121,7 +121,8 @@ Notas para quem vai usar: [português](docs/releases/0.1.0.pt-BR.md) e
 
 - A qualidade dos planos, das alterações e das revisões ainda não foi medida com modelos reais. Uma
   revisão sem achados não quer dizer que está tudo certo.
-- Os comandos que abrem o banco levam de 6 a 7 segundos; com `docgen serve` rodando, cerca de 1
+- Os comandos que abrem o banco levaram de 5 a 20 segundos nas máquinas de teste, o Windows mais que
+  as outras; com `docgen serve` rodando, de 1 a 2
   ([D-44](docs/architecture/architecture-decisions.md#d-44)).
 - A CLI e o aplicativo desktop não usam a mesma pasta de dados ao mesmo tempo: o segundo a abrir
   recebe um aviso de que o DocGen já está em uso.
