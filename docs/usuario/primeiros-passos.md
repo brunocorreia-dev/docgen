@@ -9,8 +9,9 @@ para outro aparece em blocos separados.
 
 Ainda não há versão publicada. Os pacotes de teste são gerados pelo CI e ficam disponíveis por 7 dias:
 
-1. Entre no GitHub e abra **[Actions → java](https://github.com/brunocorreia-dev/docgen/actions/workflows/java.yml)**.
-2. Escolha a execução mais recente que terminou com sucesso.
+1. Entre no GitHub e abra a lista das
+   [execuções da `main` que deram certo](https://github.com/brunocorreia-dev/docgen/actions/workflows/java.yml?query=branch%3Amain+is%3Asuccess).
+2. Escolha a mais recente. As de outras branches podem ter um DocGen incompleto.
 3. Em **Artifacts**, baixe o do seu sistema:
 
 | Sistema | Artefato | O que vem |
