@@ -151,6 +151,8 @@ jobs:
       DOCGEN_SMOKE_KEY_PROTECTION: ${{ matrix.key }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2 # The commit and its parents: see "Commit of the package"
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
@@ -170,16 +172,14 @@ jobs:
           enable-cache: true
           cache-dependency-glob: docgen-ai/uv.lock
       # The package says which commit it is. A pull request checks out a merge that GitHub makes and
-      # nobody can check out later; with the same files as the branch, the branch's commit is it.
+      # nobody can check out later; with the same files as the branch, its second parent, the
+      # branch's commit is it.
       - name: Commit of the package
         if: github.event_name == 'pull_request'
         shell: bash
-        env:
-          BRANCH_COMMIT: ${{ github.event.pull_request.head.sha }}
         run: |
-          git fetch --quiet --depth=1 origin "$BRANCH_COMMIT"
-          if [[ "$(git rev-parse "HEAD^{tree}")" == "$(git rev-parse "$BRANCH_COMMIT^{tree}")" ]]; then
-            echo "DOCGEN_BUILD_COMMIT=$BRANCH_COMMIT" >>"$GITHUB_ENV"
+          if [[ "$(git rev-parse "HEAD^{tree}")" == "$(git rev-parse "HEAD^2^{tree}")" ]]; then
+            echo "DOCGEN_BUILD_COMMIT=$(git rev-parse "HEAD^2")" >>"$GITHUB_ENV"
           fi
       - name: Build app-image and installer
         shell: bash
